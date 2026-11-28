@@ -52,6 +52,9 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [x] **Alleen SPD armeren legde ook de vleugels vlak en de hoogte vast** (2026-11-28)
   Een niet-gearmeerde as ging als `null` naar de holdwet, en die las `null` als "wat het toestel nu doet" — dus wings level en hoogte vasthouden. Nu draagt het doel een `free`-vlag, geeft de holdwet `null` terug voor een as die hij niet vliegt, en neemt het vliegmodel daarvoor de stick van de piloot. Snelheid alleen betekent nu: de autothrottle houdt de knopen vast terwijl jij draait en klimt. De overspeed-begrenzer zit weer op de gashendel zodra die van de piloot is, en een ruk aan de stick neemt alleen terug wat de autopilot vasthield.
 
+- [x] **De gashendel pompte tegen VMO** (2026-11-28)
+  Na het uittrekken van een duik ging het gas hard dicht, dan weer bijna vol, dan weer terug — gemeten 0,15 → 0,83 → 0,63 → 0,74 voor het uitdempte. De begrenzer was een zuivere integrator: die weet niet waar het antwoord ligt en liep bij 0,6 slag per seconde in twee seconden het hele bereik door. Nu een proportionele term (3% slag per knoop fout, vier seconden vooruitgekeken) met een trage trim eronder die leert welke stand VMO vasthoudt. Zelfde duik: 0,15 → 0,42 → 0,56 → 0,64 → 0,70 → 0,73, zonder doorschieten. Loopt nu ook op gesimuleerde tijd in plaats van op de wandklok, zodat tijdversnelling de begrenzer niet traag maakt.
+
 ## Vloot en velden (2026-11-28)
 
 - [x] **A320 erbij** (2026-11-28)

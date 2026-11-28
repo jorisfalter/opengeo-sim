@@ -79,8 +79,11 @@ class Fdm {
     this.steer = 0;
     // How much of the throttle the overspeed limit is letting through, and
     // how far over the limit it was last frame, which is what lets the limit
-    // lead the speed rather than chase it.
+    // lead the speed rather than chase it. `capTrim` is where the limit has
+    // learned the thrust that holds VMO sits; `thrustCap` is that plus this
+    // instant's correction.
     this.thrustCap = 1;
+    this.capTrim = 1;
     this.lastOver = 0;
     this.overTrend = 0;
     this.aircraft = { type: type.id };
@@ -288,7 +291,7 @@ class Fdm {
    *
    * None of this exists in direct law. That is what direct law is for.
    */
-  protect(a, hand) {
+  protect(a, hand, sim = hand) {
     const { guardAlpha, vmo, mmo, gUp, gDown } = this.type;
     const alpha = a.flying ? (a.alpha ?? 0) / DEG : 0;
     if (alpha > guardAlpha) {
@@ -329,29 +332,58 @@ class Fdm {
     // will take — and that is visible on the gauge, where a pitch protection
     // quietly fighting your hand is not.
     //
-    // How it moves matters as much as when. The first version switched: full
-    // travel off while over, full travel on while under. That is a bang-bang
-    // controller on a loop with a long lag — engines spool, an aeroplane at
-    // altitude sheds a knot every few seconds — so it did not regulate, it
-    // slammed to the floor and waited. Now the cap moves at a rate set by how
-    // far over the limit the speed is *going to be*: the exceedance plus
-    // three seconds of its own trend. Far over, it comes off quickly; near
-    // the limit it barely moves, so it comes to rest holding VMO instead of
-    // hunting around it, and it creeps back on at a quarter of the speed it
-    // came off.
+    // How it moves matters as much as when, and this is the third version of
+    // how. The first switched: full travel off while over, full travel on
+    // while under — a bang-bang controller on a loop with a long lag, so it
+    // did not regulate, it slammed to the floor and waited. The second made
+    // the cap move at a *rate* set by how far over the limit the speed was
+    // going to be, which is an integrator, and an integrator is the second
+    // version of this mistake rather than a cure for the first.
     //
     // The trend has to be smoothed, and that is not a refinement. Differences
     // taken frame to frame are divided by a sixtieth of a second, so a tenth
     // of a knot of numerical noise reads as six knots a second of trend, and
-    // three seconds of that is the whole error term. Measured raw, the speed
+    // several seconds of that is the whole error term. Measured raw, the speed
     // sat dead on 290 while the thrust swung between 48% and 79% — the limit
     // was regulating against its own arithmetic. Averaged over about a
     // second it keeps the lead and loses the noise.
-    const raw = hand > 0 ? (over - this.lastOver) / hand : 0;
+    //
+    // And it has to be a proportional term with a slow integral under it,
+    // not an integral on its own, which is what it was. An integrator has no
+    // idea where the answer is: it can only walk towards it, and at 0.6 of
+    // travel a second it walks the whole range in under two seconds. In the
+    // PC-24 at low level, where there is a great deal of thrust over what
+    // holding VMO needs, that produced exactly the limit cycle you would
+    // expect — the lever slammed to the floor, the speed fell away under the
+    // limit, the cap opened all the way back up because nothing told it where
+    // to stop, and round again. Joris flew it and called it sickening, which
+    // is the right word for a two-second oscillation in longitudinal
+    // acceleration.
+    //
+    // So: the cap is `trim − 0.03 per knot of error`, where the error is the
+    // exceedance four seconds ahead of itself, and `trim` creeps at a
+    // hundredth of travel per knot per second. The proportional term does the
+    // regulating — five knots over takes 15% of the thrust off at once, and
+    // takes it back the moment the speed does — while the trim quietly learns
+    // the setting that holds the limit, which is the number the old loop had
+    // to rediscover every time. At equilibrium the error is zero and the cap
+    // is the trim, so it comes to rest instead of passing through.
+    //
+    // The four seconds of lead are what keep it from overshooting on the way
+    // in: approaching VMO at three knots a second, the cap is already a fifth
+    // of the way shut five knots before the limit.
+    //
+    // Both this and the trend run on simulated time, not on the hand's clock.
+    // The thrust limit is physics, not a control input: at four times speed
+    // the aeroplane accelerates four times as fast per second of your life,
+    // and a limiter that answers in wall-clock seconds would be four times
+    // too slow to catch it.
+    const raw = sim > 0 ? (over - this.lastOver) / sim : 0;
     this.lastOver = over;
-    this.overTrend += (raw - this.overTrend) * Math.min(1, hand / 0.8);
-    const error = over + clamp(this.overTrend * 3, -10, 10);
-    this.thrustCap = clamp(this.thrustCap + clamp(-error / 8, -0.6, 0.25) * hand, 0.15, 1);
+    this.overTrend += (raw - this.overTrend) * Math.min(1, sim / 0.8);
+    const error = over + clamp(this.overTrend * 4, -15, 15);
+    this.capTrim = clamp(this.capTrim - error * 0.01 * sim, 0.15, 1);
+    this.thrustCap = clamp(this.capTrim - clamp(error * 0.03, -0.6, 0.6), 0.15, 1);
     const wanted = past > 0 ? Math.min(12 * DEG, past * 0.6 * DEG) : 0;
     const rate = 5 * DEG * hand;
     this.overGuard += clamp(wanted - this.overGuard, -rate, rate);
@@ -433,7 +465,7 @@ class Fdm {
         if (!input.roll) this.cmdBank *= Math.max(0, 1 - 1.2 * hand);
         this.cmdBank = clamp(this.cmdBank, -bankLimit * DEG, bankLimit * DEG);
       }
-      this.protect(a, hand);
+      this.protect(a, hand, dt);
     }
     // On the ground below rotate speed there is nothing to command but the nose.
     if (a.onGround && this.law === 'assist') this.cmdBank = 0;

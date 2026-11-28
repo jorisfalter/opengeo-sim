@@ -586,6 +586,40 @@ off. Measured again:
 The dive is the ordering working: power first, all of it, and only when idle
 thrust in a thirteen-degree dive still is not enough does the stick move.
 
+**And the rate was the second version of the same mistake.** (2026-11-28) A
+cap that moves at a rate is an integrator, and an integrator does not know
+where the answer is — it can only walk towards it, and at 0.6 of travel a
+second it walks the whole range in under two seconds. In level flight that is
+invisible, because it arrives at the setting that holds VMO and stops. Pull
+out of a dive and it is not: the speed overshoots, the cap goes to its floor,
+the speed falls away *under* the limit, and nothing tells the cap where to
+stop on the way back up. Measured in the browser, PC-24, four seconds of nose
+down from 3,000 m and then hands off, sampling the cap each frame:
+
+```
+before   0.15 → 0.28 → 0.53 → 0.78 → 0.83 → 0.63 → 0.74 → 0.67 → 0.71 → 0.70
+after    0.15 → 0.42 → 0.56 → 0.64 → 0.68 → 0.70 → 0.71 → 0.73 → 0.73 → 0.72
+```
+
+Joris flew the first one and called it sickening, which is the right word for
+a two-second oscillation in longitudinal acceleration.
+
+The cap is now `trim − 0.03 per knot of error`, where the error is the
+exceedance four seconds ahead of itself and `trim` creeps at a hundredth of
+travel per knot per second. The proportional term does the regulating — five
+knots over takes 15% off at once and gives it back the moment the speed does
+— while the trim learns the setting that holds the limit, which is the number
+the old loop had to rediscover on every encounter. At equilibrium the error
+is zero and the cap *is* the trim, so it comes to rest instead of passing
+through. The four seconds of lead are what stop it overshooting on the way
+in: approaching VMO at three knots a second, the cap is already a fifth shut
+five knots before the limit.
+
+One more thing changed with it: the cap and its trend now run on simulated
+time rather than on the hand's clock. A thrust limit is physics, not a
+control input, and at four times speed the aeroplane accelerates four times
+as fast per second of your life.
+
 **The lever is not the thrust.** The fix above was right and still looked
 wrong, because the glass drew the throttle lever from the delivered thrust.
 Hold the lever at the stop at three thousand feet and the limit holds 290
