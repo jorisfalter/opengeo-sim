@@ -1,0 +1,592 @@
+<?xml version="1.0"?>
+<fdm_config name="A320" version="2.0" release="ALPHA">
+
+  <fileheader>
+    <author>opengeo-sim</author>
+    <description>
+      Twin-engined narrowbody in the class of an Airbus A320-200. Written for
+      this project rather than taken from an aircraft library, so it carries
+      the same MIT licence as the rest of the repository. The geometry is the
+      published aircraft — 37.57 m long, 35.8 m span with sharklets, 122.6 m2
+      of wing; the aerodynamic coefficients are textbook values for a swept
+      narrowbody transport, tuned until the numbers that matter match the
+      book: rotate near 140 kt, approach near 135 kt, cruise M0.78 at FL370,
+      clean stall near 150 kt and 101 kt with everything out.
+
+      Weight is 68 tonnes against a 78 t maximum, which is a full A320 on a
+      two-hour sector. It is also the weight at which the aeroplane fits the
+      index: at 68 t it takes about 2,000 m of runway, which 8,800 fields in
+      the world have, and at 78 t it would want 2,500 m, which far fewer do.
+
+      This is the aeroplane that fills the gap the fleet had. The PC-24 lands
+      on a thousand metres of grass and the A380 needs three kilometres of
+      concrete, and between those two is where almost all of aviation
+      actually happens — every airport in the index with a terminal and a
+      scheduled flight is an A320 airport.
+    </description>
+    <limitation>Not a certified flight model. Do not learn to fly on it.</limitation>
+  </fileheader>
+
+  <metrics>
+    <!-- 122.6 m2, 35.8 m span over the sharklets, mean aerodynamic chord
+         4.19 m. Aspect ratio 10.4, which is a third more than the A380's and
+         the reason this aeroplane climbs the way it does. -->
+    <wingarea unit="FT2">1320.0</wingarea>
+    <wingspan unit="FT">117.5</wingspan>
+    <chord unit="FT">13.75</chord>
+    <!-- Horizontal stabiliser 31 m2 on a 15 m arm; fin 21.5 m2 on 14 m. -->
+    <htailarea unit="FT2">334.0</htailarea>
+    <htailarm unit="FT">49.0</htailarm>
+    <vtailarea unit="FT2">231.0</vtailarea>
+    <vtailarm unit="FT">46.0</vtailarm>
+    <!-- x runs aft from the nose, z up from the fuselage centreline. -->
+    <location name="AERORP" unit="IN">
+      <x>680.0</x><y>0.0</y><z>0.0</z>
+    </location>
+    <!-- The flight deck: 4.0 m aft of the nose and 1.0 m above the
+         centreline, which is 3.6 m above the runway. Thirteen metres ahead of
+         the centre of gravity — a quarter of the A380's offset, and still
+         enough that the nose wheel does not go quite where you are looking. -->
+    <location name="EYEPOINT" unit="IN">
+      <x>157.0</x><y>-20.0</y><z>40.0</z>
+    </location>
+    <location name="VRP" unit="IN">
+      <x>0.0</x><y>0.0</y><z>0.0</z>
+    </location>
+  </metrics>
+
+  <mass_balance>
+    <!-- Scaled off the A380's inertias the way that file scaled them off the
+         747's: by mass, and by the span squared for roll, the length squared
+         for pitch, the sum of the two for yaw. 68 t against 450 t, 35.8 m of
+         span against 79.75, 37.57 m of length against 72.72. -->
+    <ixx unit="SLUG*FT2">900000</ixx>
+    <iyy unit="SLUG*FT2">1480000</iyy>
+    <izz unit="SLUG*FT2">2350000</izz>
+    <ixz unit="SLUG*FT2">60000</ixz>
+    <!-- Operating empty weight, 42.6 tonnes. -->
+    <emptywt unit="LBS">93900</emptywt>
+    <!-- z zero, on the fuselage centreline, because the mesh in
+         src/fly/aircraft.js is drawn about that line and the two have to
+         agree on where the aeroplane is: the model matrix is planted on the
+         centre of gravity. -->
+    <location name="CG" unit="IN">
+      <x>672.0</x><y>0.0</y><z>0.0</z>
+    </location>
+    <pointmass name="passengers and cargo">
+      <!-- 16 tonnes: 180 people, their bags and a hold of freight. -->
+      <weight unit="LBS">35274</weight>
+      <location name="POINTMASS" unit="IN"><x>640.0</x><y>0.0</y><z>-20.0</z></location>
+    </pointmass>
+  </mass_balance>
+
+  <ground_reactions>
+    <!-- Three contacts: a nose leg and the two main gears. Spring rates are
+         the A380's scaled by weight — an oleo's worth of travel, because that
+         is what an oleo does whatever it is holding up. Damping keeps the same
+         4.4% of the spring, deliberately far below critical, for the reason
+         written out at length in pc24.xml: JSBSim's ground model treats
+         terrain as locally horizontal, so rolling down a slope has the whole
+         descent rate counted as strut closure, and this is the only term that
+         multiplies that invented velocity.
+
+         The legs are 156 inches, which is 3.96 m, and that number was
+         measured the way the A380's was: settle the model on its own gear
+         with the brakes on, read `position/h-agl-ft` back, and check that the
+         thing hanging lowest still clears the ground. At 68 tonnes the gear
+         closes 46 cm and rests the fuselage centreline 3.50 m up, which is
+         where three independent things put it — the published 11.76 m to the
+         top of the fin less the fuselage radius and the fin, the 3.42 m door
+         sill a few centimetres under the centreline, and a pilot's eye 4.5 m
+         over the runway.
+
+         And the A320's famous problem is exactly here: the engines hang
+         1.67 m below that line with a 1.18 m nacelle radius, so there is
+         65 cm of daylight under them — the clearance that decided what
+         engine the neo could have. Get this leg wrong by half a metre and the
+         fan is in the concrete. -->
+    <contact type="BOGEY" name="NOSE">
+      <location unit="IN"><x>200.0</x><y>0.0</y><z>-156.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.35</dynamic_friction>
+      <rolling_friction>0.02</rolling_friction>
+      <spring_coeff unit="LBS/FT">30000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">1350</damping_coeff>
+      <max_steer unit="DEG">45.0</max_steer>
+      <brake_group>NONE</brake_group>
+      <retractable>1</retractable>
+    </contact>
+    <contact type="BOGEY" name="LEFT_MAIN">
+      <!-- Main gear track 7.59 m, so 149 inches either side. -->
+      <location unit="IN"><x>705.0</x><y>-149.0</y><z>-156.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.35</dynamic_friction>
+      <rolling_friction>0.02</rolling_friction>
+      <spring_coeff unit="LBS/FT">75000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">3300</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>LEFT</brake_group>
+      <retractable>1</retractable>
+    </contact>
+    <contact type="BOGEY" name="RIGHT_MAIN">
+      <location unit="IN"><x>705.0</x><y>149.0</y><z>-156.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.35</dynamic_friction>
+      <rolling_friction>0.02</rolling_friction>
+      <spring_coeff unit="LBS/FT">75000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">3300</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>RIGHT</brake_group>
+      <retractable>1</retractable>
+    </contact>
+    <!-- The tail bottom, 18.5 m aft of the centre of gravity and half a metre
+         above it, so it strikes at about 13 degrees of pitch. -->
+    <contact type="STRUCTURE" name="TAIL_SKID">
+      <location unit="IN"><x>1400.0</x><y>0.0</y><z>20.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.50</dynamic_friction>
+      <spring_coeff unit="LBS/FT">200000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">40000</damping_coeff>
+    </contact>
+  </ground_reactions>
+
+  <propulsion>
+    <!-- Both engines 5.75 m from the centreline and 1.67 m below it, which
+         is 65 cm of daylight under the nacelle and the same place the mesh in
+         src/fly/aircraft.js hangs them from the wing. -->
+    <engine file="cfm56">
+      <location unit="IN"><x>640.0</x><y>-226.0</y><z>-66.0</z></location>
+      <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      <feed>0</feed>
+      <thruster file="direct">
+        <location unit="IN"><x>700.0</x><y>-226.0</y><z>-66.0</z></location>
+        <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      </thruster>
+    </engine>
+    <engine file="cfm56">
+      <location unit="IN"><x>640.0</x><y>226.0</y><z>-66.0</z></location>
+      <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      <feed>1</feed>
+      <thruster file="direct">
+        <location unit="IN"><x>700.0</x><y>226.0</y><z>-66.0</z></location>
+        <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      </thruster>
+    </engine>
+    <!-- 9.1 tonnes of fuel in the wings: four hours, which is the aeroplane.
+         An A320 with full tanks carries 18.7 t and could cross the Atlantic
+         narrowly; one on a sector carries about this. -->
+    <tank type="FUEL" number="0">
+      <location unit="IN"><x>672.0</x><y>-150.0</y><z>-20.0</z></location>
+      <capacity unit="LBS">14000</capacity>
+      <contents unit="LBS">10000</contents>
+    </tank>
+    <tank type="FUEL" number="1">
+      <location unit="IN"><x>672.0</x><y>150.0</y><z>-20.0</z></location>
+      <capacity unit="LBS">14000</capacity>
+      <contents unit="LBS">10000</contents>
+    </tank>
+  </propulsion>
+
+  <flight_control name="FCS: A320">
+    <channel name="Pitch">
+      <summer name="Pitch Trim Sum">
+        <input>fcs/elevator-cmd-norm</input>
+        <input>fcs/pitch-trim-cmd-norm</input>
+        <clipto><min>-1</min><max>1</max></clipto>
+      </summer>
+      <aerosurface_scale name="Elevator Control">
+        <input>fcs/pitch-trim-sum</input>
+        <range><min>-0.32</min><max>0.28</max></range>
+        <output>fcs/elevator-pos-rad</output>
+      </aerosurface_scale>
+    </channel>
+
+    <channel name="Roll">
+      <summer name="Roll Trim Sum">
+        <input>fcs/aileron-cmd-norm</input>
+        <input>fcs/roll-trim-cmd-norm</input>
+        <clipto><min>-1</min><max>1</max></clipto>
+      </summer>
+      <aerosurface_scale name="Left Aileron Control">
+        <input>fcs/roll-trim-sum</input>
+        <range><min>-0.32</min><max>0.32</max></range>
+        <output>fcs/left-aileron-pos-rad</output>
+      </aerosurface_scale>
+      <aerosurface_scale name="Right Aileron Control">
+        <input>-fcs/roll-trim-sum</input>
+        <range><min>-0.32</min><max>0.32</max></range>
+        <output>fcs/right-aileron-pos-rad</output>
+      </aerosurface_scale>
+    </channel>
+
+    <channel name="Yaw">
+      <summer name="Rudder Command Sum">
+        <input>fcs/rudder-cmd-norm</input>
+        <input>fcs/yaw-trim-cmd-norm</input>
+        <clipto><min>-1</min><max>1</max></clipto>
+      </summer>
+      <aerosurface_scale name="Rudder Control">
+        <input>fcs/rudder-command-sum</input>
+        <range><min>-0.44</min><max>0.44</max></range>
+        <output>fcs/rudder-pos-rad</output>
+      </aerosurface_scale>
+    </channel>
+
+    <channel name="Flaps">
+      <!-- The real lever's five positions — 0, 1, 2, 3, FULL — as one angle
+           standing for slats and flaps together, ten degrees apart for the
+           same reason the A380's are nine: JSBSim's kinematic commands a
+           fraction of the LAST detent rather than a detent index, so the
+           cockpit sends notch/4 and 4 x 10 = 40 makes the lever and the
+           surface agree exactly. Fifteen seconds from clean to FULL, which is
+           quicker than a widebody and slower than a light jet. -->
+      <kinematic name="Flaps Control">
+        <input>fcs/flap-cmd-norm</input>
+        <traverse>
+          <setting><position>0</position><time>0</time></setting>
+          <setting><position>10</position><time>4</time></setting>
+          <setting><position>20</position><time>4</time></setting>
+          <setting><position>30</position><time>3</time></setting>
+          <setting><position>40</position><time>4</time></setting>
+        </traverse>
+        <output>fcs/flap-pos-deg</output>
+      </kinematic>
+    </channel>
+
+    <channel name="Landing Gear">
+      <kinematic name="Gear Control">
+        <input>gear/gear-cmd-norm</input>
+        <traverse>
+          <setting><position>0</position><time>0</time></setting>
+          <setting><position>1</position><time>9</time></setting>
+        </traverse>
+        <output>gear/gear-pos-norm</output>
+      </kinematic>
+    </channel>
+
+    <channel name="Speedbrake">
+      <kinematic name="Speedbrake Control">
+        <input>fcs/speedbrake-cmd-norm</input>
+        <traverse>
+          <setting><position>0</position><time>0</time></setting>
+          <setting><position>1</position><time>2</time></setting>
+        </traverse>
+        <output>fcs/speedbrake-pos-norm</output>
+      </kinematic>
+    </channel>
+  </flight_control>
+
+  <aerodynamics>
+    <axis name="LIFT">
+      <function name="aero/coefficient/CLalpha">
+        <description>Lift from angle of attack</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <table>
+            <!-- Slope 5.2 per radian: aspect ratio 10.4 with 25 degrees of
+                 sweep, so a little steeper than the A380's 5.0 and a little
+                 shallower than the unswept ideal. The break is at 15 degrees
+                 and CL 1.45, which puts the clean one-g stall at 152 kt at
+                 68 tonnes — the book figure. -->
+            <independentVar lookup="row">aero/alpha-rad</independentVar>
+            <tableData>
+              -0.20  -0.84
+               0.00   0.20
+               0.17   1.08
+               0.26   1.45
+               0.32   1.28
+               0.60   0.85
+            </tableData>
+          </table>
+        </product>
+      </function>
+      <function name="aero/coefficient/CLDe">
+        <description>Lift from elevator</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/elevator-pos-rad</property>
+          <value>0.38</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CLspeedbrake">
+        <description>Lift dump from the speedbrake</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/speedbrake-pos-norm</property>
+          <value>-0.06</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CLflap">
+        <description>Lift from slats and flaps</description>
+        <!-- 0.046 per degree. FULL is 40 degrees and adds 1.84, for a landing
+             CLmax of 3.29 and a one-g stall at 101 kt; the five lever
+             positions then stall at 152, 132, 119, 109 and 101 knots, and
+             1.23 times those is the Vref table in fleet.js. A narrowbody's
+             slat-and-flap system is proportionally more effective than a
+             widebody's — it has to be, to use the same runways with a wing
+             a tenth the area. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/flap-pos-deg</property>
+          <value>0.046</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="DRAG">
+      <function name="aero/coefficient/CD0">
+        <description>Parasitic drag</description>
+        <!-- 0.022, with the induced-drag factor below giving a best
+             lift-to-drag ratio of 17.3: between the PC-24's 14 and the
+             A380's 20, which is where a narrowbody belongs. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <value>0.022</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDi">
+        <description>Induced drag</description>
+        <!-- 1/(pi * 10.44 * 0.80). -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>aero/cl-squared</property>
+          <value>0.0381</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDmach">
+        <description>Compressibility drag</description>
+        <!-- Nothing until M0.72, a count at the M0.78 cruise, and the wall
+             just past MMO at M0.82. Steep past the limit on purpose, for the
+             reason written out in a380.xml: an aeroplane that will fly
+             through its own Mach limit if you let go of the levers has no
+             limit. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <table>
+            <independentVar lookup="row">velocities/mach</independentVar>
+            <tableData>
+              0.00  0.0000
+              0.72  0.0000
+              0.78  0.0010
+              0.82  0.0040
+              0.86  0.0300
+              0.95  0.1300
+            </tableData>
+          </table>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDflap">
+        <description>Drag from slats and flaps</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/flap-pos-deg</property>
+          <value>0.0025</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDgear">
+        <description>Drag from the landing gear</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>gear/gear-pos-norm</property>
+          <value>0.020</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDspeedbrake">
+        <description>Drag from the speedbrake</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/speedbrake-pos-norm</property>
+          <value>0.022</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="SIDE">
+      <function name="aero/coefficient/CYb">
+        <description>Side force from sideslip</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>aero/beta-rad</property>
+          <value>-1.05</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="ROLL">
+      <function name="aero/coefficient/Clb">
+        <description>Dihedral effect</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/beta-rad</property>
+          <value>-0.11</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Clp">
+        <description>Roll damping</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/bi2vel</property>
+          <property>velocities/p-aero-rad_sec</property>
+          <value>-0.48</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Clr">
+        <description>Roll moment from yaw rate</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/bi2vel</property>
+          <property>velocities/r-aero-rad_sec</property>
+          <value>0.13</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/ClDa">
+        <description>Roll moment from aileron</description>
+        <!-- Between the two: a 117-foot span reaches 25 degrees of bank in
+             about two seconds, where the PC-24 takes one and a half and the
+             A380 four. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/left-aileron-pos-rad</property>
+          <value>0.135</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/ClDr">
+        <description>Roll moment from rudder</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/rudder-pos-rad</property>
+          <value>0.018</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="PITCH">
+      <function name="aero/coefficient/Cmalpha">
+        <description>Pitch moment from angle of attack, i.e. stability</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>aero/alpha-rad</property>
+          <value>-0.90</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cm0">
+        <description>Zero-lift pitching moment</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <value>0.05</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cmq">
+        <description>Pitch damping</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>aero/ci2vel</property>
+          <property>velocities/q-aero-rad_sec</property>
+          <value>-22.0</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cmadot">
+        <description>Pitch moment from alpha rate</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>aero/ci2vel</property>
+          <property>aero/alphadot-rad_sec</property>
+          <value>-7.5</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CmDe">
+        <description>Pitch moment from elevator</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>fcs/elevator-pos-rad</property>
+          <value>-1.90</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cmflap">
+        <description>Pitch moment from slats and flaps</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>fcs/flap-pos-deg</property>
+          <value>-0.0022</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="YAW">
+      <function name="aero/coefficient/Cnb">
+        <description>Weathercock stability</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/beta-rad</property>
+          <value>0.15</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cnr">
+        <description>Yaw damping</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/bi2vel</property>
+          <property>velocities/r-aero-rad_sec</property>
+          <value>-0.22</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CnDr">
+        <description>Yaw moment from rudder</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/rudder-pos-rad</property>
+          <value>-0.11</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CnDa">
+        <description>Adverse yaw from aileron</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/left-aileron-pos-rad</property>
+          <value>-0.012</value>
+        </product>
+      </function>
+    </axis>
+  </aerodynamics>
+</fdm_config>

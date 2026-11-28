@@ -1,0 +1,474 @@
+// The ground at an airfield: taxiways, runways and stands, as one graph.
+//
+// This used to live inside taxi.js, which asked OpenStreetMap for the layout
+// so it could route you off the runway after landing. Departing from a stand
+// needs exactly the same answer to exactly the same question — where are the
+// stands, and how do you get from one to the other — so the query, the cache
+// and the graph moved here and both features read them.
+//
+// It matters that it is one cache and not two. Start at a stand and the first
+// thing you will want is a route to the runway; asking Overpass twice for the
+// same square kilometre, seconds apart, is rude to a free shared service and
+// slow for you.
+//
+// The data is OpenStreetMap's, under the ODbL, like the buildings and the
+// trees. It is fetched from the browser rather than built in advance because
+// there are twenty-nine thousand fields in the index and the one you want is
+// whichever one you are standing on.
+
+const M = 111320;
+const MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://lz4.overpass-api.de/api/interpreter',
+  'https://z.overpass-api.de/api/interpreter',
+];
+// How far around the aeroplane to ask for. Three kilometres used to be the
+// answer, on the grounds that it covers Heathrow end to end — and it does,
+// and it is still wrong, because Schiphol is not Heathrow. Stand on the
+// threshold of the Polderbaan and the terminal is five kilometres away: the
+// query came back with 9.7 kB of taxiways, no stands at all, and the Taxi
+// button said OpenStreetMap had no stands at Amsterdam Airport Schiphol.
+//
+// Six kilometres reaches it. The price is paid where airports are big: the
+// same query at that threshold goes from 9.7 kB to 188 kB, Heathrow does not
+// change at 578 kB because three kilometres already had all of it, and a
+// grass strip with one taxiway is a few kilobytes either way.
+const RADIUS = 6000;
+// How the three mirrors are used, which went through two wrong answers before
+// this one.
+//
+// First they were tried in turn with thirty seconds each, so one sulking
+// server cost you the other two and the button sat there for a minute and a
+// half. Then each got twelve seconds, on the theory that a server which has
+// not answered in twelve is not going to — and that theory is simply false.
+// Measured from a browser on a weekday afternoon: overpass-api.de answered
+// this very query in 39.2 s and lz4 in 45.5 s, both with a perfectly good
+// 200. They were not broken, they were queueing. With twelve seconds apiece
+// the feature could not work at all.
+//
+// So: ask one, and if it has not answered in seven seconds ask the next one
+// as well, and take whichever comes back first. A server that is down fails
+// at once and the next starts immediately; a server that is merely busy keeps
+// working while its neighbour is asked too. The extra load on a free shared
+// service is the thing to be careful about, and this only doubles up when the
+// first one is already slow — which is exactly when the second has a chance
+// of being quicker.
+const HEDGE = 7000;
+// And a limit on the whole question, because something has to say when to
+// stop. Fifty seconds is longer than the slowest honest answer measured and
+// short enough to still be waiting for.
+const DEADLINE = 50000;
+
+export const metres = (a, b) =>
+  Math.hypot(
+    (a.lat - b.lat) * M,
+    (a.lon - b.lon) * M * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180),
+  );
+
+const bearing = (from, to) => {
+  const east = (to.lon - from.lon) * Math.cos((from.lat * Math.PI) / 180);
+  return ((Math.atan2(east, to.lat - from.lat) * 180) / Math.PI + 360) % 360;
+};
+
+const QUERY = (lat, lon) => `[out:json][timeout:30];
+(way["aeroway"~"^(taxiway|taxilane|runway|parking_position)$"](around:${RADIUS},${lat},${lon});
+ node["aeroway"~"^(parking_position|gate)$"](around:${RADIUS},${lat},${lon}););
+out body; >; out skel qt;`;
+
+const why = (error) =>
+  /50[02348]|429/.test(error.message)
+    ? "that server is busy"
+    : `that server said ${error.message}`;
+
+function ask(lat, lon, onNotice) {
+  const body = QUERY(lat, lon);
+  const stops = MIRRORS.map(() => new AbortController());
+  const timers = [];
+  const reasons = [];
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let started = 0;
+    let finished = 0;
+    const stop = () => {
+      for (const timer of timers) clearTimeout(timer);
+      for (const control of stops) control.abort();
+    };
+    const win = (data) => {
+      if (settled) return;
+      settled = true;
+      stop();
+      resolve(data);
+    };
+    const lose = () => {
+      if (settled) return;
+      settled = true;
+      stop();
+      reject(
+        new Error(
+          `${reasons[reasons.length - 1] ?? 'no answer'}. OpenStreetMap's taxiway service is ` +
+            'shared and free; try again in a minute.',
+        ),
+      );
+    };
+    const launch = (i) => {
+      if (settled || i >= MIRRORS.length || i < started) return;
+      started = i + 1;
+      if (i > 0) onNotice?.('Still asking — a second server has been asked as well…');
+      fetch(MIRRORS[i], { method: 'POST', body, signal: stops[i].signal })
+        .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+        .then(win)
+        .catch((error) => {
+          if (settled) return;
+          if (error.name !== 'AbortError') reasons.push(why(error));
+          finished += 1;
+          // A server that fails outright does not get to hold up its
+          // neighbour for the rest of the hedge.
+          if (started < MIRRORS.length) launch(started);
+          else if (finished >= started) lose();
+        });
+    };
+    for (let i = 1; i < MIRRORS.length; i += 1) timers.push(setTimeout(() => launch(i), i * HEDGE));
+    timers.push(
+      setTimeout(() => {
+        reasons.push('none of the three servers answered in fifty seconds');
+        lose();
+      }, DEADLINE),
+    );
+    launch(0);
+  });
+}
+
+// A runway is a road you are trying to get off, so every metre of it costs
+// four. The route still uses it when it has to — at a field whose only
+// taxiway is at the far end, rolling out is the only way off.
+const RUNWAY_COST = 4;
+
+/**
+ * The taxiways as a graph, joined where ways share a node — which is what
+ * makes this routable at all. Overpass is asked for `out body; >; out skel`
+ * precisely for those node ids: with geometry alone two taxiways crossing at
+ * a junction are two lines that happen to touch, and nothing can turn from
+ * one onto the other.
+ */
+function buildGraph(data) {
+  const nodes = new Map();
+  const ways = [];
+  for (const element of data.elements ?? []) {
+    if (element.type === 'node') nodes.set(element.id, { lat: element.lat, lon: element.lon });
+    else if (element.type === 'way') ways.push(element);
+  }
+  const adj = new Map();
+  const onRunway = new Set();
+  const onTaxiway = new Set();
+  const edge = (a, b, cost) => {
+    if (!adj.has(a)) adj.set(a, []);
+    adj.get(a).push({ to: b, cost });
+  };
+  let taxiways = 0;
+  for (const way of ways) {
+    const kind = way.tags?.aeroway;
+    const weight = kind === 'runway' ? RUNWAY_COST : kind === 'taxiway' || kind === 'taxilane' ? 1 : 0;
+    if (!weight) continue;
+    if (kind !== 'runway') taxiways += 1;
+    for (const id of way.nodes ?? []) {
+      if (!nodes.has(id)) continue;
+      (kind === 'runway' ? onRunway : onTaxiway).add(id);
+    }
+    for (let i = 1; i < (way.nodes?.length ?? 0); i += 1) {
+      const a = way.nodes[i - 1];
+      const b = way.nodes[i];
+      if (!nodes.has(a) || !nodes.has(b)) continue;
+      const cost = metres(nodes.get(a), nodes.get(b)) * weight;
+      edge(a, b, cost);
+      edge(b, a, cost);
+    }
+  }
+  const stands = collectStands(data, nodes, ways, onTaxiway);
+  measureStands(stands);
+  return { nodes, adj, stands, taxiways, onRunway, onTaxiway };
+}
+
+/**
+ * The stands, each with a place to park and a direction to face.
+ *
+ * OSM draws a parking position either as a point or as the line an aeroplane
+ * follows onto it. The line is the useful one: one end is where the nose
+ * finishes and the other is where it came from, so it gives the heading as
+ * well as the spot. Which end is which is decided by the taxiways — the end
+ * further from them is the one against the terminal.
+ *
+ * The heading stored is the way OUT. A real aeroplane is parked nose-in and
+ * pushed back by a tug, and there is no tug here, so the simulator puts you
+ * on the stand already facing the taxiway. That is a small lie and the
+ * alternative is a large one: an aeroplane that cannot move.
+ */
+function collectStands(data, nodes, ways, onTaxiway) {
+  const taxiPoints = [...onTaxiway].map((id) => nodes.get(id)).filter(Boolean);
+  const nearestTaxi = (point) => {
+    let best = null;
+    for (const candidate of taxiPoints) {
+      const d = metres(point, candidate);
+      if (!best || d < best.d) best = { d, point: candidate };
+    }
+    return best;
+  };
+  const stands = [];
+  for (const element of data.elements ?? []) {
+    if (element.type !== 'node') continue;
+    if (!/^(parking_position|gate)$/.test(element.tags?.aeroway ?? '')) continue;
+    const point = nodes.get(element.id);
+    if (!point) continue;
+    // A stand drawn as a point says nothing about which way an aeroplane
+    // stands on it, so face it at the nearest taxiway and leave it at that.
+    const taxi = nearestTaxi(point);
+    stands.push({
+      id: element.id,
+      ...point,
+      ref: element.tags.ref ?? element.tags.name ?? '',
+      heading: taxi ? bearing(point, taxi.point) : null,
+      pitch: null,
+    });
+  }
+  for (const way of ways) {
+    if (way.tags?.aeroway !== 'parking_position') continue;
+    const ends = [way.nodes?.[0], way.nodes?.[way.nodes.length - 1]].filter((id) => nodes.has(id));
+    if (ends.length !== 2) continue;
+    const [a, b] = ends.map((id) => nodes.get(id));
+    const da = nearestTaxi(a)?.d ?? 0;
+    const db = nearestTaxi(b)?.d ?? 0;
+    const standEnd = da >= db ? a : b;
+    const outEnd = da >= db ? b : a;
+    stands.push({
+      id: da >= db ? ends[0] : ends[1],
+      ...standEnd,
+      ref: way.tags.ref ?? way.tags.name ?? '',
+      heading: bearing(standEnd, outEnd),
+      pitch: null,
+    });
+  }
+  return stands;
+}
+
+// How close two stand points have to be before they are the same stand drawn
+// twice. OSM often maps a stand as several lines — a lead-in and a lead-out,
+// or the two halves of a MARS position — and they share or nearly share the
+// point at the terminal end.
+const SAME_STAND = 10;
+// How far apart two stands can be and still belong to the same row.
+const SAME_ROW = 150;
+
+/**
+ * How big an aeroplane each stand will take, measured rather than read.
+ *
+ * OpenStreetMap does not say. The `aircraft:type` tag exists in the wiki and
+ * is simply not used: at Schiphol, Heathrow, Charles de Gaulle, Frankfurt,
+ * Brussels, Nice, Rotterdam, Lelystad, Le Bourget and Chambéry together —
+ * 2,002 stands — it appears exactly zero times. Neither does `width`.
+ *
+ * What the geometry does say is how far apart the stands are, and that is
+ * the number aerodrome design is actually built on: a row of stands is
+ * pitched at the wingspan it is meant to hold plus a clearance, which ICAO
+ * sets at 4.5 m for code C and 7.5 m for code E and F. Measured at the ten
+ * fields above, the pitch separates the classes cleanly — Schiphol's D pier
+ * 43 m and its E stands 69 to 82, Rotterdam 46 throughout, Chambéry 6 to 25.
+ *
+ * Two things stop that being naive. A stand alone in a corner has a nearest
+ * neighbour a hundred metres away and would read as a superjumbo berth, so
+ * only rows of three or more are trusted at all; and the stand at the end of
+ * a row has no neighbour on one side, so the pitch is capped at half again
+ * the row's median. Both were measured: without them Chambéry and Lelystad
+ * each offered a stand for an A380.
+ */
+function measureStands(stands) {
+  const unique = [];
+  for (const stand of stands) {
+    const twin = unique.find((other) => metres(stand, other) < SAME_STAND);
+    if (twin) {
+      twin.twins.push(stand);
+      // Prefer a name over no name when the same stand is drawn twice.
+      if (!twin.ref && stand.ref) twin.ref = stand.ref;
+      continue;
+    }
+    unique.push(Object.assign(stand, { twins: [] }));
+  }
+  // Rows: stands joined to each other within SAME_ROW, as components.
+  const seen = new Map();
+  for (const stand of unique) {
+    if (seen.has(stand)) continue;
+    const row = [stand];
+    seen.set(stand, row);
+    for (let i = 0; i < row.length; i += 1) {
+      for (const other of unique) {
+        if (seen.has(other)) continue;
+        if (metres(row[i], other) > SAME_ROW) continue;
+        seen.set(other, row);
+        row.push(other);
+      }
+    }
+    if (row.length < 3) continue;
+    const gaps = row.map((one) => {
+      let best = Infinity;
+      for (const other of row) {
+        if (other === one) continue;
+        best = Math.min(best, metres(one, other));
+      }
+      return Number.isFinite(best) ? best : null;
+    });
+    const known = gaps.filter((gap) => gap !== null).sort((x, y) => x - y);
+    if (known.length < 3) continue;
+    const cap = known[Math.floor(known.length / 2)] * 1.5;
+    row.forEach((one, i) => {
+      if (gaps[i] !== null) one.pitch = Math.min(gaps[i], cap);
+    });
+  }
+  // The twins of a measured stand inherit its measurement, so that naming a
+  // stand by its ref lands on something that knows how big it is.
+  for (const stand of unique) {
+    for (const twin of stand.twins) twin.pitch = stand.pitch;
+    delete stand.twins;
+  }
+  return stands;
+}
+
+/**
+ * Which stand to put this aeroplane on.
+ *
+ * The smallest one it fits on, which is the whole point: a PC-24 belongs on
+ * the light-aircraft apron and an A380 does not, and at a field with both the
+ * difference is visible from the cockpit. `pitch` is what fleet.js asks for —
+ * the stand spacing the aeroplane wants, a little over its own span.
+ *
+ * `ref` names one instead, for `?gate=B12`, and then nothing else applies:
+ * if you ask for a stand by name you get it.
+ */
+export function chooseStand(ground, { pitch = 0, ref = null } = {}) {
+  const stands = ground.stands ?? [];
+  if (!stands.length) return null;
+  if (ref) {
+    const want = String(ref).trim().toLowerCase();
+    const named = stands.filter((stand) => stand.ref.trim().toLowerCase() === want);
+    if (named.length) return { stand: named[0], fit: 'named' };
+    return null;
+  }
+  const measured = stands.filter((stand) => stand.pitch !== null);
+  const fits = measured.filter((stand) => stand.pitch >= pitch);
+  if (fits.length) {
+    // The snuggest stand it fits on, and among equals one at random, so that
+    // the same field twice is not the same stand twice.
+    const snug = Math.min(...fits.map((stand) => stand.pitch));
+    const best = fits.filter((stand) => stand.pitch <= snug + 2);
+    return { stand: best[Math.floor(Math.random() * best.length)], fit: 'fits' };
+  }
+  if (measured.length) {
+    // Nothing is plainly big enough. The roomiest is the honest answer, and
+    // the caller says so rather than pretending.
+    const widest = Math.max(...measured.map((stand) => stand.pitch));
+    const best = measured.filter((stand) => stand.pitch >= widest - 2);
+    return { stand: best[Math.floor(Math.random() * best.length)], fit: 'tight' };
+  }
+  return { stand: stands[Math.floor(Math.random() * stands.length)], fit: 'unknown' };
+}
+
+/** The point on segment a→b nearest p, as a fraction along it. */
+export function along(p, a, b) {
+  const scale = Math.cos((a.lat * Math.PI) / 180);
+  const ax = a.lon * scale;
+  const bx = b.lon * scale;
+  const px = p.lon * scale;
+  const dx = bx - ax;
+  const dy = b.lat - a.lat;
+  const len = dx * dx + dy * dy;
+  if (!len) return 0;
+  return Math.max(0, Math.min(1, ((px - ax) * dx + (p.lat - a.lat) * dy) / len));
+}
+
+/**
+ * Where to start from: the nearest point on the nearest edge, not the nearest
+ * node. A runway is two points six hundred metres apart, so the nearest
+ * *node* to an aeroplane that has just rolled out is a threshold, and a route
+ * from there sends you back to it.
+ */
+export function graft(graph, position) {
+  let best = null;
+  for (const [from, list] of graph.adj) {
+    for (const { to } of list) {
+      if (to < from) continue; // each edge once
+      const a = graph.nodes.get(from);
+      const b = graph.nodes.get(to);
+      const t = along(position, a, b);
+      const point = { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+      const d = metres(position, point);
+      if (!best || d < best.d) best = { d, from, to, point };
+    }
+  }
+  return best;
+}
+
+export function dijkstra(graph, startId) {
+  const cost = new Map([[startId, 0]]);
+  const prev = new Map();
+  // A binary heap is not worth it here: a big airport is a few thousand
+  // nodes, and this runs once when you press the button.
+  const queue = [[0, startId]];
+  while (queue.length) {
+    queue.sort((a, b) => a[0] - b[0]);
+    const [c, id] = queue.shift();
+    if (c > (cost.get(id) ?? Infinity)) continue;
+    for (const { to, cost: w } of graph.adj.get(id) ?? []) {
+      const next = c + w;
+      if (next < (cost.get(to) ?? Infinity)) {
+        cost.set(to, next);
+        prev.set(to, id);
+        queue.push([next, to]);
+      }
+    }
+  }
+  return { cost, prev };
+}
+
+const cache = new Map();
+const pending = new Map();
+// How far from where an answer was fetched it is still the right answer. The
+// fetch covers six kilometres, so anywhere within two and a half of its
+// centre has its own three kilometres of ground inside what was already
+// asked for — which is what stops taxiing from the stand to the far threshold
+// asking Overpass a second time for the same airport.
+const REUSE = 2500;
+
+/**
+ * The ground layout around a point, fetched once and kept.
+ *
+ * Keyed to two decimal places of latitude and longitude, which is about a
+ * kilometre, and reused from a neighbouring key when one is close enough:
+ * everything at one airfield shares an answer, and the next airfield gets its
+ * own.
+ */
+export function groundAt(lat, lon, { onNotice } = {}) {
+  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  if (cache.has(key)) return Promise.resolve(cache.get(key));
+  if (pending.has(key)) return pending.get(key);
+  for (const [at, graph] of cache) {
+    const [centreLat, centreLon] = at.split(',').map(Number);
+    if (metres({ lat, lon }, { lat: centreLat, lon: centreLon }) < REUSE) return Promise.resolve(graph);
+  }
+  for (const [at, job] of pending) {
+    const [centreLat, centreLon] = at.split(',').map(Number);
+    if (metres({ lat, lon }, { lat: centreLat, lon: centreLon }) < REUSE) return job;
+  }
+  const job = ask(lat, lon, onNotice)
+    .then((data) => {
+      const graph = buildGraph(data);
+      cache.set(key, graph);
+      pending.delete(key);
+      return graph;
+    })
+    .catch((error) => {
+      pending.delete(key);
+      throw error;
+    });
+  pending.set(key, job);
+  return job;
+}
+
+/** Whether a fetch for this spot is already in the air. */
+export const groundBusy = (lat, lon) => pending.has(`${lat.toFixed(2)},${lon.toFixed(2)}`);

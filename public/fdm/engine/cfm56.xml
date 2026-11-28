@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<!--
+  CFM56-5B4, as flown on the A320: 27,000 lbf flat rated, bypass ratio 5.7.
+  Two of them.
+
+  The same shape of model as the other two engines in this folder, and the
+  interesting thing about it is where it sits between them. Bypass ratio is
+  what decides how much thrust an engine loses as the aeroplane speeds up,
+  because thrust from a fan is air thrown backwards and air already going
+  past at 265 knots cannot be thrown much faster. The FJ44 at 3.3 loses 9% of
+  its static thrust by M0.4 at sea level; the Trent 900 at 8.7 loses 23%; this
+  one at 5.7 loses 15%, and lands where it should between them.
+
+  That is the difference you feel on the take-off roll. A PC-24 accelerates
+  almost as hard at a hundred knots as it does at forty; an A380 has visibly
+  stopped pushing by then. The A320 is in between, which is why it uses about
+  twice its own length of runway and not four times it.
+
+  Checked against the one number that can be checked from outside: cruise fuel
+  flow. At M0.78 and FL370 the table gives 6,720 lbf per engine available; at
+  68 tonnes the airframe needs 9,090 lbf to hold level, so the two sit at 68%
+  — and 0.58 lb/lbf/h of that is 2.4 tonnes an hour, which is what an A320
+  burns at that weight.
+-->
+<turbine_engine name="CFM56-5B4">
+  <milthrust unit="LBS">27000</milthrust>
+  <bypassratio>5.7</bypassratio>
+  <!-- Static, not cruise: JSBSim scales this with the thrust tables, and the
+       cruise figure of 0.58 falls out of the lapse above. -->
+  <tsfc>0.33</tsfc>
+  <bleed>0.03</bleed>
+  <idlen1>22.0</idlen1>
+  <idlen2>60.0</idlen2>
+  <maxn1>100.0</maxn1>
+  <maxn2>100.0</maxn2>
+  <augmented>0</augmented>
+  <injected>0</injected>
+
+  <function name="IdleThrust">
+    <table>
+      <independentVar lookup="row">velocities/mach</independentVar>
+      <independentVar lookup="column">atmosphere/density-altitude</independentVar>
+      <tableData>
+                 0     10000    25000    40000
+        0.00  0.055    0.042    0.028    0.016
+        0.40  0.048    0.038    0.026    0.016
+        0.80  0.056    0.045    0.032    0.020
+      </tableData>
+    </table>
+  </function>
+
+  <function name="MilThrust">
+    <table>
+      <independentVar lookup="row">velocities/mach</independentVar>
+      <independentVar lookup="column">atmosphere/density-altitude</independentVar>
+      <tableData>
+                 0     10000    25000    40000    45000
+        0.00  1.000    0.690    0.395    0.215    0.168
+        0.20  0.905    0.640    0.378    0.209    0.163
+        0.40  0.850    0.610    0.368    0.206    0.161
+        0.60  0.830    0.600    0.366    0.207    0.162
+        0.80  0.855    0.620    0.380    0.216    0.169
+      </tableData>
+    </table>
+  </function>
+</turbine_engine>

@@ -10,13 +10,14 @@
 // ones come out of FlightGear and X-Plane and carry GPL or worse; these are a
 // few dozen numbers each and the licence question never arises. Dimensions
 // follow the published aircraft: the PC-24 is 16.85 m long, 17.0 m span and
-// 5.4 m tall; the A380 is 72.72 m, 79.75 m and 24.1 m.
+// 5.4 m tall; the A320 is 37.57 m, 35.8 m and 11.76 m; the A380 is 72.72 m,
+// 79.75 m and 24.1 m.
 //
 // Everything below the helpers is data. Adding the second aeroplane added one
 // entry to SHAPES and three helpers — a box, a shift and a nacelle that takes
 // its dimensions instead of knowing them — and changed no geometry code at
 // all, which is the test of whether the first aeroplane was written as a shape
-// or as a special case.
+// or as a special case. The third added one entry and no helpers whatever.
 import {
   BoundingSphere,
   Cartesian3,
@@ -310,6 +311,50 @@ function a380Engine(side, fraction, { radius, length, drop }) {
   ];
 }
 
+// The A320's fuselage: a plain circle 3.95 m across, drawn about the
+// centreline, which rests 3.5 m over the runway. No squash factor — this is
+// the one of the three that really is a tube.
+const A320_FUSELAGE = [
+  [17.05, 0.15, 0.50], [16.6, 0.65, 0.42], [15.8, 1.20, 0.28], [14.5, 1.70, 0.12],
+  [12.5, 1.97, 0.02], [10.0, 2.07, 0.0], [2.0, 2.07, 0.0], [-7.0, 2.07, 0.0],
+  [-10.5, 2.03, 0.06], [-13.0, 1.88, 0.28], [-15.5, 1.50, 0.70], [-18.0, 0.95, 1.20],
+  [-20.0, 0.35, 1.60], [-20.5, 0.12, 1.70],
+];
+
+// The wing, in one place because the engines hang off it: leading edge at the
+// root, chord, how far aft and how far up the tip goes, and the semi-span.
+// 27 degrees of leading-edge sweep over 17.9 m and five degrees of dihedral.
+//
+// The root sits 0.72 m under the centreline and not lower, and that is the
+// number the whole arrangement hangs on. An A320's wing box passes just below
+// the cabin floor, the cabin floor is a few centimetres below the centreline,
+// and the engine is slung so that the top of the nacelle very nearly touches
+// the wing's lower surface. Draw the wing where a low-wing aeroplane looks
+// like it ought to be — a metre and a half down — and the nacelle goes
+// straight through it.
+const A320_WING = {
+  rootX: 4.07, rootChord: 6.6, rootZ: -0.72, tipY: 17.9, sweep: 9.12, dihedral: 1.57,
+};
+
+/** One of the A320's two engines, slung under and well ahead of the wing. */
+function a320Engine(side, fraction, { radius, length, drop }) {
+  const w = A320_WING;
+  const y = side * w.tipY * fraction;
+  const leadingEdge = w.rootX - w.sweep * fraction;
+  const wingZ = w.rootZ + w.dihedral * fraction;
+  const z = wingZ - drop;
+  const front = leadingEdge + radius * 2.0;
+  return [
+    ...nacelle({ front, length, radius, y, z }),
+    // Pylon: a slab from the top of the nacelle up into the wing.
+    ...box(
+      [front - length * 0.8, front - length * 0.05],
+      [y - 0.35, y + 0.35],
+      [z + radius * 0.6, wingZ + 0.3],
+    ),
+  ];
+}
+
 const SHAPES = {
   pc24: () => [
     { colour: WHITE, faces: loft(PC24_FUSELAGE.map(([x, r, z]) => ring(x, r, z, SIDES, 0.92))) },
@@ -350,6 +395,85 @@ const SHAPES = {
       faces: loft([ring(5.0, 1.0, -0.22, SIDES, 0.14), ring(-2.0, 1.02, -0.22, SIDES, 0.14)]),
     },
   ],
+
+  a320: () => {
+    const w = A320_WING;
+    // 1.45 m below the wing at the engine station puts the nacelle's centre
+    // 1.67 m under the fuselage centreline, where a320.xml hangs its engines,
+    // and leaves 65 cm of daylight under it when parked.
+    const engine = { radius: 1.18, length: 4.4, drop: 1.45 };
+    return [
+      { colour: WHITE, faces: loft(A320_FUSELAGE.map(([x, r, z]) => ring(x, r, z, SIDES))) },
+      {
+        colour: WHITE,
+        faces: panel({
+          rootX: w.rootX, rootChord: w.rootChord, rootZ: w.rootZ, tipY: w.tipY,
+          sweep: w.sweep, tipChord: 1.6, dihedral: w.dihedral, thick: 0.55,
+        }),
+      },
+      {
+        // Sharklets: 2.4 m fins standing on the wing tip, which is 9.1 m aft
+        // of the root and 1.6 m above it. They are the one feature that dates
+        // the aeroplane — an A320 without them is a 1988 one.
+        colour: WHITE,
+        faces: [1, -1].flatMap((side) =>
+          shift(
+            upright(
+              panel({
+                rootX: 0, rootChord: 1.8, rootZ: 0, tipY: 2.4,
+                sweep: 0.8, tipChord: 0.9, dihedral: 0, thick: 0.22, mirror: false,
+              }),
+              0,
+            ),
+            [w.rootX - w.sweep, side * w.tipY, w.rootZ + w.dihedral],
+          ),
+        ),
+      },
+      {
+        colour: TRIM,
+        faces: upright(
+          panel({
+            // The fin: 6.5 m of it, standing on the top of the fuselage.
+            rootX: -11.0, rootChord: 5.5, rootZ: 1.8, tipY: 6.46,
+            sweep: 3.6, tipChord: 2.6, dihedral: 0, thick: 0.7, mirror: false,
+          }),
+          1.8,
+        ),
+      },
+      {
+        colour: WHITE,
+        faces: panel({
+          // Horizontal stabiliser, 12.45 m across.
+          rootX: -14.5, rootChord: 3.6, rootZ: 0.25, tipY: 6.2,
+          sweep: 2.6, tipChord: 1.3, dihedral: 0.3, thick: 0.35,
+        }),
+      },
+      {
+        colour: METAL,
+        faces: [1, -1].flatMap((side) => a320Engine(side, 0.321, engine)),
+      },
+      {
+        colour: GLASS,
+        // The flight deck, four metres back from the nose. On a narrowbody it
+        // is on top of the fuselage rather than tucked inside it, which is
+        // why the A320 has a brow and the A380 does not.
+        faces: loft([
+          ring(14.5, 1.45, 0.80, SIDES, 0.42),
+          ring(12.5, 1.80, 0.70, SIDES, 0.36),
+        ]),
+      },
+      {
+        colour: TRIM,
+        // One cheatline along the window line, inside the parallel middle of
+        // the fuselage where the radius is known — the rule the A380's two
+        // bands taught us.
+        faces: loft([
+          ring(11.0, 2.10, -0.45, SIDES, 0.06),
+          ring(-8.0, 2.10, -0.45, SIDES, 0.06),
+        ]),
+      },
+    ];
+  },
 
   a380: () => {
     const w = A380_WING;

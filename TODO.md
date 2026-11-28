@@ -27,8 +27,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [x] **De Taxi-knop zegt nu wat hij doet** (2026-11-27)
   Hij zei "Taxi" in alle vier de toestanden: voor je het vroeg, terwijl OpenStreetMap bevraagd werd, als er een route lag, en als je geparkeerd stond. Nu: `Taxi` → `Taxi…` (geel, pulserend) → `Taxi on` → `Parked`, met een melding erbij. Een tweede klik terwijl hij bezig is zegt dat ook in plaats van niets te doen. En elke Overpass-spiegel krijgt nog maar twaalf seconden in plaats van dertig, zodat een server die niet komt de andere twee niet opeet; wat er misging staat in de melding ("die server antwoordde niet binnen twaalf seconden", "de server van OpenStreetMap heeft het druk").
 
-- [ ] **Vertrekken aan een gate** (gevraagd 2026-11-27)
-  Nu start je altijd op de baan. De gegevens liggen er al: `taxi.js` haalt `aeroway=parking_position` en `gate` uit OpenStreetMap voor het veld waar je staat, en tekent er al een route naartoe. Wat ontbreekt is de andere kant op — een startplaats op een stand kiezen (in het startmenu, of `?start=EHAM&gate=B12`), het toestel daar met de neus naar buiten zetten, en een taxiroute van de stand naar de baan in plaats van omgekeerd.
+- [x] **Vertrekken aan een stand** (2026-11-28)
+  Tweede rij in het startmenu: *On the runway* of *At a stand*, en in een link `?from=stand` of `?gate=D57`. Het toestel staat met de neus naar buiten op een stand die bij het type past — PC-24 op de kleine apron, A380 niet. OpenStreetMap zegt nergens hoe groot een stand is (`aircraft:type` komt op 2.002 gemeten stands nul keer voor, `width` ook niet), dus de maat wordt gemeten aan de steek van de rij: 20 m voor de PC-24, 34 voor de A320, 68 voor de A380, met twee correcties zodat een losse stand in een hoek niet als superjumbo-plek leest. De Taxi-knop werkt nu beide kanten op: op de baan zoekt hij een stand, op de apron de baan. De OSM-laag zit in `src/fly/ground.js` en wordt door beide gedeeld.
 - [x] **In de autopilot zelf een hoogte en een koers kiezen** (2026-11-27)
   De knop Autopilot opent nu een strip onder de bedieningsbalk met drie getallen — koers, hoogte, snelheid — die je kunt intikken of stappen, elk met een eigen knop HDG / ALT / SPD om die as over te geven. Een as die je niet armeert laat hij met rust: wings level, de hoogte die je hebt, stuwkracht voor de kruissnelheid. `P` armeert nog steeds alle drie op wat je op dat moment doet, NAV vliegt het plan, en een stevige ruk aan de stick neemt alles terug.
 
@@ -39,8 +39,24 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Shift+pijl, rechtermuisknop en de LOOK-knoppen in de strip werken; de strip is op een telefoon verborgen en in de touch-rij passen geen twee knoppen meer (zes van 108 px vanaf 96 px is al 794 van de 844). Een tweevingersleep op het stickvlak is de logische plek en is niet geschreven.
 - [ ] **Taxiroute kent geen holding points en geen verkeer** (2026-11-24)
   De route gaat van de baan naar een stand en zegt niets over hold short, volgorde of ander verkeer. Er is hier geen ATC en dit is het niet.
+- [x] **De Overpass-spiegels krijgen nu samen vijftig seconden** (2026-11-28)
+  Twaalf seconden per spiegel bleek te kort: gemeten vanuit de browser antwoordde overpass-api.de in 39,2 s en lz4 in 45,5 s, allebei met een gewone 200 — ze stonden in de wachtrij, ze waren niet stuk. Nu wordt er één gevraagd, na zeven seconden de volgende erbij, en de eerste die antwoordt wint; de rest wordt afgebroken. Ook: de straal ging van 3 naar 6 km (op de drempel van de Polderbaan lag de terminal buiten de vraag, en dan zei de knop dat Schiphol geen stands had), en één veld kost nog maar één bevraging.
+
 - [ ] **Taxi: geen route zonder OSM-taxibanen** (2026-11-24)
   Bij een veld zonder `aeroway=taxiway` in OpenStreetMap zegt hij dat eerlijk en tekent niets. Een terugval op "rij rechtdoor van de baan af" is denkbaar.
+
+## Vloot en velden (2026-11-28)
+
+- [x] **A320 erbij** (2026-11-28)
+  Derde toestel, `?aircraft=a320`. Eigen JSBSim-model (`public/fdm/aircraft/a320/a320.xml`, `public/fdm/engine/cfm56.xml`), een regel in `fleet.js` en een vorm in `aircraft.js` — geen enkele regel viewer-code. Gemeten met `npm run test:fdm a320`: rotatie op 140 kt na 971 m, 35 ft op 1.817 m, overtrek 152 schoon en 98 met alles uit, landingsrol 842 m.
+- [x] **Schiphol had maar vier banen** (2026-11-28)
+  De index hield per veld de vier langste banen; Schiphol heeft er zes, dus de Zwanenburgbaan 18C/36C en de Oostbaan 04/22 ontbraken en het glijpad bood geen baan aan die je uit het raam zag. Wereldwijd gooide die grens 84 banen weg op 53 velden; hij staat nu op acht (het maximum dat ergens voorkomt). Index opnieuw gebouwd: +57 banen, +105 kB.
+- [x] **De scherpe-fotodobbelsteen kende Spanje en Portugal niet** (2026-11-28)
+  Beide diensten zijn op 24 november aangezet en `COVERED` in `start.js` is toen niet bijgewerkt. Vier dozen erbij (Spanje, Galicië, de Balearen, de Canarische Eilanden, Portugal).
+- [ ] **Duitsland ontbreekt nog in diezelfde dobbelsteen**
+  Veertien deelstaatdiensten met veertien rechthoeken, en Hamburg en Bremen hebben er geen. Eén doos zou dus iets beloven wat er niet is. Hoort bij het open punt over de dobbelsteen die ruimer is dan de diensten.
+- [ ] **Italië: alleen Zuid-Tirol** (gevraagd 2026-11-28)
+  Zuid-Tirol (provincie Bozen, 2023, 20 cm) is de enige Italiaanse laag. Lombardije en Trentino stonden op 10 november als "dienst omgedoopt of DNS weg"; Italië heeft geen landelijke open orthofoto. Opnieuw meten: Piemonte, Veneto, Emilia-Romagna, Toscana, Lazio, Sicilië en het Geoportale Nazionale.
 
 ## Naderen (2026-11-26)
 

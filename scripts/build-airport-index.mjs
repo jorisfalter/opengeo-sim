@@ -173,7 +173,16 @@ async function main() {
     laid.sort((x, y) => y[4] - x[4]);
     index.push([
       a.ident, a.name, round(lat, 5), round(lon, 5),
-      Math.round(num(a.elevation_ft) ?? 0), a.iso_country, laid.slice(0, 4),
+      // Eight, not four. The cap used to be four and it was costing exactly
+      // the runways people notice: Schiphol has six, and the two that fell
+      // off were the Zwanenburgbaan 18C/36C and the Oostbaan 04/22, so the
+      // glass would not offer you a glide path to a runway you could see out
+      // of the window. Counted over the whole of OurAirports: 33,782 fields
+      // have an open runway of 500 ft or more, 53 of them have more than
+      // four, and the cap was throwing away 84 runways in the entire world.
+      // Three fields have eight, which is the most anywhere, so eight keeps
+      // all of them for about eight kilobytes.
+      Math.round(num(a.elevation_ft) ?? 0), a.iso_country, laid.slice(0, 8),
     ]);
   }
   index.sort((a, b) => a[0].localeCompare(b[0]));

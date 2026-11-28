@@ -51,6 +51,30 @@ export const PROFILES = {
     gain: { rotate: 0.06, schedule: 0.078, cruise: 0.1, stall: 0.12 },
     speedGain: 0.1,
   },
+  a320: {
+    name: 'A320',
+    files: ['aircraft/a320/a320.xml', 'engine/cfm56.xml', 'engine/direct.xml'],
+    engines: 2,
+    //   rotate        ~140 KIAS         cruise      M0.78, 455 KTAS at FL370
+    //   initial climb ~2800 fpm         Vmo/Mmo     350 KIAS / M0.82
+    //   stall, clean  ~152 KIAS         stall, land ~101 KIAS
+    rotate: 140,
+    takeoffFlap: 0.25,
+    climbPitch: 12,
+    climbKias: [250, 300],
+    mach: 0.78,
+    topFt: 39000,
+    splits: [10000, 20000, 30000, 37000],
+    stallFrom: 220,
+    touchdown: 128,
+    landingFlapDeg: 40,
+    // The centre of gravity rests three and a half metres up, which is the
+    // number the engines depend on: they hang 1.67 m below it with a 1.18 m
+    // nacelle radius, leaving 65 cm of daylight.
+    parkedAglFt: 3.5 / FT_PER_M,
+    gain: { rotate: 0.05, schedule: 0.05, cruise: 0.07, stall: 0.08 },
+    speedGain: 0.08,
+  },
   a380: {
     name: 'A380',
     files: ['aircraft/a380/a380.xml', 'engine/trent900.xml', 'engine/direct.xml'],

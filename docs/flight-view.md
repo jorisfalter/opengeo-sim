@@ -181,11 +181,24 @@ Three ways to answer, which is the shape of the question:
   field index, with runway length and surface on each hit.
 - **A field at random**, on two dice. One draws from the whole world; the other
   only from inside the aerial photography — France, Switzerland, South Tyrol,
-  Austria, the Netherlands and Flanders — because a random field in the middle
+  Austria, the Netherlands, Flanders and, since 2026-11-28, Spain, the
+  Balearics, the Canaries and Portugal — because a random field in the middle
   of Kazakhstan is a grey Sentinel-2 smear with a runway drawn on it. Both ask
   for a paved runway of at least a thousand metres and for a field the
   simulator can actually line up on, so the dice cannot hand you somewhere it
   will then fail to place you.
+
+  The four Iberian boxes are a bug fix rather than a feature: Spain and
+  Portugal were wired in on 24 November and this list was not told, so for
+  four days the sharp die could not land on either of them — 25 cm over two
+  countries the simulator was already drawing. Germany is still missing from
+  it for a better reason: its photography is fourteen state services with
+  fourteen rectangles and two states with none, so a single box would promise
+  Hamburg and Bremen something they do not have.
+
+- **On the runway or at a stand**, which is a second row rather than a fourth
+  way of answering: it applies to whichever of the three you picked. See "And
+  out of the stand again" below.
 
 The answer is written into the URL with `history.replaceState`, so a reload
 lands where you chose instead of back at the menu, and the link is shareable.
@@ -203,6 +216,16 @@ length, width and surface, the two runway numbers, and then three extras that
 are only written when they are not empty: the displaced thresholds, the two
 threshold elevations, and whether the runway is lit. Open the start picker, type an ICAO or a name, and you are
 lined up on the longest runway.
+
+**Four runways was a cap and Schiphol has six.** The build kept the four
+longest runways at each field, which is plenty at 33,729 of the 33,782 fields
+that have one — and at Amsterdam it quietly dropped the Zwanenburgbaan
+18C/36C and the Oostbaan 04/22, so the glass would not offer a glide path to
+a runway you could see out of the window. Counted over the whole of
+OurAirports: 53 fields have more than four open runways of 500 ft or more,
+the cap was throwing away 84 runways in the entire world, and three fields
+have eight, which is the most anywhere. The cap is now eight, and the index
+grew by 57 runways and 105 kB. (2026-11-28)
 
 The index is fetched in the background as soon as the aeroplane is flying,
 not only when somebody searches. That was a real bug rather than a nicety:
@@ -720,6 +743,108 @@ when you stop within 16 m of the stand.
 What it does not do: hold short of anything, sequence you behind anyone, or
 talk. There is no ATC here and this is not it.
 
+### And out of the stand again
+
+Added 2026-11-28. The route above only ran one way — you could taxi *to* a
+stand and never *from* one, because every flight began lined up on the runway
+with the engines running. Now the start menu has a second row under the
+aeroplanes: **On the runway** or **At a stand**. A link can carry it too:
+`?from=stand`, or `?gate=D57` for one by name.
+
+Pick a stand and the aeroplane is put on a parking position, flaps up, brakes
+on, facing out — and the Taxi button then works the other way round. It does
+not need telling which way: if you are within 60 m of a runway it finds you a
+stand, and if you are not it finds you the runway. Schiphol, gate G9, an
+A320: *Taxi to runway 18R — 7,430 m*, which is the Polderbaan and really is
+that far.
+
+**Nose out, which is a small lie.** A real aeroplane parks nose-in against
+the terminal and is pushed back by a tug. There is no tug here, so the
+simulator stands you facing the taxiway. The alternative is an aeroplane that
+cannot move.
+
+**Which way is out** comes from the geometry. OSM draws a parking position
+either as a point or as the line the nose follows onto the stand; for a line,
+the end further from the taxiways is the one against the terminal, so the
+heading is from that end towards the other. For a bare point there is nothing
+to go on and the aeroplane is faced at the nearest taxiway.
+
+**Which stand** is the part with a measurement behind it. OpenStreetMap does
+not say how big a stand is. The `aircraft:type` tag exists in the wiki and is
+simply not used: across Schiphol, Heathrow, Charles de Gaulle, Frankfurt,
+Brussels, Nice, Rotterdam, Lelystad, Le Bourget and Chambéry — 2,002 stands
+fetched and counted — it appears **zero** times, and so does `width`. The
+only tags there are `ref`, `source` and `name`, and `name` is the ref again.
+
+What the geometry does say is how far apart the stands are, and that is the
+number aerodrome design is actually built on: a row is pitched at the span it
+holds plus a clearance, 4.5 m for code C and 7.5 m for code E and F. Measured
+over those ten fields, the pitch separates the classes cleanly:
+
+| Field | Stand pitch | What parks there |
+| --- | --- | --- |
+| Chambéry | 6–25 m | light aircraft |
+| Lelystad | 45–52 m | bizjets, the odd narrowbody |
+| Rotterdam | 46 m throughout | 737s and A320s |
+| Schiphol D pier | 43 m | narrowbodies |
+| Schiphol E and S | 69–101 m | widebodies |
+
+So the fleet file carries a `standPitchM` — 20 for the PC-24, 34 for the
+A320, 68 for the A380 — and the aeroplane gets the *snuggest* stand it fits
+on. That is the point: the light jet is sent to the small apron and the
+widebody is not. Asked for an A380 at Schiphol it answers J87; for an A320,
+G9; for a PC-24 at Chambéry, stand 16.
+
+Two corrections stop that being naive, and both were measured by watching it
+get them wrong:
+
+- **A stand alone in a corner** has a nearest neighbour a hundred metres away
+  and reads as a superjumbo berth. So only rows of three or more are trusted
+  at all, and everything else is marked unknown.
+- **The stand at the end of a row** has a neighbour on one side only, and
+  whatever is beyond it. The pitch is capped at half again the row's median.
+
+Without those two, Chambéry and Lelystad each offered a stand for an A380.
+
+When nothing is plainly big enough — Nice draws its stands so tightly that
+nothing reads over 36 m — it takes the roomiest and says so in the notice
+rather than pretending. When there are no stands at all, as at Siegerland,
+the flight starts on the runway and the notice says that too.
+
+### The server that was not broken, it was queueing
+
+The taxi route gave each Overpass mirror twelve seconds and then moved on,
+on the theory that a server which has not answered in twelve is not going to.
+That theory is false. Measured from a browser on a Friday afternoon,
+overpass-api.de answered the taxiway query in **39.2 s** and lz4 in **45.5 s**,
+both with a perfectly good 200. They were queueing. With twelve seconds apiece
+the feature could not work at all, and the old thirty-second version had the
+opposite problem: one sulking server cost you the other two and the button sat
+there for a minute and a half.
+
+So the three mirrors are now hedged. Ask one; if it has not answered in seven
+seconds, ask the next one as well; take whichever comes back first and abort
+the rest, with fifty seconds for the whole question. A server that is down
+fails at once and the next starts immediately. The extra load on a free shared
+service is the thing to be careful about, and this only doubles up when the
+first one is already slow — which is exactly when the second one has a chance
+of being quicker.
+
+Two other things about that query were wrong and are mentioned here because
+they were found the same afternoon:
+
+- **Three kilometres is not an airport.** The radius was picked because it
+  covers Heathrow end to end, and it does. Stand on the threshold of the
+  Polderbaan and the Schiphol terminal is five kilometres away: the query
+  came back with 9.7 kB of taxiways and no stands, and the button reported
+  that OpenStreetMap had no stands at Amsterdam Airport Schiphol. Six
+  kilometres reaches it, at 188 kB instead of 9.7.
+- **One airport, one fetch.** The answer covers six kilometres, so anywhere
+  within two and a half of where it was fetched already has its own three
+  kilometres inside it. Taxiing from the stand to the far threshold now reads
+  the cache instead of asking again, and the stand search and the taxi route
+  share a single query because both go through `src/fly/ground.js`.
+
 ### Looking out of the window
 
 Added 2026-11-24. A cockpit view points where the nose points, and a runway
@@ -940,6 +1065,77 @@ where you are looking.
 What it does not do: the Courchevel route under `R` is a PC-24's flight plan,
 with a 500 m runway at the end of it. The A380 will fly the legs and the
 arrival is a joke. Nothing stops you.
+
+### The third aeroplane, and the gap it fills
+
+An A320, added 2026-11-28, asked for by name. `?aircraft=a320`, or the middle
+card at the top of the start menu.
+
+It is the first one that cost almost nothing to add, and that is the whole
+point of what the A380 cost. Three files: `public/fdm/aircraft/a320/a320.xml`,
+`public/fdm/engine/cfm56.xml`, one entry in `src/fly/fleet.js` and one shape
+in `src/fly/aircraft.js`. No viewer code was touched at all. The rule that no
+number which would change with the aeroplane may live outside the fleet file
+held up on its second use, which is the test of a rule.
+
+Why this aeroplane rather than a fourth jet or a light twin: the fleet had a
+hole in the middle of it the size of commercial aviation. The PC-24 lands on
+a thousand metres of grass and the A380 wants three kilometres of concrete,
+and in between is every airport in the index with a terminal and a timetable.
+At 68 tonnes the model needs 2,000 m, which 8,800 fields in the world have.
+
+`npm run test:fdm a320` flies it headless, as it does the other two:
+
+| | Book | Model |
+| --- | --- | --- |
+| Rotate | ~140 KIAS | 140 KIAS after 971 m of roll |
+| To 35 ft | 1,700–1,900 m at 68 t | 1,817 m |
+| Initial climb | 2,500–3,500 fpm | 3,611 fpm at 1,000 ft |
+| To FL390 | 15–20 min | 15.8 min |
+| Cruise | M0.78, ~455 KTAS at FL370 | M0.821, 471 KTAS at 85% |
+| Mmo | M0.82 | drag wall from M0.82, holds M0.837 at full thrust |
+| Stall, clean | ~152 KIAS | 152 KIAS at 15.4° alpha |
+| Stall, landing | ~101 KIAS | 98 KIAS at 16.1° |
+| Landing roll | ~850 m, dry | 842 m from 128 KIAS, flat |
+
+Three things were measured rather than drawn:
+
+**The elevator could not rotate it.** The first run reached 184 knots still
+on its wheels — rotation speed plus forty-four. The arithmetic says why: at
+140 kt the elevator made 465,000 ft·lb of nose-up moment and the weight on
+the main gear, one metre behind the centre of gravity, made 492,000 the other
+way. It was 5% short of flying. The tail volume coefficient is what settles
+it — stabiliser area times arm, over wing area times chord — and this
+aeroplane has 0.90 of it against the A380's 0.64, so it should have *more*
+elevator power per unit of inertia, not less. CmDe went from −1.38 to −1.90
+and the main gear forward by seven inches, and it rotates at 140.
+
+**Where the fuselage centreline rests, to a tenth of a metre.** It is 3.50 m
+over the runway, and that number is load-bearing: the engines hang 1.67 m
+under it with a 1.18 m nacelle radius, which leaves 65 cm of daylight — the
+famously tight clearance that decided what engine the neo could have. Half a
+metre too low and the fan is in the concrete. Three independent things agree
+on 3.50: the published 11.76 m to the top of the fin, less the fuselage
+radius and the fin; the 3.42 m door sill, a few centimetres under the
+centreline; and a pilot's eye 4.5 m above the ground. The gear leg is then
+whatever makes the model settle there — 156 inches, measured by letting it
+stand on its own springs with the brakes on and reading `h-agl-ft` back.
+
+**The wing is drawn higher than it looks.** The root sits 0.72 m under the
+centreline in the mesh, not the metre and a half a low-wing aeroplane appears
+to have. Put it where it looks right and the nacelle goes through the wing,
+because on an A320 the top of the nacelle very nearly touches the wing's
+lower surface — that is what "slung under the wing" means on this aeroplane
+and not on the A380, whose engines hang 2.3 m below theirs.
+
+The engine is the one between the other two in the only way that matters to
+the feel of it. Bypass ratio decides how much thrust is lost as the aeroplane
+accelerates, because thrust is air thrown backwards and air already going
+past at 265 knots cannot be thrown much faster: the FJ44 at 3.3 loses 9% of
+static thrust by M0.4, the Trent 900 at 8.7 loses 23%, the CFM56 at 5.7 loses
+15%. That is why the light jet pulls almost as hard at a hundred knots as at
+forty, the widebody has visibly stopped pushing, and the narrowbody uses
+twice its own length of runway rather than four times it.
 
 ### Two control laws
 

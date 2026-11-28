@@ -1,35 +1,23 @@
-// Off the runway and onto a stand.
+// Between the runway and the stand, in both directions.
 //
 // Landing is where this simulator used to stop. You roll out, the aeroplane
 // comes to a halt on the centreline, and there is nothing to do and nowhere
 // to go — which is also the one moment a real flight is busiest, because the
 // runway behind you belongs to somebody else now.
 //
-// So: ask for a taxi route. The ground layout comes from OpenStreetMap,
-// fetched for the field you are actually standing on rather than built in
-// advance, because there are twenty-eight thousand fields in the index and
-// the one you want is whichever one you just landed at. OSM maps taxiways,
-// aprons and stands at most airports that have them, worldwide, under the
-// same ODbL the rest of this project's OSM data carries.
-//
+// So: ask for a taxi route. The ground layout comes from OpenStreetMap, via
+// ground.js, which fetches it for the field you are actually standing on.
 // What comes back is a route off the runway at the nearest exit ahead of you
 // and along the taxiways to a parking position, drawn on the ground, with the
 // distance to run and the next turn on the glass.
+//
+// Since departing from a stand exists, it runs the other way too, and it
+// works out which way you mean by where you are: on a runway it takes you to
+// a stand, anywhere else it takes you to the runway. Nothing has to be
+// remembered and no button has to be labelled twice.
 import { Cartesian3, Color } from 'cesium';
+import { along, dijkstra, graft, groundAt, metres } from './ground.js';
 
-const M = 111320;
-const MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://lz4.overpass-api.de/api/interpreter',
-  'https://z.overpass-api.de/api/interpreter',
-];
-// How far around the aeroplane to ask for. Three kilometres covers Heathrow
-// end to end and is a small query for a field that is a strip and a shed.
-const RADIUS = 3000;
-// A runway is a road you are trying to get off, so every metre of it costs
-// four. The route still uses it when it has to — at a field whose only
-// taxiway is at the far end, rolling out is the only way off.
-const RUNWAY_COST = 4;
 // An aeroplane cannot reverse. Turning round on the spot is not free either,
 // so a route that starts by sending you back the way you came has to be
 // enormously better than one that does not.
@@ -40,177 +28,23 @@ const BACKWARDS = 1200;
 const APRON_REACH = 160;
 const ARRIVED = 16; // metres from the stand
 const STRAYED = 70; // metres off the route before it is worth asking again
-
-const metres = (a, b) =>
-  Math.hypot(
-    (a.lat - b.lat) * M,
-    (a.lon - b.lon) * M * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180),
-  );
-
-const QUERY = (lat, lon) => `[out:json][timeout:30];
-(way["aeroway"~"^(taxiway|taxilane|runway|parking_position)$"](around:${RADIUS},${lat},${lon});
- node["aeroway"~"^(parking_position|gate)$"](around:${RADIUS},${lat},${lon}););
-out body; >; out skel qt;`;
-
-// How long one mirror gets before the next one is tried. Overpass answers a
-// query this small in a second or two when it is well; when it is busy it
-// queues you behind everyone else and the server-side `timeout:30` means you
-// can wait half a minute per mirror, three mirrors deep, with nothing to show
-// for it. Twelve seconds is long enough for a slow answer and short enough
-// that the one that is simply not coming does not cost you the other two.
-const PATIENCE = 12000;
-
-async function ask(lat, lon, onNotice) {
-  let lastError;
-  let lastWhy = null;
-  for (const [i, endpoint] of MIRRORS.entries()) {
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(), PATIENCE);
-    try {
-      if (i > 0) onNotice?.(`${lastWhy ?? 'No answer'} — trying another server…`);
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        body: QUERY(lat, lon),
-        signal: stop.signal,
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
-    } catch (error) {
-      lastError = error;
-      lastWhy =
-        error.name === 'AbortError'
-          ? 'That server did not answer in twelve seconds'
-          : /50[02348]|429/.test(error.message)
-            ? "OpenStreetMap's server is busy"
-            : `That server said ${error.message}`;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  throw new Error(
-    lastWhy
-      ? `${lastWhy}. OpenStreetMap's taxiway service is shared and free; try again in a minute.`
-      : (lastError?.message ?? 'Overpass unreachable'),
-  );
-}
-
-/**
- * The taxiways as a graph, joined where ways share a node — which is what
- * makes this routable at all. Overpass is asked for `out body; >; out skel`
- * precisely for those node ids: with geometry alone two taxiways crossing at
- * a junction are two lines that happen to touch, and nothing can turn from
- * one onto the other.
- */
-function buildGraph(data) {
-  const nodes = new Map();
-  const ways = [];
-  for (const element of data.elements ?? []) {
-    if (element.type === 'node') nodes.set(element.id, { lat: element.lat, lon: element.lon });
-    else if (element.type === 'way') ways.push(element);
-  }
-  const adj = new Map();
-  const edge = (a, b, cost) => {
-    if (!adj.has(a)) adj.set(a, []);
-    adj.get(a).push({ to: b, cost });
-  };
-  let taxiways = 0;
-  for (const way of ways) {
-    const kind = way.tags?.aeroway;
-    const weight = kind === 'runway' ? RUNWAY_COST : kind === 'taxiway' || kind === 'taxilane' ? 1 : 0;
-    if (!weight) continue;
-    if (kind !== 'runway') taxiways += 1;
-    for (let i = 1; i < (way.nodes?.length ?? 0); i += 1) {
-      const a = way.nodes[i - 1];
-      const b = way.nodes[i];
-      if (!nodes.has(a) || !nodes.has(b)) continue;
-      const cost = metres(nodes.get(a), nodes.get(b)) * weight;
-      edge(a, b, cost);
-      edge(b, a, cost);
-    }
-  }
-  // Stands. OSM draws a parking position either as a point or as the line an
-  // aeroplane follows onto it; for a line the end that is further from the
-  // taxiways is the nose-in end, which is where you are going.
-  const stands = [];
-  for (const element of data.elements ?? []) {
-    if (element.type === 'node' && /^(parking_position|gate)$/.test(element.tags?.aeroway ?? '')) {
-      stands.push({ id: element.id, ...nodes.get(element.id), ref: element.tags.ref ?? '' });
-    }
-  }
-  for (const way of ways) {
-    if (way.tags?.aeroway !== 'parking_position') continue;
-    const ends = [way.nodes[0], way.nodes[way.nodes.length - 1]].filter((id) => nodes.has(id));
-    for (const id of ends) stands.push({ id, ...nodes.get(id), ref: way.tags.ref ?? '' });
-  }
-  return { nodes, adj, stands, taxiways };
-}
-
-/** The point on segment a→b nearest p, as a fraction along it. */
-function along(p, a, b) {
-  const scale = Math.cos((a.lat * Math.PI) / 180);
-  const ax = a.lon * scale;
-  const bx = b.lon * scale;
-  const px = p.lon * scale;
-  const dx = bx - ax;
-  const dy = b.lat - a.lat;
-  const len = dx * dx + dy * dy;
-  if (!len) return 0;
-  return Math.max(0, Math.min(1, ((px - ax) * dx + (p.lat - a.lat) * dy) / len));
-}
-
-/**
- * Where to start from: the nearest point on the nearest edge, not the nearest
- * node. A runway is two points six hundred metres apart, so the nearest
- * *node* to an aeroplane that has just rolled out is a threshold, and a route
- * from there sends you back to it.
- */
-function graft(graph, position) {
-  let best = null;
-  for (const [from, list] of graph.adj) {
-    for (const { to } of list) {
-      if (to < from) continue; // each edge once
-      const a = graph.nodes.get(from);
-      const b = graph.nodes.get(to);
-      const t = along(position, a, b);
-      const point = { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
-      const d = metres(position, point);
-      if (!best || d < best.d) best = { d, from, to, point };
-    }
-  }
-  return best;
-}
-
-function dijkstra(graph, startId) {
-  const cost = new Map([[startId, 0]]);
-  const prev = new Map();
-  // A binary heap is not worth it here: a big airport is a few thousand
-  // nodes, and this runs once when you press the button.
-  const queue = [[0, startId]];
-  while (queue.length) {
-    queue.sort((a, b) => a[0] - b[0]);
-    const [c, id] = queue.shift();
-    if (c > (cost.get(id) ?? Infinity)) continue;
-    for (const { to, cost: w } of graph.adj.get(id) ?? []) {
-      const next = c + w;
-      if (next < (cost.get(to) ?? Infinity)) {
-        cost.set(to, next);
-        prev.set(to, id);
-        queue.push([next, to]);
-      }
-    }
-  }
-  return { cost, prev };
-}
+// How close to a runway counts as being on one. Half a runway width plus the
+// slack in an OSM centreline: inside this the Taxi button takes you to a
+// stand, outside it to the runway.
+const ON_RUNWAY = 60;
 
 export function createTaxi(viewer, { onNotice } = {}) {
-  const cache = new Map();
   let graph = null;
   let line = null;
   let marker = null;
-  let state = null; // { points, stand, done }
+  let state = null; // { points, stand, kind, done }
   let asking = false;
+  // Where the runway is, for the outbound route: the departure threshold,
+  // handed in by the simulator because taxi.js has no idea which field it is
+  // standing on and does not need one.
+  let runway = null;
 
-  const draw = (points, stand) => {
+  const draw = (points, target) => {
     erase();
     line = viewer.entities.add({
       polyline: {
@@ -221,7 +55,7 @@ export function createTaxi(viewer, { onNotice } = {}) {
       },
     });
     marker = viewer.entities.add({
-      position: Cartesian3.fromDegrees(stand.lon, stand.lat),
+      position: Cartesian3.fromDegrees(target.lon, target.lat),
       point: {
         pixelSize: 13,
         color: Color.fromCssColorString('#7cd7ff'),
@@ -239,8 +73,31 @@ export function createTaxi(viewer, { onNotice } = {}) {
     marker = null;
   };
 
-  /** Routes from wherever the aeroplane is, with the graph already in hand. */
-  const plot = (aircraft) => {
+  /** How far the aeroplane is from the nearest piece of runway, in metres. */
+  const offRunway = (here) => {
+    let best = Infinity;
+    for (const [from, list] of graph.adj) {
+      if (!graph.onRunway.has(from)) continue;
+      for (const { to } of list) {
+        if (!graph.onRunway.has(to)) continue;
+        const a = graph.nodes.get(from);
+        const b = graph.nodes.get(to);
+        const t = along(here, a, b);
+        best = Math.min(
+          best,
+          metres(here, { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t }),
+        );
+      }
+    }
+    return best;
+  };
+
+  /**
+   * Routes from wherever the aeroplane is, with the graph already in hand.
+   * `kind` is 'stand' or 'runway' and decides only what is searched for at
+   * the far end; everything up to there is the same walk.
+   */
+  const plot = (aircraft, kind) => {
     const here = { lat: aircraft.lat, lon: aircraft.lon };
     const start = graft(graph, here);
     if (!start) return null;
@@ -266,8 +123,30 @@ export function createTaxi(viewer, { onNotice } = {}) {
     }
 
     const { cost, prev } = dijkstra(graph, id);
-    // The stand that is cheapest to reach, counting the walk across the apron
-    // at the end. Stands that are on the graph already cost nothing extra.
+    const best = kind === 'runway' ? pickRunway(cost, id) : pickStand(cost, id);
+
+    let found = null;
+    if (best) {
+      const path = [];
+      for (let at = best.via; at !== undefined; at = prev.get(at)) {
+        path.push(graph.nodes.get(at));
+        if (at === id) break;
+      }
+      path.reverse();
+      if (best.via !== best.target.id) path.push({ lat: best.target.lat, lon: best.target.lon });
+      found = { points: path, target: best.target, kind };
+    }
+    // Clean up the graft so the next route starts from a graph without it.
+    graph.adj.delete(id);
+    graph.nodes.delete(id);
+    for (const to of [start.from, start.to]) {
+      graph.adj.set(to, graph.adj.get(to).filter((e) => e.to !== id));
+    }
+    return found;
+  };
+
+  /** The stand that is cheapest to reach, counting the walk across the apron. */
+  const pickStand = (cost, id) => {
     let best = null;
     for (const stand of graph.stands) {
       let total = cost.get(stand.id);
@@ -285,24 +164,33 @@ export function createTaxi(viewer, { onNotice } = {}) {
         total = cost.get(nearest.nodeId) + nearest.d;
         via = nearest.nodeId;
       }
-      if (!best || total < best.total) best = { total, stand, via };
+      if (!best || total < best.total) best = { total, target: stand, via };
     }
-    if (!best) return null;
+    return best;
+  };
 
-    const path = [];
-    for (let at = best.via; at !== undefined; at = prev.get(at)) {
-      path.push(graph.nodes.get(at));
-      if (at === id) break;
+  /**
+   * The holding point for the departure runway: of all the runway nodes this
+   * aeroplane can reach, the one nearest the threshold it is going to use.
+   *
+   * Nearest and not cheapest, deliberately. Cheapest would hand you the first
+   * place the taxiways touch the runway, which at a long field is the middle
+   * of it — correct for a route and wrong for a departure, because the piece
+   * of runway behind you is the piece you were going to take off from.
+   */
+  const pickRunway = (cost) => {
+    if (!runway) return null;
+    let best = null;
+    for (const nodeId of graph.onRunway) {
+      const reach = cost.get(nodeId);
+      if (reach === undefined) continue;
+      const point = graph.nodes.get(nodeId);
+      const d = metres(point, runway);
+      if (!best || d < best.d - 30 || (d < best.d + 30 && reach < best.total)) {
+        best = { d, total: reach, target: { ...point, id: nodeId, ref: runway.ref ?? '' }, via: nodeId };
+      }
     }
-    path.reverse();
-    if (best.via !== best.stand.id) path.push({ lat: best.stand.lat, lon: best.stand.lon });
-    // Clean up the graft so the next route starts from a graph without it.
-    graph.adj.delete(id);
-    graph.nodes.delete(id);
-    for (const to of [start.from, start.to]) {
-      graph.adj.set(to, graph.adj.get(to).filter((e) => e.to !== id));
-    }
-    return { points: path, stand: best.stand };
+    return best;
   };
 
   const length = (points, from = 0) => {
@@ -310,6 +198,15 @@ export function createTaxi(viewer, { onNotice } = {}) {
     for (let i = from + 1; i < points.length; i += 1) total += metres(points[i - 1], points[i]);
     return total;
   };
+
+  const label = (target, kind) =>
+    kind === 'runway'
+      ? target.ref
+        ? `runway ${target.ref}`
+        : 'the runway'
+      : target.ref
+        ? `stand ${target.ref}`
+        : 'the apron';
 
   return {
     get active() {
@@ -321,9 +218,19 @@ export function createTaxi(viewer, { onNotice } = {}) {
       return asking;
     },
 
-    /** Whether the aeroplane has reached the stand it was routed to. */
+    /** Whether the aeroplane has reached what it was routed to. */
     get parked() {
       return Boolean(state?.done);
+    },
+
+    /** Which way the current route runs: 'stand', 'runway' or null. */
+    get kind() {
+      return state?.kind ?? null;
+    },
+
+    /** Where the departure runway is, so the outbound route has an end. */
+    setRunway(threshold) {
+      runway = threshold;
     },
 
     clear() {
@@ -354,29 +261,35 @@ export function createTaxi(viewer, { onNotice } = {}) {
       }
       asking = true;
       try {
-        const key = `${aircraft.lat.toFixed(2)},${aircraft.lon.toFixed(2)}`;
-        if (!cache.has(key)) {
-          onNotice?.('Asking OpenStreetMap for the taxiways…');
-          cache.set(key, buildGraph(await ask(aircraft.lat, aircraft.lon, onNotice)));
+        onNotice?.('Asking OpenStreetMap for the taxiways…');
+        graph = await groundAt(aircraft.lat, aircraft.lon, { onNotice });
+        if (!graph.taxiways) {
+          onNotice?.('No taxiways mapped at this field');
+          return;
         }
-        graph = cache.get(key);
-        if (!graph.taxiways || !graph.stands.length) {
+        // Which way round this is: on the runway you want a stand, on the
+        // apron you want the runway.
+        const kind = offRunway({ lat: aircraft.lat, lon: aircraft.lon }) < ON_RUNWAY ? 'stand' : 'runway';
+        if (kind === 'stand' && !graph.stands.length) {
+          onNotice?.('OpenStreetMap has taxiways here but no stands');
+          return;
+        }
+        if (kind === 'runway' && !runway) {
+          onNotice?.('No departure runway to taxi to');
+          return;
+        }
+        const found = plot(aircraft, kind);
+        if (!found) {
           onNotice?.(
-            graph.taxiways
-              ? 'OpenStreetMap has taxiways here but no stands'
-              : 'No taxiways mapped at this field',
+            kind === 'runway'
+              ? 'No way from here onto the taxiways to the runway'
+              : 'No way onto the taxiways from here',
           );
           return;
         }
-        const found = plot(aircraft);
-        if (!found) {
-          onNotice?.('No way onto the taxiways from here');
-          return;
-        }
         state = { ...found, done: false };
-        draw(found.points, found.stand);
-        const name = found.stand.ref ? `stand ${found.stand.ref}` : 'the apron';
-        onNotice?.(`Taxi to ${name} — ${Math.round(length(found.points))} m`);
+        draw(found.points, found.target);
+        onNotice?.(`Taxi to ${label(found.target, kind)} — ${Math.round(length(found.points))} m`);
       } catch (error) {
         onNotice?.(`No taxi route: ${error.message}`);
       } finally {
@@ -404,20 +317,24 @@ export function createTaxi(viewer, { onNotice } = {}) {
         const d = metres(here, point);
         if (d < at.d) at = { i, t, d, point };
       }
-      const stand = points[points.length - 1];
+      const end = points[points.length - 1];
       const remaining = metres(at.point, points[at.i]) + length(points, at.i);
-      const toStand = metres(here, stand);
-      if (!state.done && toStand < ARRIVED && (aircraft.kias ?? 0) < 5) {
+      const toEnd = metres(here, end);
+      if (!state.done && toEnd < ARRIVED && (aircraft.kias ?? 0) < 5) {
         state.done = true;
-        onNotice?.(state.stand.ref ? `Parked at ${state.stand.ref}` : 'Parked');
+        if (state.kind === 'runway') {
+          onNotice?.(state.target.ref ? `Holding for runway ${state.target.ref}` : 'At the runway');
+        } else {
+          onNotice?.(state.target.ref ? `Parked at ${state.target.ref}` : 'Parked');
+        }
         erase();
       }
-      if (state.done) return { text: 'PARKED', done: true };
+      if (state.done) return { text: state.kind === 'runway' ? 'HOLDING' : 'PARKED', done: true };
       if (at.d > STRAYED) {
-        const found = plot(aircraft);
+        const found = plot(aircraft, state.kind);
         if (found) {
           state = { ...found, done: false };
-          draw(found.points, found.stand);
+          draw(found.points, found.target);
         }
       }
       // The next turn worth mentioning: the first vertex ahead that bends the
@@ -437,7 +354,7 @@ export function createTaxi(viewer, { onNotice } = {}) {
         turn = { bend, distance: metres(at.point, points[at.i]) + length(points.slice(at.i, i + 1)) };
         break;
       }
-      const name = state.stand.ref ? state.stand.ref : 'apron';
+      const name = state.target.ref || (state.kind === 'runway' ? 'RWY' : 'apron');
       const cue = turn
         ? ` · ${turn.bend < 0 ? 'left' : 'right'} in ${Math.max(0, Math.round(turn.distance / 10) * 10)} m`
         : '';

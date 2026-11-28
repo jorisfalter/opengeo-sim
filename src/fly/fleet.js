@@ -1,4 +1,4 @@
-// Two aeroplanes, and everything that differs between them.
+// Three aeroplanes, and everything that differs between them.
 //
 // The simulator had one aircraft and said so in about thirty places: the
 // rotate speed in a notice, the reference speeds on the glass, VMO and MMO
@@ -11,7 +11,9 @@
 // So this file is the fleet, and the rule is that no number which would change
 // if you swapped the aeroplane may live anywhere else. The payoff is visible
 // in the diff that introduced it: adding an A380 touched the flight model, the
-// mesh and this table, and almost nothing else.
+// mesh and this table, and almost nothing else. The A320 that came after it
+// touched exactly the same three things and nothing at all beyond them, which
+// is the rule holding up on its second use.
 //
 // What is NOT in here is aerodynamics. That lives in public/fdm, in JSBSim's
 // own XML, where it belongs; these are the numbers the *viewer* needs to know
@@ -80,6 +82,13 @@ export const FLEET = {
     // gravel and grass in real life, but a random unsurveyed 400 m strip is a
     // bad first impression.
     minRunwayFt: 3280,
+    // The stand spacing this aeroplane wants, in metres, when it is put on a
+    // parking position instead of on the runway. A row of stands is pitched
+    // at the span it holds plus a clearance; 17.0 m of span wants a little
+    // over twenty. See measureStands() in ground.js for where the number is
+    // compared against, and why it is the only thing OpenStreetMap will tell
+    // you about how big a stand is.
+    standPitchM: 20,
     // The camera that rides behind it, and the pilot's eye in the cockpit
     // view, both in the aeroplane's own frame: metres forward and up from the
     // centre of gravity.
@@ -101,6 +110,103 @@ export const FLEET = {
       beat: 0,
     },
     title: 'PC-24 · free flight',
+  },
+
+  a320: {
+    id: 'a320',
+    name: 'A320',
+    label: 'A320',
+    note: 'Narrowbody · 68 t · wants 2,000 m',
+    model: 'a320',
+    files: ['aircraft/a320/a320.xml', 'engine/cfm56.xml', 'engine/direct.xml'],
+    engines: 2,
+    // 3.51 m, measured by letting the model settle on its own gear with the
+    // brakes on and reading `agl` back, the same way the A380's 5.8 m was
+    // measured. On this aeroplane the number is unforgiving in both
+    // directions: the engines hang 1.67 m under the centreline with a 1.18 m
+    // nacelle radius, so half a metre too low buries the fan and half a metre
+    // too high has it hovering.
+    parkedCg: 3.51,
+    vmo: 350,
+    mmo: 0.82,
+    // Measured in scripts/test-fdm.mjs: the wing breaks at 15.4 degrees clean
+    // and 15.9 in the landing configuration, so the guard sits at 12 as it
+    // does on the other two.
+    guardAlpha: 12,
+    stallAlpha: 15,
+    // Airbus normal law: 2.5 g up, 1 g down clean.
+    gUp: 2.5,
+    gDown: -1.0,
+    // Between the two, and closer to the light jet than the mass suggests. A
+    // narrowbody's roll inertia is a twentieth of a widebody's and its span
+    // is less than half, so it answers the aileron in about two seconds
+    // rather than four.
+    pitchRate: 5,
+    rollRate: 25,
+    trimRate: 7,
+    pitchRange: [-15, 20],
+    bankLimit: 45,
+    gains: { pitch: 2.0, pitchRate: 1.2, roll: 1.2, rollRate: 0.7, trim: 0.7 },
+    rotateKias: 140,
+    rotateFade: 25,
+    apVmo: 340,
+    apMmo: 0.80,
+    apFloor: [190, 165, 150, 138, 127],
+    apBank: 30,
+    flareAgl: 12,
+    // Five lever positions, as the real one has: 0, 1, 2, 3 and FULL. The
+    // angles are ten degrees apart for the same arithmetic reason the A380's
+    // are nine — see the Flaps channel in a320.xml.
+    //
+    // Reference speeds are 1.23 x the one-g stall at each setting, worked out
+    // from the lift curve in a320.xml and checked at both ends against the
+    // flight model itself: CLmax runs 1.45, 1.91, 2.37, 2.83, 3.29 and the
+    // stall 152, 132, 119, 109, 101 knots at 68 tonnes. The script measures
+    // 152 clean and 98 with everything out.
+    vref: [187, 162, 146, 134, 122],
+    flapDeg: [0, 10, 20, 30, 40],
+    flapNames: ['0', '1', '2', '3', 'FULL'],
+    // A320: gear 280 extended, 250 to retract; flap 1 at 230, 2 at 200,
+    // 3 at 185, FULL at 177.
+    vle: 280,
+    vlo: 250,
+    vfe: [null, 230, 200, 185, 177],
+    // 2,000 m. The measured take-off distance to screen height at 68 tonnes
+    // is 1,817 m and the landing roll 848 m, so this is the take-off that
+    // sets the figure, with a little in hand. It is also the number that
+    // makes this aeroplane the useful one: 2,000 m of hard runway is what an
+    // airport with a terminal has, and there are eight times as many of those
+    // in the index as there are A380 fields.
+    minRunwayFt: 6560,
+    // 35.8 m of span, so a code C stand: 34 m of pitch, which is what the
+    // measurement finds at Nice, Rotterdam and Schiphol's D pier.
+    standPitchM: 34,
+    // Half the A380's camera distance for an aeroplane half the length.
+    chase: { back: 110, up: 24, ahead: 420, follow: 2.5 },
+    // The flight deck is 13 m ahead of the centre of gravity and a metre
+    // above it, which is 4.5 m over the runway — the published eye height,
+    // and the third check on the gear length in a320.xml.
+    eye: { forward: 13, up: 1.0 },
+    shape: 'a320',
+    // A CFM56 sits between the other two engines in every dimension that
+    // makes a sound: a 1.73 m fan against the Trent's 2.95 and the FJ44's
+    // 1.28, turning at about 5,000 rpm against 2,700 and 16,000. So the core
+    // rumble is an octave above the widebody's and the blade whine lands near
+    // 1.5 kHz. The beat is slight — two spools, not four, and they are close
+    // enough in size to throb slowly rather than to chord.
+    voice: {
+      core: 32,
+      coreLow: 240,
+      coreGain: [0.26, 0.58],
+      whine: [620, 1700],
+      whineQ: 7,
+      whineGain: [0.05, 0.26],
+      air: [360, 1300],
+      airGain: 0.58,
+      roll: 120,
+      beat: 0.25,
+    },
+    title: 'A320 · free flight',
   },
 
   a380: {
@@ -175,6 +281,10 @@ export const FLEET = {
     // sets the figure, with a couple of hundred metres in hand. Anything
     // shorter and the dice would be rolling for a crash.
     minRunwayFt: 9800,
+    // 79.75 m of span, which is code F and the reason the stand has to be
+    // chosen rather than taken: 68 m of pitch picks out Schiphol's E and S
+    // stands and refuses every light-aircraft apron in the index.
+    standPitchM: 68,
     // Further back, higher, and looking further ahead, because the aeroplane
     // is four times as long and the camera has to contain it.
     chase: { back: 180, up: 42, ahead: 600, follow: 2.2 },

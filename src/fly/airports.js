@@ -482,6 +482,9 @@ export function startFrom(airport) {
     lat: line.lat - (back * alongN) / METERS_PER_DEGREE,
     lon: line.lon - (back * alongE) / (METERS_PER_DEGREE * scale),
     heading: line.heading,
+    // Which runway this is, by name, for the glass and for the taxi route
+    // back to it when the flight starts at a stand instead.
+    runwayId: runway.leId || '',
     elevationFt: airport.elevationFt,
     terrainStart: true,
     onGround: true,

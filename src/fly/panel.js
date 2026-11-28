@@ -384,6 +384,18 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             this simulator: the paths are geometry to a surveyed threshold, which
             is why they are called glide paths. <kbd>I</kbd> turns the lot off.
           </p>
+          <h3>Stands and taxiing</h3>
+          <p class="fly-hud__keys">
+            The start menu will put you on a parking position instead of on the
+            runway, facing out, on a stand that fits the aeroplane — the light
+            jet gets the small apron and the widebody does not. <kbd>X</kbd>
+            then draws the route: to the runway when you are on the apron, to a
+            stand when you have just landed on it. The ground layout is
+            OpenStreetMap's, asked for when you press the button, so a field
+            with nothing mapped says so and starts you on the runway. A link
+            can carry it: <code>?from=stand</code>, or
+            <code>?gate=D57</code> for one by name.
+          </p>
           <h3>Data</h3>
           <p class="fly-hud__credit">${attribution}</p>
         </div>

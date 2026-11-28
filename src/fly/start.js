@@ -27,6 +27,18 @@ const COVERED = [
   { name: 'Austria', box: [9.4, 46.3, 17.2, 49.1] },
   { name: 'the Netherlands', box: [3.3, 50.7, 7.3, 53.6] },
   { name: 'Flanders', box: [2.5, 50.6, 5.95, 51.55] },
+  // Spain and Portugal were wired in on 24 November and this list was not
+  // told, so for four days the sharp die could not land on either of them —
+  // 25 cm over two countries that the simulator was already drawing. The
+  // Spanish boxes keep west of PNOA's measured edge rather than following it
+  // exactly; the mask that does follow it is in providers.js, and a die that
+  // lands a few kilometres inside Portugal on a Spanish throw costs nothing,
+  // because Portugal is photographed too.
+  { name: 'Spain', box: [-7.0, 36.1, 3.4, 43.6] },
+  { name: 'Galicia', box: [-9.2, 41.8, -6.8, 43.8] },
+  { name: 'the Balearics', box: [1.1, 38.6, 4.4, 40.1] },
+  { name: 'the Canaries', box: [-18.2, 27.6, -13.4, 29.5] },
+  { name: 'Portugal', box: [-9.5, 37.0, -6.2, 42.1] },
 ];
 
 // A PC-24 lands on gravel and grass in real life, but a random unsurveyed
@@ -139,6 +151,10 @@ export function askWhereToStart(params) {
           )
           .join('')}
       </div>
+      <div class="fly-start__fleet fly-start__from" data-el="from">
+        <button type="button" data-from="runway"><strong>On the runway</strong><span>Lined up, ready to go</span></button>
+        <button type="button" data-from="stand"><strong>At a stand</strong><span>On a parking position, taxi out yourself</span></button>
+      </div>
       <div class="fly-start__regions" data-el="regions">
         ${GROUPS.map(
           (group) => `<button type="button" data-region="${escape(group)}">${escape(group)}</button>`,
@@ -156,8 +172,9 @@ export function askWhereToStart(params) {
       </form>
       <ul class="fly-picker__hits" data-el="hits"></ul>
       <p data-el="note">The terrain and the satellite imagery are worldwide. Aerial photography a few
-        centimetres a pixel covers France, Switzerland, South Tyrol, Austria, the Netherlands and
-        Flanders; only Chambéry and Courchevel have a surveyed runway under the wheels.</p>
+        centimetres a pixel covers France, Switzerland, South Tyrol, Austria, the Netherlands,
+        Flanders, Germany, Spain and Portugal; only Chambéry and Courchevel have a surveyed runway
+        under the wheels.</p>
       <p class="fly-start__status" data-el="status">Loading…</p>
     </div>`;
   document.body.append(menu);
@@ -188,6 +205,17 @@ export function askWhereToStart(params) {
   };
   showAircraft();
 
+  // On the runway, or at a stand. Same idea as the aeroplane: kept here and
+  // written into the URL when the start is settled, so a reload lands the
+  // same way round.
+  let from = params.get('from') === 'stand' || params.has('gate') ? 'stand' : 'runway';
+  const showFrom = () => {
+    for (const button of menu.querySelectorAll('[data-from]')) {
+      button.classList.toggle('is-on', button.dataset.from === from);
+    }
+  };
+  showFrom();
+
   let settle;
   const chosen = new Promise((resolve) => {
     settle = (value) => {
@@ -198,6 +226,9 @@ export function askWhereToStart(params) {
       if (aircraft.id === DEFAULT_TYPE) url.searchParams.delete('aircraft');
       else url.searchParams.set('aircraft', aircraft.id);
       params.set('aircraft', aircraft.id);
+      if (from === 'stand') url.searchParams.set('from', 'stand');
+      else url.searchParams.delete('from');
+      params.set('from', from);
       window.history.replaceState({}, '', url);
       menu.remove();
       resolve(value);
@@ -222,6 +253,18 @@ export function askWhereToStart(params) {
         `${aircraft.label}: ${aircraft.note}. The dice will only offer fields with ` +
           `${((Math.round((aircraft.minRunwayFt * 0.3048) / 100) * 100).toLocaleString('en-US'))} m ` +
           'or more of hard runway.',
+      );
+      return;
+    }
+    if (button.dataset.from) {
+      from = button.dataset.from;
+      showFrom();
+      think(
+        from === 'stand'
+          ? 'At a stand: the aeroplane is put on a parking position that fits it, facing out, ' +
+              'and the Taxi button then routes you to the runway. The stands come from ' +
+              'OpenStreetMap, so a field without them starts on the runway after all.'
+          : 'On the runway: lined up on the first runway, ready to open the throttle.',
       );
       return;
     }

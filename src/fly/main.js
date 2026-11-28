@@ -23,6 +23,7 @@ import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
 import { createTaxi } from './taxi.js';
+import { chooseStand, groundAt } from './ground.js';
 import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
@@ -419,13 +420,88 @@ async function main() {
   // ?start=kiewit built a place with no coordinates at all — latitude NaN,
   // altitude NaN, and an aeroplane dropped into a sky it had never been put
   // in, with the loading screen still up because nothing could finish.
+  // The middle of the field, which is not where the aeroplane is: at
+  // Schiphol the threshold of the Polderbaan is five kilometres from the
+  // terminal. Everything that asks OpenStreetMap about this airfield asks
+  // around this point, so one fetch covers the stands and the runways and
+  // the second question is answered out of the cache.
+  let fieldCentre = null;
   if (startPlace.icao) {
     status('Finding the airfield…');
     await loadAirports();
     const found = searchAirports(startPlace.icao, 1)[0];
     const lined = found && startFrom(found);
-    if (lined) startPlace = { ...lined, name: startPlace.name, note: startPlace.note };
-    else startPlace = findPlace('lflb');
+    if (lined) {
+      startPlace = { ...lined, name: startPlace.name, note: startPlace.note };
+      fieldCentre = { lat: found.lat, lon: found.lon };
+    } else startPlace = findPlace('lflb');
+  }
+
+  // ---- on the runway, or at a stand ---------------------------------------
+  // Where the Taxi button sends you back to once you are out on the apron.
+  // It is taken here, before the start may be moved onto a stand, because
+  // after that the aeroplane is no longer standing on the runway it is going
+  // to use and nothing else in the file knows where that runway was.
+  //
+  // A hand-built field is a place that names a runway rather than a position
+  // — Chambéry has no latitude in places.js, it has `airport: 'lflb'` — so it
+  // is resolved here first. That costs nothing: resolvePlace reads the survey
+  // and does no work twice.
+  const lineUp = Number.isFinite(startPlace.lat)
+    ? startPlace
+    : startPlace.airport
+      ? resolvePlace(startPlace)
+      : null;
+  let departure =
+    startPlace.onGround && lineUp
+      ? { lat: lineUp.lat, lon: lineUp.lon, ref: startPlace.runwayId ?? '' }
+      : null;
+
+  /**
+   * Puts the aeroplane on a parking position instead of on the runway.
+   *
+   * `?from=stand` asks for the fitting one, `?gate=B12` for that one by name.
+   * The stands are OpenStreetMap's, fetched by ground.js — the same fetch and
+   * the same cache the Taxi button uses a minute later, which is the point of
+   * that module existing.
+   *
+   * It fails softly and on purpose. Overpass is a free shared service that is
+   * sometimes busy, and plenty of fields have no stands mapped at all; in
+   * either case the flight starts on the runway, which is where it would have
+   * started anyway, and the notice says why.
+   */
+  let standedAt = null;
+  if ((params.get('from') === 'stand' || params.has('gate')) && startPlace.onGround && lineUp) {
+    status('Looking for a stand…');
+    try {
+      const centre = fieldCentre ?? lineUp;
+      const ground = await groundAt(centre.lat, centre.lon, { onNotice: status });
+      const gate = params.get('gate');
+      const picked = chooseStand(ground, { pitch: type.standPitchM, ref: gate });
+      if (!picked) {
+        standedAt = { trouble: gate ? `No stand called ${gate} here` : 'No stands mapped here' };
+      } else {
+        startPlace = {
+          ...startPlace,
+          lat: picked.stand.lat,
+          lon: picked.stand.lon,
+          heading: picked.stand.heading ?? lineUp.heading,
+          // A stand is off the survey even at a field that has one, so its
+          // height comes from the terrain like any other patch of ground —
+          // which is what `terrainStart` means. Leaving `airport` set would
+          // put the aeroplane back on the runway centreline a moment later,
+          // because that is resolvePlace's whole job.
+          airport: undefined,
+          terrainStart: true,
+          // Clean and still at the gate, the way an aeroplane waits.
+          flaps: 0,
+          onStand: true,
+        };
+        standedAt = picked;
+      }
+    } catch (error) {
+      standedAt = { trouble: error.message };
+    }
   }
 
   status('Starting the flight model…');
@@ -508,6 +584,31 @@ async function main() {
   // Where to go once you are down: a route off the runway and onto a stand,
   // from OpenStreetMap's own ground layout. See src/fly/taxi.js.
   const taxi = createTaxi(viewer, { onNotice: (message) => panel.notice(message) });
+  // The runway this flight was going to start from, which is where the Taxi
+  // button takes you when you are standing anywhere else.
+  taxi.setRunway(departure);
+
+  /**
+   * What became of the request to start at a stand, as one line.
+   *
+   * It is said in the opening notice rather than in one of its own, and that
+   * is not tidiness: the opening notice arrives a few milliseconds later and
+   * overwrites whatever was there, so a separate line was shown and wiped
+   * inside the same frame. One notice, one message.
+   */
+  const standLine = () => {
+    if (!standedAt) return null;
+    if (standedAt.trouble) return `${standedAt.trouble} — you are on the runway instead.`;
+    const where = standedAt.stand.ref ? `stand ${standedAt.stand.ref}` : 'a stand';
+    const how = {
+      named: '',
+      fits: '',
+      tight: ' (the roomiest here — OpenStreetMap does not say how big these stands are)',
+      unknown: ' (no telling how big it is — OpenStreetMap has only the point)',
+    }[standedAt.fit];
+    const to = departure?.ref ? `runway ${departure.ref}` : 'the runway';
+    return `Parked at ${where}${how}. Taxi (X) routes you to ${to}.`;
+  };
 
   /**
    * What the Taxi button says about itself.
@@ -532,19 +633,26 @@ async function main() {
     asked?.finally?.(markTaxi);
   };
   const markTaxi = () => {
-    const now = taxi.busy ? 'busy' : taxi.parked ? 'parked' : taxi.active ? 'on' : 'off';
+    const done = taxi.kind === 'runway' ? 'holding' : 'parked';
+    const now = taxi.busy ? 'busy' : taxi.parked ? done : taxi.active ? 'on' : 'off';
     if (now === taxiShown) return;
     taxiShown = now;
-    const label = { busy: 'Taxi…', parked: 'Parked', on: 'Taxi on', off: 'Taxi' };
+    const label = {
+      busy: 'Taxi…',
+      parked: 'Parked',
+      holding: 'Holding',
+      on: 'Taxi on',
+      off: 'Taxi',
+    };
     for (const button of document.querySelectorAll('[data-action="taxi"]')) {
-      button.classList.toggle('is-on', now === 'on' || now === 'parked');
+      button.classList.toggle('is-on', now !== 'off' && now !== 'busy');
       button.classList.toggle('is-busy', now === 'busy');
       button.textContent = label[now];
       button.title =
         now === 'busy'
           ? 'Asking OpenStreetMap for the taxiways at this field…'
           : now === 'off'
-            ? 'Route from here to a stand (X) — needs taxiways in OpenStreetMap'
+            ? 'Route to a stand, or from a stand to the runway (X) — needs taxiways in OpenStreetMap'
             : 'Clear the taxi route (X)';
     }
   };
@@ -1811,9 +1919,10 @@ async function main() {
   loading.classList.add('is-hidden');
   // Say, once, that nobody else is flying this.
   panel.notice(
-    start.onGround
-      ? `You are flying. Brake off with B, throttle up with W, rotate at ${type.rotateKias} kt.`
-      : 'You are flying. Arrows steer, W and S for throttle, P for the autopilot.',
+    standLine() ??
+      (start.onGround
+        ? `You are flying. Brake off with B, throttle up with W, rotate at ${type.rotateKias} kt.`
+        : 'You are flying. Arrows steer, W and S for throttle, P for the autopilot.'),
   );
   console.info(
     `${sim.name} · start "${startPlace.id}" · offsets ` +
