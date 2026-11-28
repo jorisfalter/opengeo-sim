@@ -367,11 +367,13 @@ export function createPanel(root, { title, attribution, limits = {} }) {
           <p class="fly-hud__keys">
             The <strong>Autopilot</strong> button opens a panel with three
             numbers on it: a heading, an altitude and a speed. Type one or step
-            it, then press HDG, ALT or SPD to hand that axis over — an axis you
-            do not arm is one it leaves alone, wings level at the height you
-            have. <kbd>P</kbd> still engages all three at what you are doing
+            it, then press HDG, ALT or SPD to hand that axis over — and an axis
+            you do not arm stays <em>yours</em>, not level: arm the speed alone
+            and you still turn and climb the aeroplane by hand while it holds
+            the knots. <kbd>P</kbd> engages all three at what you are doing
             now, <strong>NAV</strong> flies the plan instead, and a firm pull
-            on the stick takes everything back.
+            on the stick takes back whatever it was holding. Making a plan
+            never engages it by itself.
           </p>
           <h3>The glide path</h3>
           <p class="fly-hud__keys">

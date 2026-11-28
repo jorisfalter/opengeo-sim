@@ -1168,6 +1168,38 @@ your own plan, and only appears once you have made one — see *Where you are
 going* below. **Route** flies the Chambéry–Courchevel valley and lands. Then
 off again.
 
+Since 2026-11-27 the **Autopilot** button also opens a panel with the three
+numbers written on it — heading, altitude, speed — each with its own HDG, ALT
+or SPD key, because "hold what you are doing" is only useful if what you are
+doing is already what you want.
+
+**An axis you do not arm is yours, not level.** (2026-11-28) The first version
+handed every unarmed axis over as null and the hold law read null as "whatever
+the aeroplane is doing now" — which sounds like leaving it alone and is the
+opposite. Arm the speed on its own and the wings were pinned level and the
+height frozen: the one row you armed took the other two away from you. Now the
+target carries a `free` flag, the hold law returns `null` for an axis it is not
+flying, and the flight model takes the hand's stick for exactly those axes. So
+speed-only means the autothrottle holds 200 kt while you turn and climb the
+aeroplane yourself. Three things follow from it:
+
+- The overspeed limit goes back on the throttle whenever the throttle is the
+  pilot's, half-armed or not, which it did not when an autopilot attitude was
+  present at all.
+- The alpha and g protections run whenever any axis is hand-flown, which is the
+  rule they always had — it is the definition of "hand-flown" that changed.
+- A firm pull on the stick takes back what the autopilot was holding, and
+  nothing else: with the speed armed alone, the stick is yours already, so
+  using it no longer switches off the one row you did arm.
+
+**Making a plan does not start flying it.** (2026-11-28) Tapping a runway on
+the map never engaged the autopilot, and `?to=` never did either — but
+**Direct**, in the flight-plan sheet, cleared the plan *and* armed NAV, on the
+reading of "direct to" that a flight management computer uses. That is the
+wrong reading for a button that sits in a sheet for building a plan, next to
+the one that appends to it. It now replaces the plan and says `· P to fly it`
+like everything else. Making a plan and flying it are two decisions.
+
 The route autopilot is three cascaded loops — route to heading, heading to
 bank, altitude to vertical speed to pitch attitude — plus two things a real one
 has and a naive one does not:

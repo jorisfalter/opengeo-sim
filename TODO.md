@@ -45,6 +45,13 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **Taxi: geen route zonder OSM-taxibanen** (2026-11-24)
   Bij een veld zonder `aeroway=taxiway` in OpenStreetMap zegt hij dat eerlijk en tekent niets. Een terugval op "rij rechtdoor van de baan af" is denkbaar.
 
+## Cockpit (2026-11-28)
+
+- [x] **Een plan maken zette de autopilot aan** (2026-11-28)
+  De knop **Direct** in het vluchtplan gooide het plan weg én armeerde NAV. Dat is de FMC-lezing van "direct to" en niet de juiste voor een knop die in het plansheet staat, naast de knop die juist toevoegt. Direct vervangt nu alleen het plan en zegt `· P to fly it`. Een baan op de kaart aantikken en `?to=` deden dit al niet.
+- [x] **Alleen SPD armeren legde ook de vleugels vlak en de hoogte vast** (2026-11-28)
+  Een niet-gearmeerde as ging als `null` naar de holdwet, en die las `null` als "wat het toestel nu doet" — dus wings level en hoogte vasthouden. Nu draagt het doel een `free`-vlag, geeft de holdwet `null` terug voor een as die hij niet vliegt, en neemt het vliegmodel daarvoor de stick van de piloot. Snelheid alleen betekent nu: de autothrottle houdt de knopen vast terwijl jij draait en klimt. De overspeed-begrenzer zit weer op de gashendel zodra die van de piloot is, en een ruk aan de stick neemt alleen terug wat de autopilot vasthield.
+
 ## Vloot en velden (2026-11-28)
 
 - [x] **A320 erbij** (2026-11-28)

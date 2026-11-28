@@ -395,13 +395,21 @@ class Fdm {
     }
     const a = this.aircraft;
 
-    this.law = input.law === 'direct' && !input.attitude ? 'direct' : 'assist';
+    // The autopilot hands over an attitude straight away — and it may hand
+    // over only half of one. A null axis is an axis it is not flying, and
+    // those go back to the hands, which is what makes "speed only" mean speed
+    // only: arm SPD and you still turn and climb the aeroplane yourself.
+    // Before this, an attitude from the autopilot was all or nothing, so an
+    // unarmed heading came through as "wings level" and an unarmed altitude
+    // as "hold what you have" — two commands nobody had given.
+    const auto = input.attitude ?? null;
+    const autoPitch = auto ? auto.pitch != null : false;
+    const autoBank = auto ? auto.bank != null : false;
+    this.law = input.law === 'direct' && !autoPitch && !autoBank ? 'direct' : 'assist';
     this.axes = input;
-    if (input.attitude) {
-      // The autopilot hands over an attitude straight away.
-      this.cmdPitch = input.attitude.pitch;
-      this.cmdBank = input.attitude.bank;
-    } else if (this.law === 'assist') {
+    if (autoPitch) this.cmdPitch = auto.pitch;
+    if (autoBank) this.cmdBank = auto.bank;
+    if (this.law === 'assist' && !(autoPitch && autoBank)) {
       // Keyboard and mouse: pitch moves at 7°/s, bank at 45°/s, and both hold
       // where they are let go, which is what makes four keys enough to fly.
       //
@@ -410,17 +418,21 @@ class Fdm {
       // times as much attitude at sixteen times speed, which is unflyable.
       const hand = input.handDt ?? dt;
       const { pitchRate, rollRate, trimRate, pitchRange, bankLimit } = this.type;
-      this.cmdPitch += input.pitch * pitchRate * DEG * hand;
-      this.cmdBank += input.roll * rollRate * DEG * hand;
-      // Wings roll themselves level when the stick is centred; the nose does
-      // not, because an attitude that will not hold is no use on an approach.
-      if (!input.roll) this.cmdBank *= Math.max(0, 1 - 1.2 * hand);
-      this.cmdPitch = clamp(
-        this.cmdPitch + (input.trim ?? 0) * trimRate * DEG * hand,
-        pitchRange[0] * DEG,
-        pitchRange[1] * DEG,
-      );
-      this.cmdBank = clamp(this.cmdBank, -bankLimit * DEG, bankLimit * DEG);
+      if (!autoPitch) {
+        this.cmdPitch += (input.pitch ?? 0) * pitchRate * DEG * hand;
+        this.cmdPitch = clamp(
+          this.cmdPitch + (input.trim ?? 0) * trimRate * DEG * hand,
+          pitchRange[0] * DEG,
+          pitchRange[1] * DEG,
+        );
+      }
+      if (!autoBank) {
+        this.cmdBank += (input.roll ?? 0) * rollRate * DEG * hand;
+        // Wings roll themselves level when the stick is centred; the nose does
+        // not, because an attitude that will not hold is no use on an approach.
+        if (!input.roll) this.cmdBank *= Math.max(0, 1 - 1.2 * hand);
+        this.cmdBank = clamp(this.cmdBank, -bankLimit * DEG, bankLimit * DEG);
+      }
       this.protect(a, hand);
     }
     // On the ground below rotate speed there is nothing to command but the nose.
@@ -430,7 +442,9 @@ class Fdm {
 
     // The overspeed limit holds the throttle back in the assisted law; direct
     // law is direct, and the autopilot flies its own autothrottle.
-    const capped = this.law === 'assist' && !input.attitude;
+    // ...and the throttle is the pilot's whenever the autopilot is not flying
+    // it, half-armed or not: a hand on the lever gets the overspeed limit.
+    const capped = this.law === 'assist' && (!input.attitude || input.handThrottle === true);
     const throttle = capped ? Math.min(input.throttle, this.thrustCap) : input.throttle;
     // Say so when the limit is taking thrust the pilot asked for, rather than
     // only when it has the stick. A lever that moves by itself and a lever
@@ -710,22 +724,39 @@ function autoThrottle(a, wantedTas, wantedVs, dt) {
 export function holdAutopilot(fdm, target, dt = 1 / 60) {
   const a = fdm.aircraft;
   const type = fdm.type;
+  // `free` is what the three-row panel asks for and the flight plan does not:
+  // an axis with no number against it is an axis the pilot is flying, not one
+  // the autopilot flies to a default. Without it, arming the speed alone also
+  // levelled the wings and froze the altitude — two orders nobody gave. The
+  // flight plan leaves `free` off, so an absent speed still means "cruise",
+  // which is what following a route wants.
+  const free = target.free === true;
+  const holdHeading = target.heading != null || !free;
+  const holdAlt = target.alt != null || !free;
+  const holdSpeed = target.speed != null || !free;
+
   let error = (target.heading ?? a.heading) - a.heading;
   while (error > Math.PI) error -= 2 * Math.PI;
   while (error < -Math.PI) error += 2 * Math.PI;
   const limit = Math.min(25, type.apBank) * DEG;
-  const bank = clamp(error * 1.6, -limit, limit);
+  const bank = holdHeading ? clamp(error * 1.6, -limit, limit) : null;
 
-  const wantedVs = clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -10, 12);
-  const gamma = Math.asin(clamp(wantedVs / Math.max(a.speed, 50), -0.25, 0.25));
-  let pitch = clamp(gamma + a.alpha, -10 * DEG, 14 * DEG);
-  const floor = floorFor(type, a.flaps, a.gear);
-  if (a.kias < floor) pitch = Math.min(pitch, a.alpha - (floor - a.kias) * 0.4 * DEG);
+  // What the autothrottle is working against: the climb it is being asked for
+  // when it is flying the height, and the climb the pilot has actually got
+  // when it is not — otherwise the lever fights the stick.
+  const wantedVs = holdAlt ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -10, 12) : (a.vs ?? 0);
+  let pitch = null;
+  if (holdAlt) {
+    const gamma = Math.asin(clamp(wantedVs / Math.max(a.speed, 50), -0.25, 0.25));
+    pitch = clamp(gamma + a.alpha, -10 * DEG, 14 * DEG);
+    const floor = floorFor(type, a.flaps, a.gear);
+    if (a.kias < floor) pitch = Math.min(pitch, a.alpha - (floor - a.kias) * 0.4 * DEG);
+  }
 
   // With nothing asked for, cruise at the limit: that is what the aeroplane is
   // for, and anything slower is a choice nobody made.
   const wantedKias = Math.min(target.speed ?? limitKias(fdm), limitKias(fdm));
-  const throttle = autoThrottle(a, tasFor(a, wantedKias), wantedVs, dt);
+  const throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), wantedVs, dt) : null;
   return { attitude: { pitch, bank }, throttle };
 }
 

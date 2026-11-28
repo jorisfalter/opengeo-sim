@@ -758,12 +758,14 @@ async function main() {
       </form>
       <ul class="fly-picker__hits" data-el="planhits"></ul>
       <p>
-        <strong>Direct</strong> throws the plan away and flies straight there;
-        the first button adds the field to the end of the plan. Tapping a
-        runway on the map does the same, and so does <code>?to=EDDF</code> in
-        the address. The line to the next waypoint is drawn from the aeroplane
-        on the map, cyan while you are flying it yourself and amber once the
-        autopilot has it.
+        <strong>Direct</strong> throws the plan away and leaves this field as
+        the only waypoint; the first button adds it to the end of the plan.
+        Tapping a runway on the map does the same, and so does
+        <code>?to=EDDF</code> in the address. Neither of them starts flying
+        it — that is <strong>Fly it</strong> below, <kbd>P</kbd>, or NAV on
+        the autopilot panel. The line to the next waypoint is drawn from the
+        aeroplane on the map, cyan while you are flying it yourself and amber
+        once the autopilot has it.
       </p>
       <p>
         Altitudes are metres above sea level and you can type over them. The
@@ -842,7 +844,17 @@ async function main() {
     );
   }
 
-  /** Clears the plan and flies to one field, now. */
+  /**
+   * Clears the plan and puts one field in it — and does not start flying
+   * there.
+   *
+   * It used to arm the autopilot, on the reading of "direct to" that a flight
+   * management computer uses. That is the wrong reading here: this button
+   * sits in a sheet for building a plan, next to the one that appends to it,
+   * and a button in that sheet that quietly takes the aeroplane off you is a
+   * button you press once and never again. Making a plan and flying it are
+   * two decisions, and the second one is `P`, NAV, or **Fly it**.
+   */
   function directTo(field) {
     plan.clear();
     addToPlan(
@@ -852,9 +864,8 @@ async function main() {
         lon: field.lon,
         elevationFt: field.elevationFt,
       },
-      null,
+      `${field.ident} — ${Math.round(distanceBetween(aircraft, field) / 1000)} km · P to fly it`,
     );
-    armPlan();
     renderPlan();
   }
 
@@ -921,7 +932,7 @@ async function main() {
       .map(
         (field) =>
           `<li><button type="button" data-add="${field.ident}"><strong>${field.ident}</strong> ${field.name}</button>` +
-          `<button type="button" class="fly-plan__direct" data-direct="${field.ident}" title="Clear the plan and fly straight there">Direct</button></li>`,
+          `<button type="button" class="fly-plan__direct" data-direct="${field.ident}" title="Throw the plan away and make this the only waypoint">Direct</button></li>`,
       )
       .join('');
   });
@@ -1214,13 +1225,17 @@ async function main() {
 
   /**
    * The three numbers, in the units the flight model wants them in. An unarmed
-   * axis is handed over as null, which `holdAutopilot` reads as "whatever the
-   * aeroplane is doing": no bank error, no vertical speed, cruise thrust.
+   * axis is handed over as null and `free` says what null means here: that
+   * axis is yours. It used to mean "whatever the aeroplane is doing", which
+   * sounds like the same thing and is not — arming the speed alone also
+   * levelled the wings and pinned the height, so the one row you armed took
+   * the other two away from you.
    */
   const apTarget = () => ({
     heading: apArm.hdg ? ((((apSel.hdg % 360) + 360) % 360) * DEG) : null,
     alt: apArm.alt ? apSel.alt * FT + datum : null,
     speed: apArm.spd ? apSel.spd : null,
+    free: true,
   });
 
   /** Fills the panel with what you are doing now. */
@@ -1360,9 +1375,16 @@ async function main() {
 
     const axes = controls.sample(wall);
     if (delta > 0) {
-      // Taking the controls switches the autopilot out, the way it would.
+      // Taking the controls switches the autopilot out, the way it would —
+      // but only the controls it was holding. With the speed armed on its own
+      // the stick is yours already, and pulling on it should not switch off
+      // the one row you did arm.
       const nudge = controls.tilting && !controls.stick ? 0.45 : 0.2;
-      if (autoMode !== 'off' && (Math.abs(axes.pitch) > nudge || Math.abs(axes.roll) > nudge)) {
+      const takenBack =
+        autoMode !== 'hold'
+          ? Math.abs(axes.pitch) > nudge || Math.abs(axes.roll) > nudge
+          : (apArm.alt && Math.abs(axes.pitch) > nudge) || (apArm.hdg && Math.abs(axes.roll) > nudge);
+      if (autoMode !== 'off' && takenBack) {
         autoMode = 'off';
         apArm.hdg = false;
         apArm.alt = false;
@@ -1398,7 +1420,21 @@ async function main() {
           input = sim.holdAutopilot(apTarget(), delta);
         }
       } else if (autoMode === 'hold') {
-        input = sim.holdAutopilot(apTarget(), delta);
+        // A half-armed autopilot flies half the aeroplane, and the hands fly
+        // the rest — so the stick, the trim and the lever go in alongside it
+        // and the flight model takes whichever of each pair is not null.
+        const auto = sim.holdAutopilot(apTarget(), delta);
+        input = {
+          law: axes.law,
+          handDt: wall,
+          pitch: axes.pitch,
+          roll: axes.roll,
+          yaw: clamp(axes.yaw + buttonYaw, -1, 1),
+          trim: axes.trim,
+          attitude: auto.attitude,
+          throttle: auto.throttle ?? axes.throttle,
+          handThrottle: auto.throttle == null,
+        };
       } else if (controls.tilting && !controls.stick) {
         // Twenty degrees of phone is twenty degrees of aeroplane. The model
         // takes an attitude directly — the same door the autopilot uses.
@@ -1915,6 +1951,9 @@ async function main() {
     setAutopilot: (mode) => {
       autoMode = mode;
     },
+    // What the autopilot is doing, for the headless checks in scripts/ and
+    // for anyone wondering from the console which rows are armed.
+    autopilot: () => ({ mode: autoMode, armed: { ...apArm }, selected: { ...apSel } }),
   };
   loading.classList.add('is-hidden');
   // Say, once, that nobody else is flying this.
