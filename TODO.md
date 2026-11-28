@@ -65,8 +65,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Beide diensten zijn op 24 november aangezet en `COVERED` in `start.js` is toen niet bijgewerkt. Vier dozen erbij (Spanje, Galicië, de Balearen, de Canarische Eilanden, Portugal).
 - [ ] **Duitsland ontbreekt nog in diezelfde dobbelsteen**
   Veertien deelstaatdiensten met veertien rechthoeken, en Hamburg en Bremen hebben er geen. Eén doos zou dus iets beloven wat er niet is. Hoort bij het open punt over de dobbelsteen die ruimer is dan de diensten.
-- [ ] **Italië: alleen Zuid-Tirol** (gevraagd 2026-11-28)
-  Zuid-Tirol (provincie Bozen, 2023, 20 cm) is de enige Italiaanse laag. Lombardije en Trentino stonden op 10 november als "dienst omgedoopt of DNS weg"; Italië heeft geen landelijke open orthofoto. Opnieuw meten: Piemonte, Veneto, Emilia-Romagna, Toscana, Lazio, Sicilië en het Geoportale Nazionale.
+- [ ] **Italië: alleen Zuid-Tirol, en dat is een licentiekwestie geworden** (gemeten 2026-11-28)
+  Buiten Zuid-Tirol is Italië Sentinel-2 op 10 m; Perugia dus ook. Gemeten: Umbrië publiceert de AGEA-orthofoto 2020 op 20 cm als openbare WMS en een tegel boven de luchthaven van Perugia is prachtig — maar de voorwaarden zeggen "esclusivamente per una visualizzazione della risorsa", "non possono essere utilizzati per attività commerciali" en "© 2020 AGEA - TUTTI I DIRITTI RISERVATI", en de server levert zijn tussencertificaat niet (curl weigert, Chrome repareert het zelf). Dat is de situatie van het Verenigd Koninkrijk: geen ontbrekend eindpunt maar een licentie.
+  Wat wél veranderd is: AGEA's nieuwe GeoPortal zet de landelijke orthofoto's (20 cm, heel Italië) onder **CC BY 4.0** — maar levert alleen GeoTIFF-downloads per blad, geen WMS/WMTS. Open maar niet streambaar.
+  Volgende stap: nagaan of een regio de AGEA-beelden onder AGEA's eigen CC BY 4.0 serveert in plaats van onder haar eigen oudere voorwaarden. Emilia-Romagna (`agea2023_rgb`) eerst; Piemonte, Toscane, Veneto en Sardinië zijn nog ongemeten. Zie `docs/scenery-sources.md`, "Italy, measured again".
 
 ## Naderen (2026-11-26)
 

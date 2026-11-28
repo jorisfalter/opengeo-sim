@@ -90,7 +90,61 @@ Hamburg, so a neighbour's service does not quietly fill in a city state.
 | New Zealand | `basemaps.linz.govt.nz` 400 — requires an API key. |
 | United Kingdom | Not a missing endpoint but a licence. Ordnance Survey's WMTS answers **401** without an API key, which breaks the keyless rule. The national aerial photography — APGB, flown by Getmapping and Bluesky — is not open data: Natural Resources Wales' own metadata for the copy it holds says the licence limits it to internal use. So Britain stays on Sentinel-2 at 10 m, and the only thing worth adding there is OpenStreetMap's buildings, which is what the three London boxes are. |
 | Catalonia | ICGC 500; moot, since PNOA covers it. |
-| Lombardy, Trentino | Service renamed or DNS gone. Italy has no national open ortho; it is region by region. |
+| Lombardy, Trentino | Service renamed or DNS gone. Italy has no national open ortho; it is region by region. See "Italy, measured again" below. |
+
+## Italy, measured again (2026-11-28)
+
+Asked for twice in one evening — "en hebben we Italië al?" and, over Perugia,
+"echt scherp ziet Italië er toch niet uit". Both are right: outside South
+Tyrol, Italy is Sentinel-2 at 10 m, and Umbria is outside South Tyrol.
+
+What there is, measured rather than remembered:
+
+**The imagery exists and it is good.** Umbria publishes the AGEA 2020
+orthophoto as a public WMS at
+`siat.regione.umbria.it/arcgis/services/public/ORTOFOTO_2020_WGS84_UTM33N/MapServer/WMSServer`,
+20 cm, EPSG:4326 among others, bounding box 11.83–13.31 E, 42.33–43.65 N. A
+512-pixel GetMap over Perugia airport comes back in a second with the runway,
+the markings and the taxiway holding points all legible. So the question for
+Italy is not whether the photography is there.
+
+**Two things stop it being used.** The first is the licence, and it is
+explicit. UMBRIAGEO's own terms page: *"Nel caso delle ortofoto digitali il
+servizio WMS può essere usato esclusivamente per una visualizzazione della
+risorsa. Per qualsiasi elaborazione necessaria per pubblicazioni e/o altri
+utilizzi occorre chiedere apposita autorizzazione"*, under a general heading
+*"LIMITI DI UTILIZZO PER I SERVIZI WMS NON OPEN DATA"* which adds *"Non
+possono essere utilizzati per attività commerciali"*, and the layer itself is
+marked *"© 2020 AGEA - TUTTI I DIRITTI RISERVATI"*. A public website is a
+publication. This is the United Kingdom's situation again: not a missing
+endpoint, a licence.
+
+The second is smaller and would matter anyway: `siat.regione.umbria.it` does
+not serve its intermediate certificate, so `curl` refuses it outright
+(`unable to get local issuer certificate`). Chrome recovers by chasing the
+issuer itself; Firefox and Safari are less forgiving. A layer that works in
+one browser is worse than no layer.
+
+**The national picture changed this year, and in the right direction.** AGEA
+flies the whole country every year at 20 cm, and its new GeoPortal
+(`geoportale.agea.gov.it`) now states, in its legal notes: *"Le ortofoto RGB,
+in formato GeoTiff, scaricabili dal GeoPortale AgEA sono messe a disposizione
+per il riutilizzo alle condizioni della licenza Creative Commons BY 4.0."*
+That is a proper open licence over all of Italy, and it cites the EU
+high-value-datasets regulation (UE) 2023/138 as the reason.
+
+What it does not have is a service. The portal offers GeoTIFF downloads a
+sheet at a time, with no WMS, WMTS or tile endpoint — so using it would mean
+fetching the country, cutting a pyramid and hosting it, which is a different
+project from streaming somebody else's. Every other layer in this simulator
+is a URL.
+
+So Italy stays as it is for now, and the open question is no longer "is there
+an endpoint" but "is any region serving the AGEA imagery under AGEA's own
+CC BY 4.0 rather than under its own older terms". Emilia-Romagna's
+`servizigis.regione.emilia-romagna.it/wms/agea2023_rgb` is the next one to
+read, and its metadata already warns that full use is reserved to the public
+administration. Piedmont, Tuscany, Veneto and Sardinia are unmeasured.
 
 ## Before any of this is wired in
 
