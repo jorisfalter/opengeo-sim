@@ -160,6 +160,12 @@ function buildGraph(data) {
   const adj = new Map();
   const onRunway = new Set();
   const onTaxiway = new Set();
+  // The same ways again, as polylines rather than as a graph. The router
+  // wants edges and node ids; a map wants something it can stroke. Keeping
+  // both costs one pass and saves the map from reconstructing lines out of
+  // an adjacency list, which it cannot do without guessing where a way
+  // began and ended.
+  const lines = [];
   const edge = (a, b, cost) => {
     if (!adj.has(a)) adj.set(a, []);
     adj.get(a).push({ to: b, cost });
@@ -174,6 +180,10 @@ function buildGraph(data) {
       if (!nodes.has(id)) continue;
       (kind === 'runway' ? onRunway : onTaxiway).add(id);
     }
+    const shape = (way.nodes ?? []).filter((id) => nodes.has(id)).map((id) => nodes.get(id));
+    if (shape.length > 1) {
+      lines.push({ kind: kind === 'runway' ? 'runway' : 'taxiway', ref: way.tags?.ref ?? '', points: shape });
+    }
     for (let i = 1; i < (way.nodes?.length ?? 0); i += 1) {
       const a = way.nodes[i - 1];
       const b = way.nodes[i];
@@ -185,7 +195,7 @@ function buildGraph(data) {
   }
   const stands = collectStands(data, nodes, ways, onTaxiway);
   measureStands(stands);
-  return { nodes, adj, stands, taxiways, onRunway, onTaxiway };
+  return { nodes, adj, stands, taxiways, lines, onRunway, onTaxiway };
 }
 
 /**

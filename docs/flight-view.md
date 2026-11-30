@@ -2593,6 +2593,41 @@ Three decisions worth writing down:
   the starting height off the altimeter: 160 m on the ground, 900 m in the
   air.
 
+## The map learns the aerodrome
+
+Top down answers "which way am I pointing"; it does not answer "which of
+these stands is mine", because at apron scale every stand looks like the one
+next to it. That is a map question, and the map stopped at zoom 13 — three
+and a half kilometres across the canvas, where the whole of Schiphol is a
+grey patch.
+
+Two things were in the way, and only one of them was the zoom limit.
+
+The other is that there is nothing to zoom into. The map draws Sentinel-2,
+which is ten metres a pixel; blown up to apron scale that is not a photograph
+of anything. So past zoom 13 the tiles are still drawn, still stretched, and
+then dimmed in proportion to how far they have been stretched — they stop
+pretending to be detail and become a background.
+
+What goes on top is a drawing. The taxi router already holds the aerodrome in
+memory: it asked Overpass for the ways and the node ids, because joining ways
+at shared nodes is what makes the field routable at all. Those same ways are
+now also kept as polylines, which costs one pass and no second request to
+anybody — and at this scale a drawing beats a photograph anyway, because it
+can write the stand names on itself.
+
+- Runways 45 m wide, taxiways 23 m, both drawn to scale and never thinner
+  than something you can see. Zoomed right in, the line is the pavement.
+- Stands as dots, with their refs once there is room for them — under about a
+  metre a pixel. On a busy apron at two metres a pixel the labels are forty
+  pieces of text on top of each other, which is worse than none.
+- The taxi route over the top of all of it, with a ring on the end.
+
+And two moments set the scale for you, because nobody should press + nine
+times to ask an apron question: starting at a stand, and plotting a taxi
+route. Both open the map big and at zoom 17, which is eighty metres across
+the canvas.
+
 ## Next
 
 Airports from OurAirports, so there is somewhere to land outside Savoie; a head

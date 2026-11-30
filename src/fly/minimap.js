@@ -11,7 +11,15 @@
 
 const TILE = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g';
 const TILE_SIZE = 256;
-const MAX_Z = 13;
+// The satellite mosaic stops here. Past it the map keeps zooming and the
+// tiles are simply scaled up, because what you are looking at past it is not
+// the photograph any more — it is the aerodrome drawn over it.
+const TILE_MAX_Z = 13;
+// Far enough in to taxi by. At z18 the canvas is about 180 m across, which
+// is one apron and the stands on it; at z13 it was 3.5 km, which is the whole
+// field as a grey patch and no help at all when the question is which of
+// these yellow lines is mine.
+const MAX_Z = 18;
 const MIN_Z = 2;
 const DEG = Math.PI / 180;
 
@@ -28,7 +36,7 @@ const latToY = (lat, z) => {
 
 /**
  * A waypoint's name, as short as it can be said: "EDDL Dusseldorf Airport" is
- * the right thing in the plan and far too much on a 460-pixel map, where the
+ * the right thing in the plan and far too much on a 560-pixel map, where the
  * label would be a third of the way across it.
  */
 const tag = (name) => (/^[A-Za-z0-9]{3,4}\s/.test(name) ? name.split(/\s/)[0] : name.slice(0, 16));
@@ -45,11 +53,12 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
     <div class="fly-map__head">
       <strong>Map</strong>
       <button data-map="centre" title="Centre on the aeroplane" hidden>⌖</button>
+      <button data-map="size" title="Bigger map — on the ground this is the one that answers which stand you are on">⤢</button>
       <button data-map="out" title="Zoom out">−</button>
       <button data-map="in" title="Zoom in">+</button>
       <button data-map="hide" title="Hide (N)">×</button>
     </div>
-    <canvas data-el="canvas" width="460" height="460"></canvas>
+    <canvas data-el="canvas" width="560" height="560"></canvas>
     <div class="fly-map__foot">
       <span data-el="scale"></span>
       <span data-el="coords"></span>
@@ -75,6 +84,9 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
   // whole point: a map you cannot look away from is a position indicator.
   let pan = null;
   let visible = true;
+  // Whether the map is at taxi size. A corner map and an apron chart are the
+  // same canvas shown at two sizes; nothing else changes.
+  let big = false;
   let lastTrail = 0;
   // The last position drawn, so a drag that starts before the first pan knows
   // what it is dragging away from.
@@ -106,7 +118,7 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
 
   let shown = null;
 
-  function draw(aircraft, { route = [], leg = null, armed = false, traffic = [] } = {}) {
+  function draw(aircraft, { route = [], leg = null, armed = false, traffic = [], ground = null, taxi = null } = {}) {
     if (!visible) return;
     const { width: w, height: h } = canvas;
     const cx = w / 2;
@@ -139,28 +151,118 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
     ctx.fillRect(0, 0, w, h);
 
     // Tiles, from the top-left of the visible square outwards.
-    const first = Math.floor(centreX - cx / TILE_SIZE);
-    const last = Math.ceil(centreX + cx / TILE_SIZE);
-    const top = Math.floor(centreY - cy / TILE_SIZE);
-    const bottom = Math.ceil(centreY + cy / TILE_SIZE);
+    //
+    // Past TILE_MAX_Z there are no tiles to ask for, so the ones from the
+    // last level that has them are stretched instead. A 10 m pixel blown up
+    // sixteen times is not a photograph of anything, which is why it is then
+    // dimmed in proportion: it stops pretending to be detail and becomes a
+    // background for the drawing on top of it.
+    const srcZ = Math.min(zoom, TILE_MAX_Z);
+    const blow = 2 ** (zoom - srcZ);
+    const size = TILE_SIZE * blow;
+    const srcX = centreX / blow;
+    const srcY = centreY / blow;
+    const first = Math.floor(srcX - cx / size);
+    const last = Math.ceil(srcX + cx / size);
+    const top = Math.floor(srcY - cy / size);
+    const bottom = Math.ceil(srcY + cy / size);
     for (let x = first; x <= last; x += 1) {
       for (let y = top; y <= bottom; y += 1) {
-        const image = tileAt(zoom, x, y);
+        const image = tileAt(srcZ, x, y);
         if (!image) continue;
         ctx.drawImage(
           image,
-          Math.round(cx + (x - centreX) * TILE_SIZE),
-          Math.round(cy + (y - centreY) * TILE_SIZE),
-          TILE_SIZE,
-          TILE_SIZE,
+          Math.round(cx + (x - srcX) * size),
+          Math.round(cy + (y - srcY) * size),
+          Math.ceil(size),
+          Math.ceil(size),
         );
       }
+    }
+    if (blow > 1) {
+      ctx.fillStyle = `rgba(8, 14, 20, ${Math.min(0.82, 0.3 + 0.18 * Math.log2(blow))})`;
+      ctx.fillRect(0, 0, w, h);
     }
 
     const project = (lat, lon) => [
       cx + (lonToX(lon, zoom) - centreX) * TILE_SIZE,
       cy + (latToY(lat, zoom) - centreY) * TILE_SIZE,
     ];
+
+    // The aerodrome, drawn rather than photographed.
+    //
+    // This is the same OpenStreetMap graph the taxi router already holds in
+    // memory, so it costs one more pass over lines that are already there and
+    // no second request to anybody. It is also the better answer at this
+    // scale: a 10 m satellite pixel cannot tell one taxiway from the next,
+    // and a drawing can, with the stand names written on it.
+    //
+    // Widths are the real ones — 45 m for a runway, 23 m for a taxiway — so
+    // zoomed right in the lines are the width of the pavement, and zoomed out
+    // they never fall below something you can see.
+    if (ground?.lines?.length) {
+      const mpp = metresPerPixel(view.lat, zoom);
+      const stroke = (kind, colour, metres, min) => {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = Math.max(min, metres / mpp);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (const line of ground.lines) {
+          if (line.kind !== kind) continue;
+          line.points.forEach((point, i) => {
+            const [x, y] = project(point.lat, point.lon);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+        }
+        ctx.stroke();
+      };
+      stroke('taxiway', 'rgba(126, 140, 150, 0.9)', 23, 1.5);
+      stroke('runway', 'rgba(188, 198, 206, 0.95)', 45, 2.5);
+      // Stands, as a dot facing the way the aeroplane will when it is parked.
+      // Their names only once there is room: at 2 m a pixel a busy apron is
+      // forty labels on top of each other, which is worse than none.
+      const label = mpp < 1.2;
+      for (const stand of ground.stands ?? []) {
+        const [x, y] = project(stand.lat, stand.lon);
+        if (x < -40 || y < -40 || x > w + 40 || y > h + 40) continue;
+        ctx.fillStyle = 'rgba(122, 240, 176, 0.9)';
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(2, Math.min(5, 9 / mpp)), 0, Math.PI * 2);
+        ctx.fill();
+        if (label && stand.ref) {
+          ctx.font = '600 11px ui-monospace, monospace';
+          ctx.textAlign = 'left';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+          ctx.strokeText(stand.ref, x + 7, y + 4);
+          ctx.fillStyle = 'rgba(190, 255, 220, 0.95)';
+          ctx.fillText(stand.ref, x + 7, y + 4);
+          ctx.textAlign = 'start';
+        }
+      }
+    }
+
+    // The taxi route, when there is one: the line you are actually meant to
+    // follow, over the top of every other line on the field.
+    if (taxi?.length > 1) {
+      ctx.strokeStyle = 'rgba(124, 215, 255, 0.95)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      taxi.forEach((point, i) => {
+        const [x, y] = project(point.lat, point.lon);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      const end = taxi[taxi.length - 1];
+      const [ex, ey] = project(end.lat, end.lon);
+      ctx.beginPath();
+      ctx.arc(ex, ey, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Where you have been.
     if (trail.length > 1) {
@@ -458,6 +560,11 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
 
   root.addEventListener('click', (event) => {
     const action = event.target.closest('button')?.dataset.map;
+    if (action === 'size') {
+      big = !big;
+      root.classList.toggle('is-big', big);
+      lastDraw = 0;
+    }
     if (action === 'in') setZoom(zoom + 1);
     if (action === 'out') setZoom(zoom - 1);
     if (action === 'centre') recentre();
@@ -497,7 +604,7 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
     } catch {
       /* no capture, no matter */
     }
-    // The canvas is drawn at 460 and shown smaller, so a pixel on the screen
+    // The canvas is drawn at 560 and usually shown smaller, so a pixel on the screen
     // is more than a pixel on the map.
     const scale = canvas.width / canvas.getBoundingClientRect().width;
     drag = { x: event.clientX, y: event.clientY, scale, moved: false };
@@ -599,6 +706,21 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
      */
     refreshFields() {
       fieldsAt = null;
+    },
+    /**
+     * Put the map at a scale, without arguing with a drag. Used when the
+     * flight starts at a stand and when a taxi route is plotted: both are
+     * moments where the question changes from "where am I in Europe" to
+     * "which of these lines is mine", and nobody should have to press + nine
+     * times to ask it.
+     */
+    zoomTo(value, { enlarge = false } = {}) {
+      setZoom(value);
+      recentre();
+      if (enlarge && !big) {
+        big = true;
+        root.classList.add('is-big');
+      }
     },
     toggle(show) {
       visible = show ?? !visible;

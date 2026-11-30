@@ -400,7 +400,11 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             <code>?gate=D57</code> for one by name.
           </p>
           <p class="fly-hud__keys">
-            <strong>Top down</strong> is the view for this. It is the real
+            The <strong>map</strong> draws the aerodrome itself once the taxi
+            router has fetched it — runways, taxiways and the stands with
+            their names, with your route over the top. Starting at a stand or
+            plotting a route opens it big and close in; ⤢ and the wheel do the
+            rest. <strong>Top down</strong> is the view for this. It is the real
             scene from straight overhead rather than the corner map, with the
             nose pointing up the screen and the aerodrome turning around it,
             and the wheel zooms between sixty metres and twelve kilometres.

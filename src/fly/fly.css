@@ -1105,6 +1105,19 @@ body {
   font-size: 11px;
 }
 
+/* Big enough to taxi by. A 236-pixel map answers "where am I in Europe";
+   this one answers "which of these stands is mine", which is the question
+   you have on an apron. Capped against the viewport so it never pushes its
+   own footer off a phone. */
+.fly-map.is-big {
+  /* The canvas is square and sets its own height from its width, so the
+     height of the window has to cap the width as well — otherwise the big
+     map grows up past the top of the screen and takes the view buttons with
+     it, which is what it did on a 760-pixel window. The 150px is the head,
+     the foot and the strip it sits above. */
+  width: min(560px, calc(100vw - 28px), calc(100vh - 150px));
+}
+
 .fly-map.is-open {
   display: block;
 }

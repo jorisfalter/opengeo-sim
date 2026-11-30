@@ -228,6 +228,15 @@ export function createTaxi(viewer, { onNotice } = {}) {
       return state?.kind ?? null;
     },
 
+    /**
+     * The aerodrome as OpenStreetMap has it, once it has been asked for.
+     * The map draws from this: the lines are already in memory and a second
+     * request to Overpass for the same field would be rude as well as slow.
+     */
+    get ground() {
+      return graph;
+    },
+
     /** Where the departure runway is, so the outbound route has an end. */
     setRunway(threshold) {
       runway = threshold;

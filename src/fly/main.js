@@ -97,6 +97,15 @@ const status = (text) => {
 };
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 
+// The aerodrome OpenStreetMap knows about, for the map to draw: runways,
+// taxiways and stands. Filled by the stand chooser when the flight begins on
+// a parking position, and by the taxi router every time it plots a route.
+//
+// Here rather than inside main() because the stand is chosen in the first
+// seconds of start-up and the map is updated in the last line of every frame,
+// and a `let` between the two would be read before it is declared.
+let fieldGround = null;
+
 async function main() {
   status('Loading airfields…');
   // Everything the builder has produced. Two of them are mountain strips and
@@ -476,6 +485,7 @@ async function main() {
     try {
       const centre = fieldCentre ?? lineUp;
       const ground = await groundAt(centre.lat, centre.lon, { onNotice: status });
+      fieldGround = ground;
       const gate = params.get('gate');
       const picked = chooseStand(ground, { pitch: type.standPitchM, ref: gate });
       if (!picked) {
@@ -630,7 +640,13 @@ async function main() {
   const askTaxi = () => {
     const asked = taxi.request(aircraft);
     markTaxi();
-    asked?.finally?.(markTaxi);
+    asked?.finally?.(() => {
+      markTaxi();
+      // A route to follow is a reason to look at the field rather than at the
+      // country, so the map comes in to where the lines can be told apart.
+      // Only on a route that was actually found, and only on the ground.
+      if (taxi.active && (aircraft.agl ?? 0) < 30) minimap.zoomTo(17, { enlarge: true });
+    });
   };
   const markTaxi = () => {
     const done = taxi.kind === 'runway' ? 'holding' : 'parked';
@@ -1655,6 +1671,10 @@ async function main() {
     // preview does not sequence the plan, so this is safe to ask every frame
     // with the autopilot switched off.
     const taxiState = taxi.update(aircraft);
+    // Kept rather than read each frame, because the router drops its graph
+    // when the route is cleared and the map should not lose the aerodrome
+    // the moment you arrive at the stand.
+    if (taxi.ground) fieldGround = taxi.ground;
     markTaxi();
     const target = plan.points.length ? plan.preview(aircraft) : null;
     const targetKm = target ? target.distance / 1000 : 0;
@@ -1742,6 +1762,11 @@ async function main() {
       // question the autopilot does not have to be switched on to answer.
       leg: plan.points.length ? plan.index : autoMode === 'route' ? navState.leg : null,
       armed: plan.points.length ? autoMode === 'nav' : autoMode === 'route',
+      // The aerodrome under the aeroplane, and the route across it. Both come
+      // from the taxi router, which has already fetched and parsed them — the
+      // map draws what is in memory and asks nobody for anything.
+      ground: fieldGround,
+      taxi: taxiState?.points ?? null,
     });
     requestAnimationFrame(frame);
   }
@@ -2039,6 +2064,10 @@ async function main() {
     autopilot: () => ({ mode: autoMode, armed: { ...apArm }, selected: { ...apSel } }),
   };
   loading.classList.add('is-hidden');
+  // Starting on a stand means the first question is where on the apron you
+  // are, so the map opens at apron scale with the aerodrome drawn on it
+  // rather than at the scale of a country.
+  if (standedAt && !standedAt.trouble) minimap.zoomTo(17, { enlarge: true });
   // Say, once, that nobody else is flying this.
   panel.notice(
     standLine() ??
