@@ -2,6 +2,13 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Gemeld tijdens het vliegen (2026-11-30)
+
+- [x] **De lichten lagen fout op EHTW Twente** (gemeld en opgelost 2026-11-30)
+  Niet zijwaarts maar te kort: de index geeft 2.403 m waar het asfalt 2.955 m is, op dezelfde as (0,66 m ernaast). Beide drempels lagen daardoor 276 m binnen de baan, dus de aanvlieglichten lagen óp het asfalt en het glijpad mikte een kwart kilometer te ver. `fixRunways` neemt nu ook de lengte van OSM over als die meer dan 15% langer is (alleen langer, nooit korter). En de lampen zijn per baan geïnstalleerd met de baannaam als sleutel — die verandert niet als de baan verschuift, dus PAPI en baanverlichting hebben nu een `forget()` die na een correctie wordt aangeroepen.
+- [x] **Rolgeluid bij hoge snelheid** (gemeld en opgelost 2026-11-30)
+  Er was rolgeluid, maar het liep op de *lucht*snelheid (met kopwind rolt een stilstaand vliegtuig dus hoorbaar), het werd niet hoger met de snelheid, en het was een gelijkmatige ruis in plaats van gerammel. Nu: grondsnelheid, een filter dat meeopent, een tweede smallere band vanaf 25 knopen die door een tweede ruisbron van ~9 Hz ongelijkmatig wordt gemaakt, en één klap bij het neerkomen zo hard als de landing stevig was. De band zit per toestel in `voice.rattle`.
+
 ## Volgende ronde (2026-11-30, alle vier klaar)
 
 - [x] **1. Aanvlieg- en baanverlichting** (klaar 2026-11-30)

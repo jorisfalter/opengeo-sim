@@ -238,6 +238,10 @@ class Fdm {
     a.kias = this.get('velocities/vc-kts');
     a.mach = this.get('velocities/mach');
     a.vs = this.get('velocities/h-dot-fps') * FT;
+    // Speed over the ground, which is not airspeed the moment there is a
+    // wind: a wheel does not know what the air is doing, and the noise it
+    // makes goes with how fast it is turning.
+    a.groundSpeed = this.get('velocities/vg-fps') * FT;
     a.gLoad = this.get('accelerations/Nz');
     // What the engines are getting. This is the *delivered* throttle, which is
     // not the same thing as the lever: the overspeed limit sits between them,

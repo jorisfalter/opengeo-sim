@@ -3240,6 +3240,87 @@ useless one. At a grass strip the way to the runway is to point at it and
 roll, so that is what is drawn now — a straight line, with a notice that says
 what it is and that you should look where you are going.
 
+## Twente: the right place, the wrong length
+
+*"de lichten liggen helemaal fout hier"*, on short final to runway 05 at EHTW,
+with the approach lights lying along the first third of the asphalt instead
+of leading up to it.
+
+The runway check said nothing was wrong, and it was right about the thing it
+was looking at:
+
+```
+EHTW  index  52.26963,6.87466 -> 52.28203,6.90354   2,403 m @ 54.945°
+      OSM    52.26820,6.87131 -> 52.28344,6.90683   2,955 m @ 54.963°
+      thresholds, measured across the runway:  0.66 m apart
+```
+
+Collinear to two thirds of a metre, and **552 m shorter**. OurAirports'
+length for Twente is a declared distance that no longer matches the pavement,
+and because the index's line is centred on the same middle, both of its
+thresholds sit 276 m *inside* the real asphalt. Everything that hangs off a
+threshold then hangs in the wrong place: the glide path aims a quarter of a
+kilometre down the runway, and the approach lights — which belong in front of
+the threshold — are painted along the first third of it.
+
+So `fixRunways` now has two tests rather than one. Sideways, as before, past
+25 m. And short: when OpenStreetMap's traced asphalt is more than 15% longer
+than the index's line, the ends *and the length* are taken from it, because
+`runwayLine` lays the strip out from the published length around the middle
+of the two coordinates — moving the ends without the length would move
+nothing at all. Everything else stays OurAirports': the identifiers, the
+surface, the lighting, the displaced thresholds and the threshold elevations
+are published facts that OpenStreetMap does not have.
+
+Only when OSM's is the longer one. A traced way that is shorter than the
+published length is usually a way somebody did not finish tracing, and the
+published figure is a declared distance; it is overruled only where there is
+visibly more asphalt than it accounts for. At LERL, where OSM is 2.5% shorter
+than the published 4,099 m, nothing changes.
+
+### And the lamps had to be told
+
+The second half of the same bug, and the one that would have hidden the first.
+The PAPI and the runway lights are installed once per runway and keyed on its
+name — `EHTW/05` — so that they are not rebuilt sixty times a second. When
+the runway moves underneath them, that key is the one thing that does not
+change, and a hundred and fourteen lamps stay lying across the grass beside
+the asphalt for the rest of the flight. Both now have a `forget()`, and
+`checkFieldRunways` calls it the moment it corrects a runway.
+
+## What a wheel sounds like
+
+*"ik mis ook wat rolgeluid bij het landen, met name op hoge snelheid hoor je
+volgens mij wel de vibraties en rammeling door het contact met de baan"*
+
+There was a rolling sound: lowpassed noise at 150 Hz, fading in with
+airspeed to a fixed level at ninety knots. Three things wrong with it, all of
+them the same mistake — it was one steady sound rather than a thing happening
+to a wheel.
+
+- **It went with the airspeed.** With twenty knots on the nose, a stationary
+  aeroplane indicates twenty knots and its wheels are not turning at all. It
+  goes with ground speed now, which JSBSim has been reporting all along as
+  `velocities/vg-fps`.
+- **It did not get any faster.** The same rumble at taxi speed and at a
+  hundred and forty knots on touchdown. The filter now opens with speed, so
+  the roll gets brighter and harder as it gets quicker.
+- **It did not rattle.** Filtered noise at a steady level is a hiss; a runway
+  is not smooth and a wheel is not a loudspeaker. There is a second band on
+  top now — higher, narrower, starting where a taxi stops being a taxi at
+  twenty-five knots — and it is modulated by *another* noise source
+  lowpassed to about nine hertz, wired into its gain as an audio-rate input.
+  That is the same trick the four-engine beat uses, and it is what makes the
+  clatter uneven rather than merely loud.
+
+Where that band sits is per aeroplane, like every other number in `voice`:
+340–1,340 Hz for the PC-24's small wheels on short legs, 170–690 for the
+A380's twenty-two wheels two storeys down.
+
+And touchdown is one bang, as loud as the arrival was firm — the gain is set
+at the moment the wheels arrive and left to decay through the ramps that were
+already there, which is roughly what a wheel spinning up does.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

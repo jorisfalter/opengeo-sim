@@ -112,6 +112,8 @@ export const FLEET = {
       air: [420, 1500],
       airGain: 0.55,
       roll: 150,
+      // Small wheels on short legs: the clatter sits high.
+      rattle: [340, 1000],
       beat: 0,
     },
     title: 'PC-24 · free flight',
@@ -210,6 +212,7 @@ export const FLEET = {
       air: [360, 1300],
       airGain: 0.58,
       roll: 120,
+      rattle: [260, 760],
       beat: 0.25,
     },
     title: 'A320 · free flight',
@@ -320,6 +323,8 @@ export const FLEET = {
       air: [300, 1100],
       airGain: 0.62,
       roll: 90,
+      // Twenty-two wheels on five legs, two storeys down.
+      rattle: [170, 520],
       beat: 0.6,
     },
     title: 'A380 · free flight',
@@ -412,6 +417,7 @@ export const FLEET = {
       air: [500, 2200],
       airGain: 0.70,
       roll: 110,
+      rattle: [300, 860],
       beat: 0.9,
     },
     title: 'Concorde · free flight',

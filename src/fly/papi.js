@@ -113,6 +113,20 @@ export function createPapi(viewer, terrain) {
       return enabled;
     },
 
+    /**
+     * Throw the lamps away and put them down again on the next frame.
+     *
+     * Needed because the lamps are installed once per runway and keyed on its
+     * name: if the runway itself moves underneath them — which it does when
+     * field.js finds that OpenStreetMap's asphalt is somewhere other than
+     * where the index put it — the name has not changed and nothing would
+     * ever ask for them to be moved.
+     */
+    forget() {
+      clear();
+      retryAt = 0;
+    },
+
     /** Called every frame with the approach in use, or null when there is none. */
     update(approach, aircraft, altFt) {
       if (!enabled) return;

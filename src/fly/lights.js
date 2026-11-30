@@ -209,6 +209,19 @@ export function createLights(viewer, terrain) {
       return enabled;
     },
 
+    /**
+     * Throw the lamps away and lay them again on the next frame, because the
+     * runway moved. They are installed once per runway and keyed on its
+     * name, and when field.js corrects the geometry from OpenStreetMap the
+     * name is the one thing that does not change — so without this the lamps
+     * stay lying across the grass beside the asphalt, which is exactly what
+     * was reported at Twente.
+     */
+    forget() {
+      clear();
+      retryAt = 0;
+    },
+
     /** Called every frame with the approach in use, or null when there is none. */
     update(approach, aircraft) {
       if (!enabled) return;

@@ -1195,8 +1195,18 @@ async function main() {
     stripWanted = null;
     rebuildProbes();
     minimap.refreshFields();
+    // The lamps are keyed on the runway's name and the name has not changed,
+    // so they have to be told that the runway has: otherwise the PAPI and a
+    // hundred runway lights stay where the index used to think the asphalt
+    // was. Reported at Twente, where they lay across the grass beside it.
+    papi.forget();
+    lights.forget();
     if (atcChoice?.ident === field.ident) atcChoice = null;
     const worst = moved.reduce((a, b) => (b.offsetM > a.offsetM ? b : a));
+    const say = (row) =>
+      row.why === 'short'
+        ? `runway ${row.ref} is ${Math.round(row.lengthM - row.wasM)} m longer than the index says`
+        : `runway ${row.ref} is ${Math.round(row.offsetM)} m from where the index put it`;
     // Standing still means standing still, not "indicating nothing": with a
     // wind blowing, a parked aeroplane reads its own airspeed. Ground speed
     // is the question being asked here.
@@ -1204,15 +1214,19 @@ async function main() {
       aircraft.onGround && Math.abs(sim.get('velocities/vg-fps') || 0) < 3 && !taxi.active;
     console.info(
       `runways at ${field.ident}: ${moved
-        .map((row) => `${row.ref} ${row.offsetM.toFixed(0)} m`)
+        .map((row) =>
+          row.why === 'short'
+            ? `${row.ref} ${row.wasM.toFixed(0)} m -> ${row.lengthM.toFixed(0)} m`
+            : `${row.ref} ${row.offsetM.toFixed(0)} m sideways`,
+        )
         .join(', ')} — ${stillThere ? 'moving the aeroplane onto it' : 'left where it is'}`,
     );
     // The runway in use is re-offered first, so that its notice is the one
     // that gets overwritten rather than this one.
     offerWindRunway();
     panel.notice(
-      `${field.ident}: runway ${worst.ref} is ${Math.round(worst.offsetM)} m from where the index ` +
-        `put it — OpenStreetMap's asphalt is now the runway${stillThere ? ', and you are on it' : ''}.`,
+      `${field.ident}: ${say(worst)} — OpenStreetMap's asphalt is now the runway` +
+        `${stillThere ? ', and you are on it' : ''}.`,
     );
     if (!stillThere) return;
     const place = startFrom(field);

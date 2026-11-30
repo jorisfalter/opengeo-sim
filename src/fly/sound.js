@@ -33,6 +33,11 @@ const DEFAULT_VOICE = {
   air: [420, 1500],
   airGain: 0.55,
   roll: 150,
+  // The rattle of the wheels over the surface, as a band of noise: where it
+  // sits when the aeroplane is barely moving, and how far up it climbs at
+  // speed. Small wheels on short legs rattle high and a two-storey bogie
+  // rumbles low, so this is per type like everything else in `voice`.
+  rattle: [320, 900],
   beat: 0,
 };
 
@@ -61,6 +66,9 @@ export function createSound({ onNotice, voice } = {}) {
   let ctx = null;
   let parts = null;
   let on = false;
+  // Whether the wheels were down last frame, so that the moment they arrive
+  // can be heard.
+  let wasDown = true;
 
   function build() {
     ctx = new (window.AudioContext ?? window.webkitAudioContext)();
@@ -123,6 +131,28 @@ export function createSound({ onNotice, voice } = {}) {
     roll.frequency.value = V.roll;
     noiseSource(ctx, buffer).connect(roll).connect(rollGain).connect(master);
 
+    // And the rattle on top of it.
+    //
+    // A runway is not smooth and a wheel is not a loudspeaker: what you hear
+    // at a hundred knots is a hard, irregular clatter through the legs, and
+    // filtered noise at a steady level is a hiss. So the band is modulated
+    // by *another* noise source, lowpassed to about nine hertz and wired
+    // into this gain as an audio-rate input — the same trick the four-engine
+    // beat uses. That is what makes it uneven rather than loud.
+    const rattleGain = ctx.createGain();
+    rattleGain.gain.value = 0;
+    const rattle = ctx.createBiquadFilter();
+    rattle.type = 'bandpass';
+    rattle.frequency.value = V.rattle[0];
+    rattle.Q.value = 0.8;
+    noiseSource(ctx, buffer).connect(rattle).connect(rattleGain).connect(master);
+    const shakeDepth = ctx.createGain();
+    shakeDepth.gain.value = 0;
+    const shake = ctx.createBiquadFilter();
+    shake.type = 'lowpass';
+    shake.frequency.value = 9;
+    noiseSource(ctx, buffer).connect(shake).connect(shakeDepth).connect(rattleGain.gain);
+
     // Stall warning: the one sound that is meant to be unpleasant.
     const hornGain = ctx.createGain();
     hornGain.gain.value = 0;
@@ -145,7 +175,10 @@ export function createSound({ onNotice, voice } = {}) {
       beat.start();
     }
 
-    parts = { master, coreGain, coreFilter, oscillators, whine, whineGain, air, airGain, roll, rollGain, hornGain };
+    parts = {
+      master, coreGain, coreFilter, oscillators, whine, whineGain, air, airGain,
+      roll, rollGain, rattle, rattleGain, shakeDepth, hornGain,
+    };
   }
 
   const ramp = (param, value, time = 0.08) =>
@@ -255,8 +288,37 @@ export function createSound({ onNotice, voice } = {}) {
       ramp(parts.airGain.gain, Math.min(V.airGain, q * V.airGain) * thin, 0.15);
       ramp(parts.air.frequency, V.air[0] + Math.min(1, kias / 300) * V.air[1], 0.15);
 
-      const rolling = aircraft.onGround ? Math.min(1, kias / 90) : 0;
-      ramp(parts.rollGain.gain, rolling * 0.35, 0.1);
+      // The wheels. Speed over the ground and not indicated airspeed: with
+      // twenty knots on the nose a stationary aeroplane indicates twenty and
+      // its wheels are not turning at all.
+      const vg = ((aircraft.groundSpeed ?? aircraft.speed ?? 0) / 0.514444);
+      const rolling = aircraft.onGround ? Math.min(1.3, vg / 70) : 0;
+      ramp(parts.rollGain.gain, rolling * 0.32, 0.08);
+      // And it gets brighter as it gets faster, instead of being the same
+      // rumble at taxi speed and at touchdown.
+      ramp(parts.roll.frequency, V.roll * (0.55 + Math.min(1.7, vg / 75)), 0.1);
+
+      // The clatter starts where a taxi stops being a taxi and climbs all
+      // the way to touchdown speed.
+      const hard = aircraft.onGround ? Math.min(1, Math.max(0, (vg - 25) / 95)) : 0;
+      ramp(parts.rattleGain.gain, hard * 0.15, 0.12);
+      ramp(parts.shakeDepth.gain, hard * 0.14, 0.12);
+      ramp(parts.rattle.frequency, V.rattle[0] + hard * V.rattle[1], 0.12);
+
+      // Touchdown: one bang, as loud as the arrival was firm, left to decay
+      // through the ramps above rather than scheduled — which is what a
+      // wheel spinning up actually sounds like.
+      if (aircraft.onGround && !wasDown) {
+        const firm = Math.min(1, Math.abs(aircraft.vs ?? 0) / 2.2);
+        if (firm > 0.08) {
+          const now = ctx.currentTime;
+          parts.rollGain.gain.cancelScheduledValues(now);
+          parts.rollGain.gain.setValueAtTime(rolling * 0.32 + firm * 0.5, now);
+          parts.rattleGain.gain.cancelScheduledValues(now);
+          parts.rattleGain.gain.setValueAtTime(hard * 0.15 + firm * 0.22, now);
+        }
+      }
+      wasDown = aircraft.onGround;
 
       ramp(parts.hornGain.gain, aircraft.stall ? 0.10 : 0, 0.05);
     },
