@@ -90,7 +90,7 @@ Hamburg, so a neighbour's service does not quietly fill in a city state.
 | New Zealand | `basemaps.linz.govt.nz` 400 — requires an API key. |
 | United Kingdom | Not a missing endpoint but a licence. Ordnance Survey's WMTS answers **401** without an API key, which breaks the keyless rule. The national aerial photography — APGB, flown by Getmapping and Bluesky — is not open data: Natural Resources Wales' own metadata for the copy it holds says the licence limits it to internal use. So Britain stays on Sentinel-2 at 10 m, and the only thing worth adding there is OpenStreetMap's buildings, which is what the three London boxes are. |
 | Catalonia | ICGC 500; moot, since PNOA covers it. |
-| Lombardy, Trentino | Service renamed or DNS gone. Italy has no national open ortho; it is region by region. See "Italy, measured again" below. |
+| Lombardy, Trentino | Service renamed or DNS gone. **Superseded:** Italy does have a national open ortho — see "Italy, the round that settled it" below. |
 
 ## Italy, measured again (2026-11-28)
 
@@ -145,6 +145,89 @@ CC BY 4.0 rather than under its own older terms". Emilia-Romagna's
 `servizigis.regione.emilia-romagna.it/wms/agea2023_rgb` is the next one to
 read, and its metadata already warns that full use is reserved to the public
 administration. Piedmont, Tuscany, Veneto and Sardinia are unmeasured.
+
+**That round was run on 30 November, and the answer was not in any region.**
+See the next section.
+
+## Italy, the round that settled it (2026-11-30)
+
+The question that started it was the right one to ask and the wrong one to
+chase: *"dus het probleem is Umbrië? wat met Firenze?"* Umbria is one region
+with one set of terms, and Italy has twenty. Seven services were measured,
+and then the thing that actually solved it turned out not to be a region at
+all.
+
+### The region-by-region picture
+
+| Region | Service | Verdict |
+| --- | --- | --- |
+| **Tuscany** | `www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc_rt` | **Wired in.** `rt_ofc.5k24.32bit`, 20 cm, whole region, EPSG:3857, JPEG, `Access-Control-Allow-Origin: *`, 0.38–0.70 s a tile. Catalogue record: *"La risorsa è liberamente accessibile e usabile con licenza CC BY 4.0"*, `useLimitation: Nessuna condizione applicabile`. |
+| Umbria | `siat.regione.umbria.it/arcgis/...` | Licence, as before. |
+| Sardinia | `webgis.regione.sardegna.it/geoserverraster/ows` | CORS open and the imagery is 2022 — and every tile carries *"Ortofoto © MASAF-AGEA 2022 — Tutti i diritti riservati"* burned across the middle. Not croppable and not ours to publish. |
+| Emilia-Romagna | `servizigis.regione.emilia-romagna.it/wms/agea2023_rgb` | Serves `Agea2023_RGB` over the whole region in 0.68 s and sends **no** `Access-Control-Allow-Origin`. WebGL cannot upload a cross-origin texture without it, so Cesium cannot use it at all. |
+| Veneto | `idt2-geoserver.regione.veneto.it/geoserver/wms` | `rv:ortofoto_agea_2024` exists, answers in 5.0 s, same missing CORS header. |
+| Trentino | `siat.provincia.tn.it/geoserver/wms` | 170 layers, same missing header. |
+| Piedmont | — | The endpoint named in the regional OSM list is from 2020, and that same thread records that the licence forbids re-serving the images. Unresolved, and now moot. |
+
+So of the six that have the imagery, one may be published and reached.
+
+### The service that covers the other nineteen regions
+
+Italy does have a national one, and it had been written off in the previous
+round on the strength of AGEA's download-only GeoPortal. The Ministry's
+Portale Cartografico Nazionale serves AGEA's **2012 flight at 50 cm over the
+whole country**:
+
+```
+http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map
+layer OI.ORTOIMMAGINI.2012     EPSG:3857     image/jpeg     ACAO: *
+```
+
+Its ISO 19115 record, fetched through the service's own CSW link, states the
+terms in two sentences: `Nessuna Limitazione al Pubblico Accesso` and
+`Questo servizio è ad accesso pubblico. Citare sempre la fonte del servizio.`
+Public access, cite the source. Nothing on the Ministry's legal-notes page
+contradicts it.
+
+Four measurements decided the shape of the layer:
+
+1. **The group layer is enough.** The photography is split on the UTM zone
+   boundary into `…2012.32` and `…2012.33`, with a group layer over both.
+   Asking for the group and asking for both by name returned byte-for-byte
+   the same image over Rome, so it is one name instead of two.
+2. **Outside Italy it answers the canned white sheet.** Pure 255,255,255,
+   1,651 bytes, measured over Maribor and over Corsica — the same no-data
+   tile IGN and PDOK serve, so the white key already in `providers.js`
+   stops it at the border without a hand-cut mask.
+3. **It refuses small scales.** Its own abstract: *"Il servizio è
+   visualizzabile solo a scale superiori a 1:100.000"*, which is level 12 and
+   below. `blankBelow(provider, 13)`, as for Portugal.
+4. **It is http only.** The https hostname answers `301` back to http, so an
+   https page refuses every tile as mixed content. This is the one service in
+   the simulator that does not answer on its own hostname: nginx proxies it
+   at `/it-ortho` and caches it, documented in the vps-mgmt change log at
+   `docs/changes/2026-11-30-opengeo-italy-tile-proxy.md`. Vite's dev and
+   preview servers carry the same path, so a local build draws Italy too.
+
+Fifty centimetres is coarser than France's twenty or Spain's twenty-five. It
+is also two hundred times Sentinel-2, which is what Biella, Perugia, Rome and
+Palermo had the day before.
+
+### The watermark on Tuscany
+
+Regione Toscana burns its source line down the left edge of every GetMap
+answer, once per request: *"Fonte: Regione Toscana - Base informativa
+Territoriale regionale art. 55 della L.R. 65/2014"*. Measured by requesting
+the same ground twice, once shifted 64 pixels east, and differencing column by
+column: the mark occupies the leftmost ~30 pixels and the rest of the image is
+identical to within JPEG noise.
+
+So it could be cropped off — the CORS header is open, a canvas could do it.
+It is not, and the reason is in the older Geoscopio service's own abstract:
+*"Per obblighi di licenza gli strati delle ortofoto sono visualizzabili solo
+in abbinamento ai disclaimer dei rispettivi proprietari del dato"*. The layer
+asks for 512-pixel tiles instead of 256, which halves how often the notice
+appears, and leaves it there.
 
 ## Before any of this is wired in
 

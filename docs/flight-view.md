@@ -2520,6 +2520,79 @@ as on blur. And shift on its own no longer gates pitch and roll: only shift
 *and* an arrow is a glance out of the window. A modifier that takes the stick
 away by itself is one lost keyup from an aeroplane that does not fly.
 
+## Italy, and the rectangle that was lying about four countries
+
+Two complaints arrived a minute apart and they turned out to be the same bug
+seen from both ends: *"hij blijft mij in Italië droppen maar hier lukt het dus
+ook niet"*, with a screenshot of Biella, and before that one of Maribor.
+
+The sharp-photography die is supposed to land only where a national service
+draws the ground. It tested a rectangle. None of these countries is a
+rectangle. Austria's box runs east to 17.2 so that Vienna fits in it, which
+puts Maribor, Zagreb and Bratislava inside it as well; France's runs to 9.6 so
+that Corsica fits, which swallows Piedmont, Liguria and the Val d'Aosta; and
+Spain's southern edge at 36.1 reaches across to Algiers.
+
+Counted over the index, the old sharp pool was 395 fields, and eighteen of them
+had nothing under them but Sentinel-2: eight in Britain, three in Algeria,
+three in Slovenia, Luxembourg, Gibraltar, Guernsey and Jersey. One throw in
+twenty-two landed on a lie.
+
+The index carries an ISO country code on every field, so the test is now the
+box **and** the country. Two entries were also missing outright — Germany,
+whose thirteen state services had been flying under the die's nose since
+November, and Italy, which now has photography of its own. The pool went from
+395 to 491: France 169, Germany 99, Italy 82, Spain 77, Switzerland 17,
+Portugal 16, the Netherlands 14, Flanders 9, Austria 8, and nothing anywhere
+else.
+
+Hamburg and Bremen run no DOP service of their own, and a box around Hamburg
+also catches Uetersen and Ahrenlohe, which are in Schleswig-Holstein and
+photographed. So those two city states are named out by ident — EDDH, EDHI,
+EDDW — rather than boxed out.
+
+## Start… now means start
+
+The button top right said `Start…` and opened the jump sheet: a list of
+hand-picked places, a search box and a pair of coordinate fields. Everything
+except the three things the start menu asks — which aeroplane, on the runway or
+at a stand, and the dice.
+
+It now goes back to the start menu, and it does it by reloading with `start`,
+`lat`, `lon` and `gate` stripped out of the URL. That is not laziness. The
+aeroplane is chosen before the flight model is built, the field before the
+terrain is asked for and the stand before the ground layer is fetched;
+rebuilding all of that in place would be a second, less-tested way of starting
+the simulator. `aircraft` and `from` stay in the URL, so the menu opens with
+your last two choices already selected.
+
+The jump sheet is still there on `L`, now called "Jump somewhere else" and
+honest about what it is, with a button back to the start menu at the top.
+
+## Top down
+
+*"kunnen we na het taxiën een soort optie te hebben om topdown te kijken waar
+ik sta op full screen, nu zie ik het niet goed"* — and the corner map is 160
+pixels wide, which was never going to answer "which of these stands am I on".
+
+So a fourth view, next to Cockpit, Chase and Free look. It is the real scene
+from directly overhead: the same photography, the same taxiway markings, the
+aeroplane drawn where it actually is.
+
+Three decisions worth writing down:
+
+- **North is not up.** Taxi instructions are left and right, so the aeroplane
+  points up the screen and the aerodrome turns around it.
+- **Pitch and bank are dropped from the frame.** Looking down at an aeroplane
+  that is rolling should not roll the aerodrome with it.
+- **The wheel zooms.** Cesium's own camera controller is switched off outside
+  Free look, so without a handler of its own the wheel does nothing at all
+  here — and a top-down view you cannot zoom is a photograph. It is
+  multiplicative, so one notch is the same proportion of the height at sixty
+  metres as at six thousand, between 60 m and 12 km. Entering the view picks
+  the starting height off the altimeter: 160 m on the ground, 900 m in the
+  air.
+
 ## Next
 
 Airports from OurAirports, so there is somewhere to land outside Savoie; a head

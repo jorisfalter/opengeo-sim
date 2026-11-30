@@ -11,7 +11,9 @@ import {
   flemishLayer,
   germanLayers,
   orthoLayer,
+  italianLayer,
   southTyrolLayer,
+  tuscanLayer,
   spanishLayer,
   swissLayer,
   terrainProvider,
@@ -123,6 +125,13 @@ export async function createScene(container, { time }) {
   // Portugal above Spain, so that on the Minho — where PNOA photographs both
   // banks — the Portuguese side is drawn from Portugal's own 25 cm mosaic.
   viewer.imageryLayers.add(portugueseLayer());
+  // Italy goes under France for the same reason Spain does: IGN's rectangle
+  // runs to 9.7 E so that Corsica fits in it, which puts Piedmont, Liguria
+  // and the Val d'Aosta inside it too — and over them IGN answers its canned
+  // white, which keys out and lets the Italian photography through. Tuscany's
+  // 20 cm goes straight on top of the national 50 cm.
+  viewer.imageryLayers.add(italianLayer());
+  viewer.imageryLayers.add(tuscanLayer());
   viewer.imageryLayers.add(orthoLayer());
   // The Low Countries go on before Germany, and resolution is not what
   // decides it. PDOK is 8 cm against North Rhine-Westphalia's 10, so by the

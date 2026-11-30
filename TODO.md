@@ -13,8 +13,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **Shift bleef hangen en legde de besturing plat** (2026-11-25)
   Na Cmd+Shift+4 (schermfoto) komt de keyup van shift nooit aan; de pagina dacht daarna voor altijd dat shift ingedrukt was, de pijltjes gingen naar het hoofd en in assisted law bleef het toestel in zijn stand hangen. Modifiers worden nu uit het event gelezen en shift alleen pakt de stick niet meer af.
-- [ ] **De "scherpe foto"-dobbelsteen is ruimer dan de diensten** (2026-11-25)
-  De zes rechthoeken in `COVERED` (start.js) lopen over landen heen waar geen eigen luchtfoto is: Wallonie, Luxemburg, Noord-Italie, delen van Duitsland buiten de dertien DOP-diensten. Een worp kan daar landen en dan krijg je Sentinel-2 op 10 m. EBBE Beauvechain kwam zo boven bij de controle. Te meten op dezelfde manier als de censuurtest: welke velden krijgen uberhaupt een eigen luchtfoto?
+- [x] **De "scherpe foto"-dobbelsteen is ruimer dan de diensten** (2026-11-25, opgelost 2026-11-30)
+  Een rechthoek is geen land. Oostenrijk's doos loopt tot 17,2° O zodat Wenen erin past en pakt zo Maribor, Zagreb en Bratislava mee; Frankrijk's tot 9,6° O zodat Corsica erin past en pakt Piemonte, Ligurië en de Valle d'Aosta mee; Spanje's zuidrand op 36,1° reikt tot Algiers. Geteld over de index: van de 395 velden in de oude scherpe vijver hadden er achttien niets onder zich (8 Brits, 3 Algerijns, 3 Sloveens, Luxemburg, Gibraltar, Guernsey, Jersey) — één worp op de tweeëntwintig. De index draagt een ISO-landcode per veld, dus de toets is nu doos **én** land.
 
 ## Cockpit (2026-11-27)
 
@@ -63,15 +63,11 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   De index hield per veld de vier langste banen; Schiphol heeft er zes, dus de Zwanenburgbaan 18C/36C en de Oostbaan 04/22 ontbraken en het glijpad bood geen baan aan die je uit het raam zag. Wereldwijd gooide die grens 84 banen weg op 53 velden; hij staat nu op acht (het maximum dat ergens voorkomt). Index opnieuw gebouwd: +57 banen, +105 kB.
 - [x] **De scherpe-fotodobbelsteen kende Spanje en Portugal niet** (2026-11-28)
   Beide diensten zijn op 24 november aangezet en `COVERED` in `start.js` is toen niet bijgewerkt. Vier dozen erbij (Spanje, Galicië, de Balearen, de Canarische Eilanden, Portugal).
-- [ ] **Duitsland ontbreekt nog in diezelfde dobbelsteen**
-  Veertien deelstaatdiensten met veertien rechthoeken, en Hamburg en Bremen hebben er geen. Eén doos zou dus iets beloven wat er niet is. Hoort bij het open punt over de dobbelsteen die ruimer is dan de diensten.
-- [ ] **Italië: alleen Zuid-Tirol, en dat is een licentiekwestie geworden** (gemeten 2026-11-28)
-  Buiten Zuid-Tirol is Italië Sentinel-2 op 10 m; Perugia dus ook. Gemeten: Umbrië publiceert de AGEA-orthofoto 2020 op 20 cm als openbare WMS en een tegel boven de luchthaven van Perugia is prachtig — maar de voorwaarden zeggen "esclusivamente per una visualizzazione della risorsa", "non possono essere utilizzati per attività commerciali" en "© 2020 AGEA - TUTTI I DIRITTI RISERVATI", en de server levert zijn tussencertificaat niet (curl weigert, Chrome repareert het zelf). Dat is de situatie van het Verenigd Koninkrijk: geen ontbrekend eindpunt maar een licentie.
-  Wat wél veranderd is: AGEA's nieuwe GeoPortal zet de landelijke orthofoto's (20 cm, heel Italië) onder **CC BY 4.0** — maar levert alleen GeoTIFF-downloads per blad, geen WMS/WMTS. Open maar niet streambaar.
-  Volgende stap: nagaan of een regio de AGEA-beelden onder AGEA's eigen CC BY 4.0 serveert in plaats van onder haar eigen oudere voorwaarden. Emilia-Romagna (`agea2023_rgb`) eerst; Piemonte, Toscane, Veneto en Sardinië zijn nog ongemeten. Zie `docs/scenery-sources.md`, "Italy, measured again".
-
-## Naderen (2026-11-26)
-
+- [x] **Duitsland ontbreekt nog in diezelfde dobbelsteen** (opgelost 2026-11-30)
+  Erin, met Hamburg en Bremen met naam uitgezonderd (EDDH, EDHI, EDDW) in plaats van met een doos — een doos om Hamburg vangt ook Uetersen en Ahrenlohe, die in Sleeswijk-Holstein liggen en wél gefotografeerd zijn. De vijver ging van 395 naar 491 velden: Frankrijk 169, Duitsland 99, Italië 82, Spanje 77, Zwitserland 17, Portugal 16, Nederland 14, Vlaanderen 9, Oostenrijk 8.
+- [x] **Italië** (gemeten 2026-11-28, opgelost 2026-11-30)
+  Zeven regionale diensten gemeten. Alleen **Toscane** mag en kan: `www502.regione.toscana.it/ows_ofc/...?map=owsofc_rt`, laag `rt_ofc.5k24.32bit`, 20 cm, hele regio, CORS open, CC BY 4.0 in het catalogusrecord. Umbrië blijft een licentiekwestie; Sardinië stempelt "Tutti i diritti riservati" midden in elke tegel; Emilia-Romagna, Veneto en Trentino sturen géén `Access-Control-Allow-Origin` en zijn daarmee onbruikbaar voor WebGL; Piemonte verbiedt herserveren.
+  Wat het oploste was niet een regio maar de **landelijke** dienst die de vorige ronde was afgeschreven: het Portale Cartografico Nazionale serveert AGEA's vlucht van 2012 op 50 cm over heel Italië, `OI.ORTOIMMAGINI.2012`, met in het ISO-record "Nessuna Limitazione al Pubblico Accesso" en "Questo servizio è ad accesso pubblico. Citare sempre la fonte del servizio." Hij spreekt alleen http (https → 301 terug naar http), dus nginx proxyt en cachet hem op `/it-ortho`; zie vps-mgmt `docs/changes/2026-11-30-opengeo-italy-tile-proxy.md`. Details in `docs/scenery-sources.md`, "Italy, the round that settled it".
 - [x] **Glijpad zichtbaar zonder dat het arcade wordt** (2026-11-26)
   Een PAPI van vier lampen naast de drempel (ICAO-hoeken 3°30' 3°10' 2°50' 2°30', de steilste het dichtst bij het asfalt, dus twee rood twee wit is 3° zonder dat er een regel in de code staat die dat zegt), een gestreepte GP-lijn op de pitch-ladder waar je de flight path vector op zet, en een afwijkingsruit naast de hoogtemeterband op de echte ±0,7°-schaal. Geen ILS: OurAirports heeft nul localizers (11.008 bakens, alleen NDB/VOR/DME), en X-Plane's earth_nav.dat is GPL. Het is meetkunde naar een ingemeten drempel en heet daarom glijpad. `I` zet het uit, `?gp=0` start het uit. Meetkunde nagerekend in `npm run test:approach`.
 - [x] **Drempelhoogte en verlichting staan nu in de index** (2026-11-27)

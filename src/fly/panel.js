@@ -30,12 +30,13 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         <div class="fly-hud__modes">
           <button data-view="cockpit" class="is-active">Cockpit</button>
           <button data-view="chase">Chase</button>
+          <button data-view="top" title="Straight down on the aeroplane — scroll to zoom. Useful on the ground, where the corner map is too small to tell one stand from the next.">Top down</button>
           <button data-view="free">Free look</button>
           <button data-action="sound" data-el="soundButton">Sound</button>
           <button data-action="map">Map</button>
           <button data-action="traffic" data-el="trafficButton">Traffic</button>
           <button data-action="plan">Plan</button>
-          <button data-action="where">Start…</button>
+          <button data-action="where" title="Back to the start menu — aeroplane, field, runway or stand">Start…</button>
         </div>
       </div>
 
@@ -350,7 +351,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             <kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>←</kbd><kbd>→</kbd> roll · <kbd>Q</kbd><kbd>E</kbd> rudder ·
             <kbd>W</kbd><kbd>S</kbd> throttle · <kbd>[</kbd><kbd>]</kbd> trim · <kbd>G</kbd> gear ·
             <kbd>F</kbd> flaps · <kbd>B</kbd> brakes · <kbd>V</kbd> speedbrake · <kbd>M</kbd> control law ·
-            <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>C</kbd> camera · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> start · <kbd>R</kbd> plan ·
+            <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
             <kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> glance out of the window, springs back (or drag with the right mouse button); the two LOOK buttons turn the head 45° a click and leave it there ·
             <kbd>space</kbd> pause · <kbd>1</kbd><kbd>2</kbd> time up to 8× ·
             <kbd>click</kbd> mouse yoke, <kbd>Esc</kbd> releases
@@ -397,6 +398,12 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             with nothing mapped says so and starts you on the runway. A link
             can carry it: <code>?from=stand</code>, or
             <code>?gate=D57</code> for one by name.
+          </p>
+          <p class="fly-hud__keys">
+            <strong>Top down</strong> is the view for this. It is the real
+            scene from straight overhead rather than the corner map, with the
+            nose pointing up the screen and the aerodrome turning around it,
+            and the wheel zooms between sixty metres and twelve kilometres.
           </p>
           <h3>Data</h3>
           <p class="fly-hud__credit">${attribution}</p>

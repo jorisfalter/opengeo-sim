@@ -20,25 +20,44 @@ import { DEFAULT_TYPE, FLEET, typeFor } from './fleet.js';
 // ten metres. A random field inside one of these is worth flying from; a
 // random field in the middle of Kazakhstan is a grey smear with a runway
 // drawn on it, so the two are offered as separate dice.
+//
+// A rectangle alone was not enough, and the reason is that none of these
+// countries is a rectangle.
+//
+// Austria's box runs to 17.2 E so that Vienna fits in it, which puts Maribor,
+// Zagreb, Bratislava and a slice of Hungary inside it too. France's runs to
+// 9.6 E so that Corsica fits, which swallows Piedmont, Liguria and the Val
+// d'Aosta. Both were in this list as covered, and the sharp die duly handed
+// out Slovenian and Italian fields with nothing underneath them but
+// Sentinel-2. The index carries an ISO country code on every field, so the
+// test is now the box AND the country: inside the rectangle, and in a country
+// whose own service draws it.
+//
+// `not` is for the two German city states. Germany is thirteen state services
+// and Hamburg and Bremen run none of them, so those three fields are named
+// out rather than boxed out — a box around Hamburg also catches Uetersen and
+// Ahrenlohe, which are in Schleswig-Holstein and photographed.
 const COVERED = [
-  { name: 'France', box: [-5.2, 41.3, 9.6, 51.1] },
-  { name: 'Switzerland', box: [5.9, 45.8, 10.6, 47.9] },
-  { name: 'South Tyrol', box: [10.3, 46.15, 12.55, 47.15] },
-  { name: 'Austria', box: [9.4, 46.3, 17.2, 49.1] },
-  { name: 'the Netherlands', box: [3.3, 50.7, 7.3, 53.6] },
-  { name: 'Flanders', box: [2.5, 50.6, 5.95, 51.55] },
+  { name: 'France', countries: ['FR'], box: [-5.2, 41.3, 9.6, 51.1] },
+  { name: 'Switzerland', countries: ['CH'], box: [5.9, 45.8, 10.6, 47.9] },
+  { name: 'Austria', countries: ['AT'], box: [9.4, 46.3, 17.2, 49.1] },
+  { name: 'the Netherlands', countries: ['NL'], box: [3.3, 50.7, 7.3, 53.6] },
+  { name: 'Flanders', countries: ['BE'], box: [2.5, 50.6, 5.95, 51.55] },
+  // Germany was wired in long before this list was, and like Spain and
+  // Portugal before it, the list was never told: thirteen state services at
+  // 20 cm that the sharp die could not land on.
+  { name: 'Germany', countries: ['DE'], box: [5.8, 47.2, 15.1, 55.1], not: ['EDDH', 'EDHI', 'EDDW'] },
+  // Italy, since 30 November: the national 50 cm covers the whole country,
+  // and Tuscany and South Tyrol are finer still.
+  { name: 'Italy', countries: ['IT'], box: [6.6, 35.3, 18.8, 47.2] },
   // Spain and Portugal were wired in on 24 November and this list was not
-  // told, so for four days the sharp die could not land on either of them —
-  // 25 cm over two countries that the simulator was already drawing. The
-  // Spanish boxes keep west of PNOA's measured edge rather than following it
-  // exactly; the mask that does follow it is in providers.js, and a die that
-  // lands a few kilometres inside Portugal on a Spanish throw costs nothing,
-  // because Portugal is photographed too.
-  { name: 'Spain', box: [-7.0, 36.1, 3.4, 43.6] },
-  { name: 'Galicia', box: [-9.2, 41.8, -6.8, 43.8] },
-  { name: 'the Balearics', box: [1.1, 38.6, 4.4, 40.1] },
-  { name: 'the Canaries', box: [-18.2, 27.6, -13.4, 29.5] },
-  { name: 'Portugal', box: [-9.5, 37.0, -6.2, 42.1] },
+  // told either, so for four days the sharp die could not land on either of
+  // them — 25 cm over two countries that the simulator was already drawing.
+  { name: 'Spain', countries: ['ES'], box: [-7.0, 36.1, 3.4, 43.6] },
+  { name: 'Galicia', countries: ['ES'], box: [-9.2, 41.8, -6.8, 43.8] },
+  { name: 'the Balearics', countries: ['ES'], box: [1.1, 38.6, 4.4, 40.1] },
+  { name: 'the Canaries', countries: ['ES'], box: [-18.2, 27.6, -13.4, 29.5] },
+  { name: 'Portugal', countries: ['PT'], box: [-9.5, 37.0, -6.2, 42.1] },
 ];
 
 // A PC-24 lands on gravel and grass in real life, but a random unsurveyed
@@ -100,6 +119,15 @@ export const isCensored = (ident) => CENSORED.has(ident);
 const inBox = (airport, [west, south, east, north]) =>
   airport.lon >= west && airport.lon <= east && airport.lat >= south && airport.lat <= north;
 
+/** Is this field inside photography a service of its own country draws? */
+const isCovered = (airport) =>
+  COVERED.some(
+    (region) =>
+      region.countries.includes(airport.country) &&
+      inBox(airport, region.box) &&
+      !region.not?.includes(airport.ident),
+  );
+
 /** A field a jet can use, picked at random, optionally inside the good imagery. */
 function randomField(index, covered, minLengthFt) {
   const pool = index.filter((airport) => {
@@ -108,7 +136,7 @@ function randomField(index, covered, minLengthFt) {
     // Both dice, not just the sharp one: the world die lands in France often
     // enough, and a blurred field is no better for being a surprise.
     if (CENSORED.has(airport.ident)) return false;
-    if (covered && !COVERED.some((region) => inBox(airport, region.box))) return false;
+    if (covered && !isCovered(airport)) return false;
     // Only offer what the simulator can actually line up on.
     return Boolean(startFrom(airport));
   });
@@ -172,9 +200,9 @@ export function askWhereToStart(params) {
       </form>
       <ul class="fly-picker__hits" data-el="hits"></ul>
       <p data-el="note">The terrain and the satellite imagery are worldwide. Aerial photography a few
-        centimetres a pixel covers France, Switzerland, South Tyrol, Austria, the Netherlands,
-        Flanders, Germany, Spain and Portugal; only Chambéry and Courchevel have a surveyed runway
-        under the wheels.</p>
+        centimetres a pixel covers France, Switzerland, Austria, South Tyrol, the Netherlands,
+        Flanders, Germany, Spain, Portugal and Tuscany, and the rest of Italy at 50 cm; only
+        Chambéry and Courchevel have a surveyed runway under the wheels.</p>
       <p class="fly-start__status" data-el="status">Loading…</p>
     </div>`;
   document.body.append(menu);

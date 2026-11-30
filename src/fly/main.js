@@ -954,7 +954,11 @@ async function main() {
   picker.className = 'fly-picker';
   picker.innerHTML = `
     <div class="fly-picker__sheet">
-      <h2>Where do you want to begin?</h2>
+      <h2>Jump somewhere else</h2>
+      <p class="fly-start__lead">The aeroplane is picked up and put down where you say, still
+        flying, with the fuel and the flight plan it had. To choose an aeroplane again, or to
+        start from a stand, go back to the start menu.</p>
+      <button class="fly-picker__restart" data-action="restart">Back to the start menu</button>
       ${GROUPS
         .map(
           (group) => `
@@ -984,6 +988,21 @@ async function main() {
     </div>`;
   document.body.append(picker);
   const showPicker = (show) => picker.classList.toggle('is-open', show);
+
+  // Back to the sheet the flight began on — aeroplane, runway or stand, the
+  // regions, the dice and the search box.
+  //
+  // It reloads rather than re-opening a hidden menu, and that is not
+  // laziness: the aeroplane is chosen before the flight model is built, the
+  // field before the terrain is asked for, and the stand before the ground
+  // layer is fetched. Rebuilding all of that in place would be a second,
+  // less-tested way of starting the simulator. The menu reads `aircraft` and
+  // `from` out of the URL, so both come back selected the way you left them.
+  function backToStart() {
+    const url = new URL(window.location.href);
+    for (const key of ['start', 'lat', 'lon', 'alt', 'bare', 'gate']) url.searchParams.delete(key);
+    window.location.href = url.toString();
+  }
 
   async function goTo(place) {
     // A place can name an airfield instead of a position; the index knows
@@ -1050,13 +1069,44 @@ async function main() {
   let buttonYaw = 0;
   let last = performance.now();
 
+  // How far above the aeroplane the top-down camera sits. Declared here and
+  // not down with the other camera scratch values, because `setView` is
+  // called while the simulator is still starting — with ?view=top it is
+  // called before that point in the file is reached, and a `let` read before
+  // its declaration is a ReferenceError that takes the whole page with it.
+  let topHeight = 200;
+
   const setView = (mode) => {
+    const entering = mode === 'top';
     view = mode;
     panel.setView(mode);
     model.setVisible(mode !== 'cockpit');
     scene.screenSpaceCameraController.enableInputs = mode === 'free';
+    if (entering) {
+      // Low over an apron, high over a landscape: the height you want on the
+      // ground and the height you want at ten thousand feet are not the same
+      // number, so entering the view picks one and the wheel does the rest.
+      topHeight = aircraft.agl !== undefined && aircraft.agl < 30 ? 160 : 900;
+      panel.notice('Top down — scroll to zoom out and in');
+    }
   };
   const model = addAircraft(viewer, type.shape);
+
+  // The wheel moves the top-down camera and nothing else. Cesium's own
+  // camera controller is switched off outside Free look, so without this the
+  // wheel does nothing at all in this view — and a top-down view you cannot
+  // zoom is a photograph.
+  viewer.canvas.addEventListener(
+    'wheel',
+    (event) => {
+      if (view !== 'top') return;
+      event.preventDefault();
+      // Multiplicative, so one notch of the wheel is the same proportion of
+      // the height whether you are at sixty metres or at six thousand.
+      topHeight = clamp(topHeight * Math.exp(event.deltaY * 0.0015), 60, 12000);
+    },
+    { passive: false },
+  );
 
   // One way in and out of the parking brake, so the key and the button cannot
   // disagree and both say what they did. A toggle that confirms nothing gets
@@ -1114,7 +1164,9 @@ async function main() {
           sim.setSpeedbrake(!sim.speedbrake);
           break;
         case 'KeyC':
-          setView(view === 'cockpit' ? 'chase' : view === 'chase' ? 'free' : 'cockpit');
+          setView(
+            view === 'cockpit' ? 'chase' : view === 'chase' ? 'top' : view === 'top' ? 'free' : 'cockpit',
+          );
           break;
         case 'KeyP':
           cycleAutopilot();
@@ -1498,6 +1550,7 @@ async function main() {
   let chaseEye = null;
   const scratch = new Cartesian3();
   const chaseFrame = new Matrix4();
+  const topFrame = new Matrix4();
   const seatFrame = new Matrix4();
 
   function chaseCamera(position, a, dt) {
@@ -1524,6 +1577,30 @@ async function main() {
       new Cartesian3(),
     );
     viewer.camera.setView({ destination: chaseEye, orientation: { direction, up } });
+  }
+
+  // Straight down on yourself, with the nose up the screen.
+  //
+  // This is the real scene from above — the photography, the taxiways, the
+  // aeroplane where it actually is — and not the corner map, which is a
+  // hundred and sixty pixels wide and was never going to answer "which of
+  // these stands am I on". North is deliberately not up: taxi instructions
+  // are left and right, so the aeroplane points up and the field turns
+  // around it.
+  function topCamera(position, a) {
+    // Pitch and bank are dropped on purpose. Looking down at an aeroplane
+    // that is rolling should not roll the aerodrome.
+    const frame = bodyFrame(position, a.heading, 0, 0, topFrame);
+    const eye = Matrix4.multiplyByPoint(frame, new Cartesian3(0, 0, topHeight), new Cartesian3());
+    const direction = Cartesian3.normalize(
+      Matrix4.multiplyByPointAsVector(frame, new Cartesian3(0, 0, -1), new Cartesian3()),
+      new Cartesian3(),
+    );
+    const up = Cartesian3.normalize(
+      Matrix4.multiplyByPointAsVector(frame, new Cartesian3(0, 1, 0), new Cartesian3()),
+      new Cartesian3(),
+    );
+    viewer.camera.setView({ destination: eye, orientation: { direction, up } });
   }
 
   // ---- camera -----------------------------------------------------------
@@ -1569,6 +1646,8 @@ async function main() {
       });
     } else if (view === 'chase') {
       chaseCamera(position, aircraft, real);
+    } else if (view === 'top') {
+      topCamera(position, aircraft);
     }
 
     const ground = groundHeight(aircraft.lat, aircraft.lon);
@@ -1761,7 +1840,10 @@ async function main() {
     if (mode) setView(mode);
     switch (action) {
       case 'where':
-        showPicker(true);
+        backToStart();
+        break;
+      case 'restart':
+        backToStart();
         break;
       case 'legend': {
         const sheet = document.querySelector('[data-el="legend"]');
@@ -1863,6 +1945,7 @@ async function main() {
     const button = event.target.closest('button');
     if (!button) return;
     if (button.dataset.action === 'close') showPicker(false);
+    if (button.dataset.action === 'restart') backToStart();
     if (button.dataset.place) goTo(findPlace(button.dataset.place));
   });
   // Searching the world index. It is only fetched the first time somebody

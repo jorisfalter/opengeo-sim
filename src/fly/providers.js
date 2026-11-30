@@ -44,6 +44,38 @@ const PNOA = 'https://www.ign.es/wmts/pnoa-ma';
 // every tree in Portugal bright red. This is the true-colour aerial mosaic,
 // sharper, half the latency, and CC BY 4.0 in its own SNIG record.
 const DGT_WMS = 'https://geo.dgterritorio.gov.pt/wms/ortos2018';
+// Italy, in two layers, and the reason there are two is the licence rather
+// than the geography.
+//
+// The national one covers the whole country. AGEA's 2012 flight at 50 cm is
+// published by the Ministry's Portale Cartografico Nazionale, and its ISO
+// record states the terms in two sentences: "Nessuna Limitazione al Pubblico
+// Accesso" and "Questo servizio e' ad accesso pubblico. Citare sempre la
+// fonte del servizio." Public access, cite the source.
+//
+// It is the only service here that does not answer on its own hostname. The
+// Ministry serves http and nothing else — the https name answers 301 back to
+// http — so an https page cannot load a single tile of it. nginx proxies it
+// at /it-ortho and caches it, which it can afford to do because a photograph
+// of a 2012 flight does not change and the upstream's five-minute max-age is
+// a default rather than a statement.
+//
+// Outside Italy it answers the same canned sheet of pure 255,255,255 that
+// IGN and PDOK serve, measured over Maribor and over Corsica, so the no-data
+// key already in this file stops it at the border.
+const ITALY_WMS = '/it-ortho?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map';
+// Tuscany on top of it at 20 cm, from Regione Toscana's own Geoscopio. The
+// 2024/2025 flight covers the whole region and the catalogue record says
+// "La risorsa e' liberamente accessibile e usabile con licenza CC BY 4.0".
+//
+// Four other regions were measured on 2026-11-30 and are not here. Umbria
+// allows "uso locale di studio e di ricerca" and requires written permission
+// for anything published. Sardinia stamps "Tutti i diritti riservati" across
+// the middle of every tile. Emilia-Romagna and Veneto both serve the imagery
+// and neither sends Access-Control-Allow-Origin, so WebGL cannot upload the
+// tile as a texture; the same is true of Trentino. The national layer covers
+// all five anyway, at 50 cm instead of 20.
+const TUSCANY_WMS = 'https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc_rt';
 const BASEMAP_AT =
   'https://maps.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg';
 
@@ -51,6 +83,8 @@ export const ATTRIBUTION =
   '© Re:Earth Terrain (Copernicus/NASADEM) · © IGN BD ORTHO & RGE ALTI, Géoplateforme · ' +
   '© swisstopo SWISSIMAGE · © Kadaster/PDOK CC BY 4.0 · ' +
   '© Autonome Provinz Bozen – Südtirol, Orthofoto 2023 CC BY 4.0 · ' +
+  '© Ortofoto AGEA 2012, Geoportale Nazionale MASE · ' +
+  '© Regione Toscana, Ortofoto 2024/2025 CC BY 4.0 · ' +
   '© GeoBasis-DE: NW, NI, HE, RP, SL, BW, BY, TH, SN, ST, BB/BE, MV, SH — ' +
   'dl-de/by-2-0 and CC BY 4.0 · ' +
   'Data source: basemap.at CC BY 4.0 · ' +
@@ -105,6 +139,12 @@ const SOUTH_TYROL_RECTANGLE = Rectangle.fromDegrees(10.3, 46.15, 12.55, 47.15);
 // 404, which Cesium treats as no tile once the error event is swallowed — so
 // this one needs no colour keying either.
 const AT_RECTANGLE = Rectangle.fromDegrees(9.4, 46.3, 17.2, 49.1);
+// Italy with the islands: Lampedusa in the south, Trieste in the east. The
+// layer's own bounding box is wider still (6.3 to 19.8 E), because it is cut
+// on UTM zones rather than on the coast.
+const ITALY_RECTANGLE = Rectangle.fromDegrees(6.6, 35.3, 18.8, 47.2);
+// Tuscany's own declared extent, Elba and Giglio included.
+const TUSCANY_RECTANGLE = Rectangle.fromDegrees(9.64, 42.19, 12.46, 44.51);
 // Germany, state by state, because there is no other way in.
 //
 // BKG publishes a nationwide DOP20 and it answers 403 on both of its
@@ -516,6 +556,79 @@ export const dutchBuildings = () =>
  * tile with imagery on it comes back as JPEG. Cesium goes by the content
  * type, so both are fine.
  */
+/**
+ * Italy at 50 cm, the whole country, through our own proxy.
+ *
+ * The service splits its photography into two layers on the UTM zone
+ * boundary, 32 west and 33 east, and publishes a group layer over both.
+ * Asking for the group is the same request as asking for both by name —
+ * measured over Rome, byte for byte — and it is one name instead of two.
+ */
+export function italianLayer() {
+  const provider = new WebMapServiceImageryProvider({
+    url: ITALY_WMS,
+    layers: 'OI.ORTOIMMAGINI.2012',
+    parameters: {
+      version: '1.3.0',
+      format: 'image/jpeg',
+      transparent: false,
+      styles: '',
+    },
+    tilingScheme: new WebMercatorTilingScheme(),
+    tileWidth: 256,
+    tileHeight: 256,
+    rectangle: ITALY_RECTANGLE,
+    // 50 cm is level 18 at this latitude, near enough. Past that Cesium
+    // stretches what it has, which is the honest thing to show.
+    maximumLevel: 18,
+    credit: 'Ortofoto AGEA 2012 — Geoportale Nazionale, MASE',
+  });
+  provider.errorEvent.addEventListener(() => {});
+  // The service refuses scales smaller than 1:100,000, which is level 12 and
+  // below; the Sentinel-2 base already covers that view.
+  const layer = new ImageryLayer(blankBelow(provider, 13));
+  layer.colorToAlpha = NODATA;
+  layer.colorToAlphaThreshold = NODATA_THRESHOLD;
+  layer.brightness = 1.04;
+  layer.saturation = 1.06;
+  return layer;
+}
+
+/**
+ * Tuscany at 20 cm over the national 50 cm — Florence, Pisa, Siena, Elba.
+ *
+ * The tiles are 512 rather than 256 on purpose. Regione Toscana burns its
+ * source line into every answer, once per request, down the left edge: at
+ * 256 that is a column of grey text every 256 pixels of screen. At 512 it is
+ * half as often, and it is their notice to make. Measured, it occupies the
+ * leftmost 30 pixels and nothing else.
+ */
+export function tuscanLayer() {
+  const provider = new WebMapServiceImageryProvider({
+    url: TUSCANY_WMS,
+    layers: 'rt_ofc.5k24.32bit',
+    parameters: {
+      version: '1.3.0',
+      format: 'image/jpeg',
+      transparent: false,
+      styles: '',
+    },
+    tilingScheme: new WebMercatorTilingScheme(),
+    tileWidth: 512,
+    tileHeight: 512,
+    rectangle: TUSCANY_RECTANGLE,
+    maximumLevel: 19,
+    credit: 'Ortofoto 2024/2025 Regione Toscana CC BY 4.0',
+  });
+  provider.errorEvent.addEventListener(() => {});
+  const layer = new ImageryLayer(blankBelow(provider, 13));
+  layer.colorToAlpha = NODATA;
+  layer.colorToAlphaThreshold = NODATA_THRESHOLD;
+  layer.brightness = 1.02;
+  layer.saturation = 1.03;
+  return layer;
+}
+
 export function southTyrolLayer() {
   const provider = new UrlTemplateImageryProvider({
     url: SOUTH_TYROL,
