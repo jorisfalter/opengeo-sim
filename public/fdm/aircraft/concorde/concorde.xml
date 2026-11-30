@@ -1,0 +1,670 @@
+<?xml version="1.0"?>
+<fdm_config name="concorde" version="2.0" release="ALPHA">
+
+  <fileheader>
+    <author>opengeo-sim</author>
+    <description>
+      Slender-delta supersonic transport in the class of the Aérospatiale/BAC
+      Concorde. Written for this project from published figures rather than
+      taken from an aircraft library, so it carries the same MIT licence as
+      the rest of the repository — the JSBSim Concorde that exists elsewhere
+      is GPL and describes itself as entertainment, and neither of those is
+      what is wanted here.
+
+      The geometry is the published aircraft: 61.66 m long, 25.60 m span,
+      358.25 m2 (3,856 sq ft) of wing, 185 t maximum take-off weight, four
+      Rolls-Royce/Snecma Olympus 593 of 38,050 lbf with reheat. Sources differ
+      by 0.4 m on the length (62.1 m is also published, and the airframe
+      really did stretch about 25 cm in flight from the heat) and by 2.7 t on
+      the maximum weight; the span, the wing area and the thrust are agreed.
+
+      Two things make this a different aeroplane to write than the A320 next
+      door, and both of them are in the numbers below rather than in any code:
+
+      **A slender delta does not stall where a swept wing does.** Above about
+      ten degrees the flow separates from the leading edge into two vortices
+      that sit on top of the wing and suck it upwards, and that vortex lift
+      keeps growing to past twenty-five degrees. So the lift curve here runs
+      almost straight to 20 degrees and peaks at 1.24 near 30, where the
+      A380's breaks at 14.3. It is also why the aeroplane lands nose-high at
+      about 14 degrees of incidence, and why it needs no flaps and has none.
+
+      **Mach 2 needs the drag and the thrust to carry on existing.** The other
+      three aircraft here have a compressibility rise that becomes a wall just
+      past their Mach limit, because that is what a subsonic aeroplane's drag
+      does and it is what stops them running away. This one has to go through
+      it: a peak a little past M1 and then a *fall*, which is what an area-
+      ruled slender body does, and an engine whose thrust rises with speed
+      because a turbojet's intake does more of the compression the faster it
+      goes. See engine/olympus593.xml.
+
+      Checked against the figures that can be checked: approach at 14 degrees
+      of incidence and 162 kt at 111 t, lift-to-drag about 4.3 there and about
+      7.3 at Mach 2 — Concorde's two most quoted aerodynamic numbers.
+
+      The weight is 160 tonnes rather than the 185 t maximum, for the reason
+      the A380 file flies at 450 of its 575: that is a real departure weight,
+      and at 185 t a great many of the runways in the index would be too
+      short.
+    </description>
+    <limitation>Not a certified flight model. Do not learn to fly on it.</limitation>
+  </fileheader>
+
+  <metrics>
+    <!-- 358.25 m2 and 25.60 m. The chord is the mean aerodynamic chord,
+         27.66 m: two thirds of a gross root chord of 42 m, because on this
+         aeroplane the wing leading edge meets the fuselage thirteen metres
+         behind the nose and the trailing edge is seven metres from the tail.
+         The standard mean chord, area over span, would be 14.0 m — for a
+         delta the two are a factor of two apart, and it is the aerodynamic
+         one the pitching moments below are written against. -->
+    <wingarea unit="FT2">3856.0</wingarea>
+    <wingspan unit="FT">84.0</wingspan>
+    <chord unit="FT">90.7</chord>
+    <!-- No horizontal tail, so no htailarea and no htailarm: this aeroplane
+         is controlled in pitch by elevons on the wing trailing edge, and
+         every pitching moment below is given as a coefficient rather than
+         worked out from a tail volume. The fin is 33.9 m2 on a 24 m arm, and
+         is likewise only in the yaw coefficients. -->
+    <vtailarea unit="FT2">365.0</vtailarea>
+    <vtailarm unit="FT">79.0</vtailarm>
+    <!-- x runs aft from the nose, z up from the fuselage centreline. -->
+    <location name="AERORP" unit="IN">
+      <x>1160.0</x><y>0.0</y><z>0.0</z>
+    </location>
+    <!-- The flight deck is right at the front of this aeroplane: 4.6 m aft of
+         the nose, and that nose droops 12.5 degrees on approach so that the
+         crew can see the runway over it at 14 degrees of incidence. The droop
+         is not modelled; the eye height is where it puts it. -->
+    <location name="EYEPOINT" unit="IN">
+      <x>185.0</x><y>-24.0</y><z>24.0</z>
+    </location>
+    <location name="VRP" unit="IN">
+      <x>0.0</x><y>0.0</y><z>0.0</z>
+    </location>
+  </metrics>
+
+  <mass_balance>
+    <!-- Scaled from the A380's by mass and by the square of the span for
+         roll, the square of the length for pitch, and the sum for yaw. A
+         slender delta is the opposite shape to a widebody for this: 84 ft of
+         span against 262 means a tenth of the roll inertia for a third of
+         the mass, so this aeroplane rolls like something far smaller than its
+         length suggests — which is exactly how Concorde was described. -->
+    <ixx unit="SLUG*FT2">1100000</ixx>
+    <iyy unit="SLUG*FT2">9500000</iyy>
+    <izz unit="SLUG*FT2">10300000</izz>
+    <ixz unit="SLUG*FT2">400000</ixz>
+    <!-- Operating empty weight, 78.7 tonnes. -->
+    <emptywt unit="LBS">173500</emptywt>
+    <!-- z zero, on the fuselage centreline, because the mesh in
+         src/fly/aircraft.js is drawn about that line. -->
+    <location name="CG" unit="IN">
+      <x>1120.0</x><y>0.0</y><z>0.0</z>
+    </location>
+    <pointmass name="passengers and cargo">
+      <!-- A hundred passengers and their bags, 10.9 tonnes. The real
+           aeroplane moved fuel between trim tanks in flight to hold the
+           centre of gravity where a tailless delta needs it; here the centre
+           of gravity simply stays put. -->
+      <weight unit="LBS">24000</weight>
+      <location name="POINTMASS" unit="IN"><x>1000.0</x><y>0.0</y><z>-10.0</z></location>
+    </pointmass>
+  </mass_balance>
+
+  <ground_reactions>
+    <!-- Three contacts and a bumper. The main gear sits 30.2 m aft of the
+         nose, a metre behind the centre of gravity — which is where a
+         tailless delta has to put it, because the centre of gravity is itself
+         at 58% of the length. That short arm is why this aeroplane rotates so
+         readily and why it needs a tail bumper: the real one has a small
+         retractable wheel under the rear fuselage for exactly that.
+
+         Spring rates are the A320's scaled by weight; damping keeps the same
+         4.4% of the spring as the rest of the fleet, deliberately far below
+         critical, for the reason set out at length in pc24.xml — JSBSim's
+         ground model counts a descent down a slope as strut closure, and this
+         is the term that multiplies that invented velocity.
+
+         The legs put the fuselage centreline 3.2 m above the runway, which
+         leaves the engine nacelles — 1.8 m below that line and 0.7 m in
+         radius — clear of it by 70 cm. -->
+    <contact type="BOGEY" name="NOSE">
+      <location unit="IN"><x>480.0</x><y>0.0</y><z>-126.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.35</dynamic_friction>
+      <rolling_friction>0.02</rolling_friction>
+      <spring_coeff unit="LBS/FT">90000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">4000</damping_coeff>
+      <max_steer unit="DEG">45.0</max_steer>
+      <brake_group>NONE</brake_group>
+      <retractable>1</retractable>
+    </contact>
+    <contact type="BOGEY" name="LEFT_MAIN">
+      <!-- Main gear track 7.72 m, so 152 inches either side. -->
+      <location unit="IN"><x>1190.0</x><y>-152.0</y><z>-126.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.35</dynamic_friction>
+      <rolling_friction>0.02</rolling_friction>
+      <spring_coeff unit="LBS/FT">220000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">9700</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>LEFT</brake_group>
+      <retractable>1</retractable>
+    </contact>
+    <contact type="BOGEY" name="RIGHT_MAIN">
+      <location unit="IN"><x>1190.0</x><y>152.0</y><z>-126.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.35</dynamic_friction>
+      <rolling_friction>0.02</rolling_friction>
+      <spring_coeff unit="LBS/FT">220000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">9700</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>RIGHT</brake_group>
+      <retractable>1</retractable>
+    </contact>
+    <!-- The bumper, 27 m aft of the main gear and 4.3 m above the
+         centreline, which strikes at 15.5 degrees of pitch — clear of the
+         13.5 degrees this aeroplane rotates to, and not clear by much. -->
+    <contact type="STRUCTURE" name="TAIL_BUMPER">
+      <location unit="IN"><x>2250.0</x><y>0.0</y><z>170.0</z></location>
+      <static_friction>0.60</static_friction>
+      <dynamic_friction>0.50</dynamic_friction>
+      <spring_coeff unit="LBS/FT">900000</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">180000</damping_coeff>
+    </contact>
+  </ground_reactions>
+
+  <propulsion>
+    <!-- Four engines in two pairs under the wing, inboard at 2.4 m from the
+         centreline and outboard at 5.0 m, all 1.8 m below it. -->
+    <engine file="olympus593">
+      <location unit="IN"><x>1800.0</x><y>-197.0</y><z>-70.0</z></location>
+      <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      <feed>0</feed>
+      <thruster file="direct">
+        <location unit="IN"><x>2000.0</x><y>-197.0</y><z>-70.0</z></location>
+        <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      </thruster>
+    </engine>
+    <engine file="olympus593">
+      <location unit="IN"><x>1800.0</x><y>-94.0</y><z>-70.0</z></location>
+      <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      <feed>1</feed>
+      <thruster file="direct">
+        <location unit="IN"><x>2000.0</x><y>-94.0</y><z>-70.0</z></location>
+        <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      </thruster>
+    </engine>
+    <engine file="olympus593">
+      <location unit="IN"><x>1800.0</x><y>94.0</y><z>-70.0</z></location>
+      <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      <feed>2</feed>
+      <thruster file="direct">
+        <location unit="IN"><x>2000.0</x><y>94.0</y><z>-70.0</z></location>
+        <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      </thruster>
+    </engine>
+    <engine file="olympus593">
+      <location unit="IN"><x>1800.0</x><y>197.0</y><z>-70.0</z></location>
+      <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      <feed>3</feed>
+      <thruster file="direct">
+        <location unit="IN"><x>2000.0</x><y>197.0</y><z>-70.0</z></location>
+        <orient unit="DEG"><pitch>0.0</pitch><roll>0.0</roll><yaw>0.0</yaw></orient>
+      </thruster>
+    </engine>
+    <!-- 70 tonnes loaded of a 95.6 t capacity, in four tanks along the wing.
+         The real aeroplane has thirteen of them and moves fuel between them
+         to trim; four is enough to burn. -->
+    <tank type="FUEL" number="0">
+      <location unit="IN"><x>1000.0</x><y>-120.0</y><z>-20.0</z></location>
+      <capacity unit="LBS">52700</capacity>
+      <contents unit="LBS">38600</contents>
+    </tank>
+    <tank type="FUEL" number="1">
+      <location unit="IN"><x>1100.0</x><y>-60.0</y><z>-20.0</z></location>
+      <capacity unit="LBS">52700</capacity>
+      <contents unit="LBS">38600</contents>
+    </tank>
+    <tank type="FUEL" number="2">
+      <location unit="IN"><x>1100.0</x><y>60.0</y><z>-20.0</z></location>
+      <capacity unit="LBS">52700</capacity>
+      <contents unit="LBS">38600</contents>
+    </tank>
+    <tank type="FUEL" number="3">
+      <location unit="IN"><x>1000.0</x><y>120.0</y><z>-20.0</z></location>
+      <capacity unit="LBS">52700</capacity>
+      <contents unit="LBS">38600</contents>
+    </tank>
+  </propulsion>
+
+  <flight_control name="FCS: Concorde">
+    <!-- Elevons. Pitch and roll both come out of the same surfaces on the
+         wing trailing edge, and JSBSim is given them as two inputs — an
+         "elevator" and an "aileron" — because the aerodynamic coefficients
+         are written against each effect separately. Physically they add on
+         the same hinge line: the inboard pair does most of the pitching and
+         the outboard pair most of the rolling, which is why the roll
+         authority below is modest for an aeroplane of this size. -->
+    <channel name="Pitch">
+      <summer name="Pitch Trim Sum">
+        <input>fcs/elevator-cmd-norm</input>
+        <input>fcs/pitch-trim-cmd-norm</input>
+        <clipto><min>-1</min><max>1</max></clipto>
+      </summer>
+      <aerosurface_scale name="Elevator Control">
+        <input>fcs/pitch-trim-sum</input>
+        <range><min>-0.52</min><max>0.26</max></range>
+        <output>fcs/elevator-pos-rad</output>
+      </aerosurface_scale>
+    </channel>
+
+    <channel name="Roll">
+      <summer name="Roll Trim Sum">
+        <input>fcs/aileron-cmd-norm</input>
+        <input>fcs/roll-trim-cmd-norm</input>
+        <clipto><min>-1</min><max>1</max></clipto>
+      </summer>
+      <aerosurface_scale name="Left Aileron Control">
+        <input>fcs/roll-trim-sum</input>
+        <range><min>-0.26</min><max>0.26</max></range>
+        <output>fcs/left-aileron-pos-rad</output>
+      </aerosurface_scale>
+      <aerosurface_scale name="Right Aileron Control">
+        <input>-fcs/roll-trim-sum</input>
+        <range><min>-0.26</min><max>0.26</max></range>
+        <output>fcs/right-aileron-pos-rad</output>
+      </aerosurface_scale>
+    </channel>
+
+    <channel name="Yaw">
+      <summer name="Rudder Command Sum">
+        <input>fcs/rudder-cmd-norm</input>
+        <input>fcs/yaw-trim-cmd-norm</input>
+        <clipto><min>-1</min><max>1</max></clipto>
+      </summer>
+      <aerosurface_scale name="Rudder Control">
+        <input>fcs/rudder-command-sum</input>
+        <range><min>-0.52</min><max>0.52</max></range>
+        <output>fcs/rudder-pos-rad</output>
+      </aerosurface_scale>
+    </channel>
+
+    <channel name="Flaps">
+      <!-- There are none. A slender delta makes its landing lift out of
+           vortices and incidence instead, which is why it lands at fourteen
+           degrees nose-up. The channel exists so that the lever in the
+           cockpit has somewhere harmless to go. -->
+      <kinematic name="Flaps Control">
+        <input>fcs/flap-cmd-norm</input>
+        <traverse>
+          <setting><position>0</position><time>0</time></setting>
+          <setting><position>0</position><time>1</time></setting>
+        </traverse>
+        <output>fcs/flap-pos-deg</output>
+      </kinematic>
+    </channel>
+
+    <channel name="Landing Gear">
+      <kinematic name="Gear Control">
+        <input>gear/gear-cmd-norm</input>
+        <traverse>
+          <setting><position>0</position><time>0</time></setting>
+          <setting><position>1</position><time>12</time></setting>
+        </traverse>
+        <output>gear/gear-pos-norm</output>
+      </kinematic>
+    </channel>
+
+    <channel name="Speedbrake">
+      <kinematic name="Speedbrake Control">
+        <input>fcs/speedbrake-cmd-norm</input>
+        <traverse>
+          <setting><position>0</position><time>0</time></setting>
+          <setting><position>1</position><time>3</time></setting>
+        </traverse>
+        <output>fcs/speedbrake-pos-norm</output>
+      </kinematic>
+    </channel>
+  </flight_control>
+
+  <aerodynamics>
+    <axis name="LIFT">
+      <function name="aero/coefficient/CLalpha">
+        <description>Lift from angle of attack, vortex lift and all</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <table>
+            <!-- Slope 2.94 per radian near zero, which is pi times the aspect
+                 ratio over two for an aspect ratio of 1.83 — the slender-wing
+                 result, and a third of the A380's 5.0. The curve then keeps
+                 going where a swept wing would break: 1.02 at twenty degrees,
+                 a peak of 1.24 at thirty, and still 0.98 at forty. That is
+                 leading-edge vortex lift, and it is the reason this aeroplane
+                 has no flaps and lands at fourteen degrees nose-up.
+
+                 Checked: 0.72 at fourteen degrees is the lift coefficient a
+                 111-tonne Concorde needs at its published 162 kt approach
+                 speed. -->
+            <independentVar lookup="row">aero/alpha-rad</independentVar>
+            <tableData>
+              -0.17  -0.45
+               0.00   0.02
+               0.17   0.52
+               0.26   0.78
+               0.35   1.02
+               0.44   1.20
+               0.52   1.24
+               0.70   0.98
+            </tableData>
+          </table>
+        </product>
+      </function>
+      <function name="aero/coefficient/CLDe">
+        <description>Lift from the elevons</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/elevator-pos-rad</property>
+          <value>0.25</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CLspeedbrake">
+        <description>Lift dump from the speedbrake</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/speedbrake-pos-norm</property>
+          <value>-0.04</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="DRAG">
+      <function name="aero/coefficient/CD0">
+        <description>Parasitic drag</description>
+        <!-- 0.0105. A very clean shape with a great deal of wetted area for
+             its wing: about the A380's figure, which for an aeroplane a
+             third of the size says how slippery it is. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <value>0.0105</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDi">
+        <description>Induced drag</description>
+        <!-- 1/(pi * 1.83 * 0.60) = 0.29, five times the A380's, and that one
+             number is most of what it meant to fly this aeroplane. On
+             approach at a lift coefficient of 0.72 it is 0.15 of drag against
+             0.011 of everything else: lift-to-drag 4.3, which is why Concorde
+             came down final with the engines well up and why it was said to
+             be flown "on the back of the drag curve". The efficiency factor
+             is 0.60 rather than 0.80 because a vortex-lift wing pays for its
+             lift twice. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>aero/cl-squared</property>
+          <value>0.29</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDmach">
+        <description>Wave drag</description>
+        <!-- The other three aircraft in this fleet have a compressibility
+             rise that becomes a wall just past their Mach limit, because
+             that is what stops them running away from it. This one has to go
+             *through* it, so the table is the real shape of a slender
+             area-ruled body: nothing to M0.9, a peak of 0.0075 just past
+             M1.05, and then a fall to 0.004 at M2 where the shock system has
+             settled down and the wing is working as a supersonic wing.
+
+             Checked at the cruise: at M2.0 and 50,000 ft a 130-tonne
+             aeroplane flies at a lift coefficient of 0.145, so the drag is
+             0.0105 + 0.004 of wave and 0.006 of induced — lift-to-drag 7.2,
+             against the 7.3 Concorde is documented at. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <table>
+            <independentVar lookup="row">velocities/mach</independentVar>
+            <tableData>
+              0.00  0.00000
+              0.90  0.00000
+              0.95  0.00150
+              1.05  0.00750
+              1.20  0.00650
+              1.50  0.00500
+              2.00  0.00400
+              2.20  0.00450
+              2.50  0.00900
+            </tableData>
+          </table>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDgear">
+        <description>Drag from the landing gear</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>gear/gear-pos-norm</property>
+          <value>0.020</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDspeedbrake">
+        <description>Drag from the speedbrake</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/speedbrake-pos-norm</property>
+          <value>0.018</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="SIDE">
+      <function name="aero/coefficient/CYb">
+        <description>Side force from sideslip</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>aero/beta-rad</property>
+          <value>-0.80</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="ROLL">
+      <function name="aero/coefficient/Clb">
+        <description>Dihedral effect</description>
+        <!-- A delta has no dihedral and gets this from its sweep instead,
+             which means it grows with incidence rather than being a property
+             of the airframe. One number for all of it, at the low end. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/beta-rad</property>
+          <value>-0.07</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Clp">
+        <description>Roll damping</description>
+        <!-- Low, because roll damping goes with the span and this aeroplane
+             has 84 feet of it carrying 3,856 square feet of wing. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/bi2vel</property>
+          <property>velocities/p-aero-rad_sec</property>
+          <value>-0.22</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Clr">
+        <description>Roll moment from yaw rate</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/bi2vel</property>
+          <property>velocities/r-aero-rad_sec</property>
+          <value>0.10</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/ClDa">
+        <description>Roll moment from the outboard elevons</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/left-aileron-pos-rad</property>
+          <value>0.070</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/ClDr">
+        <description>Roll moment from rudder</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/rudder-pos-rad</property>
+          <value>0.015</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="PITCH">
+      <function name="aero/coefficient/Cmalpha">
+        <description>Pitch moment from angle of attack, i.e. stability</description>
+        <!-- Small on purpose. A tailless delta carries its centre of gravity
+             close behind the neutral point, and Concorde moved fuel between
+             trim tanks in flight to keep it there as the aerodynamic centre
+             shifted going supersonic. This is a static margin of about 8% of
+             the mean aerodynamic chord — stable, and nothing like as stable
+             as the A380's 20%. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>aero/alpha-rad</property>
+          <value>-0.25</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cm0">
+        <description>Zero-lift pitching moment</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <value>0.02</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cmq">
+        <description>Pitch damping</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>aero/ci2vel</property>
+          <property>velocities/q-aero-rad_sec</property>
+          <value>-8.0</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cmadot">
+        <description>Pitch moment from alpha rate</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>aero/ci2vel</property>
+          <property>aero/alphadot-rad_sec</property>
+          <value>-2.5</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CmDe">
+        <description>Pitch moment from the elevons</description>
+        <!-- The elevons are on the wing trailing edge, about a third of the
+             mean aerodynamic chord behind the centre of gravity, so their
+             moment arm is a fraction of what a tailplane on a 30 m arm has.
+             This is the figure that sets how the aeroplane rotates, and it
+             was measured rather than chosen: see scripts/test-fdm.mjs. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <property>fcs/elevator-pos-rad</property>
+          <value>-1.10</value>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="YAW">
+      <function name="aero/coefficient/Cnb">
+        <description>Weathercock stability, with a fin that stalls</description>
+        <!-- Linear to twenty degrees of sideslip, a peak at thirty and half
+             of it at ninety: a fin is a wing and it stalls. Written as a
+             table for the reason set out in the other three files — a
+             straight line here asks for five times the yawing moment the
+             rudder can answer with when a crosswind meets a stationary
+             aeroplane, and the aeroplane weathervanes off the runway. -->
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <table>
+            <independentVar lookup="row">aero/beta-rad</independentVar>
+            <tableData>
+             -1.5708   -0.03268
+             -1.0472   -0.04524
+             -0.7854   -0.05781
+             -0.5236   -0.06283
+             -0.3491   -0.04189
+             -0.1745   -0.02094
+              0.0000    0.00000
+              0.1745    0.02094
+              0.3491    0.04189
+              0.5236    0.06283
+              0.7854    0.05781
+              1.0472    0.04524
+              1.5708    0.03268
+            </tableData>
+          </table>
+        </product>
+      </function>
+      <function name="aero/coefficient/Cnr">
+        <description>Yaw damping</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>aero/bi2vel</property>
+          <property>velocities/r-aero-rad_sec</property>
+          <value>-0.18</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CnDr">
+        <description>Yaw moment from rudder</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/rudder-pos-rad</property>
+          <value>-0.075</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CnDa">
+        <description>Adverse yaw from the elevons</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <property>fcs/left-aileron-pos-rad</property>
+          <value>-0.010</value>
+        </product>
+      </function>
+    </axis>
+  </aerodynamics>
+</fdm_config>

@@ -105,6 +105,29 @@ export const PROFILES = {
     gain: { rotate: 0.045, schedule: 0.03, cruise: 0.05, stall: 0.05 },
     speedGain: 0.06,
   },
+  concorde: {
+    name: 'Concorde',
+    files: ['aircraft/concorde/concorde.xml', 'engine/olympus593.xml', 'engine/direct.xml'],
+    engines: 4,
+    //   rotate        ~195 KIAS         cruise      M2.02, 1,150 KTAS at FL500
+    //   initial climb ~3500 fpm         Vmo/Mmo     530 KIAS / M2.04
+    //   no flaps, and no stall in the ordinary sense: the delta's lift curve
+    //   runs to a peak at thirty degrees, so what the script finds is the
+    //   incidence at which it stops climbing rather than a break.
+    rotate: 195,
+    takeoffFlap: 0,
+    climbPitch: 12,
+    climbKias: [320, 530],
+    mach: 2.0,
+    topFt: 50000,
+    splits: [10000, 20000, 30000, 40000, 50000],
+    stallFrom: 260,
+    touchdown: 162,
+    landingFlapDeg: 0,
+    parkedAglFt: 3.2 / FT_PER_M,
+    gain: { rotate: 0.05, schedule: 0.045, cruise: 0.06, stall: 0.07 },
+    speedGain: 0.07,
+  },
 };
 
 export function profileFor(argv = process.argv.slice(2)) {

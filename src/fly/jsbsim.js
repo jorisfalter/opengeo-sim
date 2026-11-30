@@ -28,6 +28,7 @@ const LB = 0.45359237; // kilograms in a pound, for the fuel
 // so this is a ceiling rather than a count: the A380 has four, the PC-24 two.
 const TANKS = 12;
 const DEG = Math.PI / 180;
+const KT_FPS = 1 / 1.68781; // knots per foot-a-second
 
 /**
  * Loads JSBSim and the aeroplane. Resolves once the model is in place.
@@ -77,6 +78,13 @@ class Fdm {
     this.axes = { pitch: 0, roll: 0, yaw: 0, trim: 0 };
     this.ground = 0;
     this.steer = 0;
+    // The heading the assisted law keeps on the ground when nobody is
+    // pressing a pedal; null in the air and while the pedals are being used.
+    this.groundHeading = null;
+    // Whether the pilot has the brakes on, and whether the heading hold is
+    // using one of them: both so that the two cannot overwrite each other.
+    this.brakesOn = false;
+    this.diffBrake = false;
     // How much of the throttle the overspeed limit is letting through, and
     // how far over the limit it was last frame, which is what lets the limit
     // lead the speed rather than chase it. `capTrim` is where the limit has
@@ -87,7 +95,11 @@ class Fdm {
     this.lastOver = 0;
     this.overTrend = 0;
     this.aircraft = { type: type.id };
-    this.notches = type.flapDeg.length - 1;
+    // How many notches the lever has below its last detent, and never zero:
+    // the Concorde has no flaps at all, and `flap-cmd-norm` is a fraction of
+    // the last detent — so a one-entry flapDeg divided by nothing, wrote NaN
+    // into the flight model, and the button read "Flaps NaN".
+    this.notches = Math.max(1, type.flapDeg.length - 1);
     // The fuel, read from the model rather than declared here. The tanks are
     // in the aircraft file with a capacity and a load, and neither number is
     // worth writing down twice: JSBSim will tell us what it loaded, and what
@@ -152,11 +164,16 @@ class Fdm {
 
     this.throttle(start.throttle ?? 0);
     this.set('gear/gear-cmd-norm', start.gear ? 1 : 0);
-    this.set('fcs/flap-cmd-norm', (start.flaps ?? 0) / this.notches);
+    // Clamped to the detents this aeroplane actually has. Every field in the
+    // index hands out a take-off flap setting of 1, and the Concorde has no
+    // flaps: it would have started with the lever in a position that does not
+    // exist and the glass reading "flaps 1" on an aeroplane with none.
+    const notch = Math.min(this.type.flapDeg.length - 1, Math.max(0, start.flaps ?? 0));
+    this.set('fcs/flap-cmd-norm', notch / this.notches);
     // Gear and flaps travel on a timer; in the air they are wanted now.
     if (!start.onGround) {
       this.set('gear/gear-pos-norm', start.gear ? 1 : 0);
-      this.set('fcs/flap-pos-deg', this.type.flapDeg[Math.min(this.notches, start.flaps ?? 0)]);
+      this.set('fcs/flap-pos-deg', this.type.flapDeg[notch]);
     }
     this.cmdPitch = this.get('attitude/theta-rad');
     this.cmdBank = 0;
@@ -576,11 +593,83 @@ class Fdm {
     //    The nosewheel is driven by fcs/steer-cmd-norm, which was never set,
     //    so there was effectively no steering below flying speed.
     const pedal = -this.steer;
-    this.set('fcs/rudder-cmd-norm', clamp(onGround ? pedal : pedal * 0.6 - beta * 2.0, -1, 1));
+    // Keeping it straight on the ground, which the assisted law owed you from
+    // the moment there was a wind.
+    //
+    // Measured before this existed: an A320 on Chambéry's runway 36 with
+    // twenty knots of crosswind from the right, full thrust and nobody
+    // touching the pedals, weathervaned into the wind and left the paved
+    // surface — 356 m off the centreline before it reached rotate speed, and
+    // airborne on a heading of 125°. That is not wrong of JSBSim. A free
+    // nosewheel and a big fin do exactly that, and a pilot answers with a
+    // bootful of rudder. But it made every crosswind departure impossible on
+    // a keyboard, which would have made a real wind a step backwards.
+    //
+    // So in the assisted law, on the ground, with no pedal pressed, the
+    // aeroplane holds the heading it had: the error against that heading,
+    // damped by the yaw rate. Press a pedal and it is yours, and the heading
+    // it holds becomes wherever you leave the nose pointing — which is also
+    // how taxiing should have worked all along. Direct law keeps the raw
+    // pedals, because that is what direct law is for.
+    let steer = pedal;
+    let groundError = 0;
+    if (onGround) {
+      const psi = (this.get('attitude/psi-rad') / DEG + 360) % 360;
+      const r = this.get('velocities/r-aero-rad_sec') / DEG; // degrees a second
+      if (Math.abs(pedal) > 0.02 || this.law === 'direct' || this.groundHeading === null) {
+        this.groundHeading = psi;
+      } else {
+        // Signs, measured rather than reasoned about, like the pedals above:
+        // a positive rudder command yaws the nose LEFT on these models, so
+        // wanting the heading to come back up means a negative command. With
+        // the signs the other way round the hold saturated the rudder in the
+        // direction the aeroplane was already departing in.
+        const error = ((this.groundHeading - psi) % 360 + 540) % 360 - 180;
+        steer = clamp(pedal - error * 0.08 + r * 0.04, -1, 1);
+        groundError = error;
+      }
+    } else {
+      this.groundHeading = null;
+    }
+    this.set('fcs/rudder-cmd-norm', clamp(onGround ? steer : pedal * 0.6 - beta * 2.0, -1, 1));
     // Nosewheel authority tapers off with speed, or a bootful of pedal during
     // the take-off roll would put the aeroplane in the grass.
-    const taper = clamp(1.4 - this.get('velocities/vg-fps') / 70, 0.15, 1);
-    this.set('fcs/steer-cmd-norm', clamp(onGround ? pedal * taper : 0, -1, 1));
+    const ground = this.get('velocities/vg-fps');
+    const taper = clamp(1.4 - ground / 70, 0.15, 1);
+    // The nosewheel turns the other way from the rudder, measured rather than
+    // assumed: rolling at 15 knots with the rudder held at zero,
+    // `fcs/steer-cmd-norm` at +0.5 turned the A320 120° to the right in ten
+    // seconds, and at −0.5 it went left. A positive *rudder* command yaws the
+    // nose left on these models (see the pedals above), so the two commands
+    // need opposite signs — and they did not have them. Right pedal was
+    // steering the nosewheel left, which at taxi speed is the only thing that
+    // steers at all, and on the take-off roll it meant the nosewheel spent
+    // the whole of it fighting the rudder.
+    this.set('fcs/steer-cmd-norm', clamp(onGround ? -steer * taper : 0, -1, 1));
+    // And a touch of brake on one side, which is the other half of what a
+    // pilot does. Measured at the point it was needed: between twenty and
+    // sixty knots the nosewheel's authority has been tapered away and the fin
+    // has not enough air over it yet, and in a twenty-knot crosswind the A320
+    // lost forty-five degrees of heading in that window with the rudder hard
+    // over. A main wheel is nine metres behind the centre of gravity and
+    // carries most of the weight, so a third of its brake is worth more yaw
+    // than everything else here put together.
+    //
+    // Bounded on purpose: a third of full brake, nothing under five knots
+    // (where the steering is already enough and a brake would only make
+    // taxiing sticky), nothing over a hundred (where the nose is coming up),
+    // and a two-degree deadband so it is not riding the brakes all the way
+    // down the runway.
+    const diff =
+      onGround && this.law === 'assist' && ground > 8 && ground < 170 && Math.abs(groundError) > 2
+        ? clamp(groundError * 0.05, -0.35, 0.35)
+        : 0;
+    if (diff !== 0 || this.diffBrake) {
+      this.diffBrake = diff !== 0;
+      const base = this.brakesOn ? 1 : 0;
+      this.set('fcs/left-brake-cmd-norm', clamp(base + Math.max(0, -diff), 0, 1));
+      this.set('fcs/right-brake-cmd-norm', clamp(base + Math.max(0, diff), 0, 1));
+    }
   }
 
   setGear(down) {
@@ -595,6 +684,7 @@ class Fdm {
   }
 
   setBrakes(on) {
+    this.brakesOn = on;
     this.set('fcs/left-brake-cmd-norm', on ? 1 : 0);
     this.set('fcs/right-brake-cmd-norm', on ? 1 : 0);
     this.set('fcs/center-brake-cmd-norm', on ? 1 : 0);
@@ -602,6 +692,59 @@ class Fdm {
 
   setSpeedbrake(on) {
     this.set('fcs/speedbrake-cmd-norm', on ? 1 : 0);
+  }
+
+  /**
+   * The wind, in knots, as north/east/down.
+   *
+   * JSBSim wants feet a second, and it wants the velocity of the air rather
+   * than the direction it is coming from: `atmosphere/wind-north-fps` is how
+   * fast the air is moving towards the north, so a wind *from* the north is a
+   * negative number. Measured on the PC-24, parked, brakes on, with ten knots
+   * of headwind written here: the airspeed indicator reads 9.89 knots. That
+   * is the whole test — the air is moving and the aeroplane knows.
+   *
+   * `atmosphere/total-wind-north-fps` is read-only and reports the same
+   * value, so this is the right end to write to.
+   */
+  setWind({ north = 0, east = 0, down = 0 } = {}) {
+    this.set('atmosphere/wind-north-fps', north / KT_FPS);
+    this.set('atmosphere/wind-east-fps', east / KT_FPS);
+    this.set('atmosphere/wind-down-fps', down / KT_FPS);
+    this.windKt = Math.hypot(north, east);
+  }
+
+  /**
+   * The air itself: pressure and temperature, which is what makes a hot day
+   * at altitude a different aeroplane.
+   *
+   * QNH is a sea-level pressure, which is exactly what JSBSim's
+   * `atmosphere/P-sl-psf` is, so the one converts straight into the other.
+   * Temperature goes in as `atmosphere/delta-T`, the deviation from ISA in
+   * Rankine, because a METAR gives the temperature at the field and ISA at
+   * the field is a known number: 15 °C less 6.5 per kilometre.
+   *
+   * Neither changes the altimeter here — altitude on the glass is geometric,
+   * and the QNH correction is applied where it is displayed, not in the
+   * physics — but both change the air the wing and the engines are working
+   * in, which is where they belong.
+   */
+  setAir({ qnhHpa = null, tempC = null, elevM = 0 } = {}) {
+    if (qnhHpa !== null && qnhHpa > 800 && qnhHpa < 1100) {
+      // 1 hPa = 100 Pa, 1 Pa = 0.0208854 psf.
+      this.set('atmosphere/P-sl-psf', qnhHpa * 100 * 0.0208854);
+    }
+    if (tempC !== null) {
+      const isa = 15 - 0.0065 * elevM;
+      this.set('atmosphere/delta-T', (tempC - isa) * 1.8);
+    }
+  }
+
+  /** Still air at standard pressure: what the simulator was before weather. */
+  setStandardAir() {
+    this.setWind({ north: 0, east: 0, down: 0 });
+    this.set('atmosphere/P-sl-psf', 2116.228);
+    this.set('atmosphere/delta-T', 0);
   }
 
   get speedbrake() {

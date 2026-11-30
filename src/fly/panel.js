@@ -66,6 +66,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         <button data-action="flaps" data-el="flapsButton">Flaps 0</button>
         <button data-action="ap" data-el="apButton">Autopilot</button>
         <button data-action="taxi" data-el="taxiButton">Taxi</button>
+        <button data-action="atc" data-el="atcButton" title="ATC (K) — the weather here, and which runway to use">ATC</button>
         <div class="fly-rate">
           <button data-action="rate-down" title="Slower (1)">«</button>
           <span data-el="rateLabel">1×</span>
@@ -212,6 +213,10 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         <text x="872" y="318" class="g-big" data-el="alt">0</text>
         <text x="904" y="160" class="g-label" text-anchor="middle">FEET</text>
         <text x="848" y="360" class="g-label" data-el="agl">—</text>
+        <!-- What the altimeter subscale is set to. It follows the local QNH,
+             so the altitude above it is altitude above the sea; set to STD it
+             says so, and then the tape reads pressure altitude. -->
+        <text x="848" y="386" class="g-label" data-el="qnh"></text>
 
         <!-- vertical speed -->
         <line x1="980" y1="190" x2="980" y2="430" class="g-line"/>
@@ -270,6 +275,11 @@ export function createPanel(root, { title, attribution, limits = {} }) {
              Without this a head turned forty degrees is indistinguishable
              from an aeroplane that has quietly wandered off its heading. -->
         <text x="616" y="532" class="g-look" data-el="look"></text>
+        <!-- The wind, where the heading is, because the two only mean
+             anything together: 360/09 beside a heading of 270 is nine knots
+             of crosswind from the right and that is the whole story of the
+             landing. Blank when the weather is switched off. -->
+        <text x="330" y="532" class="g-label" data-el="wind"></text>
         <!-- Where the destination lies, on the tape that says where the nose
              is pointing: the gap between the two is the turn you still owe. -->
         <g data-el="destBug" class="g-dest is-off">
@@ -351,7 +361,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             <kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>←</kbd><kbd>→</kbd> roll · <kbd>Q</kbd><kbd>E</kbd> rudder ·
             <kbd>W</kbd><kbd>S</kbd> throttle · <kbd>[</kbd><kbd>]</kbd> trim · <kbd>G</kbd> gear ·
             <kbd>F</kbd> flaps · <kbd>B</kbd> brakes · <kbd>V</kbd> speedbrake · <kbd>M</kbd> control law ·
-            <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
+            <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>K</kbd> ATC · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
             <kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> glance out of the window, springs back (or drag with the right mouse button); the two LOOK buttons turn the head 45° a click and leave it there ·
             <kbd>space</kbd> pause · <kbd>1</kbd><kbd>2</kbd> time up to 8× ·
             <kbd>click</kbd> mouse yoke, <kbd>Esc</kbd> releases
@@ -386,6 +396,36 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             how far off it you are, on a real ±0.7° scale. There is no ILS in
             this simulator: the paths are geometry to a surveyed threshold, which
             is why they are called glide paths. <kbd>I</kbd> turns the lot off.
+          </p>
+          <h3>The weather, and which runway</h3>
+          <p class="fly-hud__keys">
+            The wind, the pressure and the temperature are the real ones, for
+            wherever the aeroplane is: the aerodrome's own METAR observation
+            where there is a reporting station within about fifty kilometres,
+            and a forecast model where there is not — which the panel says,
+            because a model over an empty valley is not an observation. The
+            wind is in the flight model, not only on the glass: it has a
+            boundary layer, so it is weaker at wheel height than at a hundred
+            feet, and it gusts between the steady wind and the gust figure.
+            <code>010/11</code> beside the compass is where it is from and how
+            hard, as a METAR writes it.
+          </p>
+          <p class="fly-hud__keys">
+            <kbd>K</kbd> opens <strong>ATC</strong>: the observation in full,
+            then every landing direction at this field with the headwind and
+            crosswind it would give you, best first, and the crosswind marked
+            against this type's demonstrated figure. Choosing one makes it the
+            runway in use — the glide path and the PAPI aim at it, and on the
+            ground <kbd>X</kbd> taxis you to it. Before you start, the into-wind
+            end is offered by itself, which is the one thing a departure needed
+            that it did not have: the taxi route used to go to whichever runway
+            the index listed first. <strong>Wind: off</strong> gives back the
+            still air this simulator used to have, and
+            <strong>Altimeter</strong> switches the subscale between the local
+            QNH and standard 1013 — on standard the tape reads pressure
+            altitude and is a few hundred feet out on purpose, while the glide
+            path still uses the true height. <code>?wind=0</code> in the
+            address starts with the weather off.
           </p>
           <h3>Stands and taxiing</h3>
           <p class="fly-hud__keys">
@@ -463,6 +503,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
     soundButton: el('soundButton'),
     touchSound: el('touchSound'),
     stickDraw: el('stickDraw'),
+    qnh: el('qnh'),
   };
   const text = (name, value) => {
     const node = el(name);
@@ -632,6 +673,28 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       text('ap', extra.ap ?? '');
       const lookDeg = Math.round(extra.lookDeg ?? 0);
       text('look', Math.abs(lookDeg) < 2 ? '' : `LOOK ${Math.abs(lookDeg)}° ${lookDeg < 0 ? 'L' : 'R'}`);
+      // The wind as a METAR writes it, which is the form every pilot reads
+      // without thinking: three digits, two digits, G for the gust.
+      const wind = extra.wind ?? null;
+      text(
+        'wind',
+        !wind
+          ? ''
+          : wind.windKt < 1
+            ? 'CALM'
+            : `${wind.windDeg === null ? 'VRB' : String(Math.round(wind.windDeg)).padStart(3, '0')}/` +
+              `${String(Math.round(wind.windKt)).padStart(2, '0')}` +
+              `${wind.gustKt && wind.gustKt > wind.windKt + 1 ? `G${Math.round(wind.gustKt)}` : ''}`,
+      );
+      text(
+        'qnh',
+        extra.qnh === null || extra.qnh === undefined
+          ? ''
+          : extra.baroStd
+            ? 'STD 1013'
+            : `Q${Math.round(extra.qnh)}`,
+      );
+      nodes.qnh?.classList.toggle('is-std', Boolean(extra.baroStd));
       // Over eight degrees off the nose the attitude symbology is pointing at
       // something behind the windscreen you are looking through, so it goes
       // down to a tenth rather than lying at full brightness.

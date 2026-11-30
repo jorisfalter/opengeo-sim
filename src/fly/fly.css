@@ -1630,3 +1630,205 @@ body {
   color: var(--fly-muted);
   font-size: 12px;
 }
+
+/* ---- ATC: the weather, and a runway to use --------------------------------
+   The panel is an ATIS followed by a list of runways, and the list is the
+   part that has to be readable at a glance from the cockpit: one row per
+   landing direction, the wind it gives you on the right, the best one first.
+   Colour does the triage — a tailwind is amber, a crosswind past the type's
+   demonstrated figure is red, the one in use is green — because a pilot
+   reading this is doing something else at the same time. */
+.fly-atc__field {
+  font-size: 14px;
+  font-weight: 400;
+  color: #9fb0bd;
+}
+
+.fly-atc__atis {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #2b3238;
+  border-radius: 10px;
+  background: #11161a;
+}
+
+.fly-atc__head {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #9fb0bd;
+}
+
+.fly-atc__atis dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 6px 14px;
+  margin: 0;
+}
+
+.fly-atc__atis dt {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7e8c97;
+}
+
+.fly-atc__atis dd {
+  margin: 1px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The observation as it was issued. It is here because a METAR is the thing
+   every pilot can read and nothing above it is a substitute for the source. */
+.fly-atc__raw {
+  display: block;
+  margin-top: 10px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #0b0f12;
+  color: #9fd7c0;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.fly-atc__runways {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fly-atc__runways li > button {
+  display: grid;
+  grid-template-columns: 52px 54px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid #2b3238;
+  border-radius: 9px;
+  background: #11161a;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fly-atc__runways li > button:hover {
+  border-color: #4a5b68;
+}
+
+.fly-atc__runways strong {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fly-atc__course,
+.fly-atc__len {
+  font-size: 12px;
+  color: #9fb0bd;
+  font-variant-numeric: tabular-nums;
+}
+
+.fly-atc__wind {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fly-atc__best,
+.fly-atc__in-use,
+.fly-atc__over {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fly-atc__best {
+  background: rgba(122, 240, 176, 0.14);
+  color: #7af0b0;
+}
+
+.fly-atc__in-use {
+  background: rgba(122, 240, 176, 0.9);
+  color: #0b0f12;
+}
+
+.fly-atc__over {
+  background: rgba(255, 138, 92, 0.16);
+  color: #ff8a5c;
+}
+
+.fly-atc__runways li.is-chosen > button {
+  border-color: #7af0b0;
+  box-shadow: inset 0 0 0 1px rgba(122, 240, 176, 0.25);
+}
+
+.fly-atc__runways li.is-tail .fly-atc__wind {
+  color: #ffb08a;
+}
+
+.fly-atc__runways li.is-over .fly-atc__wind {
+  color: #ff8a5c;
+}
+
+.fly-atc__empty {
+  padding: 9px 11px;
+  border: 1px dashed #2b3238;
+  border-radius: 9px;
+  color: #9fb0bd;
+  list-style: none;
+}
+
+.fly-atc__note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #9fb0bd;
+}
+
+.fly-atc__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fly-atc__actions button {
+  padding: 9px 14px;
+  border: 1px solid #2b3238;
+  border-radius: 9px;
+  background: #161b20;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fly-atc__actions button.is-on {
+  border-color: #7af0b0;
+  color: #7af0b0;
+}
+
+/* The subscale, when it is not set to the local pressure. Amber, because an
+   altimeter reading pressure altitude on an approach is a thing to notice. */
+.fly-glass .g-label.is-std {
+  fill: #ffb08a;
+}
+
+/* A runway this aeroplane has no business on. It is still listed — it is
+   still a runway, and the dice's minimum is a comfort figure rather than a
+   limit — but it is not offered and it does not win "best". */
+.fly-atc__short {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(159, 176, 189, 0.14);
+  color: #9fb0bd;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.fly-atc__runways li.is-short > button {
+  opacity: 0.72;
+}

@@ -2,16 +2,27 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Volgende ronde (2026-11-30)
+
+- [ ] **1. Aanvlieg- en baanverlichting**
+  De PAPI staat er en is ingemeten; de aanvlieglichten, de drempelbalk en de baanrandlichten niet. In het schemerdonker, of in de 2.000 m zicht die het ATC-venster nu op Schiphol meldt, is dat het verschil tussen een nadering die te vliegen is en een die dat niet is. De meetkunde ligt klaar: elke drempel heeft een positie, een koers en een `lighted`-vlag uit OurAirports.
+- [ ] **2. Weer dat je ook ziet**
+  De waarneming draagt wolkenbases, zicht en een vliegcategorie, en dat staat nu allemaal als tekst in een venster. De lucht is altijd hetzelfde blauw en het zicht altijd onbeperkt. Wolkenlagen op de gemelde hoogte en zicht dat echt korter wordt maken de instrumentnadering pas iets waard — en de gegevens worden al elke tien minuten opgehaald.
+- [ ] **3. Turbulentie en windschering**
+  De vlagen zijn twee sinussen op de windvector, en de wind is boven tien meter overal even hard. Een grenslaagprofiel met schering erin is een kleine wijziging in `weather.js` met een groot effect op de laatste tweehonderd voet.
+- [ ] **4. Hold short, en een terugval voor de taxiroute**
+  De route gaat van de baan naar een stand en zegt niets over wachtpunten; een veld zonder `aeroway=taxiway` in OSM krijgt helemaal niets. Nu het ATC-venster bestaat heeft "hold short of runway 22" een plek om te staan.
+
 ## Overgenomen uit Mission Control (2026-11-13)
 
-- [ ] **1. Live weer, met wind die je voelt** (gekozen 2026-11-30)
-  METAR-kant draait al: `aviationweather.gov` stuurt geen CORS-header en wordt geproxyd op `/metar` met twee minuten cache (zie vps-mgmt `docs/changes/2026-11-30-opengeo-italy-tile-proxy.md` voor het patroon). Een bbox rond Chambéry gaf zeven stations inclusief LFLB zelf; een leeg stuk Corsica geeft 204, en dat is het sein om naar Open-Meteo terug te vallen (CORS open, geen sleutel, 600 verzoeken/minuut). Te doen: wind in `atmosphere/wind-{north,east,down}-fps`, QNH op de hoogtemeter, en een schakelaar die alles uitzet.
-- [ ] **2. Baan aanvragen in een eigen ATC-venster** (gekozen 2026-11-30)
-  Op een toets, in de vorm van een ATIS gevolgd door een uitgifte: weer bovenaan, dan elke baan van het veld met kop- en zijwind uit dat weer, gunstigste eerst. Kiezen maakt hem het doel van glijpad en PAPI. Vertrek heeft niets nieuws nodig behalve dat Taxi de baan ín de wind kiest in plaats van de eerste uit de index.
-- [ ] **3. Vlak platform op elk veld** (gemeten 2026-11-30)
-  Rond de stand op LFRD: 17,74% helling en gemiddeld 4% hellingknik per 5 m; de zwarte doos ving 0,57 m grondstap gevolgd door 2,77 g bij 5 knopen. Oorzaak: de wereldwijde terreinmesh van 30 m weet niet dat er een vliegveld ligt. Chambéry en Courchevel hebben de oplossing al (globe wegknippen + vlak platform). Uitrollen naar alle velden met de OSM-omtrek die de taxiplanner tóch ophaalt. Diezelfde ophaling lost het tweede grondprobleem op: OurAirports legt de baan van **LERL Ciudad Real 65 m naast het asfalt** (gemeten over vijf punten dwars op de baan) — identificatie en lengte uit OurAirports, geometrie uit OSM.
-- [ ] **4. Concorde** (gevraagd 2026-11-30)
-  Cijfers zijn openbaar: 3.856 ft² vleugel, 25,6 m spanwijdte, 61,7 m lang, 185 t, vier Olympus 593's van 38.050 lbf met naverbranding. Twee dingen maken het ander werk dan de A320: een slanke delta vliegt langzaam op wervellift, dus de liftcurve loopt door tot ver voorbij 20° in plaats van bij 15° af te breken; en Mach 2 vraagt een supersonische tak in weerstand en stuwkracht, die nu rond Mach 0,8 ophouden. De bestaande JSBSim-Concorde is GPL en noemt zichzelf vermaak — onze toestellen worden uit gepubliceerde maten geschreven en daarna op gemeten gedrag afgeregeld.
+- [x] **1. Live weer, met wind die je voelt** (gekozen 2026-11-30, klaar 2026-11-30)
+  METAR van aviationweather.gov via `/metar`, Open-Meteo als terugval waar geen station staat. Wind gaat JSBSim in (`atmosphere/wind-{north,east,down}-fps`) met grenslaag en vlagen, QNH en temperatuur ook (`P-sl-psf`, `delta-T`). Gemeten: een geparkeerde PC-24 met 10 kt kopwind leest 9,89 KIAS. Hoogtemeter heeft een subschaal: op STD leest hij 375 ft te laag bij Q1027. Uit met `?wind=0` of de knop in het ATC-venster.
+- [x] **2. Baan aanvragen in een eigen ATC-venster** (gekozen 2026-11-30, klaar 2026-11-30)
+  `K` of de ATC-knop: de waarneming compleet met ruwe METAR, dan elke landingsrichting met kop- en zijwind uit dat weer, gunstigste eerst, te korte banen gemarkeerd en nooit aangeboden. Kiezen stuurt glijpad, PAPI en de taxiroute. Bij vertrek wordt de baan ín de wind vanzelf aangeboden zodra de eerste waarneming binnen is.
+- [x] **3. Vlak platform op elk veld** (gemeten 2026-11-30, klaar 2026-11-30)
+  Uit de OSM-verharding die de taxiplanner tóch ophaalt, nu bij elke start op de grond in de achtergrond opgehaald. Gemeten over alle 1.410 m taxibaan op LFRD: hellingknik gemiddeld 2,26% → 0,094%, ergste 16,78% → 0,93%. Het platform ligt 0,22 m rms van het getekende terrein. En de baancontrole: LERL stond 95 m scheef aan de drempels (2,7° gedraaid, midden 0,1 m), LFMA 57 m; beide verplaatst, EHAM 12-14 m en de rest onder de grens blijft met rust. `node scripts/check-runways.mjs <ICAO>` doet het vanaf de opdrachtregel.
+- [x] **4. Concorde** (gevraagd 2026-11-30, klaar 2026-11-30)
+  `public/fdm/aircraft/concorde/` en `engine/olympus593.xml`, uit gepubliceerde cijfers. Slanke delta met wervellift (liftcurve piekt op 1,24 bij 30°), golfweerstand die ná M1,05 weer zakt, turbojet waarvan de stuwkracht mét de snelheid meegroeit. Gemeten: los na 2.979 m, 50.000 ft in 24,8 min, M2,06 bij vol gas, landing 162 KIAS in 750 m.
 
 - [ ] **BKG DOP20: gratis registratie voor heel Duitsland in één laag?** (wacht op Joris, sinds 2026-11-10)
   Gemeten 2026-11-10: 14 van de 16 Bundeslaender leveren open orthofoto zonder sleutel (NRW 10cm, BY 40cm, rest 20cm), maar dat zijn 14 WMS-lagen met 14 rechthoeken en 14 attributieregels, en WMS herprojecteert per aanvraag zonder tegelcache. BKG's landelijke wms_dop/wmts_dop antwoordt 403 op zowel sgx. als sg.geodatenzentrum.de; een gratis registratie bij gdz.bkg.bund.de geeft naar verluidt een token in het URL-pad en dan is het EEN uniforme 20cm-laag voor heel Duitsland. Joris beslist: registreren (sneller, netter, maar een sleutel in de frontend-URL) of 14 losse diensten. Zie docs/scenery-sources.md.

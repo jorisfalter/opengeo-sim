@@ -8,6 +8,16 @@ const ITALY_PROXY = {
   changeOrigin: true,
   rewrite: (path) => path.replace(/^\/it-ortho/, '/ogc'),
 };
+// The weather service sends no `Access-Control-Allow-Origin` — checked with
+// an `Origin` header, which is the only way to check: a plain curl shows no
+// CORS header on services that do send one. So nginx proxies it at /metar in
+// production, and so does this, or a local build has no weather at all.
+const METAR_PROXY = {
+  target: 'https://aviationweather.gov',
+  changeOrigin: true,
+  secure: true,
+  rewrite: (path) => path.replace(/^\/metar/, '/api/data/metar'),
+};
 
 export default defineConfig({
   // Stamped into the bundle so a page can say which build it is. Without it,
@@ -29,9 +39,9 @@ export default defineConfig({
   // blank, which looks exactly like a broken layer.
   server: {
     host: '0.0.0.0',
-    proxy: { '/it-ortho': ITALY_PROXY },
+    proxy: { '/it-ortho': ITALY_PROXY, '/metar': METAR_PROXY },
   },
   preview: {
-    proxy: { '/it-ortho': ITALY_PROXY },
+    proxy: { '/it-ortho': ITALY_PROXY, '/metar': METAR_PROXY },
   },
 });

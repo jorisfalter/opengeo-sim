@@ -569,7 +569,103 @@ const SHAPES = {
       },
     ];
   },
+  concorde: () => [
+    { colour: WHITE, faces: loft(CONCORDE_FUSELAGE.map(([x, r, z]) => ring(x, r, z, SIDES, 1.15))) },
+    {
+      colour: WHITE,
+      faces: CONCORDE_PANELS.flatMap((p) =>
+        [1, -1].flatMap((side) =>
+          shift(
+            panel({
+              rootX: p.rootX, rootChord: p.chord, rootZ: 0, tipY: side * p.tipY,
+              sweep: p.sweep, tipChord: p.tipChord, dihedral: 0, thick: 0.55, mirror: false,
+            }),
+            [0, side * p.y0, -0.25],
+          ),
+        ),
+      ),
+    },
+    {
+      colour: TRIM,
+      faces: upright(
+        panel({
+          // The fin: 7.5 m of it, standing on the top of the rear fuselage.
+          rootX: -20.5, rootChord: 10.0, rootZ: 1.0, tipY: 7.5,
+          sweep: 6.0, tipChord: 4.2, dihedral: 0, thick: 0.55, mirror: false,
+        }),
+        1.0,
+      ),
+    },
+    { colour: METAL, faces: [1, -1].flatMap((side) => concordeEngines(side)) },
+    {
+      colour: GLASS,
+      // The flight deck, 4.6 m back from the nose tip and small: four
+      // windows, and the visor in front of them on the real aeroplane.
+      faces: loft([
+        ring(25.4, 0.62, 0.30, SIDES, 0.45),
+        ring(23.4, 0.95, 0.30, SIDES, 0.38),
+      ]),
+    },
+    {
+      colour: TRIM,
+      // One cheatline along the window line, inside the parallel middle of
+      // the fuselage where the radius is known — the rule the A380's two
+      // bands taught us.
+      faces: loft([
+        ring(13.0, 1.48, 0.25, SIDES, 0.06),
+        ring(-14.0, 1.46, 0.25, SIDES, 0.06),
+      ]),
+    },
+  ],
 };
+
+
+// Concorde. The fuselage is 61.66 m of it and 2.88 m across, which is the
+// proportion that makes the aeroplane look like what it is: as long as an
+// A380 and a third of the width. Stations run from the drooped nose tip at
+// +29.2 m — the centre of gravity sits 29.2 m aft of the nose — to the tail
+// at -32.5. The nose is drawn down because at rest it IS down: 5 degrees for
+// taxi, 12.5 for the approach, and only up at speed.
+const CONCORDE_FUSELAGE = [
+  [29.2, 0.05, -0.62], [27.6, 0.22, -0.45], [25.6, 0.48, -0.22], [23.0, 0.82, -0.05],
+  [19.5, 1.14, 0.0], [14.0, 1.36, 0.0], [6.0, 1.44, 0.0], [-4.0, 1.44, 0.0],
+  [-12.0, 1.42, 0.05], [-19.0, 1.28, 0.2], [-24.5, 1.00, 0.45], [-29.0, 0.58, 0.75],
+  [-32.5, 0.12, 0.98],
+];
+
+// The ogee delta, as three panels sharing one trailing edge.
+//
+// A delta is one triangle and this wing is not: the leading edge starts at 78
+// degrees of sweep against the fuselage, relaxes to 61 at mid-span and holds
+// it to the tip, and the curve between the two is the whole point of the
+// shape — it is what fixes the vortices in place so that they lift the wing
+// instead of coming and going. Three straight panels is the least that reads
+// as that curve.
+//
+// Every panel's trailing edge is at the same station, -25.8 m, which is what
+// makes the three one wing: the root chord is 42 m, and 42 m of root chord on
+// a 25.6 m span is why this aeroplane has an aspect ratio of 1.83.
+const CONCORDE_PANELS = [
+  { y0: 0.0, rootX: 16.2, chord: 42.0, tipY: 4.0, sweep: 18.2, tipChord: 23.8 },
+  { y0: 4.0, rootX: -2.0, chord: 23.8, tipY: 5.0, sweep: 9.0, tipChord: 14.8 },
+  { y0: 9.0, rootX: -11.0, chord: 14.8, tipY: 3.8, sweep: 6.5, tipChord: 8.0 },
+];
+
+/**
+ * One of the two engine boxes, each holding two Olympus side by side.
+ *
+ * Not nacelles: on this aeroplane the engines are buried in a rectangular
+ * box under the wing with a two-dimensional variable intake at the front,
+ * and a round pod would be the wrong aeroplane. The box is 1.4 m deep with
+ * its centre 1.8 m below the fuselage centreline, where concorde.xml hangs
+ * the engines, which leaves 70 cm of daylight under it when parked.
+ */
+const concordeEngines = (side) => [
+  ...box([-24.0, -8.0], [side * 1.1, side * 4.4], [-2.5, -1.1]),
+  // The intake lips, a little deeper than the box and a little shorter, so
+  // the front of it reads as an intake rather than as a cut-off beam.
+  ...box([-8.6, -7.6], [side * 1.2, side * 4.3], [-2.4, -1.2]),
+];
 
 /**
  * Puts an aeroplane in the scene and hands back the handle that flies it.

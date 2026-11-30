@@ -1,4 +1,4 @@
-// Three aeroplanes, and everything that differs between them.
+// Four aeroplanes, and everything that differs between them.
 //
 // The simulator had one aircraft and said so in about thirty places: the
 // rotate speed in a notice, the reference speeds on the glass, VMO and MMO
@@ -89,6 +89,11 @@ export const FLEET = {
     // compared against, and why it is the only thing OpenStreetMap will tell
     // you about how big a stand is.
     standPitchM: 20,
+    // The crosswind the manufacturer has demonstrated, in knots. It is not a
+    // structural limit and nothing here enforces it: it is the figure the ATC
+    // panel marks a runway against, so that "22 knots across" means something
+    // in a PC-24 and something else in an A380.
+    crosswindKt: 25,
     // The camera that rides behind it, and the pilot's eye in the cockpit
     // view, both in the aeroplane's own frame: metres forward and up from the
     // centre of gravity.
@@ -181,6 +186,7 @@ export const FLEET = {
     // 35.8 m of span, so a code C stand: 34 m of pitch, which is what the
     // measurement finds at Nice, Rotterdam and Schiphol's D pier.
     standPitchM: 34,
+    crosswindKt: 38,
     // Half the A380's camera distance for an aeroplane half the length.
     chase: { back: 110, up: 24, ahead: 420, follow: 2.5 },
     // The flight deck is 13 m ahead of the centre of gravity and a metre
@@ -285,6 +291,7 @@ export const FLEET = {
     // chosen rather than taken: 68 m of pitch picks out Schiphol's E and S
     // stands and refuses every light-aircraft apron in the index.
     standPitchM: 68,
+    crosswindKt: 35,
     // Further back, higher, and looking further ahead, because the aeroplane
     // is four times as long and the camera has to contain it.
     chase: { back: 180, up: 42, ahead: 600, follow: 2.2 },
@@ -316,6 +323,98 @@ export const FLEET = {
       beat: 0.6,
     },
     title: 'A380 · free flight',
+  },
+  concorde: {
+    id: 'concorde',
+    name: 'Concorde',
+    label: 'Concorde',
+    note: 'Supersonic delta · 160 t · M2.0 · wants 3,000 m',
+    model: 'concorde',
+    files: ['aircraft/concorde/concorde.xml', 'engine/olympus593.xml', 'engine/direct.xml'],
+    engines: 4,
+    // 3.2 m, measured by letting the model settle on its own gear and reading
+    // `agl` back, as with the others.
+    parkedCg: 3.2,
+    // The published limits: 530 KIAS and M2.04. Those are not two ways of
+    // saying one thing here — 530 knots indicated is the limit low down and
+    // M2.04 is the limit high up, and the crossover is around 43,000 ft,
+    // which is most of the way up the climb.
+    vmo: 530,
+    mmo: 2.04,
+    // A slender delta does not break at fifteen degrees. The lift curve in
+    // concorde.xml runs to a peak at thirty, and what sets the limit instead
+    // is the operating one: Concorde's incidence limit on approach was about
+    // 16.5 degrees, and the guard sits below it.
+    guardAlpha: 15,
+    stallAlpha: 25,
+    gUp: 2.5,
+    gDown: -0.5,
+    // It rolls like something much smaller than its length — 84 feet of span
+    // is a tenth of the A380's roll inertia — and pitches like something
+    // bigger, which is the delta: 9.5 million slug-feet-squared on a short
+    // elevon arm.
+    pitchRate: 4.5,
+    rollRate: 22,
+    trimRate: 6,
+    pitchRange: [-12, 20],
+    bankLimit: 40,
+    gains: { pitch: 1.8, pitchRate: 1.5, roll: 1.1, rollRate: 0.7, trim: 0.6 },
+    // Rotation is at 195 KIAS and the aeroplane leaves the ground at about
+    // 220, nose up eleven degrees — which is the attitude the published
+    // take-off profile has, and the reason the nose droops.
+    rotateKias: 195,
+    rotateFade: 35,
+    apVmo: 510,
+    apMmo: 2.0,
+    apFloor: [250],
+    apBank: 25,
+    flareAgl: 14,
+    // There are no flaps, so there is one reference speed: 1.3 times the
+    // one-g stall at the landing weight, which on the lift curve in
+    // concorde.xml is 162 knots at 111 tonnes — the published approach
+    // speed, which is where that curve was checked.
+    vref: [190],
+    flapDeg: [0],
+    flapNames: ['none'],
+    vle: 270,
+    vlo: 250,
+    vfe: [null],
+    // 3,050 m, and that is not a comfort margin — it is measured. The
+    // take-off run at 160 tonnes is 1,507 m to rotation and 2,979 m to screen
+    // height, which is why Concorde flew from the handful of aerodromes it
+    // did: an aeroplane with no flaps that leaves the ground at 240 knots
+    // needs most of Heathrow's 09R.
+    minRunwayFt: 10000,
+    // 25.6 m of span, which is code C — narrower than an A320. A stand that
+    // takes a 737 takes a Concorde, which is how it worked at Heathrow.
+    standPitchM: 30,
+    crosswindKt: 25,
+    chase: { back: 150, up: 30, ahead: 520, follow: 2.4 },
+    // The flight deck is 25 m ahead of the centre of gravity and two metres
+    // above it. That offset is larger, proportionally, than on any other
+    // aeroplane here, and it is why landing one is described the way it is:
+    // at fourteen degrees nose-up the pilot's eye is seven metres above the
+    // wheels and well in front of them.
+    eye: { forward: 25, up: 2.0 },
+    shape: 'concorde',
+    // Four turbojets, which is a different noise from four turbofans: there
+    // is no fan, so there is no blade-passing whine an octave down — it is
+    // all core and all jet, a hard roar with the compressor's own whistle
+    // high up in it. The beat is there because there are four spools, as on
+    // the A380, and faster because they turn faster.
+    voice: {
+      core: 34,
+      coreLow: 240,
+      coreGain: [0.34, 0.78],
+      whine: [1600, 4200],
+      whineQ: 7,
+      whineGain: [0.06, 0.26],
+      air: [500, 2200],
+      airGain: 0.70,
+      roll: 110,
+      beat: 0.9,
+    },
+    title: 'Concorde · free flight',
   },
 };
 

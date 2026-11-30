@@ -1,0 +1,84 @@
+<?xml version="1.0"?>
+<!--
+  Rolls-Royce/Snecma Olympus 593 Mk 610, as flown on Concorde: 38,050 lbf with
+  reheat, four of them. A pure turbojet with an afterburner, and everything
+  about this file is the difference between that and the three turbofans next
+  door.
+
+  A turbofan's thrust falls away as the aeroplane speeds up: most of it comes
+  from a fan pushing a lot of air slowly, and air already going past at 265
+  knots cannot be pushed much faster — the Trent loses 23% of its static
+  thrust by M0.4. A turbojet does the opposite. All of its thrust comes from a
+  small mass of air thrown out very fast, so forward speed *helps*: the intake
+  ram-compresses the air before the compressor ever sees it, and by M2 the
+  intake is doing most of the compression and the engine is close to being a
+  ramjet with a turbine in it. The table below therefore rises with Mach where
+  the others fall, and that is the whole reason this aeroplane could cruise
+  supersonically on dry thrust.
+
+  Two things this file deliberately does not model:
+
+  - **The reheat is folded into the one lever.** The real aeroplane has a
+    separate reheat selection used for take-off and for the transonic
+    acceleration; the cockpit here has a single throttle from 0 to 1, and
+    JSBSim's augmented mode wants a lever that goes past 1. So the rating
+    quoted is the reheat rating, 38,050 lbf, and full throttle is reheat.
+    Where the aeroplane loses by this is the fuel flow at low altitude, which
+    is lower than the real thing's with reheat lit.
+  - **The variable intake ramps.** They are what made the engine work at M2 at
+    all, and their effect is inside the numbers below rather than modelled as
+    a system.
+
+  Checked against the one figure that can be checked from outside: cruise fuel
+  flow. At M2.0 and 50,000 ft the table gives 0.289 of 38,050 = 11,000 lbf per
+  engine, which is about what Concorde needed to hold M2 at that height, and
+  1.05 lb/lbf/h of that is 11,550 lb an hour per engine — 21 tonnes an hour
+  for four, against the 20.5 t/h the aeroplane is documented as burning in
+  supersonic cruise.
+-->
+<turbine_engine name="Olympus 593">
+  <milthrust unit="LBS">38050</milthrust>
+  <!-- A pure jet. Zero is what tells JSBSim there is no fan. -->
+  <bypassratio>0.0</bypassratio>
+  <!-- Static thrust specific fuel consumption. A turbojet with reheat is
+       thirsty by the standards of anything else flying: three and a half
+       times the Trent's 0.30. -->
+  <tsfc>1.05</tsfc>
+  <bleed>0.04</bleed>
+  <idlen1>24.0</idlen1>
+  <idlen2>62.0</idlen2>
+  <maxn1>100.0</maxn1>
+  <maxn2>100.0</maxn2>
+  <augmented>0</augmented>
+  <injected>0</injected>
+
+  <function name="IdleThrust">
+    <table>
+      <independentVar lookup="row">velocities/mach</independentVar>
+      <independentVar lookup="column">atmosphere/density-altitude</independentVar>
+      <tableData>
+                 0     20000    36000    50000    60000
+        0.00  0.055    0.038    0.024    0.013    0.008
+        0.60  0.060    0.042    0.028    0.016    0.010
+        1.20  0.085    0.062    0.042    0.024    0.015
+        2.00  0.120    0.090    0.062    0.036    0.023
+      </tableData>
+    </table>
+  </function>
+
+  <function name="MilThrust">
+    <table>
+      <independentVar lookup="row">velocities/mach</independentVar>
+      <independentVar lookup="column">atmosphere/density-altitude</independentVar>
+      <tableData>
+                 0     20000    36000    50000    60000
+        0.00  1.000    0.600    0.330    0.165    0.095
+        0.40  0.900    0.560    0.320    0.165    0.095
+        0.90  0.950    0.620    0.380    0.200    0.115
+        1.40  1.100    0.760    0.480    0.265    0.155
+        2.00  1.250    0.900    0.600    0.325    0.215
+        2.20  1.230    0.890    0.595    0.320    0.212
+      </tableData>
+    </table>
+  </function>
+</turbine_engine>

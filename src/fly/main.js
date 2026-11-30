@@ -24,11 +24,13 @@ import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
-import { chooseStand, groundAt } from './ground.js';
+import { chooseStand, groundAt, groundBusy } from './ground.js';
 import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
+import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
+import { components, createWeather, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createSound } from './sound.js';
 import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
@@ -225,9 +227,26 @@ async function main() {
   // The built airports' surveys, plus a paper runway for whichever field in
   // the index the aeroplane is near; see strip.js. Rebuilt into one array
   // rather than spread on every call, because this is read every frame.
+  // The built airports' surveys, then the aerodrome platform for whichever
+  // field the aeroplane is at, then the paper runway strip. First answer
+  // wins, so the order is the order of how much each one knows: a survey, a
+  // whole aerodrome smoothed from OpenStreetMap's pavement, a single runway
+  // corridor smoothed along its centreline.
   let probes = runwayProbes;
   let strip = null;
   let stripWanted = null;
+  let platform = null;
+  let platformFrom = null;
+  // Which field's runways have been checked against OpenStreetMap, so the
+  // check happens once a field rather than once a frame.
+  let runwaysChecked = null;
+  // Which field the OpenStreetMap layout has been asked for, and how many
+  // times asking has failed.
+  let groundWanted = null;
+  let groundTries = 0;
+  const rebuildProbes = () => {
+    probes = [...runwayProbes, platform?.probe, strip?.probe].filter(Boolean);
+  };
   /**
    * Lays a flat strip over the nearest field. Cheap to ask for often: it does
    * nothing unless the field has changed, and one terrain sample when it has.
@@ -241,7 +260,7 @@ async function main() {
       const probe = await buildStrip(terrain, near);
       if (probe && stripWanted === near.ident) {
         strip = { ident: near.ident, probe };
-        probes = [...runwayProbes, probe];
+        rebuildProbes();
       }
     } catch (error) {
       console.warn('baan', error);
@@ -487,6 +506,7 @@ async function main() {
       const centre = fieldCentre ?? lineUp;
       const ground = await groundAt(centre.lat, centre.lon, { onNotice: status });
       fieldGround = ground;
+      groundWanted = centre.ident ?? null;
       const gate = params.get('gate');
       const picked = chooseStand(ground, { pitch: type.standPitchM, ref: gate });
       if (!picked) {
@@ -549,6 +569,12 @@ async function main() {
       },
       teleport: (place) => fdm.reset(place),
       get: (prop) => fdm.get(prop),
+      // Writing a property by hand is for the measuring scripts in scripts/
+      // and for the console; nothing in the page uses it.
+      set: (prop, value) => fdm.set(prop, value),
+      setWind: (vector) => fdm.setWind(vector),
+      setAir: (air) => fdm.setAir(air),
+      setStandardAir: () => fdm.setStandardAir(),
     };
   } else {
     const aircraft = createAircraft(start);
@@ -598,6 +624,121 @@ async function main() {
   // The runway this flight was going to start from, which is where the Taxi
   // button takes you when you are standing anywhere else.
   taxi.setRunway(departure);
+
+  // ---- the weather --------------------------------------------------------
+  //
+  // Live wind, pressure and temperature, fetched for wherever the aeroplane
+  // is; see weather.js for the two services and why there are two. Three
+  // pieces of state live here:
+  //
+  // - `windOn`  — whether the wind is in the flight model. On by default,
+  //               because a simulator where the runway you choose does not
+  //               matter is the poorer one, and announced in a notice the
+  //               moment the first observation lands so that nothing has
+  //               changed about how the aeroplane flies without being said.
+  //               `?wind=0`, or W in the ATC panel, turns it off.
+  // - `baroHpa` — what the pilot has set on the altimeter subscale. It
+  //               follows the local QNH unless deliberately set to standard,
+  //               so by default the altitude on the glass is the altitude
+  //               above the sea, exactly as it was before this existed.
+  // - `airAt`   — the last report pressure and temperature were handed to
+  //               JSBSim for, so that goes in once per observation rather
+  //               than sixty times a second.
+  const weather = createWeather({ onNotice: (message) => panel.notice(message) });
+  let windOn = params.get('wind') !== '0';
+  let baroStd = false;
+  let airAt = null;
+  let weatherClock = 9;
+  // Standard atmosphere written down once rather than assumed: the subscale
+  // reads this when it is set to STD, and 27.3 feet per hectopascal is the
+  // altimeter's own gearing near sea level (1013.25 hPa over 29.92 inHg).
+  const STD_HPA = 1013.25;
+  const FT_PER_HPA = 27.3;
+
+  /** The QNH the altimeter is set to, and what the field is actually at. */
+  const qnhNow = () => weather.report?.qnhHpa ?? null;
+  const baroNow = () => (baroStd ? STD_HPA : (qnhNow() ?? STD_HPA));
+  /**
+   * The altitude on the glass.
+   *
+   * An altimeter does not measure height; it measures pressure and is told
+   * what the pressure at sea level is. Set it right and it reads your height
+   * above the sea. Set it to 1013 with a QNH of 1025 and it reads 322 feet
+   * low — which is the real effect, and the reason a transition altitude
+   * exists. The approach and the PAPI are given the *true* altitude, because
+   * a glide path is geometry and does not care what anyone has set.
+   */
+  const indicatedFt = (trueFt) => {
+    const qnh = qnhNow();
+    if (!windOn || qnh === null || !baroStd) return trueFt;
+    return trueFt - (qnh - STD_HPA) * FT_PER_HPA;
+  };
+
+  /**
+   * Keeps the weather fresh and keeps the flight model in step with it.
+   *
+   * The wind is written every frame because it is not one number: it has a
+   * boundary layer, so it changes as the aeroplane climbs off the runway, and
+   * it has gusts, so it changes with the clock. Pressure and temperature are
+   * written once per observation.
+   */
+  function updateWeather(dt, seconds) {
+    weatherClock += dt;
+    if (weatherClock > 5) {
+      weatherClock = 0;
+      weather.refresh(aircraft.lat, aircraft.lon);
+    }
+    if (!useJsbsim) return;
+    const report = weather.report;
+    if (!windOn || !report) {
+      if (airAt !== 'off') {
+        airAt = 'off';
+        sim.setStandardAir?.();
+      }
+      return;
+    }
+    if (airAt !== report) {
+      airAt = report;
+      sim.setAir?.({
+        qnhHpa: report.qnhHpa,
+        tempC: report.tempC,
+        elevM: report.elevM ?? (Number.isFinite(lastGround) ? lastGround : 0),
+      });
+      offerWindRunway();
+    }
+    sim.setWind?.(weather.vector(aircraft.agl ?? 300, seconds));
+  }
+
+  /**
+   * The runway the wind wants, offered once, on the ground, before you go.
+   *
+   * This is the one thing a departure needed that it did not have: the taxi
+   * route has always gone to "the runway", and "the runway" was whichever one
+   * the index happens to list first. With a real wind that is sometimes the
+   * wrong one by twenty knots. So when the first observation lands and the
+   * aeroplane is still sitting still, the into-wind end becomes the taxi
+   * target and the notice says so — it is offered rather than imposed,
+   * because the ATC panel can pick any of them and a choice already made is
+   * never overridden.
+   */
+  function offerWindRunway() {
+    if (atcChoice || !aircraft.onGround || (aircraft.kias ?? 0) > 30) return;
+    if (!airportsReady() || taxi.active) return;
+    const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
+    if (!field) return;
+    const best = atcRunways(field).find((row) => row.usable);
+    if (!best || best.head < 1) return;
+    // Nothing to say if the index's choice is already the right one.
+    const already = departure?.ref && departure.ref === best.end.runway;
+    useRunway(field, best.end, { say: false });
+    panel.notice(
+      already
+        ? `Runway ${best.end.runway} is into wind — ${Math.round(best.head)} kt headwind. K for ATC.`
+        : `Wind favours runway ${best.end.runway} (${Math.round(best.head)} kt headwind)` +
+          `${best.cross >= 0.5 ? `, ${Math.round(best.cross)} kt cross from the ${best.side}` : ''}` +
+          ' — Taxi (X) now takes you there. K for ATC.',
+    );
+  }
 
   /**
    * What became of the request to start at a stand, as one line.
@@ -717,6 +858,10 @@ async function main() {
     enabled: params.get('traffic') === '1',
   });
   let trafficClock = Date.now() / 1000;
+  // Seconds of simulated flight. The gusts are a function of it, so it has to
+  // be the simulated clock and not the wall clock: at four times speed the
+  // wind should gust four times as often, because everything else does.
+  let flightClock = 0;
   // Only fetch the route table if the traffic is actually on. Switching it on
   // with T fetches it then, which costs a second once and nothing ever again.
   if (traffic.enabled) traffic.load();
@@ -965,6 +1110,367 @@ async function main() {
     }
     planSheet.querySelector('[data-el="planfind"] input').value = '';
     planEl('planhits').innerHTML = '';
+  });
+
+  // ---- the aerodrome under the wheels -------------------------------------
+  //
+  // Everything in this block is one answer to two measurements: the apron at
+  // LFRD with 17.74% of slope in a 30 m terrain model that has never heard of
+  // an aerodrome, and the runway at LERL lying 65 m from where the index puts
+  // it. Both are fixed from OpenStreetMap's ground layout, which is traced
+  // over the same aerial photography the simulator is drawing. See field.js.
+  //
+  // It runs on its own. The layout used to be fetched only when you pressed
+  // Taxi or asked to start at a stand; now any flight that begins on the
+  // ground asks for it in the background, a second or two after the aeroplane
+  // is standing there, because the platform and the runway check are worth
+  // more than the one Overpass query they cost — and because the map draws
+  // the aerodrome from the same answer. `groundWanted` is declared with the
+  // rest of the ground state far above, because the stand start runs before
+  // this point in the file and a `let` read before its declaration is a
+  // ReferenceError that takes the whole page down.
+
+  /** Smooths the ground over the whole aerodrome, once per field layout. */
+  async function wantPlatform(ground) {
+    if (!ground || ground === platformFrom) return;
+    platformFrom = ground;
+    try {
+      const built = await buildField(terrain, ground);
+      if (!built || platformFrom !== ground) return;
+      platform = built;
+      rebuildProbes();
+      // The residual is the point of the whole thing: it is the noise that
+      // was taken out, and therefore also how far the platform now sits from
+      // the drawn photograph. Tens of centimetres is invisible and is what
+      // the gear was tripping over; metres would mean the aeroplane floating.
+      console.info(
+        `platform: ${built.cells} cells of ${built.cell.toFixed(0)} m, ` +
+          `residual ${built.residual.toFixed(2)} m rms, worst ${built.worst.toFixed(2)} m`,
+      );
+    } catch (error) {
+      console.warn('platform', error);
+    }
+  }
+
+  /**
+   * Checks the index's runways against the asphalt, and moves them onto it.
+   *
+   * Everything downstream reads the index objects themselves, so correcting
+   * them here corrects the glide path, the map, the taxi target and the start
+   * position at once. What cannot be corrected afterwards is where the
+   * aeroplane was *put*: if it is still standing still on a runway that has
+   * just moved, it is put down again on the corrected one, because the
+   * alternative is an A380 parked in the dirt beside its own runway with no
+   * way to tell why.
+   */
+  function checkFieldRunways(ground) {
+    if (!airportsReady()) return;
+    const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
+    if (!field || field.ident === runwaysChecked) return;
+    runwaysChecked = field.ident;
+    const moved = fixRunways(field, ground);
+    if (!moved.length) return;
+    // Anything that cached the old geometry has to let go of it.
+    appField = null;
+    appEnds = [];
+    strip = null;
+    stripWanted = null;
+    rebuildProbes();
+    minimap.refreshFields();
+    const worst = moved.reduce((a, b) => (b.offsetM > a.offsetM ? b : a));
+    // Standing still means standing still, not "indicating nothing": with a
+    // wind blowing, a parked aeroplane reads its own airspeed. Ground speed
+    // is the question being asked here.
+    const stillThere =
+      aircraft.onGround && Math.abs(sim.get('velocities/vg-fps') || 0) < 3 && !taxi.active;
+    console.info(
+      `runways at ${field.ident}: ${moved
+        .map((row) => `${row.ref} ${row.offsetM.toFixed(0)} m`)
+        .join(', ')} — ${stillThere ? 'moving the aeroplane onto it' : 'left where it is'}`,
+    );
+    panel.notice(
+      `${field.ident}: runway ${worst.ref} is ${Math.round(worst.offsetM)} m from where the index ` +
+        `put it — OpenStreetMap's asphalt is now the runway${stillThere ? ', and you are on it' : ''}.`,
+    );
+    if (!stillThere) return;
+    const place = startFrom(field);
+    if (!place) return;
+    // The same path a jump takes, so the terrain, the datum and the flight
+    // model all move together.
+    goTo({ ...place, name: `${field.ident} · ${field.name}`, from: 'runway' });
+  }
+
+  // ---- ATC: the weather, and a runway to use ------------------------------
+  //
+  // There is no air traffic control in this simulator and there is not going
+  // to be one: nobody else is flying, so there is nothing to separate you
+  // from. What a real ATIS and a real clearance *do* carry, though, is two
+  // pieces of information a pilot cannot work out from the window — what the
+  // weather is doing, and which runway is in use — and both of those are
+  // real here now that the weather is.
+  //
+  // So this is an ATIS followed by a runway issue, in that order, on a key.
+  // The runways are listed with the headwind and crosswind each one would
+  // give you *in the wind that is actually blowing*, best first, which is the
+  // entire content of the decision. Choosing one makes it the glide path and
+  // the PAPI target, and on the ground it becomes where Taxi takes you.
+  //
+  // Why K. Every letter in ATC, ATIS, tower, clearance, weather, wind, METAR
+  // and runway is already a control — A and D look left and right, W and S
+  // are the throttle, R is the plan, T is traffic, M is the control law — so
+  // the key is the one that was free and the panel says so in its own title.
+  const atcSheet = document.createElement('div');
+  atcSheet.className = 'fly-picker fly-atc';
+  atcSheet.innerHTML = `
+    <div class="fly-picker__sheet">
+      <h2>ATC <span class="fly-atc__field" data-el="atcField"></span></h2>
+      <div class="fly-atc__atis" data-el="atcAtis"></div>
+      <ul class="fly-atc__runways" data-el="atcRunways"></ul>
+      <p class="fly-atc__note" data-el="atcNote"></p>
+      <div class="fly-atc__actions">
+        <button type="button" data-action="atc-wind" data-el="atcWind">Wind: on</button>
+        <button type="button" data-action="atc-baro" data-el="atcBaro">Altimeter: QNH</button>
+        <button type="button" data-action="atc-refresh">Refresh</button>
+        <button type="button" data-action="atc-any" data-el="atcAny">No preference</button>
+      </div>
+      <p>
+        The wind, the pressure and the temperature are the real ones, for
+        where the aeroplane is: an aerodrome's own METAR observation where
+        there is a station within about fifty kilometres, and a forecast model
+        where there is not — which it says, because a model over an empty
+        valley is not an observation and should not look like one. The wind
+        has a boundary layer, so it is weaker at wheel height than at a
+        hundred feet, and gusts between the steady wind and the gust figure.
+      </p>
+      <p>
+        <strong>Wind: off</strong> gives you the still air this simulator used
+        to have, for practising something else. <strong>Altimeter</strong>
+        switches the subscale between the local QNH — on which the tape reads
+        height above the sea — and standard 1013, on which it reads pressure
+        altitude and sits a few hundred feet out on purpose. The glide path
+        and the PAPI always use the true height, because geometry does not
+        care what the subscale says.
+      </p>
+      <button class="fly-picker__close" data-action="atc-close">Close</button>
+    </div>`;
+  document.body.append(atcSheet);
+  const atcEl = (name) => atcSheet.querySelector(`[data-el="${name}"]`);
+  // The runway you asked for, by field and name, so that it survives the
+  // approach code rebuilding its list of ends and does not follow you to the
+  // next aerodrome.
+  let atcChoice = null;
+
+  /** The field the panel is about: the one being approached, or the nearest. */
+  const atcFieldNow = () =>
+    appField ?? (airportsReady() ? nearestAirports(aircraft.lat, aircraft.lon, 1, 40)[0] ?? null : null);
+
+  /**
+   * Every landable direction at a field, with what the wind is doing to it.
+   *
+   * Sorted by headwind, which is the whole of runway selection in the absence
+   * of anybody else to get in the way: most headwind first, and a tailwind is
+   * marked as one because a tailwind take-off is a decision rather than an
+   * accident. Crosswind is shown next to the aeroplane's own limit, measured
+   * from the fleet rather than quoted at 15 knots for a PC-24 and an A380
+   * alike.
+   */
+  function atcRunways(field) {
+    const report = windOn ? weather.report : null;
+    // Long enough for this aeroplane. `minRunwayFt` is the figure the start
+    // menu's dice already uses per type, so an A380 is not issued the 700 m
+    // grass strip at Chambéry and a PC-24 is told which ones are short.
+    const shortest = (type.minRunwayFt ?? 0) * FT;
+    return approachEnds(field)
+      .map((end) => ({ end, usable: end.lengthM >= shortest, ...components(report, end.course) }))
+      .sort(
+        (a, b) =>
+          // Headwind in half-knot buckets, because two ends of the same
+          // runway differ by a quarter of a degree of course and that is not
+          // a reason to put the 700 m strip above the 2,020 m one. Then the
+          // longer runway, then the one this aeroplane can use.
+          Math.round(b.head * 2) - Math.round(a.head * 2) ||
+          Number(b.usable) - Number(a.usable) ||
+          b.end.lengthM - a.end.lengthM,
+      );
+  }
+
+  function renderAtc() {
+    const field = atcFieldNow();
+    atcEl('atcField').textContent = field ? `· ${field.ident} ${field.name}` : '· no field nearby';
+    const report = weather.report;
+    const atis = atcEl('atcAtis');
+    if (!report) {
+      atis.innerHTML = `<p class="fly-atc__empty">${
+        weather.busy ? 'Asking for the weather…' : weather.failure ?? 'No weather yet.'
+      }</p>`;
+    } else {
+      const age = report.obsAt ? Math.round((Date.now() - report.obsAt) / 60000) : null;
+      const clouds = report.cloudsFt.length
+        ? report.cloudsFt.map((layer) => `${layer.cover} ${layer.baseFt} ft`).join(', ')
+        : report.cover ?? '—';
+      const vis =
+        report.visM === null
+          ? '—'
+          : report.visM >= 9000
+            ? '10 km+'
+            : report.visM >= 1000
+              ? `${(report.visM / 1000).toFixed(1)} km`
+              : `${report.visM} m`;
+      atis.innerHTML = `
+        <p class="fly-atc__head">${
+          report.source === 'metar'
+            ? `${report.station} — ${report.name}${
+                report.distanceM > 2000 ? `, ${Math.round(report.distanceM / 1000)} km away` : ''
+              }`
+            : 'Forecast model — no reporting station within 50 km'
+        }${age === null ? '' : `, ${age < 1 ? 'just now' : `${age} min old`}`}</p>
+        <dl>
+          <div><dt>Wind</dt><dd>${windText(report)}</dd></div>
+          <div><dt>QNH</dt><dd>${report.qnhHpa === null ? '—' : `${Math.round(report.qnhHpa)} hPa`}</dd></div>
+          <div><dt>Temp</dt><dd>${report.tempC === null ? '—' : `${Math.round(report.tempC)} °C`}${
+            report.dewC === null ? '' : ` / dew ${Math.round(report.dewC)} °C`
+          }</dd></div>
+          <div><dt>Visibility</dt><dd>${vis}</dd></div>
+          <div><dt>Cloud</dt><dd>${clouds}</dd></div>
+        </dl>
+        ${report.raw ? `<code class="fly-atc__raw">${report.raw}</code>` : ''}`;
+    }
+
+    const list = atcEl('atcRunways');
+    if (!field) {
+      list.innerHTML = '<li class="fly-atc__empty">No aerodrome within forty kilometres.</li>';
+    } else {
+      const rows = atcRunways(field);
+      const limit = type.crosswindKt ?? 30;
+      list.innerHTML = rows.length
+        ? rows
+            .map(({ end, head, cross, side, variable, usable }, i) => {
+              const chosen = atcChoice?.ident === field.ident && atcChoice?.runway === end.runway;
+              const short = !usable;
+              const wind = !windOn || !weather.report
+                ? 'no wind'
+                : variable
+                  ? 'variable wind'
+                  : `${head >= 0 ? `${Math.round(head)} kt head` : `${Math.round(-head)} kt TAIL`}` +
+                    `${cross < 0.5 ? '' : ` · ${Math.round(cross)} kt cross from the ${side}`}`;
+              return `
+        <li class="${chosen ? 'is-chosen' : ''}${head < -3 ? ' is-tail' : ''}${
+          cross > limit ? ' is-over' : ''
+        }${short ? ' is-short' : ''}">
+          <button type="button" data-runway="${end.runway}" data-ident="${field.ident}">
+            <strong>${end.runway}</strong>
+            <span class="fly-atc__course">${String(Math.round(end.course)).padStart(3, '0')}°</span>
+            <span class="fly-atc__len">${Math.round(end.lengthM)} m${end.lighted ? ' · lit' : ''}</span>
+            <span class="fly-atc__wind">${wind}</span>
+            ${i === 0 && head > -3 && usable ? '<span class="fly-atc__best">best</span>' : ''}
+            ${short ? `<span class="fly-atc__short">short for a ${type.name}</span>` : ''}
+            ${cross > limit ? `<span class="fly-atc__over">over ${limit} kt</span>` : ''}
+            ${chosen ? '<span class="fly-atc__in-use">in use</span>' : ''}
+          </button>
+        </li>`;
+            })
+            .join('')
+        : '<li class="fly-atc__empty">This field has no runway the index can place well enough to ' +
+          'hang an approach on — see docs/flight-view.md.</li>';
+    }
+
+    atcEl('atcNote').textContent = atcChoice
+      ? `Runway ${atcChoice.runway} at ${atcChoice.ident} is in use: the glide path and the PAPI aim at it, ` +
+        'and on the ground Taxi takes you there.'
+      : 'No runway chosen — the glide path picks whichever end you are lined up with, and Taxi uses the ' +
+        'one the field was started from.';
+    atcEl('atcWind').textContent = `Wind: ${windOn ? 'on' : 'off'}`;
+    atcEl('atcWind').classList.toggle('is-on', windOn);
+    atcEl('atcBaro').textContent = `Altimeter: ${baroStd ? 'STD 1013' : 'QNH'}`;
+    atcEl('atcBaro').classList.toggle('is-on', baroStd);
+    atcEl('atcAny').hidden = !atcChoice;
+  }
+
+  const showAtc = (open) => {
+    atcSheet.classList.toggle('is-open', open);
+    if (!open) return;
+    renderAtc();
+    // Opening the panel is a reason to ask again: a METAR half an hour old is
+    // what you get for free, and the one thing worse than no weather is
+    // weather from before the front came through.
+    weather.refresh(aircraft.lat, aircraft.lon).then(renderAtc);
+  };
+
+  /**
+   * Makes a runway the one in use.
+   *
+   * On the ground this also moves the taxi target, which is the whole of
+   * "departures need nothing new": the route to the runway is already built
+   * by taxi.js, it only ever pointed at the runway the index listed first.
+   */
+  function useRunway(field, end, { say = true } = {}) {
+    atcChoice = { ident: field.ident, runway: end.runway, lat: end.lat, lon: end.lon, course: end.course };
+    taxi.setRunway({ lat: end.lat, lon: end.lon, ref: end.runway });
+    departure = { lat: end.lat, lon: end.lon, ref: end.runway };
+    const { head, cross, side } = components(windOn ? weather.report : null, end.course);
+    if (say) {
+      panel.notice(
+        `Runway ${end.runway} at ${field.ident}` +
+          (weather.report && windOn
+            ? ` — ${head >= 0 ? `${Math.round(head)} kt headwind` : `${Math.round(-head)} kt TAILWIND`}` +
+              (cross < 0.5 ? '' : `, ${Math.round(cross)} kt cross from the ${side}`)
+            : ''),
+      );
+    }
+    renderAtc();
+  }
+
+  atcSheet.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { action, runway, ident } = button.dataset;
+    if (runway && ident) {
+      const field = searchAirports(ident, 1)[0];
+      const end = field ? approachEnds(field).find((e) => e.runway === runway) : null;
+      if (field && end) useRunway(field, end);
+      return;
+    }
+    switch (action) {
+      case 'atc-close':
+        showAtc(false);
+        break;
+      case 'atc-wind':
+        windOn = !windOn;
+        // Written straight away rather than waited for: the next frame would
+        // do it, but a switch that takes a frame to act feels like one that
+        // did not hear you.
+        if (!windOn) sim.setStandardAir?.();
+        airAt = null;
+        panel.notice(
+          windOn
+            ? 'Wind on — the weather is in the flight model'
+            : 'Wind off — still air, standard pressure',
+        );
+        renderAtc();
+        break;
+      case 'atc-baro':
+        baroStd = !baroStd;
+        panel.notice(
+          baroStd
+            ? `Altimeter set to standard 1013 — the tape now reads pressure altitude${
+                qnhNow() ? `, ${Math.round((qnhNow() - STD_HPA) * FT_PER_HPA)} ft out at this QNH` : ''
+              }`
+            : `Altimeter set to QNH ${qnhNow() ? Math.round(qnhNow()) : '—'} — height above the sea`,
+        );
+        renderAtc();
+        break;
+      case 'atc-refresh':
+        weather.refresh(aircraft.lat, aircraft.lon, { force: true }).then(renderAtc);
+        renderAtc();
+        break;
+      case 'atc-any':
+        atcChoice = null;
+        panel.notice('No runway in use — the approach picks whichever end you are lined up with');
+        renderAtc();
+        break;
+      default:
+        break;
+    }
   });
 
   const picker = document.createElement('div');
@@ -1228,6 +1734,9 @@ async function main() {
         case 'KeyX':
           askTaxi();
           break;
+        case 'KeyK':
+          showAtc(!atcSheet.classList.contains('is-open'));
+          break;
         case 'KeyI':
           appOn = !appOn;
           if (!appOn) papi.update(null, aircraft, 0);
@@ -1295,7 +1804,14 @@ async function main() {
       }
     }
     if (!appEnds.length) return null;
-    const end = pickEnd(appEnds, aircraft);
+    // A runway you asked ATC for is the runway, even when the geometry would
+    // have picked the other end: that is what asking for one means. It only
+    // applies at the field it was asked at, so it does not follow you.
+    const asked =
+      atcChoice && appField && atcChoice.ident === appField.ident
+        ? appEnds.find((candidate) => candidate.runway === atcChoice.runway)
+        : null;
+    const end = asked ?? pickEnd(appEnds, aircraft);
     if (!end) return null;
     appState = { end, ...deviation(end, aircraft, altFt) };
     return appState;
@@ -1556,6 +2072,8 @@ async function main() {
         speed: (aircraft.speed ?? 0) * rate,
         heading: aircraft.heading ?? 0,
       });
+      flightClock += delta;
+      updateWeather(delta, flightClock);
       sim.step(input, delta, groundHeight(aircraft.lat, aircraft.lon));
     }
 
@@ -1685,6 +2203,40 @@ async function main() {
     // when the route is cleared and the map should not lose the aerodrome
     // the moment you arrive at the stand.
     if (taxi.ground) fieldGround = taxi.ground;
+    // On the ground, the aerodrome's own layout: a flat platform to roll on,
+    // a check that the runway is where the index says, and the lines the map
+    // draws. Asked for once per field, in the background, and failing softly
+    // — Overpass is a free shared service and plenty of fields have nothing
+    // mapped, in which case this is exactly the simulator of ten minutes ago.
+    if (aircraft.onGround && (aircraft.agl ?? 1e9) < 50) {
+      if (fieldGround) {
+        wantPlatform(fieldGround);
+        checkFieldRunways(fieldGround);
+      } else if (airportsReady() && !paused) {
+        const near = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
+        if (near && near.ident !== groundWanted && !groundBusy(near.lat, near.lon)) {
+          groundWanted = near.ident;
+          groundAt(near.lat, near.lon)
+            .then((ground) => {
+              fieldGround = ground;
+            })
+            .catch(() => {
+              // Said nowhere: this is a background convenience, and a notice
+              // about Overpass being busy is not what anybody wants while
+              // they are lining up to take off. But it is worth one more try
+              // a minute and a half later — measured at LERL on a busy
+              // afternoon, the first ask timed out at the module's fifty
+              // seconds and the second came back in four.
+              if (groundTries < 2) {
+                groundTries += 1;
+                setTimeout(() => {
+                  if (!fieldGround) groundWanted = null;
+                }, 90000);
+              }
+            });
+        }
+      }
+    }
     markTaxi();
     const target = plan.points.length ? plan.preview(aircraft) : null;
     const targetKm = target ? target.distance / 1000 : 0;
@@ -1694,8 +2246,10 @@ async function main() {
     const altFtMsl = (aircraft.alt - datum) / FT;
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
+    // The glass reads what the subscale is set to; everything that is
+    // geometry — the glide path, the PAPI, the black box — reads the truth.
     panel.update(aircraft, {
-      altFt: altFtMsl,
+      altFt: indicatedFt(altFtMsl),
       aglFt: aircraft.agl !== undefined ? aircraft.agl / FT : (aircraft.alt - ground) / FT,
       trim: axes.trim,
       law: axes.law,
@@ -1706,6 +2260,12 @@ async function main() {
       brakes,
       speedbrake: sim.speedbrake,
       vref: vref(),
+      // The wind, as a windsock would show it, and the pressure the altimeter
+      // is set to. Both are blank when the weather is switched off, which is
+      // the honest reading: there is then no wind rather than no information.
+      wind: windOn ? weather.report : null,
+      qnh: windOn ? qnhNow() : null,
+      baroStd,
       tilting: controls.tilting,
       pitchInverted: controls.pitchInverted,
       tiltStatus: controls.tiltStatus,
@@ -1894,6 +2454,9 @@ async function main() {
         key.setAttribute('aria-expanded', String(!sheet.hidden));
         break;
       }
+      case 'atc':
+        showAtc(!atcSheet.classList.contains('is-open'));
+        break;
       case 'taxi':
         askTaxi();
         break;
@@ -2052,6 +2615,58 @@ async function main() {
     taxi,
     recorder,
     papi,
+    weather,
+    get platform() {
+      return platform;
+    },
+    get fieldGround() {
+      return fieldGround;
+    },
+    // What field.js makes of the runway here, for scripts/ and the console.
+    runwayCheck: () => {
+      const field = airportsReady() ? nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0] : null;
+      if (!field || !fieldGround) return null;
+      return {
+        ident: field.ident,
+        osm: osmRunways(fieldGround),
+        checked: checkRunways(field, fieldGround).map((row) => ({
+          ref: row.ref,
+          leId: row.runway.leId,
+          offsetM: row.offsetM,
+          lengthM: row.lengthM,
+          indexLengthM: row.indexLengthM,
+          bearing: row.bearing,
+          indexBearing: row.indexBearing,
+        })),
+      };
+    },
+    atc: {
+      show: showAtc,
+      render: renderAtc,
+      runways: () => (atcFieldNow() ? atcRunways(atcFieldNow()) : []),
+      field: atcFieldNow,
+      get choice() {
+        return atcChoice;
+      },
+      use: (runway) => {
+        const field = atcFieldNow();
+        const end = field ? approachEnds(field).find((e) => e.runway === runway) : null;
+        if (field && end) useRunway(field, end);
+        return Boolean(end);
+      },
+      get windOn() {
+        return windOn;
+      },
+      setWind: (on) => {
+        windOn = on;
+        if (!on) sim.setStandardAir?.();
+        airAt = null;
+      },
+      setBaroStd: (on) => {
+        baroStd = on;
+      },
+      indicatedFt,
+    },
     approach: () => appState,
     lookahead,
     plan,

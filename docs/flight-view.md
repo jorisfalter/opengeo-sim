@@ -2691,11 +2691,10 @@ It does not know an aerodrome is there and lays its own noise across it.
 Chambéry and Courchevel do not have this, because those two were surveyed by
 hand and get a flat platform with the photography draped over it.
 
-So the fix already exists — for two fields. The next step is to give every
-field the same treatment, using the OpenStreetMap outline the taxi router
-already fetches: clip the globe inside the field and lay a flat platform at
-the field elevation. That fixes the taxiways, and it fixes landings, which
-are bouncing off the same mesh edges.
+So the fix already exists — for two fields. Every field has it now, built
+from the OpenStreetMap pavement the taxi router already fetches: see **A flat
+platform at every field** below, and the twenty-four-fold measurement that
+came out of it.
 
 ## The runway that was sixty-five metres away
 
@@ -2715,53 +2714,375 @@ answer is the one the flat-platform work needs anyway: OpenStreetMap traces
 its runways from imagery and gets them right, and the taxi router already
 fetches them. Identifiers and lengths from OurAirports, geometry from OSM.
 
+## The air stopped being still
+
+Until 30 November the atmosphere in this simulator was an abstraction: no
+wind at any height, 1013 hPa everywhere, ISA temperature. That is a decision
+rather than a default, and it is the one that makes a flight simulator a
+geometry exercise — if there is no wind, the runway you choose does not
+matter, every approach is the same approach, and the one thing that makes
+landing a skill rather than a procedure cannot happen.
+
+Now the weather is the weather that is actually out there, for wherever the
+aeroplane is. Two sources, in this order:
+
+1. **METAR**, the aerodrome's own observation, from `aviationweather.gov`:
+   wind at ten metres, QNH, temperature, dew point, cloud bases, visibility,
+   measured at the field within the last half hour. It sends no
+   `Access-Control-Allow-Origin`, so nginx proxies it at `/metar` with a
+   two-minute cache. A bbox query around Chambéry returns seven stations
+   including LFLB itself.
+2. **Open-Meteo**, a forecast model, for everywhere a reporting station is
+   not — the bbox query answers `204 No Content` over an empty patch of
+   Corsica, and that 204 is the cue. It is CORS-open, needs no key and allows
+   600 requests a minute.
+
+The panel says which one it is. A model wind over an empty valley is not an
+observation and must not be able to look like one.
+
+### The wind is in the flight model, not on the glass
+
+`atmosphere/wind-north-fps` and its two companions, written every frame. The
+first test of it is the simplest one there is: a PC-24 parked at Chambéry
+with the brakes on and ten knots of headwind written into the model reads
+**9.89 knots** on its airspeed indicator. The air is moving and the aeroplane
+knows.
+
+Three things sit on top of the single number the observation gives, and each
+is there because its absence was wrong:
+
+- **A boundary layer.** A METAR wind is measured at ten metres. Applied whole
+  to a parked aeroplane it is blowing at wheel height, where the ground has
+  taken most of it; the usual power law with an exponent of 0.143 gives 72%
+  of it at a metre, which is what the windsock at the threshold is saying.
+- **Gusts.** `wgst` is the strongest of the last ten minutes, not a second
+  wind. Two sine waves at periods that do not divide into each other walk the
+  speed between the steady value and the gust and swing the direction a few
+  degrees with it. They are a function of the *simulated* clock, so at four
+  times speed the wind gusts four times as often, like everything else.
+- **An off switch**, in the ATC panel or `?wind=0`. The first observation to
+  arrive announces itself in a notice, because nothing about how the
+  aeroplane flies may change without it being said out loud.
+
+The pressure and the temperature go in as well — `atmosphere/P-sl-psf` from
+the QNH and `atmosphere/delta-T` from the field temperature against ISA at
+the field elevation — so a hot day at altitude is a different aeroplane, as
+it should be. Measured at Chambéry on the afternoon of the 30th: Q1027
+becomes 2,144.93 psf, and 7 °C at 234 m is 11.66 Rankine below standard.
+
+### The altimeter now has a subscale
+
+An altimeter does not measure height. It measures pressure and is told what
+the pressure at sea level is. Set it right and it reads height above the sea;
+set it to standard 1013 with a QNH of 1027 and it reads **375 feet low** —
+measured in the browser: 775 ft true, 400 ft indicated. That is the whole
+reason transition altitudes exist.
+
+So the subscale follows the local QNH by default, which is exactly the
+behaviour this simulator had before any of this existed, and the ATC panel
+can set it to STD. The glide path, the PAPI and the black box are given the
+*true* altitude, because geometry does not care what anyone has set.
+
+## A crosswind found two bugs that had been there all along
+
+The first crosswind take-off was a disaster, and it was not the wind's fault.
+An A320 on Chambéry's runway 18 with twenty knots of crosswind, full thrust
+and nobody touching the pedals:
+
+```
+rotation at 140 KIAS after 27 s, 356 m off the centreline
+airborne at 33 s, on a heading of 125° — a runway heading of 177°
+```
+
+It had weathervaned off the paved surface with the rudder hard over. Chasing
+that found two things, neither of them to do with the wind.
+
+**The nosewheel was steering backwards.** Measured rather than reasoned
+about: rolling at 15 knots with the rudder held at zero,
+`fcs/steer-cmd-norm` at +0.5 turned the aeroplane 120° to the *right* in ten
+seconds, and −0.5 went left. But a positive *rudder* command yaws the nose
+left on these models — that was measured and written down when the pedals
+were first wired up — and both commands were being fed the same number. So
+right pedal had been turning the nosewheel left ever since ground steering
+was added. At taxi speed, where the rudder does nothing, the nosewheel is the
+only thing that steers; on the take-off roll the two spent the whole of it
+fighting each other.
+
+**The fin never stalled.** `Cnb` was written as a straight line — yawing
+moment proportional to sideslip, for every sideslip angle there is. That is
+right to about twenty degrees and nonsense beyond it. A stationary aeroplane
+in a twenty-knot crosswind sees **84 degrees** of sideslip, where a linear
+`Cnb` asks for five times the yawing moment the rudder can answer with. A fin
+is a wing and it stalls: the four aircraft files now carry a table that is
+linear to twenty degrees, peaks at thirty, and falls to half of that at
+ninety. Below twenty degrees — every sideslip anyone actually flies — the
+table is the old straight line to five decimal places.
+
+With both fixed, and with the assisted law holding the heading it had on the
+ground when no pedal is pressed (plus up to a third of one brake, which is
+the other half of what a pilot does):
+
+```
+crosswind   heading excursion, hands off, full thrust
+  0 kt      176.7° → 176.9°     (it was never tested before)
+ 10 kt      176.7° → 174.6°     rudder peaks at 0.17
+ 20 kt      176.7° → 172.7°     rudder peaks at 0.32
+```
+
+The ground heading hold is in the assisted law only. Direct law gets the raw
+pedals, which is what direct law is for.
+
+## ATC, which here means a weather report and a runway
+
+<kbd>K</kbd>, or the **ATC** button. There is no air traffic control in this
+simulator and there is not going to be one — nobody else is flying, so there
+is nothing to separate you from. But two of the things a real ATIS and a real
+clearance carry are things a pilot cannot work out from the window, and both
+of them are real here now that the weather is: what the weather is doing, and
+which runway is in use.
+
+The panel is an ATIS followed by a runway issue. The observation in full at
+the top, with the raw METAR under it, because a METAR is the thing every
+pilot can read and nothing above it is a substitute for the source. Then
+every landing direction at the field, with the headwind and crosswind each
+one would give you *in the wind that is actually blowing*, best first:
+
+```
+ATC · LFLB Chambéry Aix les Bains airport
+LFLB — Chambery Arpt, 10 min old
+WIND 010° 11 kt   QNH 1027 hPa   TEMP 7 °C / dew 5 °C   VIS 10 km+   CLOUD CAVOK
+METAR LFLB 301630Z AUTO 01011KT CAVOK 07/05 Q1027 TEMPO 3000 BR BKN011
+
+36    357°  2020 m · lit   11 kt head · 3 kt cross from the right   BEST  IN USE
+36R   357°   700 m         11 kt head · 3 kt cross from the right   short for a PC-24
+18    177°  2020 m · lit   11 kt TAIL · 3 kt cross from the left
+18L   177°   700 m         11 kt TAIL · 3 kt cross from the left    short for a PC-24
+```
+
+Choosing one makes it the runway in use: the glide path and the PAPI aim at
+it instead of at whichever end the geometry would have picked, and on the
+ground the taxi route goes to it. A tailwind is amber, a crosswind past the
+type's demonstrated figure is red, and a runway shorter than the type's own
+minimum is marked and never offered — the first version of this put a PC-24
+on Chambéry's 700 m grass strip because the two runway ends scored within a
+quarter of a degree of each other and the sort was reading the float.
+
+Departures needed one thing, and this is it: when the first observation
+arrives and the aeroplane is still standing still, the into-wind end becomes
+the taxi target and the notice says so. Before this, "the runway" meant
+whichever one OurAirports happens to list first, which with a real wind is
+sometimes the wrong one by twenty knots.
+
+## A flat platform at every field
+
+The measurement that started it, from the black box, on the taxiway at
+Dinard: the ground stepping 0.57 m between two samples and the next sample
+reading 2.77 g, at five knots. The cause is that the ground away from the
+nine surveyed airports is a global 30 m elevation model which has never heard
+of an aerodrome and lays its own noise across one.
+
+The cure is the OpenStreetMap ground layout the taxi router already fetches —
+traced by people over the same aerial photography the simulator is drawing,
+so it agrees with the picture. `src/fly/field.js` samples the terrain on a
+grid over everything that is pavement, smooths that grid in two dimensions,
+and hands back a ground probe in exactly the shape the built airports'
+surveys use, so `groundHeight` puts it in the same list and nothing
+downstream knows the difference.
+
+Measured over all 1,410 m of taxiway at LFRD, sampled every five metres,
+which is what a taxiing aeroplane feels:
+
+```
+                 mean slope kink   worst kink   worst slope
+raw terrain          2.26%           16.78%        9.81%
+with the platform    0.094%           0.93%        2.24%
+```
+
+Twenty-four times smoother on average and eighteen times at its worst. The
+platform sits **0.22 m rms** from the drawn terrain, worst case 1.03 m, and
+that number is the point of the whole thing: it is the noise that was taken
+out, and therefore also how far the aeroplane now floats above or sinks below
+the photograph. Tens of centimetres is invisible. Metres would not be.
+
+Nothing is drawn. The nine built airports have a surveyed platform cut into
+the globe with pavement drawn on top, because their survey is better than the
+photograph; here there is no survey and the photograph is all there is, so
+the platform is felt and not seen.
+
+Three details worth writing down:
+
+- **The grid grows rather than the sample count.** 25 m cells, up to 1,600 of
+  them; past that the cells get bigger. Schiphol costs the same round of
+  terrain probes as a grass strip — LFRD came out at 767 cells of 36 m, LERL
+  at 1,084.
+- **The distance to the pavement is precomputed on the same grid.** Working
+  out the distance to a few thousand segments is not something to do sixty
+  times a second, so it is done once and interpolated like the height.
+- **Any flight that starts on the ground now asks for the layout**, a second
+  or two after the aeroplane is standing there, in the background and failing
+  softly. It used to be fetched only when you pressed Taxi or asked for a
+  stand. One Overpass query buys the platform, the runway check below, an
+  instant Taxi and the aerodrome on the map.
+
+## The runway at Ciudad Real was not sixty-five metres sideways
+
+It was 2.7 degrees crooked, which at the threshold is ninety-five.
+
+The November measurement — sampling the brightness across the runway at five
+points — found the asphalt 65 m to the side of the index's centreline and
+read that as a sideways shift. With OpenStreetMap's own geometry to compare
+against, the shape of the error is clear:
+
+```
+LERL  index 4,099 m @ 100.0°    OSM 3,996 m @ 102.7°
+      centre of the runway:  0.1 m apart
+      thresholds:           95 m apart, in opposite directions
+```
+
+The centre is exactly right. The bearing is wrong by 2.7°, and over two
+kilometres of half-length that swings each end ninety-five metres the other
+way. An aeroplane starts at a threshold, not at the centre, which is why an
+A380 was parked in the dirt at a field whose centreline offset is a tenth of
+a metre. The first version of the check measured the centre and reported
+nothing wrong.
+
+So `checkRunways` measures across the runway **at both thresholds** and takes
+the worse. Past 25 m, `fixRunways` writes OpenStreetMap's coordinates into
+the index in memory — identifiers, length, surface, lighting and threshold
+elevations stay OurAirports', because those are published data that OSM does
+not have, and only the coordinates change. Everything downstream reads the
+same objects, so the glide path, the map, the taxi target and the start
+position are all corrected at once; and if the aeroplane is still standing
+still on a runway that has just moved, it is put down again on the corrected
+one, because the alternative is an A380 in the dirt with no way to tell why.
+
+Grouping OSM's runway ways took two attempts. Grouped by `ref`, LERL came
+back as "10/28, 3,000 m" and, separately, "no ref, 996 m, bearing 282.8°":
+two pieces of the same 4,100 m runway that the index's own length would have
+matched if they had been added together. The grouping is now geometric and
+the `ref` is ignored — two ways belong to the same runway when they point
+along the same axis within fifteen degrees and one's middle lies within forty
+metres of the other's centreline.
+
+`node scripts/check-runways.mjs LERL LFRD EHAM LFMA LILE LFPG EDDF LEMD` runs
+the same code from the command line. Measured on 30 November:
+
+```
+LERL  10    4,099 m @ 100.0°   95 m at the thresholds   ← moved
+LFMA  14    1,601 m @ 145.8°   57 m                     ← moved
+EHAM  18L   3,400 m @ 183.0°   14 m
+EHAM  18C   3,300 m @ 183.0°   12 m
+LILE  16    1,485 m @ 156.1°   10 m
+LFRD  17    2,203 m @ 170.1°    1 m
+LFRD  12    1,432 m @ 115.3°    2 m
+LFPG  14R   4,106 m @ 142.3°    3 m
+LFPG  14L   3,503 m @ 142.3°    2 m
+EDDF  18L   3,507 m @ 179.8°    1 m
+```
+
+Most fields are right. The ones that are wrong are wrong by enough to put you
+in the grass, and nothing short of comparing against the asphalt finds them.
+
+## Concorde
+
+Four aeroplanes now. The figures are published and agreed: 358.25 m² of wing,
+25.60 m of span, 61.66 m long, 185 t maximum, four Rolls-Royce/Snecma Olympus
+593 of 38,050 lbf with reheat. (Sources differ by 0.4 m on the length — the
+airframe really did stretch about 25 cm in flight from the heat — and by
+2.7 t on the maximum weight.) It flies at 160 t, for the reason the A380
+flies at 450 of its 575: that is a real departure weight and it is one the
+runways in the index can accommodate.
+
+Two things make it different work rather than more of the same.
+
+**A slender delta does not stall where a swept wing does.** Above about ten
+degrees the flow separates from the leading edge into two vortices that sit
+on top of the wing and suck it upwards, and that vortex lift keeps growing
+past twenty-five degrees. The lift curve in `concorde.xml` runs almost
+straight to twenty degrees and peaks at 1.24 near thirty, where the A380's
+breaks at 14.3. Its slope near zero is 2.94 per radian, which is π·AR/2 for
+an aspect ratio of 1.83 — the slender-wing result, and a third of the A380's.
+Checked against the one number everyone quotes: 0.72 at fourteen degrees is
+the lift coefficient a 111-tonne Concorde needs at its published 162 kt
+approach speed.
+
+**Mach 2 needs the drag and the thrust to carry on existing.** The other
+three aircraft have a compressibility rise that becomes a wall just past
+their Mach limit, because that is what stops them running away from it. This
+one has to go through it: a wave-drag peak a little past M1.05 and then a
+*fall* to M2, which is what an area-ruled slender body does. And the engine
+is a turbojet, so its thrust *rises* with speed where a turbofan's falls —
+the intake does more of the compression the faster it goes, and by M2 it is
+close to being a ramjet with a turbine in it.
+
+The induced drag factor is the other number that matters: 1/(π·1.83·0.60) =
+0.29, five times the A380's. On approach at a lift coefficient of 0.72 that
+is 0.15 of drag against 0.011 of everything else — lift-to-drag 4.3, which is
+why Concorde came down final with the engines well up, and the arithmetic
+behind "flown on the back of the drag curve".
+
+Measured, `node scripts/test-fdm.mjs concorde`:
+
+```
+rotate at 195 KIAS after 1,507 m, airborne at 2,979 m
+climb to 50,000 ft in 24.8 min on a 530 KIAS / M2.0 schedule
+cruise at full throttle: M2.06 at 49,665 ft
+landing: 162 KIAS to a stop in 750 m
+```
+
+Against the real aeroplane: Mach 2.02 in the cruise at FL500 to FL600,
+about 25 minutes to get there, and a take-off that needed most of Heathrow's
+09R. The first thrust table had the cruise exactly in equilibrium at M2 —
+the aeroplane held it and could not climb another foot, and took 82 minutes
+to reach 50,000 ft. The real one cruise-climbs as it burns fuel, so the
+margin has to be there.
+
+It has no flaps, which broke two things that had quietly assumed every
+aeroplane has some: the flap lever divided by zero and the glass read
+"Flaps NaN", and the start placement handed it a take-off setting of 1 that
+does not exist. Both are fixed in `jsbsim.js` rather than papered over in the
+fleet table.
+
+The shape is drawn the way the other three are, in code: a 61 m fuselage with
+the nose drawn drooped because at rest it *is* drooped, an ogee delta as
+three panels sharing one trailing edge — 78 degrees of sweep against the
+fuselage relaxing to 61 at the tip — and the engines as two rectangular boxes
+under the wing rather than as round pods, because that is what they are.
+
 ## Next
 
-In the order agreed on 30 November, with what each one actually involves.
+The four items agreed on 30 November are all in. What is left, in the order
+it is worth doing.
 
-**1. Live weather, and wind you can feel.** The METAR side is already
-running: `aviationweather.gov` publishes every observation in the world as
-JSON, sends no `Access-Control-Allow-Origin`, and is proxied at `/metar` with
-a two-minute cache. A bbox query around Chambéry returned seven stations
-including LFLB itself; an empty patch of Corsica returns 204, which is a
-clean "nothing here" and the cue to fall back to Open-Meteo (CORS open, no
-key, 600 requests a minute). Wind goes into JSBSim's
-`atmosphere/wind-{north,east,down}-fps`, QNH onto the altimeter, and a switch
-turns the whole thing off so that nothing changes silently. Landing in a
-crosswind will be harder; that is the point, and it is why the switch exists.
+**1. Approach and runway lighting.** The PAPI exists and is surveyed; the
+approach lights, the threshold bar and the runway edge lights do not. At
+dusk, or in the 2,000 m visibility the ATC panel now reports at Schiphol,
+that is the difference between an approach you can fly and one you cannot.
+The geometry is already there — every threshold has a position, a course and
+a `lighted` flag from OurAirports.
 
-**2. A runway you ask for.** Its own panel on a key, in the shape of an ATIS
-followed by a clearance: the weather at the top, then every runway at the
-field with its headwind and crosswind computed from that weather, best
-first. Choosing one makes it the target of the glide path and the PAPI and
-writes it on the glass. Departures need nothing new — Taxi already routes to
-a runway — except that it should pick the into-wind one rather than the
-first in the index.
+**2. Weather you can see.** The observation carries cloud bases, visibility
+and a flight category, and at the moment all of that is text in a panel. The
+sky is always the same blue and the air is always clear. Cloud layers at the
+reported bases, and visibility that actually shortens, would make the
+instrument approach mean something — and the data is already being fetched
+every ten minutes.
 
-**3. A flat platform at every field.** The measurement is above: 17.74% of
-slope and a kerb every few metres on an apron, because the terrain is a
-global 30 m mesh that does not know aerodromes exist. Chambéry and
-Courchevel already have the cure. Giving it to every field means building the
-platform from the OpenStreetMap outline the taxi router already fetches, and
-that same fetch answers the other ground bug — OurAirports puts Ciudad Real's
-runway sixty-five metres from its asphalt, and OSM does not. Identifiers from
-OurAirports, geometry from OSM.
+**3. Turbulence and wind shear.** The gusts are two sine waves on the wind
+vector, which is a smooth ride by the standards of a real gusty day, and the
+wind is the same at every height above ten metres. A boundary-layer profile
+with a shear through it is a small change to `weather.js` with a large effect
+on the last two hundred feet.
 
-**4. Concorde.** The numbers are published — 3,856 ft² of wing, 83.8 ft of
-span, 202 ft long, 408,000 lb, four Olympus 593s at 38,050 lbf in reheat —
-and `aircraft.js` draws its aeroplanes with code, so an ogival delta with a
-drooping nose is a pleasure to build. Two things make it different work from
-the A320 rather than more of it: a slender delta flies slowly on vortex lift,
-so its lift curve keeps climbing past twenty degrees instead of breaking at
-fifteen, and Mach 2 needs a supersonic branch in the drag and thrust tables,
-which currently stop around Mach 0.8. The JSBSim Concorde that exists is
-GPL and says of itself that it is for entertainment; every aeroplane here is
-written from published figures and then tuned against measured behaviour,
-and this one should be too.
+**4. Hold short, and a taxi fallback.** The taxi route goes from the runway
+to a stand and says nothing about holding points, and a field with no
+`aeroway=taxiway` in OpenStreetMap gets no route at all. Now that the ATC
+panel exists, "hold short of runway 22" has somewhere to live.
 
-**Smaller, and still open:** approach and runway lighting; the sixteen French
-fields with shifts under 150 m; `le_heading_degT`; the sharp-photography dice
-boxes still being wider than some services; head-look on a phone; taxi
-holding points and a fallback for fields with no OSM taxiways; the
-`AUTOPILOT` glass line overlapping the control strip; LFMS Alès and LPMI
-Mirandela by hand; LEMP and ES-0167; Spain's second runways.
+**Smaller, and still open:** the sixteen French fields with shifts under
+150 m, which the OSM runway check may now be able to settle in bulk;
+`le_heading_degT`; head-look on a phone; the `AUTOPILOT` glass line
+overlapping the control strip; LFMS Alès and LPMI Mirandela by hand; LEMP and
+ES-0167; Spain's second runways; the Italian national service's flakiness,
+to be re-measured gently; and the BKG and Dataforsyningen registrations that
+are waiting on Joris.
