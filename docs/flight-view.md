@@ -2628,9 +2628,140 @@ times to ask an apron question: starting at a stand, and plotting a taxi
 route. Both open the map big and at zoom 17, which is eighty metres across
 the canvas.
 
+## A black box, and what it caught in its first five minutes
+
+*"kan je mijn vorige vluchten eigenlijk zien, onthouden we dat?"* — no. Until
+today the simulator kept exactly one thing between sessions, whether you want
+the stick inverted, and nothing at all about flights. Close the tab and the
+flight had never happened. So *"mijn vliegtuig sprong omhoog op een
+landingsbaan"* could only be chased by trying to make it happen again, at the
+right field, in the right aeroplane, with somebody watching.
+
+`recorder.js` keeps thirty seconds of flight in memory at five samples a
+second and throws it away continuously. It posts nothing while the flight is
+ordinary. Three things make it post, and all three are about the ground,
+because the ground is where this simulator's bugs have been:
+
+- **jump** — climbing more than ten feet a second below forty-five knots.
+  That is not a take-off; that is the ground pushing.
+- **thump** — more than 2.5 g below thirty feet agl.
+- **terrain-step** — the surveyed height under the aeroplane moving more than
+  1.2 m between samples while slower than sixty knots. The terrain mesh is 30
+  m worldwide, so a step there is the mesh, not the aerodrome.
+
+A burst carries the whole thirty-second window: position, altitude, agl,
+airspeed, vertical speed, pitch, bank, heading, g, throttle, and the terrain
+height under the wheels. It carries a random per-page-load session id and
+nothing else — no identity, no account, no fingerprint. It lands in a log
+file on our own machine, written by nginx itself; the server side is in the
+vps-mgmt change log for 2026-11-30.
+
+It earned itself immediately. First roll at LFRD Dinard–Saint-Malo, the field
+in the "taxibanen zijn heel hobbelig" report:
+
+```
+   t  aglFt  kias     g   gnd m  vsFpm
+66.5    6.0   0.3  1.38  108.35     24
+67.1    6.0   0.8  1.19  108.92     78      <- ground steps 0.57 m
+68.2    4.7   5.0  2.77  108.92    506      <- 2.77 g, +506 fpm, at 5 knots
+```
+
+The ground gains 57 cm between two samples and the gear slams. At walking
+pace. That is not a bump in the taxiway, it is a kerb in the terrain model,
+and it is the same thing that throws an aeroplane back into the air on
+landing.
+
+## What is bumping: the terrain does not know about aerodromes
+
+Measured around the stand at Dinard, every five metres over four hundred, in
+two directions:
+
+```
+noord  2.17 m over 400 m   max slope  3.40%   mean kink 1.06% per 5 m
+oost   4.25 m over 400 m   max slope 17.74%   mean kink 4.04% per 5 m
+```
+
+A real apron is graded to about one percent. **17.74%** is a railway
+embankment. And the last column is what you feel: the slope changes four
+percent every five metres, so at taxi speed that is more than one kink a
+second under the wheels.
+
+The cause is that the ground is the global Copernicus/NASADEM mesh at 30 m.
+It does not know an aerodrome is there and lays its own noise across it.
+Chambéry and Courchevel do not have this, because those two were surveyed by
+hand and get a flat platform with the photography draped over it.
+
+So the fix already exists — for two fields. The next step is to give every
+field the same treatment, using the OpenStreetMap outline the taxi router
+already fetches: clip the globe inside the field and lay a flat platform at
+the field elevation. That fixes the taxiways, and it fixes landings, which
+are bouncing off the same mesh edges.
+
+## The runway that was sixty-five metres away
+
+*"we staan weer langs de landingsbaan"*, at LERL with an A380. Measured:
+
+OurAirports puts runway 10/28 at Ciudad Real at 38.85968,-3.99323 →
+38.85328,-3.94666. Length 4,099 m and bearing 100.0°, which match the
+published 13,450 ft and the runway's own name exactly. The *line* is right.
+The *place* is not: sampled across the runway at five points, averaged, the
+asphalt runs from -90 m to -40 m of where the index puts the centreline —
+**sixty-five metres to the side**. Which is why an A380 was standing in the
+dirt.
+
+This is the same class as the forty-two French fields that were re-measured
+in November, and correcting them one at a time does not scale. The better
+answer is the one the flat-platform work needs anyway: OpenStreetMap traces
+its runways from imagery and gets them right, and the taxi router already
+fetches them. Identifiers and lengths from OurAirports, geometry from OSM.
+
 ## Next
 
-Airports from OurAirports, so there is somewhere to land outside Savoie; a head
-that looks around the cockpit; a second aeroplane; wind; and the Swiss data
-adapter — swisstopo publishes terrain at zoom 18 and 10 cm imagery, which would
-make a Valais flight look considerably better than this.
+In the order agreed on 30 November, with what each one actually involves.
+
+**1. Live weather, and wind you can feel.** The METAR side is already
+running: `aviationweather.gov` publishes every observation in the world as
+JSON, sends no `Access-Control-Allow-Origin`, and is proxied at `/metar` with
+a two-minute cache. A bbox query around Chambéry returned seven stations
+including LFLB itself; an empty patch of Corsica returns 204, which is a
+clean "nothing here" and the cue to fall back to Open-Meteo (CORS open, no
+key, 600 requests a minute). Wind goes into JSBSim's
+`atmosphere/wind-{north,east,down}-fps`, QNH onto the altimeter, and a switch
+turns the whole thing off so that nothing changes silently. Landing in a
+crosswind will be harder; that is the point, and it is why the switch exists.
+
+**2. A runway you ask for.** Its own panel on a key, in the shape of an ATIS
+followed by a clearance: the weather at the top, then every runway at the
+field with its headwind and crosswind computed from that weather, best
+first. Choosing one makes it the target of the glide path and the PAPI and
+writes it on the glass. Departures need nothing new — Taxi already routes to
+a runway — except that it should pick the into-wind one rather than the
+first in the index.
+
+**3. A flat platform at every field.** The measurement is above: 17.74% of
+slope and a kerb every few metres on an apron, because the terrain is a
+global 30 m mesh that does not know aerodromes exist. Chambéry and
+Courchevel already have the cure. Giving it to every field means building the
+platform from the OpenStreetMap outline the taxi router already fetches, and
+that same fetch answers the other ground bug — OurAirports puts Ciudad Real's
+runway sixty-five metres from its asphalt, and OSM does not. Identifiers from
+OurAirports, geometry from OSM.
+
+**4. Concorde.** The numbers are published — 3,856 ft² of wing, 83.8 ft of
+span, 202 ft long, 408,000 lb, four Olympus 593s at 38,050 lbf in reheat —
+and `aircraft.js` draws its aeroplanes with code, so an ogival delta with a
+drooping nose is a pleasure to build. Two things make it different work from
+the A320 rather than more of it: a slender delta flies slowly on vortex lift,
+so its lift curve keeps climbing past twenty degrees instead of breaking at
+fifteen, and Mach 2 needs a supersonic branch in the drag and thrust tables,
+which currently stop around Mach 0.8. The JSBSim Concorde that exists is
+GPL and says of itself that it is for entertainment; every aeroplane here is
+written from published figures and then tuned against measured behaviour,
+and this one should be too.
+
+**Smaller, and still open:** approach and runway lighting; the sixteen French
+fields with shifts under 150 m; `le_heading_degT`; the sharp-photography dice
+boxes still being wider than some services; head-look on a phone; taxi
+holding points and a fallback for fields with no OSM taxiways; the
+`AUTOPILOT` glass line overlapping the control strip; LFMS Alès and LPMI
+Mirandela by hand; LEMP and ES-0167; Spain's second runways.

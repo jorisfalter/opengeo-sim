@@ -22,6 +22,7 @@ import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
+import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
 import { chooseStand, groundAt } from './ground.js';
 import { createLookahead } from './lookahead.js';
@@ -1106,6 +1107,15 @@ async function main() {
       panel.notice('Top down — scroll to zoom out and in');
     }
   };
+  // The black box. It records nothing to anybody until something odd
+  // happens on the ground, and then posts the thirty seconds around it.
+  const recorder = createRecorder({
+    build: typeof __BUILD__ === 'string' ? __BUILD__ : '',
+    aircraft: type.id,
+    where: params.get('start') ?? `${aircraft.lat.toFixed(3)},${aircraft.lon.toFixed(3)}`,
+  });
+  recorder.begin({ from: params.get('from') ?? 'runway', gate: params.get('gate') ?? '' });
+
   const model = addAircraft(viewer, type.shape);
 
   // The wheel moves the top-down camera and nothing else. Cesium's own
@@ -1755,6 +1765,13 @@ async function main() {
     traffic.update(aircraft, trafficClock);
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
+    recorder.update(aircraft, {
+      altFt: altFtMsl,
+      aglFt: aircraft.agl !== undefined ? aircraft.agl / FT : (aircraft.alt - ground) / FT,
+      groundM: Number.isFinite(ground) ? ground : null,
+      throttle: axes.throttle,
+      paused,
+    });
     minimap.update(aircraft, {
       traffic: traffic.list,
       route: plan.points.length ? plan.points : autoMode === 'route' ? route : [],
@@ -2033,6 +2050,7 @@ async function main() {
     controls,
     panel,
     taxi,
+    recorder,
     papi,
     approach: () => appState,
     lookahead,

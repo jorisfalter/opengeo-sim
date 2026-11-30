@@ -4,6 +4,15 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Overgenomen uit Mission Control (2026-11-13)
 
+- [ ] **1. Live weer, met wind die je voelt** (gekozen 2026-11-30)
+  METAR-kant draait al: `aviationweather.gov` stuurt geen CORS-header en wordt geproxyd op `/metar` met twee minuten cache (zie vps-mgmt `docs/changes/2026-11-30-opengeo-italy-tile-proxy.md` voor het patroon). Een bbox rond Chambéry gaf zeven stations inclusief LFLB zelf; een leeg stuk Corsica geeft 204, en dat is het sein om naar Open-Meteo terug te vallen (CORS open, geen sleutel, 600 verzoeken/minuut). Te doen: wind in `atmosphere/wind-{north,east,down}-fps`, QNH op de hoogtemeter, en een schakelaar die alles uitzet.
+- [ ] **2. Baan aanvragen in een eigen ATC-venster** (gekozen 2026-11-30)
+  Op een toets, in de vorm van een ATIS gevolgd door een uitgifte: weer bovenaan, dan elke baan van het veld met kop- en zijwind uit dat weer, gunstigste eerst. Kiezen maakt hem het doel van glijpad en PAPI. Vertrek heeft niets nieuws nodig behalve dat Taxi de baan ín de wind kiest in plaats van de eerste uit de index.
+- [ ] **3. Vlak platform op elk veld** (gemeten 2026-11-30)
+  Rond de stand op LFRD: 17,74% helling en gemiddeld 4% hellingknik per 5 m; de zwarte doos ving 0,57 m grondstap gevolgd door 2,77 g bij 5 knopen. Oorzaak: de wereldwijde terreinmesh van 30 m weet niet dat er een vliegveld ligt. Chambéry en Courchevel hebben de oplossing al (globe wegknippen + vlak platform). Uitrollen naar alle velden met de OSM-omtrek die de taxiplanner tóch ophaalt. Diezelfde ophaling lost het tweede grondprobleem op: OurAirports legt de baan van **LERL Ciudad Real 65 m naast het asfalt** (gemeten over vijf punten dwars op de baan) — identificatie en lengte uit OurAirports, geometrie uit OSM.
+- [ ] **4. Concorde** (gevraagd 2026-11-30)
+  Cijfers zijn openbaar: 3.856 ft² vleugel, 25,6 m spanwijdte, 61,7 m lang, 185 t, vier Olympus 593's van 38.050 lbf met naverbranding. Twee dingen maken het ander werk dan de A320: een slanke delta vliegt langzaam op wervellift, dus de liftcurve loopt door tot ver voorbij 20° in plaats van bij 15° af te breken; en Mach 2 vraagt een supersonische tak in weerstand en stuwkracht, die nu rond Mach 0,8 ophouden. De bestaande JSBSim-Concorde is GPL en noemt zichzelf vermaak — onze toestellen worden uit gepubliceerde maten geschreven en daarna op gemeten gedrag afgeregeld.
+
 - [ ] **BKG DOP20: gratis registratie voor heel Duitsland in één laag?** (wacht op Joris, sinds 2026-11-10)
   Gemeten 2026-11-10: 14 van de 16 Bundeslaender leveren open orthofoto zonder sleutel (NRW 10cm, BY 40cm, rest 20cm), maar dat zijn 14 WMS-lagen met 14 rechthoeken en 14 attributieregels, en WMS herprojecteert per aanvraag zonder tegelcache. BKG's landelijke wms_dop/wmts_dop antwoordt 403 op zowel sgx. als sg.geodatenzentrum.de; een gratis registratie bij gdz.bkg.bund.de geeft naar verluidt een token in het URL-pad en dan is het EEN uniforme 20cm-laag voor heel Duitsland. Joris beslist: registreren (sneller, netter, maar een sleutel in de frontend-URL) of 14 losse diensten. Zie docs/scenery-sources.md.
 - [ ] **Dataforsyningen-token voor Denemarken (gratis)** (wacht op Joris, sinds 2026-11-10)
@@ -126,3 +135,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Geen van beide gepubliceerde lijnen ligt op het asfalt; die van 07L loopt er 267 m naast en voorbij de drempel door tot bij de rotonde. Het asfalt is één strook, gevonden met de zoeker (score 0,12 → 0,93) en daarna station voor station over de breedte gefit: 18,9 m breed tegen 23 opgegeven, 1346 m gecentreerd op de verharding, met de keerplaatsen voorbij beide einden. Staat in `MEASURED`. De grasbaan 07R/25L blijft zoals het record hem heeft.
 - [ ] **Dezelfde ronde voor Duitsland en de Lage Landen?** (idee 2026-11-23)
   De methode werkt overal waar we een orthofoto hebben. Spanje leverde 12 fouten op 137 velden, Portugal 7 op 44, Frankrijk 13 op 390.
+
+- [x] **Zwarte doos: vluchtgegevens die achteraf te lezen zijn** (2026-11-30)
+  `src/fly/recorder.js` houdt 30 s vlucht op 5 Hz in het geheugen en post dat venster alleen als er iets misgaat op de grond: *jump* (meer dan 10 ft/s klimmen onder 45 kt), *thump* (meer dan 2,5 g onder 30 ft agl) en *terrain-step* (de grond beweegt meer dan 1,2 m tussen twee monsters onder 60 kt). Landt via `POST /log` in `/var/log/opengeo-flights.log`, geschreven door nginx zelf zonder extra dienst. Geen identiteit, geen account, geen vingerafdruk; `$remote_addr` is altijd 127.0.0.1 omdat alles door de Cloudflare-tunnel komt. Lezen: `sudo tail /var/log/opengeo-flights.log`.
+- [x] **Umami op de simulator** (2026-11-30)
+  Er was geen enkele analytics, dus "zit er iemand anders op" had geen antwoord. Site aangemaakt, snippet in `index.html`, `fly.html` en `ride.html`. Cijfers: `ssh vps2 sudo umami-site --stats opengeo.ai-tigers.com --days 30`.
