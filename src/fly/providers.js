@@ -573,6 +573,18 @@ export function italianLayer() {
       format: 'image/jpeg',
       transparent: false,
       styles: '',
+      // The service keeps its tile index on a NAS it cannot always reach, and
+      // when it cannot it answers HTTP 200 with a MapServer ServiceException
+      // labelled `Content-Type: image/jpeg`. Cesium cannot decode that, fails
+      // the tile, and draws a coarse ancestor stretched over the ground
+      // instead — which is exactly the green smear this layer was added to
+      // remove, now with a working service behind it.
+      //
+      // Asking for a blank exception turns that into a 334-byte fully
+      // transparent PNG: nothing is drawn, the Sentinel-2 base shows through
+      // for that one tile, and nginx can tell the two apart by content type
+      // and refuse to cache the failure.
+      exceptions: 'application/vnd.ogc.se_blank',
     },
     tilingScheme: new WebMercatorTilingScheme(),
     tileWidth: 256,

@@ -213,6 +213,59 @@ Fifty centimetres is coarser than France's twenty or Spain's twenty-five. It
 is also two hundred times Sentinel-2, which is what Biella, Perugia, Rome and
 Palermo had the day before.
 
+### The service answers, and then it does not
+
+This has to be written down because it changes what the layer is worth.
+
+The Ministry's service keeps its tile index on a NAS, and when it cannot
+reach it, it answers **HTTP 200 with a MapServer ServiceException** — and
+labels it `Content-Type: image/jpeg`:
+
+```
+msDrawMap(): Image handling error. Failed to draw layer named 'OI.ORTOIMMAGINI.2012.32'.
+msShapefileOpen(): Unable to access file. (/ms_ogc/WMS_v1.3/raster/FUSO32\TILEINDEX\tile_32_12.shp)
+msShapefileOpen(): Unable to access file. (\\192.168.65.12\nas1_vol1\DATI\ORTOFOTO\COLO...)
+```
+
+Cesium cannot decode that, fails the tile, and then does the worst possible
+thing: it draws the nearest ancestor that layer *does* have, stretched. The
+result is a green smear over the ground — which is exactly what this layer was
+added to remove, now with a working service behind it.
+
+Two fixes, one at each end:
+
+- The layer asks for `EXCEPTIONS=application/vnd.ogc.se_blank`. A failure then
+  comes back as a 334-byte fully transparent PNG. Nothing is drawn, the
+  Sentinel-2 base shows through for that one tile, and no ancestor is
+  stretched. The layer is never worse than it was before it existed.
+- nginx refuses to cache it. A real tile is a JPEG, because that is what is
+  asked for; a failure is a PNG, so `proxy_no_cache` keyed on
+  `$upstream_http_content_type` keeps the failure out of the thirty-day
+  cache. The next request for that tile asks the service again.
+
+How often it fails was measured on 30 November, nine tiles per zoom level per
+city, five levels each:
+
+```
+Biella    z14 5/9  z15 4/9  z16 5/9  z17 6/9  z18 3/9
+Firenze   z14 6/9  z15 4/9  z16 5/9  z17 5/9  z18 4/9
+Rome      z14 9/9  z15 9/9  z16 9/9  z17 9/9  z18 9/9
+Palermo   z14 9/9  z15 9/9  z16 9/9  z17 9/9  z18 9/9
+Venezia   z14 9/9  z15 9/9  z16 9/9  z17 9/9  z18 9/9
+Napoli    z14 7/9  z15 1/9  z16 0/9  z17 0/9  z18 0/9
+```
+
+Pacing the requests 1.5 s apart changed nothing, so it is not a rate limit on
+single requests. But a second sweep an hour later disagreed with the first on
+both Venice and Turin — Turin was 6/6 and then 0/6 — which says the thing is
+not positional either: **the service degrades under sustained use and
+recovers**. Several hundred probe requests in one afternoon is more than it
+wants, and the probing itself is the most likely reason the later numbers are
+worse than the earlier ones. Measure it gently, in small batches, well apart.
+
+The nginx cache is the practical answer: a tile that comes back once stays for
+thirty days, so flying the same field twice costs the Ministry nothing.
+
 ### The watermark on Tuscany
 
 Regione Toscana burns its source line down the left edge of every GetMap
