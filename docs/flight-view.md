@@ -3161,11 +3161,21 @@ metre, which is what the windsock says — but above ten metres it was the same
 wind at every height and perfectly smooth. Two things on top of it now:
 
 **Shear.** The power law is let run up to the gradient height, six hundred
-metres, where the ground has stopped mattering and the wind is about 1.8
-times what the windsock shows; and it veers twenty degrees clockwise over the
-same span, because friction backs the surface wind out of the gradient wind
-by about that much over land. Coming down final through that is a real shear
-and the aeroplane needs the thrust for it.
+metres, where the ground has stopped mattering; and it veers twenty degrees
+clockwise over the same span, because friction backs the surface wind out of
+the gradient wind by about that much over land. Measured out of the running
+simulator at Dinard with 180/13 reported:
+
+```
+   2 m   10.3 kt  180°
+  10 m   13.0 kt  180°      the height a METAR is measured at
+ 100 m   18.1 kt  183°
+ 600 m   23.3 kt  200°      the gradient wind, 1.8x the windsock
+2000 m   23.3 kt  200°
+```
+
+Coming down final through that is a real shear and the aeroplane needs the
+thrust for it.
 
 **Bumps.** White noise added to the wind every frame is not turbulence; it is
 a rattle, and at sixty frames a second an aeroplane averages it away. Real
@@ -3181,6 +3191,22 @@ spread`, in knots rms, fading out above five thousand feet. A still day is
 nothing; 25 knots gusting 35 is 4.8 knots rms, which is a working-day bumpy
 approach. The vertical component is two thirds of the horizontal, which is
 the one you feel.
+
+"Knots rms" has to be true rather than approximately true, so it was
+measured: five minutes of flight time at sixty steps a second, at 400 m over
+Dinard in the 13 knots it was reporting, with the steady wind subtracted.
+
+```
+predicted  0.09 x 13 kt x 0.83 (height)   = 0.98 kt rms
+measured   north 1.03   east 0.96   vertical 0.60   peak gust 4.21 kt
+```
+
+The first version was out by a factor of two in the other direction, and the
+reason is worth keeping: three uniform random numbers added together and
+offset by 1.5 have a standard deviation of exactly 0.5, not 1. Sampling the
+*page* did not show it either — a headless renderer managing a frame a
+second reads the wind once per eddy, so the spread looked small whatever the
+scaling was. The measurement that settled it drives the model directly.
 
 ## Hold short
 

@@ -389,12 +389,22 @@ export function createWeather({ onNotice } = {}) {
       let gustN = 0;
       let gustE = 0;
       let gustD = 0;
-      const sigma = turbulence ? roughness(aglM) : 0;
-      turbKt = sigma;
+      // How rough it is is a fact about the weather, not about who asked:
+      // reporting zero because this particular call wanted the steady wind
+      // made the glass say "smooth" for as long as a measuring script was
+      // running.
+      turbKt = roughness(aglM);
+      const sigma = turbulence ? turbKt : 0;
       if (sigma > 0.01 && dt > 0) {
         const decay = Math.exp(-Math.min(dt, 0.5) / TURB_TAU);
         const kick = Math.sqrt(1 - decay * decay);
-        const noise = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
+        // Three uniforms added together is near enough a normal; the sum
+        // minus 1.5 has a standard deviation of exactly 0.5, so doubling it
+        // makes this unit variance — which is what lets `sigma` below be
+        // read as knots rms rather than as a dial. Measured before the
+        // scaling was fixed: the module claimed 0.99 kt rms and the flight
+        // model saw 0.35.
+        const noise = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
         bump.u = bump.u * decay + noise() * kick;
         bump.v = bump.v * decay + noise() * kick;
         bump.w = bump.w * decay + noise() * kick;

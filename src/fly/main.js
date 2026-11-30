@@ -2305,7 +2305,10 @@ async function main() {
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
     lights.update(app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null), aircraft);
-    sky.update(windOn ? weather.report : null, aircraft, cloudHeight);
+    // The sky has its own switch. Turning the *wind* off is about what the
+    // aeroplane feels, not about what the weather is doing: the cloud and
+    // the visibility stay where the observation put them.
+    sky.update(weather.report, aircraft, cloudHeight);
     // The glass reads what the subscale is set to; everything that is
     // geometry — the glide path, the PAPI, the black box — reads the truth.
     panel.update(aircraft, {
