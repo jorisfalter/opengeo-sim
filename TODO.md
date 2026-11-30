@@ -9,6 +9,9 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [x] **Rolgeluid bij hoge snelheid** (gemeld en opgelost 2026-11-30)
   Er was rolgeluid, maar het liep op de *lucht*snelheid (met kopwind rolt een stilstaand vliegtuig dus hoorbaar), het werd niet hoger met de snelheid, en het was een gelijkmatige ruis in plaats van gerammel. Nu: grondsnelheid, een filter dat meeopent, een tweede smallere band vanaf 25 knopen die door een tweede ruisbron van ~9 Hz ongelijkmatig wordt gemaakt, en één klap bij het neerkomen zo hard als de landing stevig was. De band zit per toestel in `voice.rattle`.
 
+- [ ] **Een baan die ATC heeft uitgegeven blijft de baan, ook als je andersom landt** (gezien 2026-11-30)
+  Bedoeld gedrag — "de baan die je gevraagd hebt ís de baan" — maar na een circuit landt je soms aan de andere kant, en dan wijzen glijpad, PAPI en baanverlichting nog naar het andere einde. Gemeten op EHTW: ATC had 23 in de wind uitgegeven, op finale voor 05 stonden de lampen op 23 en de PAPI op vier rode. Voorstel: de vergrendeling laten vallen zodra je binnen 10 km zit, onder 2.000 ft, en je koers binnen 30° van de tegenovergestelde baan ligt. "Geen voorkeur" in het ATC-venster doet het nu met de hand.
+
 ## Volgende ronde (2026-11-30, alle vier klaar)
 
 - [x] **1. Aanvlieg- en baanverlichting** (klaar 2026-11-30)

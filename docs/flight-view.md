@@ -3278,6 +3278,13 @@ published figure is a declared distance; it is overruled only where there is
 visibly more asphalt than it accounts for. At LERL, where OSM is 2.5% shorter
 than the published 4,099 m, nothing changes.
 
+The correction is bounded at both ends, which matters because it is applied
+without anybody looking: `checkRunways` will not match an OSM line to a
+runway at all unless the two lengths are within 25% of each other, so the
+window where a length is adopted is 15% to 25%. Below that the index stands;
+above it, the two lines are not describing the same runway and neither is
+trusted.
+
 ### And the lamps had to be told
 
 The second half of the same bug, and the one that would have hidden the first.

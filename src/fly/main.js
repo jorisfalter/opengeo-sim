@@ -2694,6 +2694,7 @@ async function main() {
     papi,
     lights,
     sky,
+    minimap,
     weather,
     get platform() {
       return platform;
