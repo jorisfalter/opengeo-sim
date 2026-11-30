@@ -1691,8 +1691,13 @@ body {
   word-break: break-word;
 }
 
-.fly-atc__runways {
+/* One runway per row, always. `.fly-picker ul` lays its lists out in
+   240-pixel columns, which is right for a list of places to jump to and
+   wrong for this: two runways side by side put the wind figures in a
+   column 80 pixels wide and wrapped the badges onto each other. */
+.fly-picker .fly-atc__runways {
   display: grid;
+  grid-template-columns: 1fr;
   gap: 6px;
   margin: 0;
   padding: 0;
@@ -1700,10 +1705,10 @@ body {
 }
 
 .fly-atc__runways li > button {
-  display: grid;
-  grid-template-columns: 52px 54px 1fr auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 12px;
   width: 100%;
   padding: 9px 11px;
   border: 1px solid #2b3238;
@@ -1733,8 +1738,21 @@ body {
 }
 
 .fly-atc__wind {
+  flex: 1 1 180px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+
+.fly-atc__runways strong {
+  min-width: 42px;
+}
+
+.fly-atc__course {
+  min-width: 42px;
+}
+
+.fly-atc__len {
+  min-width: 96px;
 }
 
 .fly-atc__best,
