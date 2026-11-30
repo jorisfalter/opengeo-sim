@@ -2909,6 +2909,24 @@ the globe with pavement drawn on top, because their survey is better than the
 photograph; here there is no survey and the photograph is all there is, so
 the platform is felt and not seen.
 
+The black box found the bug and the black box closed it. From
+`/var/log/opengeo-flights.log` on the day:
+
+```
+15:14:13  pc24  LFRD  start     ← the build before the platform
+15:14:20  pc24  LFRD  thump     ← seven seconds later
+15:15:13  pc24  LFRD  mark
+17:44:54  pc24  LFRD  start     ← the build with it
+17:46:32  pc24  LFRD  start
+17:52:21  pc24  LFRD  start
+17:47:52  conc  LFPG  start
+17:49:32  a320  EHAM  start
+17:51:18  a320  EHAM  mark
+```
+
+Four sessions on the ground at three aerodromes after it, and not one thump
+or terrain step between them.
+
 Three details worth writing down:
 
 - **The grid grows rather than the sample count.** 25 m cells, up to 1,600 of
