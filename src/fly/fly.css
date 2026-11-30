@@ -1856,3 +1856,12 @@ body {
 .fly-picker .fly-atc__runways li.is-short > button {
   opacity: 0.72;
 }
+
+/* What the sky is doing right now, as against what the observation said half
+   an hour ago: how far you can actually see, whether you are in cloud, and
+   how rough it is. */
+.fly-atc__now {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #7af0b0;
+}

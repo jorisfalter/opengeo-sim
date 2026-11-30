@@ -3067,40 +3067,179 @@ three panels sharing one trailing edge — 78 degrees of sweep against the
 fuselage relaxing to 61 at the tip — and the engines as two rectangular boxes
 under the wing rather than as round pods, because that is what they are.
 
+## The lights on the runway
+
+The PAPI has been there since the glide path was built, and it answers the
+second question a pilot asks — am I on the path. The first one is where the
+runway *is*, and in anything but perfect visibility this simulator could not
+answer it: a 45 m strip of grey asphalt on grey ground, at two miles, in the
+2,000 m of mist a real METAR reports, is invisible until it is too late to
+use it. That is what approach lighting is for, and it is the oldest piece of
+aviation infrastructure there is.
+
+`src/fly/lights.js` puts a hundred-odd lamps on the runway in use:
+
+- **Edge lights**, white, every 60 m down both sides — the real maximum
+  spacing — and amber over the last 600 m of a runway longer than 1,800 m,
+  which is the only warning you get that it is running out.
+- **A threshold bar**, green, seven lamps across, which is the one thing on
+  an aerodrome that looks like nothing else on it.
+- **An end bar**, red.
+- **Approach lights** on the extended centreline, white, every 30 m for 420 m
+  in front of the threshold, with a crossbar at 300 m. A real ALSF-II is a
+  far more elaborate thing; a centreline and one bar is the part that does
+  the work.
+
+Measured at LFRD with runway 17 in use: **106 lamps**, installed from three
+terrain probes rather than a hundred. A runway is flat or evenly sloped —
+that is what a runway is — so the height is taken at the threshold, the
+middle and the far end and interpolated along it, which also keeps the lamps
+on the flat platform the wheels are touching rather than on the raw terrain
+underneath it.
+
+Which runways get them is OurAirports' `lighted` flag, the same published
+fact the PAPI uses: ten thousand runways of thirty-nine thousand. A grass
+strip gets nothing, which in daylight is exactly right. On the ground the
+lamps follow the runway you asked ATC for rather than the approach, because
+there is no approach to fly while you are taxiing and that is precisely when
+a lit runway is worth most.
+
+## Weather you can see, and a depth buffer that could not help
+
+Cloud bases, visibility and a flight category have been arriving with every
+observation since the weather went in, and all of it was text in a panel.
+Now:
+
+- **Visibility** is `scene.fog`, with the density set from the reported
+  figure. Cesium's fog is 1 − exp(−(density·distance)²) and Koschmieder's law
+  puts the contrast threshold at 5%, so `density = sqrt(3)/visibility` — a
+  conversion rather than a knob that was twiddled until it looked right.
+- **Cloud** is Cesium's `CloudCollection` for anything up to scattered, and a
+  flat deck for broken and overcast, because at eight oktas what you see from
+  below is a ceiling and not a collection of individual clouds.
+- **Gloom**: under a deck the ground loses about a quarter of its light. The
+  globe here is drawn unlit — there is no sun to dim — so the only lamp that
+  can be turned down is the imagery itself, through each layer's `brightness`.
+- **Inside a layer** the world whites out at sixty metres, which is the one
+  thing about cloud that matters to a pilot.
+
+The first version of the visibility was a post-processing pass: read the
+depth buffer, work out how far away every pixel is, mix it towards the fog
+colour. That is the right way to do it and it cannot be done here. With
+`?fogdebug` rendering the reconstructed distance straight to the screen, the
+whole world came out white — every pixel past twenty kilometres. The reason
+is in the numbers the scene actually runs at:
+
+```
+scene.logarithmicDepthBuffer   true
+camera.frustum.near            0.1 m
+camera.frustum.far             10,000,000,000 m
+```
+
+A conventional window depth for ground three kilometres away in that frustum
+is 0.99997, and with `?fogdebug=-1` painting the raw depth that is exactly
+what the texture holds: a flat 1.0 across the image. There is nothing left in
+a float to reconstruct a distance from. Cesium draws with a logarithmic depth
+buffer for precisely that reason — and `czm_readDepth` hands a post-process
+stage the value already converted back to the unusable conventional one,
+which is why Cesium's own depth-of-field pass has the same problem.
+
+So the fog runs inside the globe's own shader, where the distance is still in
+hand. What that costs is that the fog is on the terrain and not on the
+aeroplane, the clouds or the runway lights. What it buys is a fog that is
+correct at every distance instead of one that is white everywhere.
+
+One number is worth writing down because it bit: a METAR reporting "10 km or
+more" is a floor and not a measurement. Treating 10,042 m as the visibility
+put a grey wash over a clear morning in the Alps; anything at or above 9,500
+m is now read as forty kilometres, which is what CAVOK actually looks like.
+
+## Turbulence, and a wind that changes with height
+
+The wind had a boundary layer from the start — 72% of the reported speed at a
+metre, which is what the windsock says — but above ten metres it was the same
+wind at every height and perfectly smooth. Two things on top of it now:
+
+**Shear.** The power law is let run up to the gradient height, six hundred
+metres, where the ground has stopped mattering and the wind is about 1.8
+times what the windsock shows; and it veers twenty degrees clockwise over the
+same span, because friction backs the surface wind out of the gradient wind
+by about that much over land. Coming down final through that is a real shear
+and the aeroplane needs the thrust for it.
+
+**Bumps.** White noise added to the wind every frame is not turbulence; it is
+a rattle, and at sixty frames a second an aeroplane averages it away. Real
+turbulence has a timescale — an eddy a hundred metres across goes past in a
+couple of seconds — so each axis is a value that decays towards zero with a
+2.6-second time constant and is kicked by noise at every step. That puts the
+energy where the aeroplane can feel it and costs three multiplies.
+
+How rough: mechanical turbulence over the ground goes with the wind speed,
+and the gap between the steady wind and the gust figure is the observation's
+own statement about how ragged that wind is. `0.09 × wind + 0.25 × gust
+spread`, in knots rms, fading out above five thousand feet. A still day is
+nothing; 25 knots gusting 35 is 4.8 knots rms, which is a working-day bumpy
+approach. The vertical component is two thirds of the horizontal, which is
+the one you feel.
+
+## Hold short
+
+A taxi route used to end on the runway. Taxiing onto a live runway is the one
+thing on an aerodrome that nobody does without being told to, and the yellow
+bars are painted on the ground precisely where you are meant to stop.
+
+OpenStreetMap maps them: `aeroway=holding_position`, as nodes on the taxiway
+itself — which means they are already in the routing graph and the route can
+simply stop one node earlier. The query now asks for them, and the outbound
+route ends at the one that is both reachable and nearest the runway node it
+would otherwise have ended at, preferring a hold whose `ref` names the runway
+in use. A hold for 35 is not a hold for 17 even though both bars sit on the
+same strip of asphalt; at a field whose holds carry no `ref` at all — LFRD
+has ten of them and not one is labelled — every hold is a candidate and
+distance decides.
+
+Measured at LFRD, departing from a stand with runway 17 in use:
+
+```
+OpenStreetMap: 4 stands, 10 holding positions
+taxi target:   ref 17, hold: true
+on the glass:  TAXI HOLD 17 · 825 m
+the notice:    Taxi to the holding point for runway 17 — 825 m
+and on arrival: Holding short of runway 17 — line up when you are ready
+```
+
+And the other half of the same item: a field with no `aeroway=taxiway` in
+OpenStreetMap used to get nothing at all, which is an honest answer and a
+useless one. At a grass strip the way to the runway is to point at it and
+roll, so that is what is drawn now — a straight line, with a notice that says
+what it is and that you should look where you are going.
+
 ## Next
 
-The four items agreed on 30 November are all in. What is left, in the order
-it is worth doing.
+**1. Other aeroplanes.** The black box has been running since the end of
+November and the traffic layer draws aircraft from a canned model; the two
+have never met. A flight that is recorded can be replayed, and a replay is
+the only kind of other traffic this simulator can honestly have — nobody is
+going to be flying at the same moment, and a scripted aeroplane is a
+decoration rather than something to be separated from.
 
-**1. Approach and runway lighting.** The PAPI exists and is surveyed; the
-approach lights, the threshold bar and the runway edge lights do not. At
-dusk, or in the 2,000 m visibility the ATC panel now reports at Schiphol,
-that is the difference between an approach you can fly and one you cannot.
-The geometry is already there — every threshold has a position, a course and
-a `lighted` flag from OurAirports.
+**2. Night.** The globe is drawn unlit and the sun is fixed at 10:20 on the
+30th of September, so a hundred and six runway lamps and a four-lamp PAPI are
+shown against bright daylight. Turning `globe.enableLighting` on and letting
+the clock run is a small change with a large consequence: every orthophoto in
+the index was taken in daylight, so a night that is simply dark is wrong, and
+one that is drawn from the imagery is a different piece of work.
 
-**2. Weather you can see.** The observation carries cloud bases, visibility
-and a flight category, and at the moment all of that is text in a panel. The
-sky is always the same blue and the air is always clear. Cloud layers at the
-reported bases, and visibility that actually shortens, would make the
-instrument approach mean something — and the data is already being fetched
-every ten minutes.
+**3. The sixteen French fields with shifts under 150 m**, which the OSM
+runway check may now settle in bulk rather than one at a time.
 
-**3. Turbulence and wind shear.** The gusts are two sine waves on the wind
-vector, which is a smooth ride by the standards of a real gusty day, and the
-wind is the same at every height above ten metres. A boundary-layer profile
-with a shear through it is a small change to `weather.js` with a large effect
-on the last two hundred feet.
+**4. Weather on the glass.** The ATIS is in a panel and the wind is beside
+the compass; the cloud base, the visibility and the flight category are not.
+On an approach into 2,000 m the one number you want is the one you are about
+to lose sight of the runway at.
 
-**4. Hold short, and a taxi fallback.** The taxi route goes from the runway
-to a stand and says nothing about holding points, and a field with no
-`aeroway=taxiway` in OpenStreetMap gets no route at all. Now that the ATC
-panel exists, "hold short of runway 22" has somewhere to live.
-
-**Smaller, and still open:** the sixteen French fields with shifts under
-150 m, which the OSM runway check may now be able to settle in bulk;
-`le_heading_degT`; head-look on a phone; the `AUTOPILOT` glass line
-overlapping the control strip; LFMS Alès and LPMI Mirandela by hand; LEMP and
-ES-0167; Spain's second runways; the Italian national service's flakiness,
-to be re-measured gently; and the BKG and Dataforsyningen registrations that
-are waiting on Joris.
+**Smaller, and still open:** `le_heading_degT`; head-look on a phone; the
+`AUTOPILOT` glass line overlapping the control strip; LFMS Alès and LPMI
+Mirandela by hand; LEMP and ES-0167; Spain's second runways; the Italian
+national service's flakiness, to be re-measured gently; and the BKG and
+Dataforsyningen registrations that are waiting on Joris.

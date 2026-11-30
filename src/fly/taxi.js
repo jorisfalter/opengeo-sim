@@ -123,7 +123,11 @@ export function createTaxi(viewer, { onNotice } = {}) {
     }
 
     const { cost, prev } = dijkstra(graph, id);
-    const best = kind === 'runway' ? pickRunway(cost, id) : pickStand(cost, id);
+    // Outbound, the route ends at the holding point if the field has one —
+    // the painted bars short of the runway, which is where a taxi clearance
+    // ends in life. Without one it ends on the runway, as it used to.
+    const onRunway = kind === 'runway' ? pickRunway(cost, id) : null;
+    const best = kind === 'runway' ? pickHold(cost, onRunway) ?? onRunway : pickStand(cost, id);
 
     let found = null;
     if (best) {
@@ -143,6 +147,16 @@ export function createTaxi(viewer, { onNotice } = {}) {
       graph.adj.set(to, graph.adj.get(to).filter((e) => e.to !== id));
     }
     return found;
+  };
+
+  /** The nearest stand in a straight line, for a field with no taxiways. */
+  const nearestStand = (aircraft) => {
+    let best = null;
+    for (const stand of graph.stands ?? []) {
+      const d = metres(aircraft, stand);
+      if (!best || d < best.d) best = { d, stand };
+    }
+    return best ? { ...best.stand, straight: true } : null;
   };
 
   /** The stand that is cheapest to reach, counting the walk across the apron. */
@@ -193,6 +207,48 @@ export function createTaxi(viewer, { onNotice } = {}) {
     return best;
   };
 
+  /**
+   * The holding point to stop at, instead of taxiing onto the runway.
+   *
+   * This is what a taxi route should always have ended at. Taxiing onto a
+   * live runway is the one thing on an aerodrome that nobody does without
+   * being told to, and the yellow bars are painted on the ground precisely
+   * there. OpenStreetMap maps them as nodes on the taxiway, so the route can
+   * simply stop one node earlier.
+   *
+   * Which one: of the holds that are reachable, prefer the ones whose `ref`
+   * names the runway we are going to — a hold for 35 is not a hold for 17,
+   * even though both bars sit on the same strip of asphalt — and among those,
+   * the one nearest the runway node the route would otherwise have ended at.
+   * A field whose holds carry no `ref` at all still works: every hold is then
+   * a candidate and distance decides.
+   */
+  const pickHold = (cost, at) => {
+    if (!at || !graph.holds?.length) return null;
+    const wanted = String(runway?.ref ?? '').toUpperCase().replace(/[^0-9LRC]/g, '');
+    let best = null;
+    for (const hold of graph.holds) {
+      const reach = cost.get(hold.id);
+      if (reach === undefined) continue;
+      // Within a kilometre of where the route was going to end; further than
+      // that and it is a hold for another runway entirely.
+      const d = metres(hold, at.target);
+      if (d > 1000) continue;
+      const named = wanted && hold.runways.length ? hold.runways.includes(wanted) : null;
+      if (named === false) continue;
+      const score = d - (named ? 400 : 0);
+      if (!best || score < best.score) {
+        best = {
+          score,
+          total: reach,
+          target: { ...hold, ref: runway?.ref ?? hold.ref, hold: true },
+          via: hold.id,
+        };
+      }
+    }
+    return best;
+  };
+
   const length = (points, from = 0) => {
     let total = 0;
     for (let i = from + 1; i < points.length; i += 1) total += metres(points[i - 1], points[i]);
@@ -201,9 +257,13 @@ export function createTaxi(viewer, { onNotice } = {}) {
 
   const label = (target, kind) =>
     kind === 'runway'
-      ? target.ref
-        ? `runway ${target.ref}`
-        : 'the runway'
+      ? target.hold
+        ? target.ref
+          ? `the holding point for runway ${target.ref}`
+          : 'the holding point'
+        : target.ref
+          ? `runway ${target.ref}`
+          : 'the runway'
       : target.ref
         ? `stand ${target.ref}`
         : 'the apron';
@@ -226,6 +286,11 @@ export function createTaxi(viewer, { onNotice } = {}) {
     /** Which way the current route runs: 'stand', 'runway' or null. */
     get kind() {
       return state?.kind ?? null;
+    },
+
+    /** What the route ends at: a stand, a holding point, or the runway. */
+    get target() {
+      return state?.target ?? null;
     },
 
     /**
@@ -272,13 +337,31 @@ export function createTaxi(viewer, { onNotice } = {}) {
       try {
         onNotice?.('Asking OpenStreetMap for the taxiways…');
         graph = await groundAt(aircraft.lat, aircraft.lon, { onNotice });
-        if (!graph.taxiways) {
-          onNotice?.('No taxiways mapped at this field');
-          return;
-        }
         // Which way round this is: on the runway you want a stand, on the
         // apron you want the runway.
         const kind = offRunway({ lat: aircraft.lat, lon: aircraft.lon }) < ON_RUNWAY ? 'stand' : 'runway';
+        if (!graph.taxiways) {
+          // A field with no `aeroway=taxiway` in OpenStreetMap used to get
+          // nothing at all, which is an honest answer and a useless one: at a
+          // grass strip the way to the runway is to point at it and roll.
+          // So: a straight line, and a notice that says that is what it is.
+          const target =
+            kind === 'runway'
+              ? runway && { ...runway, ref: runway.ref ?? '', straight: true }
+              : nearestStand(aircraft);
+          if (!target) {
+            onNotice?.('No taxiways mapped at this field');
+            return;
+          }
+          const points = [{ lat: aircraft.lat, lon: aircraft.lon }, { lat: target.lat, lon: target.lon }];
+          state = { points, target, kind, done: false };
+          draw(points, target);
+          onNotice?.(
+            `No taxiways mapped here — a straight line to ${label(target, kind)}, ` +
+              `${Math.round(length(points))} m. Look where you are going.`,
+          );
+          return;
+        }
         if (kind === 'stand' && !graph.stands.length) {
           onNotice?.('OpenStreetMap has taxiways here but no stands');
           return;
@@ -332,13 +415,30 @@ export function createTaxi(viewer, { onNotice } = {}) {
       if (!state.done && toEnd < ARRIVED && (aircraft.kias ?? 0) < 5) {
         state.done = true;
         if (state.kind === 'runway') {
-          onNotice?.(state.target.ref ? `Holding for runway ${state.target.ref}` : 'At the runway');
+          onNotice?.(
+            state.target.hold
+              ? `Holding short of runway ${state.target.ref || ''}`.trim() +
+                  ' — line up when you are ready'
+              : state.target.ref
+                ? `Holding for runway ${state.target.ref}`
+                : 'At the runway',
+          );
         } else {
           onNotice?.(state.target.ref ? `Parked at ${state.target.ref}` : 'Parked');
         }
         erase();
       }
-      if (state.done) return { text: state.kind === 'runway' ? 'HOLDING' : 'PARKED', done: true };
+      if (state.done) {
+        return {
+          text:
+            state.kind !== 'runway'
+              ? 'PARKED'
+              : state.target.hold
+                ? `HOLD SHORT ${state.target.ref || 'RWY'}`.trim()
+                : 'HOLDING',
+          done: true,
+        };
+      }
       if (at.d > STRAYED) {
         const found = plot(aircraft, state.kind);
         if (found) {
@@ -363,7 +463,9 @@ export function createTaxi(viewer, { onNotice } = {}) {
         turn = { bend, distance: metres(at.point, points[at.i]) + length(points.slice(at.i, i + 1)) };
         break;
       }
-      const name = state.target.ref || (state.kind === 'runway' ? 'RWY' : 'apron');
+      const name =
+        (state.target.hold ? 'HOLD ' : '') +
+        (state.target.ref || (state.kind === 'runway' ? 'RWY' : 'apron'));
       const cue = turn
         ? ` · ${turn.bend < 0 ? 'left' : 'right'} in ${Math.max(0, Math.round(turn.distance / 10) * 10)} m`
         : '';

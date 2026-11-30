@@ -66,14 +66,23 @@ function toHpa(value) {
   return null;
 }
 
-/** Visibility as metres. The service answers `1.24`, or `"6+"`, in miles. */
+/**
+ * Visibility as metres. The service answers `1.24`, or `"6+"`, in miles.
+ *
+ * The plus is the whole point of the second case: "6+" does not mean 9,656
+ * metres, it means the observer stopped counting at six statute miles
+ * because everything beyond it was visible. Reading it as a measurement put
+ * a grey wash over a clear morning in the Alps. Forty kilometres is what a
+ * day like that actually looks like.
+ */
+const CLEAR_M = 40000;
 function toMetres(visib) {
   if (typeof visib === 'number') return Math.round(visib * 1609.34);
   if (typeof visib === 'string') {
     const plus = visib.includes('+');
     const value = parseFloat(visib.replace('+', ''));
     if (!Number.isFinite(value)) return null;
-    return Math.round(value * 1609.34 * (plus ? 1.04 : 1));
+    return plus ? CLEAR_M : Math.round(value * 1609.34);
   }
   return null;
 }
@@ -299,6 +308,35 @@ export function createWeather({ onNotice } = {}) {
   // never repeats on any timescale a flight notices.
   const swell = (t) => (Math.sin(t / 7.3) + Math.sin(t / 3.1) * 0.6) / 1.6;
 
+  // Turbulence, as three first-order filtered random walks — one per axis.
+  //
+  // White noise added to the wind every frame is not turbulence; it is a
+  // rattle, and at sixty frames a second an aeroplane simply averages it
+  // away. Real turbulence has a timescale: an eddy a hundred metres across
+  // goes past a light aircraft in a couple of seconds, and that is what you
+  // feel. So each axis is a value that decays towards zero with a time
+  // constant and is kicked by noise at every step, which gives a spectrum
+  // with the energy in the right place and costs three multiplies.
+  const bump = { u: 0, v: 0, w: 0 };
+  const TURB_TAU = 2.6; // seconds for an eddy to pass
+  let turbKt = 0;
+
+  /**
+   * How rough it is, in knots of root-mean-square gust.
+   *
+   * Mechanical turbulence over the ground goes with the wind speed, and the
+   * difference between the steady wind and the gust figure is the
+   * observation's own statement about how ragged that wind is. Both fade out
+   * with height: above about five thousand feet the air a METAR describes is
+   * no longer the air you are in.
+   */
+  const roughness = (aglM) => {
+    if (!report || report.windKt === null) return 0;
+    const spread = report.gustKt && report.gustKt > report.windKt ? report.gustKt - report.windKt : 0;
+    const ground = Math.max(0, 1 - Math.max(0, aglM - 150) / 1500);
+    return (0.09 * report.windKt + 0.25 * spread) * ground;
+  };
+
   return {
     get report() {
       return report;
@@ -319,9 +357,23 @@ export function createWeather({ onNotice } = {}) {
      * gives an aeroplane that takes off downwind and lands long, and it looks
      * entirely plausible on the glass.
      */
-    vector(aglM, seconds, { gusts = true } = {}) {
-      if (!report || report.windKt === null) return { north: 0, east: 0, down: 0, kt: 0, deg: null };
-      const layer = Math.min(1, Math.max(0.45, (Math.max(aglM, 0.5) / 10) ** 0.143));
+    vector(aglM, seconds, { gusts = true, turbulence = true, dt = 0 } = {}) {
+      if (!report || report.windKt === null) {
+        turbKt = 0;
+        return { north: 0, east: 0, down: 0, kt: 0, deg: null, turbKt: 0 };
+      }
+      // The profile through the boundary layer. The reported wind is at ten
+      // metres; the power law with an exponent of 0.143 is the standard one
+      // for open country, and it is let run up to the gradient height — six
+      // hundred metres — where the ground has stopped mattering and the wind
+      // is about 1.8 times what the windsock shows. Coming down final through
+      // that is a real shear and the aeroplane will need the thrust for it.
+      const height = Math.max(aglM, 0.5);
+      const layer = Math.min((Math.min(height, 600) / 10) ** 0.143, 1.9);
+      // And it veers with height, clockwise, for the same reason it does in
+      // the northern hemisphere: friction backs the surface wind out of the
+      // gradient wind by about twenty degrees over land.
+      const veer = 20 * Math.min(1, height / 600);
       const gust = report.gustKt && report.gustKt > report.windKt ? report.gustKt - report.windKt : 0;
       const wobble = gusts ? swell(seconds) : 0;
       const kt = Math.max(0, (report.windKt + gust * Math.max(0, wobble)) * layer);
@@ -330,9 +382,42 @@ export function createWeather({ onNotice } = {}) {
       const deg =
         report.windDeg === null
           ? (Math.sin(seconds / 37) * 40 + 360) % 360
-          : (report.windDeg + wobble * (gust > 0 ? 6 : 2) + 360) % 360;
+          : (report.windDeg + veer + wobble * (gust > 0 ? 6 : 2) + 360) % 360;
       const rad = deg * DEG;
-      return { north: -Math.cos(rad) * kt, east: -Math.sin(rad) * kt, down: 0, kt, deg };
+
+      // The bumps, on top of the wind rather than instead of it.
+      let gustN = 0;
+      let gustE = 0;
+      let gustD = 0;
+      const sigma = turbulence ? roughness(aglM) : 0;
+      turbKt = sigma;
+      if (sigma > 0.01 && dt > 0) {
+        const decay = Math.exp(-Math.min(dt, 0.5) / TURB_TAU);
+        const kick = Math.sqrt(1 - decay * decay);
+        const noise = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
+        bump.u = bump.u * decay + noise() * kick;
+        bump.v = bump.v * decay + noise() * kick;
+        bump.w = bump.w * decay + noise() * kick;
+        gustN = bump.u * sigma;
+        gustE = bump.v * sigma;
+        // The vertical component is about two thirds of the horizontal in
+        // the real spectrum near the ground, and it is the one you feel.
+        gustD = bump.w * sigma * 0.65;
+      }
+
+      return {
+        north: -Math.cos(rad) * kt + gustN,
+        east: -Math.sin(rad) * kt + gustE,
+        down: gustD,
+        kt,
+        deg,
+        turbKt: sigma,
+      };
+    },
+
+    /** How rough it is right now, in knots rms, for the glass. */
+    get turbulenceKt() {
+      return turbKt;
     },
 
     /** Knots to feet a second, for the flight model. */

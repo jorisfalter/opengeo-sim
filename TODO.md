@@ -2,16 +2,16 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
-## Volgende ronde (2026-11-30)
+## Volgende ronde (2026-11-30, alle vier klaar)
 
-- [ ] **1. Aanvlieg- en baanverlichting**
-  De PAPI staat er en is ingemeten; de aanvlieglichten, de drempelbalk en de baanrandlichten niet. In het schemerdonker, of in de 2.000 m zicht die het ATC-venster nu op Schiphol meldt, is dat het verschil tussen een nadering die te vliegen is en een die dat niet is. De meetkunde ligt klaar: elke drempel heeft een positie, een koers en een `lighted`-vlag uit OurAirports.
-- [ ] **2. Weer dat je ook ziet**
-  De waarneming draagt wolkenbases, zicht en een vliegcategorie, en dat staat nu allemaal als tekst in een venster. De lucht is altijd hetzelfde blauw en het zicht altijd onbeperkt. Wolkenlagen op de gemelde hoogte en zicht dat echt korter wordt maken de instrumentnadering pas iets waard — en de gegevens worden al elke tien minuten opgehaald.
-- [ ] **3. Turbulentie en windschering**
-  De vlagen zijn twee sinussen op de windvector, en de wind is boven tien meter overal even hard. Een grenslaagprofiel met schering erin is een kleine wijziging in `weather.js` met een groot effect op de laatste tweehonderd voet.
-- [ ] **4. Hold short, en een terugval voor de taxiroute**
-  De route gaat van de baan naar een stand en zegt niets over wachtpunten; een veld zonder `aeroway=taxiway` in OSM krijgt helemaal niets. Nu het ATC-venster bestaat heeft "hold short of runway 22" een plek om te staan.
+- [x] **1. Aanvlieg- en baanverlichting** (klaar 2026-11-30)
+  `src/fly/lights.js`: baanrandlichten om de 60 m (amber over de laatste 600 m), een groene drempelbalk, een rode eindbalk, en aanvlieglichten op de verlengde as om de 30 m tot 420 m voor de drempel met een dwarsbalk op 300 m. Gemeten: 106 lampen op LFRD/17, 100 op LFLB/18, uit drie terreinmonsters in plaats van honderd. Alleen op banen die OurAirports als verlicht kent. Op de grond volgen ze de baan die je bij ATC hebt gevraagd.
+- [x] **2. Weer dat je ook ziet** (klaar 2026-11-30)
+  Zicht via `scene.fog` met `dichtheid = sqrt(3)/zicht` (Koschmieder), wolken via Cesium's `CloudCollection` plus een dek bij BKN/OVC, somberheid onder een dek via de helderheid van de beeldlagen, en een witte wereld ín een laag. De eerste versie was een postprocess-pass op de dieptebuffer: die kán hier niet, want de scene draait met near 0,1 m en far 10.000.000 km en de dieptetextuur leest vlak 1,0 — gemeten met `?fogdebug`. Staat in docs/flight-view.md.
+- [x] **3. Turbulentie en windschering** (klaar 2026-11-30)
+  Het machtsprofiel loopt nu door tot de gradiënthoogte (600 m, ~1,8× de windzak) en draait 20° mee met de hoogte. Turbulentie is per as een eerste-orde gefilterde toevalswandeling met een tijdconstante van 2,6 s — witte ruis per frame is geen turbulentie maar geratel. Sterkte: `0,09 × wind + 0,25 × vlaagverschil` knopen rms, uitdovend boven 5.000 ft, verticaal twee derde daarvan.
+- [x] **4. Hold short, en een terugval voor de taxiroute** (klaar 2026-11-30)
+  `aeroway=holding_position` zit nu in de Overpass-vraag; die knopen liggen al op de taxibaan, dus de route stopt simpelweg één knoop eerder. Gemeten op LFRD: 10 wachtpunten (geen enkele met `ref`, dus afstand beslist), route naar baan 17 eindigt op `hold: true`, glas zegt `TAXI HOLD 17 · 825 m`, en bij aankomst "Holding short of runway 17 — line up when you are ready". Een veld zonder taxibanen in OSM krijgt nu een rechte lijn met een eerlijke waarschuwing in plaats van niets.
 
 ## Overgenomen uit Mission Control (2026-11-13)
 

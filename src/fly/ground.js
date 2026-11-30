@@ -72,7 +72,7 @@ const bearing = (from, to) => {
 
 const QUERY = (lat, lon) => `[out:json][timeout:30];
 (way["aeroway"~"^(taxiway|taxilane|runway|parking_position)$"](around:${RADIUS},${lat},${lon});
- node["aeroway"~"^(parking_position|gate)$"](around:${RADIUS},${lat},${lon}););
+ node["aeroway"~"^(parking_position|gate|holding_position)$"](around:${RADIUS},${lat},${lon}););
 out body; >; out skel qt;`;
 
 const why = (error) =>
@@ -195,7 +195,38 @@ function buildGraph(data) {
   }
   const stands = collectStands(data, nodes, ways, onTaxiway);
   measureStands(stands);
-  return { nodes, adj, stands, taxiways, lines, onRunway, onTaxiway };
+  return { nodes, adj, stands, holds: collectHolds(data, nodes), taxiways, lines, onRunway, onTaxiway };
+}
+
+/**
+ * The holding points: where you stop before the runway.
+ *
+ * OpenStreetMap maps these as nodes on the taxiway itself, tagged
+ * `aeroway=holding_position` and usually carrying the runway they protect in
+ * `ref`. Because they are nodes of a taxiway way, they are already in the
+ * routing graph — routing *to* one costs nothing extra, and that is the whole
+ * of "hold short" as a feature: stop the route one node earlier than the
+ * runway, at the place the painted bars are.
+ *
+ * `ref` is "17" or "17/35" or "RWY 17" depending on who mapped it, so the
+ * digits are pulled out and compared as a set.
+ */
+function collectHolds(data, nodes) {
+  const holds = [];
+  for (const element of data.elements ?? []) {
+    if (element.type !== 'node' || element.tags?.aeroway !== 'holding_position') continue;
+    const point = nodes.get(element.id);
+    if (!point) continue;
+    const ref = String(element.tags.ref ?? element.tags.name ?? '');
+    holds.push({
+      id: element.id,
+      ...point,
+      ref,
+      // Which runway designators this hold is for, as plain strings: 17, 35L.
+      runways: (ref.match(/\d{1,2}[LRC]?/g) ?? []).map((value) => value.toUpperCase()),
+    });
+  }
+  return holds;
 }
 
 /**

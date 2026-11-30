@@ -35,6 +35,8 @@ import { createTraffic } from './traffic.js';
 import { createSound } from './sound.js';
 import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
 import { createPapi } from './papi.js';
+import { createLights } from './lights.js';
+import { createSky } from './sky.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
@@ -706,7 +708,7 @@ async function main() {
       });
       offerWindRunway();
     }
-    sim.setWind?.(weather.vector(aircraft.agl ?? 300, seconds));
+    sim.setWind?.(weather.vector(aircraft.agl ?? 300, seconds, { dt }));
   }
 
   /**
@@ -871,6 +873,20 @@ async function main() {
   // switched on from the start: a PAPI is part of the aerodrome, not an
   // assistance setting.
   const papi = createPapi(viewer, terrain);
+  // The lights on and in front of the runway. Fed the same end the PAPI is
+  // fed, except on the ground, where there is no approach to fly and the
+  // runway you are about to use is the one you asked ATC for — which is when
+  // a lit runway is worth most, because in fog you cannot see where it is.
+  const lights = createLights(viewer, terrain);
+  // Cloud, visibility and the gloom under a deck, all from the same
+  // observation the wind comes from. `?sky=0` keeps the clear blue day this
+  // simulator had before it.
+  const sky = createSky(viewer);
+  if (params.get('sky') === '0') sky.toggle(false);
+  // A cloud base is feet above the station that reported it; this view works
+  // in metres above the ellipsoid, and `datum` is the difference between the
+  // two for wherever we are.
+  const cloudHeight = (ft) => (weather.report?.elevM ?? 0) + ft * FT + datum;
 
   const minimap = createMinimap(mapRoot, {
     // Every field in the index that is under the map, so the moving map shows
@@ -1235,6 +1251,7 @@ async function main() {
       <p class="fly-atc__note" data-el="atcNote"></p>
       <div class="fly-atc__actions">
         <button type="button" data-action="atc-wind" data-el="atcWind">Wind: on</button>
+        <button type="button" data-action="atc-sky" data-el="atcSky">Sky: on</button>
         <button type="button" data-action="atc-baro" data-el="atcBaro">Altimeter: QNH</button>
         <button type="button" data-action="atc-refresh">Refresh</button>
         <button type="button" data-action="atc-any" data-el="atcAny">No preference</button>
@@ -1339,7 +1356,22 @@ async function main() {
           <div><dt>Visibility</dt><dd>${vis}</dd></div>
           <div><dt>Cloud</dt><dd>${clouds}</dd></div>
         </dl>
-        ${report.raw ? `<code class="fly-atc__raw">${report.raw}</code>` : ''}`;
+        ${report.raw ? `<code class="fly-atc__raw">${report.raw}</code>` : ''}
+        <p class="fly-atc__now">${[
+          sky.enabled
+            ? `seeing ${
+                sky.state.visibility >= 20000
+                  ? 'the far side of the valley'
+                  : `${(sky.state.visibility / 1000).toFixed(1)} km`
+              }`
+            : 'sky off',
+          sky.state.inCloud ? 'in cloud' : sky.state.ceilingFt ? `ceiling ${sky.state.ceilingFt} ft` : null,
+          windOn && weather.turbulenceKt > 0.6
+            ? `${weather.turbulenceKt > 4 ? 'moderate' : 'light'} turbulence`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}</p>`;
     }
 
     const list = atcEl('atcRunways');
@@ -1385,6 +1417,8 @@ async function main() {
         'and on the ground Taxi takes you there.'
       : 'No runway chosen — the glide path picks whichever end you are lined up with, and Taxi uses the ' +
         'one the field was started from.';
+    atcEl('atcSky').textContent = `Sky: ${sky.enabled ? 'on' : 'off'}`;
+    atcEl('atcSky').classList.toggle('is-on', sky.enabled);
     atcEl('atcWind').textContent = `Wind: ${windOn ? 'on' : 'off'}`;
     atcEl('atcWind').classList.toggle('is-on', windOn);
     atcEl('atcBaro').textContent = `Altimeter: ${baroStd ? 'STD 1013' : 'QNH'}`;
@@ -1410,7 +1444,16 @@ async function main() {
    * by taxi.js, it only ever pointed at the runway the index listed first.
    */
   function useRunway(field, end, { say = true } = {}) {
-    atcChoice = { ident: field.ident, runway: end.runway, lat: end.lat, lon: end.lon, course: end.course };
+    atcChoice = {
+      ident: field.ident,
+      runway: end.runway,
+      lat: end.lat,
+      lon: end.lon,
+      course: end.course,
+      // The whole end, because the lights need its length, its width, its
+      // displaced threshold and whether it is lit at all.
+      end,
+    };
     taxi.setRunway({ lat: end.lat, lon: end.lon, ref: end.runway });
     departure = { lat: end.lat, lon: end.lon, ref: end.runway };
     const { head, cross, side } = components(windOn ? weather.report : null, end.course);
@@ -1439,6 +1482,15 @@ async function main() {
     switch (action) {
       case 'atc-close':
         showAtc(false);
+        break;
+      case 'atc-sky':
+        sky.toggle();
+        panel.notice(
+          sky.enabled
+            ? 'Sky on — cloud and visibility from the observation'
+            : 'Sky off — clear air, whatever the weather is doing',
+        );
+        renderAtc();
         break;
       case 'atc-wind':
         windOn = !windOn;
@@ -2252,6 +2304,8 @@ async function main() {
     const altFtMsl = (aircraft.alt - datum) / FT;
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
+    lights.update(app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null), aircraft);
+    sky.update(windOn ? weather.report : null, aircraft, cloudHeight);
     // The glass reads what the subscale is set to; everything that is
     // geometry — the glide path, the PAPI, the black box — reads the truth.
     panel.update(aircraft, {
@@ -2621,6 +2675,8 @@ async function main() {
     taxi,
     recorder,
     papi,
+    lights,
+    sky,
     weather,
     get platform() {
       return platform;
