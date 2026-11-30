@@ -1170,13 +1170,16 @@ async function main() {
     runwaysChecked = field.ident;
     const moved = fixRunways(field, ground);
     if (!moved.length) return;
-    // Anything that cached the old geometry has to let go of it.
+    // Anything that cached the old geometry has to let go of it — including
+    // the runway in use, which was chosen from coordinates that have just
+    // changed. It is offered again from the corrected ones.
     appField = null;
     appEnds = [];
     strip = null;
     stripWanted = null;
     rebuildProbes();
     minimap.refreshFields();
+    if (atcChoice?.ident === field.ident) atcChoice = null;
     const worst = moved.reduce((a, b) => (b.offsetM > a.offsetM ? b : a));
     // Standing still means standing still, not "indicating nothing": with a
     // wind blowing, a parked aeroplane reads its own airspeed. Ground speed
@@ -1188,6 +1191,9 @@ async function main() {
         .map((row) => `${row.ref} ${row.offsetM.toFixed(0)} m`)
         .join(', ')} — ${stillThere ? 'moving the aeroplane onto it' : 'left where it is'}`,
     );
+    // The runway in use is re-offered first, so that its notice is the one
+    // that gets overwritten rather than this one.
+    offerWindRunway();
     panel.notice(
       `${field.ident}: runway ${worst.ref} is ${Math.round(worst.offsetM)} m from where the index ` +
         `put it — OpenStreetMap's asphalt is now the runway${stillThere ? ', and you are on it' : ''}.`,
