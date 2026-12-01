@@ -965,21 +965,24 @@ async function main() {
         </label>
       </form>
       <ul class="fly-picker__hits" data-el="planhits"></ul>
-      <p>
-        <strong>Direct</strong> throws the plan away and leaves this field as
-        the only waypoint; the first button adds it to the end of the plan.
-        Tapping a runway on the map does the same, and so does
-        <code>?to=EDDF</code> in the address. Neither of them starts flying
-        it — that is <strong>Fly it</strong> below, <kbd>P</kbd>, or NAV on
-        the autopilot panel. The line to the next waypoint is drawn from the
-        aeroplane on the map, cyan while you are flying it yourself and amber
-        once the autopilot has it.
-      </p>
-      <p>
-        Altitudes are metres above sea level and you can type over them. The
-        autopilot turns early, cuts back onto the line if you drift, and hands
-        the aeroplane back to the height hold at the last waypoint.
-      </p>
+      <details class="fly-picker__more">
+        <summary>How a plan is built and flown</summary>
+        <p>
+          <strong>Direct</strong> throws the plan away and leaves this field as
+          the only waypoint; the first button adds it to the end of the plan.
+          Tapping a runway on the map does the same, and so does
+          <code>?to=EDDF</code> in the address. Neither of them starts flying
+          it — that is <strong>Fly it</strong> below, <kbd>P</kbd>, or NAV on
+          the autopilot panel. The line to the next waypoint is drawn from the
+          aeroplane on the map, cyan while you are flying it yourself and amber
+          once the autopilot has it.
+        </p>
+        <p>
+          Altitudes are metres above sea level and you can type over them. The
+          autopilot turns early, cuts back onto the line if you drift, and hands
+          the aeroplane back to the height hold at the last waypoint.
+        </p>
+      </details>
       <div class="fly-plan__actions">
         <button type="button" data-action="plan-here">Add where I am</button>
         <button type="button" data-action="plan-clear">Clear</button>
@@ -1300,24 +1303,27 @@ async function main() {
         <button type="button" data-action="atc-refresh">Refresh</button>
         <button type="button" data-action="atc-any" data-el="atcAny">No preference</button>
       </div>
-      <p>
-        The wind, the pressure and the temperature are the real ones, for
-        where the aeroplane is: an aerodrome's own METAR observation where
-        there is a station within about fifty kilometres, and a forecast model
-        where there is not — which it says, because a model over an empty
-        valley is not an observation and should not look like one. The wind
-        has a boundary layer, so it is weaker at wheel height than at a
-        hundred feet, and gusts between the steady wind and the gust figure.
-      </p>
-      <p>
-        <strong>Wind: off</strong> gives you the still air this simulator used
-        to have, for practising something else. <strong>Altimeter</strong>
-        switches the subscale between the local QNH — on which the tape reads
-        height above the sea — and standard 1013, on which it reads pressure
-        altitude and sits a few hundred feet out on purpose. The glide path
-        and the PAPI always use the true height, because geometry does not
-        care what the subscale says.
-      </p>
+      <details class="fly-picker__more">
+        <summary>How the weather gets here, and what the buttons do</summary>
+        <p>
+          The wind, the pressure and the temperature are the real ones, for
+          where the aeroplane is: an aerodrome's own METAR observation where
+          there is a station within about fifty kilometres, and a forecast model
+          where there is not — which it says, because a model over an empty
+          valley is not an observation and should not look like one. The wind
+          has a boundary layer, so it is weaker at wheel height than at a
+          hundred feet, and gusts between the steady wind and the gust figure.
+        </p>
+        <p>
+          <strong>Wind: off</strong> gives you the still air this simulator used
+          to have, for practising something else. <strong>Altimeter</strong>
+          switches the subscale between the local QNH — on which the tape reads
+          height above the sea — and standard 1013, on which it reads pressure
+          altitude and sits a few hundred feet out on purpose. The glide path
+          and the PAPI always use the true height, because geometry does not
+          care what the subscale says.
+        </p>
+      </details>
       <button class="fly-picker__close" data-action="atc-close">Close</button>
     </div>`;
   document.body.append(atcSheet);

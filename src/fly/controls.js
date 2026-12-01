@@ -191,7 +191,13 @@ export function createControls(element, { onAction, onNotice } = {}) {
   const owns = (node, code) => {
     if (!(node instanceof HTMLElement)) return false;
     if (node.isContentEditable || TEXT_FIELD.test(node.tagName)) return true;
-    return node.tagName === 'BUTTON' && (code === 'Space' || code === 'Enter');
+    // A <summary> is a button in everything but its tag name: space and
+    // return are how it is opened from the keyboard, and without this the
+    // space bar pauses the simulation instead of unfolding the explanation.
+    return (
+      (node.tagName === 'BUTTON' || node.tagName === 'SUMMARY') &&
+      (code === 'Space' || code === 'Enter')
+    );
   };
   const onKeyDown = (event) => {
     syncModifiers(event);

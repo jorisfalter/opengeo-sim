@@ -116,6 +116,8 @@ export function createSky(viewer) {
     minimumBrightness: scene.fog.minimumBrightness,
     saturation: scene.skyAtmosphere.saturationShift,
     brightness: scene.skyAtmosphere.brightnessShift,
+    globeSaturation: scene.globe.atmosphereSaturationShift,
+    globeBrightness: scene.globe.atmosphereBrightnessShift,
   };
   const setGloom = (value) => {
     for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
@@ -220,6 +222,8 @@ export function createSky(viewer) {
         scene.fog.minimumBrightness = clear.minimumBrightness;
         scene.skyAtmosphere.saturationShift = clear.saturation;
         scene.skyAtmosphere.brightnessShift = clear.brightness;
+        scene.globe.atmosphereSaturationShift = clear.globeSaturation;
+        scene.globe.atmosphereBrightnessShift = clear.globeBrightness;
         setGloom(1);
       }
       return enabled;
@@ -288,14 +292,39 @@ export function createSky(viewer) {
       const visibility = inCloud ? 60 : base;
       const mist = clamp(1 - visibility / 14000, 0, 1);
       scene.fog.density = clamp(FOG_K / visibility, 2e-5, 0.03);
-      // How dark the fog may get. Fog is lit by the whole sky, so it is
-      // bright even under cloud; the default lets it go to a tenth, which is
-      // night fog.
+      // How dark the fog may get, for a globe that is lit. This one is not —
+      // `enableLighting` is off in scene.js — so this never reaches the
+      // shader; it is kept so that turning the sun on later does not also
+      // turn the fog to night. The line that does the work on an unlit globe
+      // is the pair of atmosphere shifts below.
       scene.fog.minimumBrightness = 0.7;
       // The sky loses its blue before it loses its brightness, which is what
       // a misty day looks like from the ground up.
       scene.skyAtmosphere.saturationShift = -0.95 * (inCloud ? 1 : mist);
       scene.skyAtmosphere.brightnessShift = 0.45 * (inCloud ? 1 : mist);
+      // And the same two numbers again, on the globe, because that is where
+      // the fog's own colour comes from.
+      //
+      // This is the one line that makes fog look like fog. Cesium does not
+      // have a fog colour you can set: inside the globe's shader the fog is
+      // painted in `groundAtmosphereColor`, the Rayleigh and Mie scattering
+      // worked out for where the camera is. Five hundred metres above a field
+      // that colour is a dark, saturated blue — correct for an atmosphere
+      // seen from inside it, and nothing at all like mist. So at `density
+      // = sqrt(3)/60`, which is what being inside a cloud comes to, the
+      // terrain was replaced not by a white-out but by a navy-out: a black
+      // landscape with the cloud billboards still white on top of it, which
+      // is what was reported from a flight out of Périgueux.
+      //
+      // `scene.fog.minimumBrightness` is the knob that looks like it should
+      // fix this, and it is the reason it went unnoticed for so long. It only
+      // does anything in the branch guarded by `ENABLE_VERTEX_LIGHTING` or
+      // `ENABLE_DAYNIGHT_SHADING`, and this globe is drawn unlit — so the 0.7
+      // set above has never once been read. The shifts below are read, by the
+      // same `czm_applyHSBShift` the sky atmosphere uses: take the blue out,
+      // put the light in, and the fog is the colour fog is.
+      scene.globe.atmosphereSaturationShift = -1 * (inCloud ? 1 : mist);
+      scene.globe.atmosphereBrightnessShift = 0.75 * (inCloud ? 1 : mist);
       // Under an overcast the ground loses about a quarter of its light, and
       // the only lamp in this scene that can be turned down is the imagery
       // itself: the globe is drawn unlit, so there is no sun to dim.

@@ -1351,6 +1351,50 @@ body {
   line-height: 1.5;
 }
 
+/* The explanation, folded away.
+   These sheets each ended in two paragraphs explaining how the thing works —
+   worth reading once and in the way every time after that, because the sheet
+   exists to be used, not read. So it folds, the same way the keys and the
+   credits fold behind the button on the glass: the summary stays as a line
+   you can see is there, and the words are one click under it. <details> does
+   the work, which means it also works with the keyboard and in a search of
+   the page. */
+.fly-picker__more {
+  margin: 14px 0;
+}
+
+.fly-picker__more > summary {
+  color: var(--fly-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  list-style: none;
+}
+
+.fly-picker__more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fly-picker__more > summary::before {
+  content: '›';
+  display: inline-block;
+  width: 12px;
+  color: var(--fly-muted);
+  transition: transform 0.12s ease;
+}
+
+.fly-picker__more[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.fly-picker__more > summary:hover {
+  color: var(--fly-text);
+}
+
+.fly-picker__more > p:first-of-type {
+  margin-top: 8px;
+}
+
 @media (max-width: 860px) {
   .fly-glass {
     inset: 70px 8px 80px;

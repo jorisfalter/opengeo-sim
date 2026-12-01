@@ -3437,6 +3437,84 @@ next one is ready — *"The next surprise field is ready — its taxiways and
 stands are already here"* — and nothing else. A surprise cannot survive being
 listed.
 
+## The fog that was navy
+
+Reported from a paused flight out of Périgueux: after a while the landscape
+had turned into a black field with white blobs on it. The guess in the room
+was that the blobs were cloud, and they were. The black was not.
+
+**What it was.** Cesium has no fog colour you can set. Inside the globe's
+fragment shader the fog is painted in `groundAtmosphereColor` — the Rayleigh
+and Mie scattering worked out for where the camera is standing:
+
+```glsl
+#ifdef FOG
+    vec3 fogColor = groundAtmosphereColor.rgb;
+    #if defined(DYNAMIC_ATMOSPHERE_LIGHTING) && (defined(ENABLE_VERTEX_LIGHTING) || defined(ENABLE_DAYNIGHT_SHADING))
+        float darken = clamp(dot(normalize(czm_viewerPositionWC), atmosphereLightDirection), u_minimumBrightness, 1.0);
+        fogColor *= darken;
+    #endif
+    finalColor = vec4(czm_fog(v_distance, finalColor.rgb, fogColor.rgb, czm_fogVisualDensityScalar), finalColor.a);
+```
+
+Five hundred metres above a field, that colour is a dark, saturated blue. It
+is the right answer to the question Cesium is asking — this is what an
+atmosphere looks like from inside it — and it is nothing like mist. Flying
+into a cloud sets `scene.fog.density` to `sqrt(3)/60`, so everything past
+about sixty metres is replaced by that colour, and the white-out the file's
+own header promises came out as a navy-out: a black landscape with the cloud
+billboards still bright white on top of it.
+
+**Why the obvious knob is not the knob.** `scene.fog.minimumBrightness` is
+documented as how dark the fog may get, it was set to 0.7 here, and it has
+never once been read. It lives in the branch above, behind
+`ENABLE_VERTEX_LIGHTING` or `ENABLE_DAYNIGHT_SHADING`, and this globe is
+drawn unlit — `scene.globe.enableLighting = false`, because the imagery is
+already a photograph of a lit landscape. A knob that is wired to nothing is
+worse than no knob: it reads, in the source, as a thing that was considered.
+
+**The fix** is the two lines the sky atmosphere already had, applied to the
+globe as well. Both surfaces take an HSB shift through `czm_applyHSBShift`,
+and the globe's feeds the fog colour because `colorCorrect` is computed as
+`colorCorrect && (applyFog || showGroundAtmosphere)`:
+
+```js
+scene.skyAtmosphere.saturationShift = -0.95 * (inCloud ? 1 : mist);
+scene.skyAtmosphere.brightnessShift = 0.45 * (inCloud ? 1 : mist);
+scene.globe.atmosphereSaturationShift = -1 * (inCloud ? 1 : mist);
+scene.globe.atmosphereBrightnessShift = 0.75 * (inCloud ? 1 : mist);
+```
+
+Take the blue out, put the light in. On a clear day `mist` is zero and both
+shifts are zero, so nothing that was not in fog has changed.
+
+**Measured**, with the same flight each time — a PC-24 off LFBX, held at 721
+ft agl, with a scattered layer at 200 ft hung under it so the aeroplane is
+inside the cloud. Before: the ground is a near-black band under a bright
+horizon, which is the reported picture reproduced without a single cloud
+drawn. After: a grey-white mist with the billboards in it and the nearest
+ground showing through. A fourth render at eleven kilometres of visibility is
+pixel-for-pixel the clear day it was.
+
+## The explanation, folded away
+
+Both the ATC sheet and the flight plan sheet ended in two paragraphs
+explaining how the thing works. They are worth reading once, and after that
+they are two paragraphs standing between you and the Refresh button — which
+is how it was put: *"veel te veel"*.
+
+So they fold. A `<details>` with a one-line summary, closed when the sheet
+opens, in the same spirit as the keys and the data credits on the glass,
+which have sat behind one button since the day they were laid straight on the
+scene and became invisible over a snowfield. The ATC sheet is 418 px of
+content open and 248 folded; the plan sheet, 365 and 244.
+
+One thing had to follow it. A `<summary>` is a button in everything but its
+tag name — space and return are how it is opened from the keyboard — and
+controls.js only exempted `BUTTON` from the flight controls, so the space bar
+would have paused the simulation instead of unfolding the text. That list now
+has `SUMMARY` on it.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of
