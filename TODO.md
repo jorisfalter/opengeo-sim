@@ -13,6 +13,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [x] **De uitleg in de vensters is dichtgeklapt** (gemeld en gedaan 2026-12-01)
   "veel te veel": het ATC-venster en het Plan-venster eindigden elk in twee alinea's uitleg. Die zitten nu achter één regel met een `<details>`, dicht bij het openen — hetzelfde patroon als de toetsen en de bronvermelding op het glas. ATC: 418 px open, 248 dicht; Plan: 365 en 244. `<summary>` is nu ook vrijgesteld in `controls.js`, anders had de spatiebalk de simulatie gepauzeerd in plaats van de uitleg opengeklapt.
 
+- [x] **Spanje censureert zijn vliegbases ook** (gemeld en opgelost 2026-12-01)
+  Gemeld vanaf de opstelplaats op LELC San Javier: "deze luchthaven toch ook niet zo scherp". Klopt, en het is de bron. De PNOA-tegel recht boven de baan geeft 200 en een geldige JPEG, en is één verloop zonder baanmarkering — spreiding 13,2 tegen 44,7 voor Murcia tien kilometer verderop. Frankrijk legt blokken, Spanje smeert, en de meting die de 24 Franse velden vond zoekt naar blokranden; die zou dit gemist hebben. Derde getal erbij (gemiddelde horizontale gradiënt) en alle 103 Spaanse verharde velden gemeten met `scripts/photo-check.py`: acht uitgesmeerd (0,03–0,39) tegen Sevilla als eerste erboven op 0,91 en de rest 1,2–6. Alle acht bekeken op een contactvel. Toegevoegd aan `CENSORED` in `dice.js`: LEZG Zaragoza, LEGT Getafe, LEAB Albacete, LETO Torrejón, LERI Alcantarilla, LELC San Javier, LEGA Armilla, LEMO Morón. Portugal op dezelfde manier gemeten (36 velden, DGT): censureert niets, laagste is Tancos op 1,18.
+
+- [ ] **Italië is nog niet gemeten op censuur**
+  De nationale laag is een mozaïek van 50 cm uit 2012. Grof genoeg dat de scherptetest iets anders zou meten dan censuur, dus niet geraden. Als Italië ooit op fijnere fotografie overgaat, `MIN_FT=0 python3 scripts/photo-check.py IT` erover halen — de dienst moet dan wel eerst in `tile_url` bij.
+
 ## Gemeld tijdens het vliegen (2026-11-30)
 
 - [x] **De lichten lagen fout op EHTW Twente** (gemeld en opgelost 2026-11-30)

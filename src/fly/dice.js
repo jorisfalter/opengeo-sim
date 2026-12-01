@@ -95,10 +95,12 @@ const COVERED = [
 // shrinks by a factor of eight, which is exactly what should happen.
 const HARD = 'hard';
 
-// France does not photograph its air bases, it pixelates them: BD ORTHO
-// replaces the whole field with a mosaic of flat blocks twenty metres across,
-// and taking off from one is like taking off from a spreadsheet. The dice
-// should not hand you that.
+// Some countries do not photograph their air bases. France pixelates them —
+// BD ORTHO replaces the whole field with a mosaic of flat blocks twenty
+// metres across, and taking off from one is like taking off from a
+// spreadsheet. Spain smears them instead, into a field of pure gradient with
+// no runway marking left in it. Either way the dice should not hand you
+// that.
 //
 // Which fields those are was measured rather than guessed from the name, on
 // two numbers off three zoom-18 tiles along each runway: the share of
@@ -116,11 +118,25 @@ const HARD = 'hard';
 // are photographed like anywhere else, and it would have missed Chaumont,
 // Cuers and Toulon-Hyères, which do not say so and are blocks.
 //
-// The same test was run on the other photographed regions — Switzerland,
-// Austria, South Tyrol, the Netherlands, Flanders, and the German states
-// whose DOP the simulator flies over. Nothing there is censored at all:
-// Kleine Brogel, Koksijde, Meiringen, Ramstein, Büchel and Neuburg are all
-// ordinary photographs. France is the only one that does this.
+// The same test was run on Switzerland, Austria, South Tyrol, the
+// Netherlands, Flanders and the German states whose DOP the simulator flies
+// over. Nothing there is censored at all: Kleine Brogel, Koksijde,
+// Meiringen, Ramstein, Büchel and Neuburg are all ordinary photographs.
+//
+// Spain does it too, and it took a third number to see that. PNOA does not
+// lay blocks over an air base, it smears it — and a smear has no block
+// boundaries, so `grid` is blind to it and `flat` alone would convict half
+// the country's runways. What a smear does destroy is detail, so the third
+// number is the mean absolute horizontal gradient over the tile, and it
+// separates the two groups by more than it separates anything else:
+// the eight smeared fields run 0.03 to 0.39, the next Spanish field up is
+// Seville at 0.91, and the rest of the country is 1.2 to 6. Every one of the
+// eight was looked at, and not one of them has a runway marking visible.
+// Portugal, measured the same way through DGT, censors nothing: its lowest
+// is Tancos air base at 1.18, which is an ordinary photograph of an ordinary
+// airfield. Italy has not been measured — its 50 cm mosaic of 2012 is coarse
+// enough that the test would be answering a different question.
+// scripts/photo-check.py is the measurement.
 const CENSORED = new Set([
   'LFBC', 'LFBG', 'LFBM', 'LFJA', 'LFMI', 'LFOA', 'LFOE', 'LFOJ', 'LFPV',
   'LFQE', 'LFQP', 'LFRL', 'LFSI', 'LFSX', 'LFTF', 'LFTH', 'LFXA',
@@ -130,6 +146,13 @@ const CENSORED = new Set([
   // same mosaic: Lorient and Solenzara sit lowest, at 0.31 grid, and the
   // photograph confirms both.
   'LFKS', 'LFMO', 'LFPC', 'LFRH', 'LFRJ', 'LFSO', 'LFYR',
+  // Spain, smeared rather than blocked. Zaragoza, Getafe, Albacete and
+  // Torrejón are the flattest ground in the country at 0.03 to 0.07 detail;
+  // Alcantarilla only turned up once the net was widened past the kilometre
+  // of hard runway the dice can offer. Three of them — Zaragoza, Albacete
+  // and San Javier — take airline traffic, which does not help: the
+  // photograph is the photograph.
+  'LEZG', 'LEGT', 'LEAB', 'LETO', 'LERI', 'LELC', 'LEGA', 'LEMO',
 ]);
 
 /** Is this field a mosaic of blocks rather than a photograph? */

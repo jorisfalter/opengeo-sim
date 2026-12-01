@@ -2182,11 +2182,14 @@ Toulouse-Francazal and Rochefort, which still carry "BA 101" and "BA 721" and
 are photographed like anywhere else, and it would have missed Chaumont, Cuers
 and Toulon-Hyères, which say nothing and are blocks.
 
-The same test was run over the other photographed regions — Switzerland,
-Austria, South Tyrol, the Netherlands, Flanders and the German states whose DOP
-this flies over. Nothing outside France is censored at all. Kleine Brogel,
-Koksijde, Zutendaal, Meiringen, Brumowski, Nörvenich, Ramstein, Büchel,
-Spangdahlem, Wiesbaden and Neuburg all score like any civil field.
+The same test was run over Switzerland, Austria, South Tyrol, the Netherlands,
+Flanders and the German states whose DOP this flies over. Nothing there is
+censored. Kleine Brogel, Koksijde, Zutendaal, Meiringen, Brumowski,
+Nörvenich, Ramstein, Büchel, Spangdahlem, Wiesbaden and Neuburg all score like
+any civil field.
+
+That used to read "nothing outside France", which was true of the regions it
+had been run over and stopped being true when Spain was added. See below.
 
 ### Seven more, by widening the net
 
@@ -2206,11 +2209,65 @@ flat 1.000, grid 0.857, and a photograph of nothing but snow. A landing
 strip on a glacier has no texture to measure, which the test cannot tell from
 a field that was never photographed. It is not censored, so it stays.
 
-So the dice skip the twenty-four — both dice, because the world die lands in
-France often enough and a mosaic is no better for being a surprise. The pool
-goes from 311 to 294 inside the sharp photography for the first seventeen, and
-the seven found later take out fields the dice mostly could not offer anyway. Searching still finds them, with `photograph censored` on the line: they
-are real airfields and the runway under the blur is in the right place.
+So the dice skip them — both dice, because the world die lands in France
+often enough and a mosaic is no better for being a surprise. The pool goes
+from 311 to 294 inside the sharp photography for the first seventeen; the
+seven found later take out fields the dice mostly could not offer anyway, and
+the eight Spanish ones below take seven more. Searching still finds every one
+of them, with `photograph censored` on the line: they are real airfields and
+the runway under the blur is in the right place.
+
+### Spain, which smears instead
+
+Reported from the stand at LELC San Javier: *"deze luchthaven toch ook niet zo
+scherp"*. It is not, and it is not the simulator. The PNOA tile straight over
+the runway, zoom 19, comes back 200 and a valid JPEG and is a field of pure
+gradient — standard deviation 13.2 against 44.7 for Murcia ten kilometres
+away, and not one runway marking in it.
+
+So Spain does it too, differently. France lays blocks; PNOA smears. That
+matters to the test, because a smear has no block boundaries for `grid` to
+find, and `flat` on its own would convict half the country's runways. A smear
+destroys *detail*, so the third number is the mean absolute horizontal
+gradient over the tile, and it splits the two groups further apart than
+anything in the French pass did:
+
+| | flat | grid | detail |
+| --- | --- | --- | --- |
+| the eight smeared | 0.994 – 1.000 | 0.290 – 0.635 | **0.03 – 0.39** |
+| Seville, the next one up | 0.928 | 0.298 | **0.91** |
+| the other 94 | ≤ 0.869 | ≤ 0.305 | 1.2 – 6 |
+
+All 103 Spanish fields with a paved runway went through it, and the eight were
+then looked at on a contact sheet. Not one of them has a marking visible:
+LEZG Zaragoza, LEGT Getafe, LEAB Albacete / Los Llanos, LETO Torrejón, LERI
+Alcantarilla, LELC San Javier, LEGA Armilla, LEMO Morón. Seville is a real
+photograph of a runway with its centreline and its threshold bars, and it sits
+on the civil side of the gap by a factor of two and a half.
+
+Three of the eight take airline traffic — Zaragoza, Albacete and San Javier
+all have a civil terminal — which does not help: the photograph is the
+photograph, and seven of the eight are long enough for the dice to have
+offered. Alcantarilla, at 938 m, only turned up when the net was widened past
+the kilometre of hard runway the dice can roll, the same way Lorient and
+Solenzara did in France.
+
+**Portugal censors nothing.** Measured the same way through DGT's 2018 mosaic,
+all 36 paved Portuguese fields: the lowest is Tancos air base at 1.18 detail,
+and Alverca, Santa Margarida, Sintra and Monte Real are all ordinary
+photographs of ordinary airfields. Italy has not been measured. Its national
+layer is a 50 cm mosaic from 2012, coarse enough that this test would be
+answering a different question, and that is in `TODO.md` rather than guessed
+at here.
+
+The measurement is `scripts/photo-check.py`, which takes a country and the
+service that photographs it:
+
+```sh
+python3 scripts/photo-check.py ES          # Spain, through PNOA
+MIN_FT=0 python3 scripts/photo-check.py PT # Portugal, every paved field
+```
+
 
 ## Every French runway, walked
 
