@@ -3328,6 +3328,115 @@ And touchdown is one bang, as loud as the arrival was firm — the gain is set
 at the moment the wheels arrive and left to decay through the ramps that were
 already there, which is roughly what a wheel spinning up does.
 
+## The dice, rolled before you press them
+
+*"kunnen we misschien op voorhand altijd een lijst van de next 5 random
+destinations ofzo klaar hebben, dat dit niet op het moment zelf moet
+gebeuren?"*
+
+The screenshot that came with it is a black page at
+`fly.html?start=LFBX&from=stand` with one line of grey text in the middle of
+it: *Still asking — a second server has been asked as well…*. That is
+ground.js saying it has given up on the first Overpass mirror and started a
+second, and it is an honest message about an honest wait. Measured from this
+machine that morning, the taxiways and stands around Calais took **43.9
+seconds** to arrive.
+
+Nothing about that wait is necessary, and the reason is the word *random*.
+The die is going to land somewhere; which somewhere is nobody's decision, so
+it can be made minutes early and the answer fetched while you are reading the
+menu or still in the cruise over somewhere else. The field is not chosen at
+the moment you press — it was chosen before, and pressing only hands it to
+you.
+
+So `src/fly/dice.js` keeps a queue five deep for each die, written down in
+`localStorage` so it survives the reload that the start menu does on the way
+back from a flight. The head of that queue is the field your next press will
+hand you, and its ground is already on its way before you press.
+
+**What it costs the shared service** is the part that needed care, because
+fetching five fields to fly to one would be exactly the rudeness ground.js
+spends four paragraphs avoiding. Three rules keep it to roughly the one
+query per flight the simulator already made, asked early instead of late:
+
+- **One fetch at a time, ever.** The queue is five names; only the first of
+  them is ever asked about.
+- **The queue is kept, so a field is not fetched twice.** A field that was
+  fetched and not flown to is still at the head of the queue tomorrow.
+- **A hard ceiling of three fetches per page**, and an ordinary session uses
+  one or two: the head while the menu is open, and one more in the cruise,
+  which is what makes a *second* roll instant when the first lands you
+  somewhere you do not fancy. The third is there for the session where you
+  move the pointer onto the other die, or where Overpass refuses a field
+  twice — and in that case the field that would not answer goes to the back
+  of its own queue, because what the next press hands you ought to be a field
+  that is ready.
+
+**An answer that outlives the page.** The cache in ground.js lived as long
+as the tab did, which was long enough while nothing asked Overpass until the
+flight had already begun. Fetching before you choose changes that: going back
+to the start menu reloads the page, and an in-memory cache would throw away
+the very answer that was fetched to make the next roll instant. So the raw
+Overpass reply — not the graph, which is Maps and Sets and does not survive
+JSON — is written to `localStorage` under one key per airfield, with an index
+beside it listing what is on the shelf, when it was fetched and how big it
+is. The index is not a nicety: dice.js asks "do we already have this one?"
+about ten fields every time it considers fetching one, and without the index
+that question means parsing two megabytes of JSON to decide to do nothing.
+
+The budget is two megabytes and the oldest answer goes when it is full.
+Heathrow is 578 kB of taxiways and Schiphol 188; Budel is 20 and a grass
+strip with one taxiway is four. A month old and an answer is refetched,
+because terminals are rebuilt and OpenStreetMap is edited every day.
+
+**The second one is fetched in the cruise**, which is the part that makes
+this more than a trick with the menu. A flight that began from a link never
+showed the menu at all, and a flight that ends with "back to start" reloads
+the page — so the queue that the menu will offer you afterwards is got ready
+*during* the flight before it. main.js gives dice.js a heartbeat: nothing for
+the first ninety seconds, nothing on the ground, nothing below fifteen
+hundred feet, and then one field at a time with twenty seconds between tries.
+
+Both of those numbers are read off the wall clock rather than off
+`flightClock`, and that is not an oversight. What the delay is for is the
+network and the page — start-up and the climb out are when the terrain and
+the imagery want the connection most — so eight times speed should not make
+it ask eight times as often.
+
+**Measured**, by `scripts/dice-check.mjs`, which drives the real build in a
+headless browser and times the loading line itself — "Looking for a stand…"
+being the line in the report:
+
+| | ready | start, total | on "Looking for a stand…" |
+| --- | --- | --- | --- |
+| EHBD from the shelf | 38.8 s, with the menu open | 22.6 s | **0.0 s** |
+| EHBD cold | — | 67.5 s | **44.0 s** |
+
+And the cruise, watched on a flight started from a link so that the menu
+never appeared at all: a minute after the aeroplane was in the air the queue
+had been rolled and Memmingen was being fetched, half a minute later it was
+on the shelf at 31.6 kB, and Donaueschingen — the next field down the same
+die — was already on its way. Nobody had pressed anything.
+
+Forty-four seconds off the loading screen, which is all of it: the fetch
+still takes the forty seconds it took before, but it is spent while the menu
+is open rather than while you are looking at a black page. A second run came
+up with Köln/Bonn, where the answer is 190 kB and 256 stands, and read the
+whole of it off the shelf in the same 0.0 seconds.
+
+**A second chance.** The first version asked once per field and never again,
+and the first time the check ran, Overpass ran past ground.js's fifty-second
+deadline and the queue sat there not ready for three minutes. That is the
+same lesson the field layer learned at Ciudad Real — the first ask timed out
+at fifty seconds and the second came back in four — so a field gets two tries
+two minutes apart, and the menu's own two-second heartbeat is what delivers
+the second one.
+
+**Which field it is, is not shown.** A line under the dice says whether the
+next one is ready — *"The next surprise field is ready — its taxiways and
+stands are already here"* — and nothing else. A surprise cannot survive being
+listed.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

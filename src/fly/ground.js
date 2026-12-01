@@ -476,6 +476,164 @@ const pending = new Map();
 // asking Overpass a second time for the same airport.
 const REUSE = 2500;
 
+const keyFor = (lat, lon) => `${lat.toFixed(2)},${lon.toFixed(2)}`;
+
+/** The first key in `keys` whose centre is within REUSE of this spot. */
+const near = (lat, lon, keys) => {
+  for (const at of keys) {
+    const [centreLat, centreLon] = at.split(',').map(Number);
+    if (!Number.isFinite(centreLat)) continue;
+    if (metres({ lat, lon }, { lat: centreLat, lon: centreLon }) < REUSE) return at;
+  }
+  return null;
+};
+
+// ---- the answer, kept past the end of the page --------------------------
+//
+// The cache above lives as long as the tab does, which used to be long
+// enough, because nothing asked Overpass until the flight had already begun.
+// Now that dice.js fetches a field *before* you choose it, the lifetime
+// matters: going back to the start menu reloads the page (see backToStart in
+// main.js), and an in-memory cache would throw away the very answer that was
+// fetched to make the next roll instant.
+//
+// So the raw Overpass reply — not the graph, which is Maps and Sets and does
+// not survive JSON — is written to localStorage under one key per airfield.
+// Rebuilding the graph from it costs a millisecond or two; fetching it again
+// costs forty seconds and a request to a free shared service.
+//
+// The budget is deliberately small. localStorage is about 5 MB in every
+// browser and it is shared with everything else this origin keeps, so the
+// store takes two of them at the outside and throws away the oldest answer
+// when it is full. Heathrow is 578 kB of taxiways and Schiphol 188 kB, which
+// is the worst this will ever meet; a grass strip with one taxiway is four.
+const STORE = 'fly.ground:';
+const BUDGET = 2_000_000;
+// A taxiway does not move, but a terminal is rebuilt and OpenStreetMap is
+// edited every day. A month is long enough to be worth keeping and short
+// enough that a field that has been redrawn is not wrong for a year.
+const MAX_AGE = 30 * 24 * 3600 * 1000;
+
+// What is on the shelf is kept as a list of its own, next to the answers.
+// Without it, "do we already have this field?" means reading and parsing
+// every stored answer — and dice.js asks that question about ten fields
+// every time it considers fetching one, which would be two megabytes of
+// JSON parsed to decide not to do anything. The list is the index: key, when
+// it was fetched, and how big it is.
+const INDEX = 'fly.ground.index';
+
+let shelf = null;
+
+function load() {
+  if (shelf) return shelf;
+  shelf = [];
+  try {
+    const kept = JSON.parse(localStorage.getItem(INDEX) ?? '[]');
+    if (Array.isArray(kept)) {
+      shelf = kept.filter((entry) => entry && typeof entry.k === 'string').map((entry) => ({
+        k: entry.k,
+        at: Number(entry.at) || 0,
+        n: Number(entry.n) || 0,
+      }));
+    }
+  } catch {
+    // No localStorage at all — a private window with storage blocked. The
+    // simulator works without it; the store is only ever a shortcut.
+    shelf = [];
+  }
+  shelf.sort((a, b) => b.at - a.at);
+  return shelf;
+}
+
+function writeIndex() {
+  try {
+    localStorage.setItem(INDEX, JSON.stringify(shelf));
+  } catch {
+    // An index that cannot be written down costs a refetch, not a bug.
+  }
+}
+
+const drop = (key) => {
+  shelf = load().filter((entry) => entry.k !== key);
+  try {
+    localStorage.removeItem(STORE + key);
+  } catch {
+    // Nothing to be done, and nothing that matters.
+  }
+};
+
+/** The keys on the shelf, newest first — free to ask for. */
+const storeKeys = () => load().map((entry) => entry.k);
+
+function readStore(key) {
+  const entry = load().find((one) => one.k === key);
+  if (!entry) return null;
+  if (Date.now() - entry.at > MAX_AGE) {
+    drop(key);
+    writeIndex();
+    return null;
+  }
+  let text;
+  try {
+    text = localStorage.getItem(STORE + key);
+  } catch {
+    return null;
+  }
+  if (!text) {
+    // The index says it is there and it is not — a quota eviction by the
+    // browser, or another tab clearing up. Believe the storage.
+    drop(key);
+    writeIndex();
+    return null;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    drop(key);
+    writeIndex();
+    return null;
+  }
+}
+
+function writeStore(key, data) {
+  const text = JSON.stringify(data);
+  drop(key);
+  // Make room first, oldest out, and again if the browser disagrees about
+  // how much room there was. A quota error that survives emptying the whole
+  // store is one this module cannot fix, and does not need to: the answer is
+  // in memory for as long as this page lasts either way.
+  let used = shelf.reduce((sum, entry) => sum + entry.n, 0) + text.length;
+  while (shelf.length && used > BUDGET) {
+    const oldest = shelf[shelf.length - 1];
+    used -= oldest.n;
+    drop(oldest.k);
+  }
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      localStorage.setItem(STORE + key, text);
+      shelf.unshift({ k: key, at: Date.now(), n: text.length });
+      writeIndex();
+      return true;
+    } catch {
+      if (!shelf.length) break;
+      drop(shelf[shelf.length - 1].k);
+    }
+  }
+  writeIndex();
+  return false;
+}
+
+/** Throws every stored answer away. For the console and for scripts/. */
+export function groundForget() {
+  for (const key of storeKeys()) drop(key);
+  writeIndex();
+  cache.clear();
+}
+
+/** What is on the shelf, for the console and the checks. */
+export const groundShelf = () =>
+  load().map((entry) => ({ at: entry.k, fetched: new Date(entry.at).toISOString(), bytes: entry.n }));
+
 /**
  * The ground layout around a point, fetched once and kept.
  *
@@ -485,22 +643,32 @@ const REUSE = 2500;
  * own.
  */
 export function groundAt(lat, lon, { onNotice } = {}) {
-  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  const key = keyFor(lat, lon);
   if (cache.has(key)) return Promise.resolve(cache.get(key));
   if (pending.has(key)) return pending.get(key);
-  for (const [at, graph] of cache) {
-    const [centreLat, centreLon] = at.split(',').map(Number);
-    if (metres({ lat, lon }, { lat: centreLat, lon: centreLon }) < REUSE) return Promise.resolve(graph);
-  }
-  for (const [at, job] of pending) {
-    const [centreLat, centreLon] = at.split(',').map(Number);
-    if (metres({ lat, lon }, { lat: centreLat, lon: centreLon }) < REUSE) return job;
+  const warm = near(lat, lon, cache.keys());
+  if (warm) return Promise.resolve(cache.get(warm));
+  const flying = near(lat, lon, pending.keys());
+  if (flying) return pending.get(flying);
+  // Nothing in this page's memory. The store may still have it from the last
+  // one — fetched while the menu was open, or during the cruise before the
+  // flight that ended with a reload.
+  const kept = storeKeys();
+  const saved = kept.includes(key) ? key : near(lat, lon, kept);
+  if (saved) {
+    const data = readStore(saved);
+    if (data) {
+      const graph = buildGraph(data);
+      cache.set(saved, graph);
+      return Promise.resolve(graph);
+    }
   }
   const job = ask(lat, lon, onNotice)
     .then((data) => {
       const graph = buildGraph(data);
       cache.set(key, graph);
       pending.delete(key);
+      writeStore(key, data);
       return graph;
     })
     .catch((error) => {
@@ -512,4 +680,16 @@ export function groundAt(lat, lon, { onNotice } = {}) {
 }
 
 /** Whether a fetch for this spot is already in the air. */
-export const groundBusy = (lat, lon) => pending.has(`${lat.toFixed(2)},${lon.toFixed(2)}`);
+export const groundBusy = (lat, lon) => pending.has(keyFor(lat, lon));
+
+/**
+ * Whether asking for this spot would answer without going to the network —
+ * which is the question dice.js asks about the field at the head of its
+ * queue, and the one the menu answers with "ready to go".
+ */
+export function groundKnown(lat, lon) {
+  const key = keyFor(lat, lon);
+  if (cache.has(key) || near(lat, lon, cache.keys())) return true;
+  const kept = storeKeys();
+  return kept.includes(key) || Boolean(near(lat, lon, kept));
+}

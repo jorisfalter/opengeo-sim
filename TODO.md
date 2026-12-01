@@ -2,6 +2,11 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Gemeld tijdens het vliegen (2026-12-01)
+
+- [x] **De volgende vijf verrassingsvelden staan nu klaar** (gevraagd en gedaan 2026-12-01)
+  Het wachten op het zwarte scherm ("Still asking — a second server has been asked as well…") was de Overpass-vraag om taxibanen en opstelplaatsen: gemeten 43,9 s voor Calais. Die vraag hoeft niet op dat moment gesteld te worden, want welk veld de dobbelsteen geeft is al besloten. `src/fly/dice.js` houdt per dobbelsteen een rij van vijf velden bij, bewaard in localStorage, en haalt het eerste al op terwijl het menu openstaat — en tijdens de vlucht nog één extra, zodat een tweede worp ook meteen klaar is. Het antwoord zelf gaat op een plank in localStorage (2 MB, oudste eruit) zodat de herlaadbeurt bij "terug naar start" het werk niet weggooit. Gemeten met `node scripts/dice-check.mjs`: EHBD klaar na 38,8 s met het menu open, daarna starten 22,6 s met **0,0 s** op "Looking for a stand…", koud 67,5 s met **44,0 s** op die regel. En tijdens een vlucht die vanaf een link begon (dus zonder menu): een minuut na het opstijgen rolde de rij zichzelf en werd EDJA opgehaald, een halve minuut later stond het op de plank (31,6 kB) en was EDTD al onderweg.
+
 ## Gemeld tijdens het vliegen (2026-11-30)
 
 - [x] **De lichten lagen fout op EHTW Twente** (gemeld en opgelost 2026-11-30)

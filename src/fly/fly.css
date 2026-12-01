@@ -1615,6 +1615,22 @@ body {
   cursor: progress;
 }
 
+/* Whether the next surprise field has already been fetched. Not which field
+   it is — that is the one thing a surprise cannot survive. */
+.fly-start__ready {
+  margin: -8px 0 14px;
+  color: #7f8c96;
+  font-size: 11px;
+}
+
+.fly-start__ready:empty {
+  display: none;
+}
+
+.fly-start__ready.is-ready {
+  color: var(--fly-accent);
+}
+
 /* The load keeps reporting under the menu: a menu over a frozen screen looks
    like a menu over a simulator that has stopped. */
 .fly-start__status {

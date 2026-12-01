@@ -24,7 +24,7 @@ import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
-import { chooseStand, groundAt, groundBusy } from './ground.js';
+import { chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
 import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
@@ -96,6 +96,10 @@ const loading = document.querySelector('#loading');
 // run at once: by the time the regions have been read the aeroplane is ready
 // to be put somewhere. A URL that already names a start gets no menu.
 const startMenu = askWhereToStart(params);
+// The queue of surprise fields, reachable while the menu is still up — which
+// is before window.__fly exists, and exactly when scripts/dice-check.mjs
+// wants to watch it fill.
+window.__dice = startMenu.dice;
 const status = (text) => {
   loading.textContent = text;
   startMenu.status(text);
@@ -864,6 +868,32 @@ async function main() {
   // be the simulated clock and not the wall clock: at four times speed the
   // wind should gust four times as often, because everything else does.
   let flightClock = 0;
+  // The next surprise field, got ready while you are busy somewhere else.
+  //
+  // The queue itself is dice.js's; this is only the heartbeat that lets it
+  // fetch ahead during the cruise, which is the whole point — the field the
+  // dice will hand you after this flight is fetched *during* this flight,
+  // and the menu you come back to has it in hand.
+  //
+  // Deliberately late and deliberately slow. Nothing happens for the first
+  // ninety seconds, or on the ground, or below fifteen hundred feet, because
+  // start-up and the climb out are when the terrain and the imagery want the
+  // network most; after that it is one field at a time, two in all, and no
+  // more than one try every twenty seconds.
+  //
+  // Both of those are read off the wall clock and not off `flightClock`,
+  // which is the simulated one. The reason is what the delay is for: it is
+  // about the network and the page, not about the flight, so eight times
+  // speed should not make it ask eight times as often.
+  const dice = startMenu.dice;
+  let diceAt = 0;
+  const feedDice = () => {
+    const now = performance.now();
+    if (now < 90000 || now - diceAt < 20000) return;
+    if (aircraft.onGround || (aircraft.agl ?? 0) < 1500 * FT) return;
+    diceAt = now;
+    dice.plan(type.minRunwayFt).then(() => dice.warm(2));
+  };
   // Only fetch the route table if the traffic is actually on. Switching it on
   // with T fetches it then, which costs a second once and nothing ever again.
   if (traffic.enabled) traffic.load();
@@ -2146,6 +2176,7 @@ async function main() {
       });
       flightClock += delta;
       updateWeather(delta, flightClock);
+      feedDice();
       sim.step(input, delta, groundHeight(aircraft.lat, aircraft.lon));
     }
 
@@ -2696,6 +2727,9 @@ async function main() {
     sky,
     minimap,
     weather,
+    // The queue of surprise fields, and what is on the shelf for them.
+    dice,
+    shelf: groundShelf,
     get platform() {
       return platform;
     },
