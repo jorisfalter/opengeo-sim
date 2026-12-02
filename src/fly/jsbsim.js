@@ -29,6 +29,9 @@ const LB = 0.45359237; // kilograms in a pound, for the fuel
 const TANKS = 12;
 const DEG = Math.PI / 180;
 const KT_FPS = 1 / 1.68781; // knots per foot-a-second
+// How far round the reverser turns the jet. See `throttle()` for why it is
+// 120° and not 180°.
+const REVERSE_RAD = (120 * Math.PI) / 180;
 
 /**
  * Loads JSBSim and the aeroplane. Resolves once the model is in place.
@@ -85,6 +88,12 @@ class Fdm {
     // using one of them: both so that the two cannot overwrite each other.
     this.brakesOn = false;
     this.diffBrake = false;
+    // How far the reverser buckets are out, 0 to 1. Not a switch, because
+    // they are not one: it takes a second or so for them to travel, they pass
+    // through a position where the engine is pushing sideways and producing
+    // nothing useful, and a stop that arrives the instant you ask for it is a
+    // stop nobody believes. See `throttle()` for the angle this becomes.
+    this.reverse = 0;
     // How much of the throttle the overspeed limit is letting through, and
     // how far over the limit it was last frame, which is what lets the limit
     // lead the speed rather than chase it. `capTrim` is where the limit has
@@ -116,11 +125,55 @@ class Fdm {
     this.sdk.setPropertyValue(prop, value);
   }
 
-  /** The same lever to every engine, however many there are. */
-  throttle(value) {
+  /**
+   * The same lever to every engine, however many there are — and backwards
+   * through the ones that can do that.
+   *
+   * A negative lever is reverse thrust, which in JSBSim is not a separate
+   * command but the angle the thruster is pointing: the nozzle is turned
+   * through `reverser-angle-rad` and the thrust comes out multiplied by its
+   * cosine. Straight back would be 180°, and no reverser on any aeroplane
+   * does that — a cowl or a bucket turns the efflux forward and outward, and
+   * perhaps half of it ends up usefully opposing the direction of travel.
+   * 120° gives cos = -0.5, which is that half, and it is the one number in
+   * here worth arguing about.
+   *
+   * Only the engines in `reverserEngines` are turned. On the A380 that is the
+   * inboard pair, so asking for full reverse on four engines gives you two
+   * reversing and two at the same throttle pushing forward — which is the
+   * real aeroplane, and is why its reverse is worth so much less than a
+   * twin's.
+   */
+  throttle(value, dt = DT) {
+    const engines = this.type.reverserEngines ?? [];
+    const want = value < 0 && engines.length ? 1 : 0;
+    // About a second and a quarter out, and the same back in.
+    const travel = Math.min(1, Math.max(dt, 0) / 1.25);
+    this.reverse += clamp(want - this.reverse, -travel, travel);
+    // A lever below idle in an aeroplane with no reverser is idle, not its own
+    // absolute value: nothing upstream should ever send one, and if something
+    // does, the answer must not be full forward thrust.
+    const lever = clamp(value < 0 ? (engines.length ? -value : 0) : value, 0, 1);
     for (let i = 0; i < this.type.engines; i += 1) {
-      this.set(`fcs/throttle-cmd-norm[${i}]`, value);
+      // An engine with no reverser is at idle while the lever is behind the
+      // gate, not at the power the lever is asking for. Without this the two
+      // outboard engines of an A380 spend the roll-out at 85% pushing the
+      // aeroplane *down* the runway while the inboard pair pushes back, and
+      // reverse thrust measurably lengthens the landing. It took a 788 m roll
+      // becoming an 806 m one to notice.
+      const reversing = want > 0 && !engines.includes(i);
+      this.set(`fcs/throttle-cmd-norm[${i}]`, reversing ? 0 : lever);
     }
+    if (this.reverse > 0 || want) {
+      for (const i of engines) {
+        this.set(this.engine(i, 'reverser-angle-rad'), this.reverse * REVERSE_RAD);
+      }
+    }
+  }
+
+  /** JSBSim writes the first engine without the `[0]`. */
+  engine(i, leaf) {
+    return i === 0 ? `propulsion/engine/${leaf}` : `propulsion/engine[${i}]/${leaf}`;
   }
 
   /** The property path for a tank, which JSBSim writes without the [0]. */
@@ -248,6 +301,11 @@ class Fdm {
     // and the glass has to show both or a limit looks like a lever moving by
     // itself. thrustCap is where that limit currently stands.
     a.throttle = this.get('fcs/throttle-cmd-norm[0]');
+    // How far the buckets are out, for the glass. It is its own number rather
+    // than a negative throttle because the engines really are being asked for
+    // that much power — the N1 gauge is right — and only the direction of the
+    // jet has changed.
+    a.reverse = this.reverse;
     a.gear = this.get('gear/gear-cmd-norm') > 0.5;
     a.flaps = Math.round(this.get('fcs/flap-cmd-norm') * this.notches);
     // What that notch is called on the glass. The PC-24 counts 0, 1, 2; the
@@ -506,7 +564,7 @@ class Fdm {
     // Where the limit stands, for the mark on the lever. Outside the assisted
     // law there is no limit, and a mark for one would be a lie.
     a.thrustCap = capped ? this.thrustCap : 1;
-    this.throttle(throttle);
+    this.throttle(throttle, input.handDt ?? dt);
     // It has to be the -asl- property. Writing position/terrain-elevation-ft at
     // runtime reads back fine and changes nothing: the aeroplane keeps touching
     // down on the height it was initialised with, which on a mountain approach

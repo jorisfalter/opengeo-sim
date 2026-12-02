@@ -65,8 +65,21 @@ const MOUSE_LOOK = 0.0032; // radians a pixel on a right-button drag
 // and it is worth not quietly "fixing".
 const HELD = new Set(Object.values(KEY_AXES).flat());
 
+// Below idle there is a gate. On a real lever the reverse detent is behind a
+// mechanical stop you have to lift the lever over, and that stop is there for
+// a reason: selecting reverse in the air wrecks the aeroplane. Here the stop
+// is time — the lever has to sit at idle for this long with the pilot still
+// pulling before it will go through — which is the same deterrent and does
+// not need a second key.
+const IDLE_GATE_S = 0.45;
+
 export function createControls(element, { onAction, onNotice } = {}) {
   const keys = new Set();
+  // How far below idle the lever may go: 0 normally, -1 when the aeroplane is
+  // on the ground, fast, and has reversers. main.js sets it every frame, so
+  // becoming airborne stows them by itself.
+  let reverseFloor = 0;
+  let atIdle = 0;
   const state = {
     pitch: 0, // −1 nose down … +1 nose up
     roll: 0,
@@ -86,6 +99,30 @@ export function createControls(element, { onAction, onNotice } = {}) {
 
   const held = (names) => names.some((code) => keys.has(code));
   const axis = (minus, plus) => (held(minus) ? -1 : 0) + (held(plus) ? 1 : 0);
+
+  /**
+   * Moves the throttle lever, and through the idle gate if it is open.
+   *
+   * `lever` is -1, 0 or +1 — which way the keys are pushing — and the travel
+   * is the same half of the range a second it has always been. The whole of
+   * the reverse story is the floor: with it at zero this is the clamp that
+   * was here before, and with it at -1 the lever carries on past idle once it
+   * has been held there long enough to count as a deliberate selection.
+   */
+  function moveLever(lever, dt) {
+    if (!lever) {
+      atIdle = 0;
+      return;
+    }
+    const atStop = state.throttle <= 0 && state.throttle > -1e-6;
+    const reversing = state.throttle < -1e-6;
+    // The gate only counts down while the lever is held against the idle stop
+    // and still being pulled. Coming back from cruise power it therefore
+    // stops at idle first, which is what the stop is.
+    atIdle = lever < 0 && atStop && reverseFloor < 0 ? atIdle + dt : 0;
+    const open = reverseFloor < 0 && (reversing || atIdle >= IDLE_GATE_S);
+    state.throttle = clamp(state.throttle + lever * 0.5 * dt, open ? reverseFloor : 0, 1);
+  }
 
   // A key that is down is remembered until its keyup arrives, and on macOS
   // that keyup does not always arrive: hold shift for Cmd+Shift+4 and the
@@ -618,8 +655,7 @@ export function createControls(element, { onAction, onNotice } = {}) {
         state.pitch = tilt.pitch;
         state.roll = tilt.roll;
         state.yaw = axis(KEY_AXES.yawLeft, KEY_AXES.yawRight);
-        const lever = axis(KEY_AXES.throttleDown, KEY_AXES.throttleUp);
-        if (lever) state.throttle = clamp(state.throttle + lever * 0.5 * dt, 0, 1);
+        moveLever(axis(KEY_AXES.throttleDown, KEY_AXES.throttleUp), dt);
         return state;
       }
       if (!onGamepad) {
@@ -636,7 +672,7 @@ export function createControls(element, { onAction, onNotice } = {}) {
           state.yaw = axis(KEY_AXES.yawLeft, KEY_AXES.yawRight);
         }
         const lever = axis(KEY_AXES.throttleDown, KEY_AXES.throttleUp);
-        if (lever) state.throttle = clamp(state.throttle + lever * 0.5 * dt, 0, 1);
+        moveLever(lever, dt);
         state.lever = lever;
       }
       const trimming = axis(KEY_AXES.trimDown, KEY_AXES.trimUp);
@@ -686,11 +722,34 @@ export function createControls(element, { onAction, onNotice } = {}) {
       tilt.roll = 0;
       onNotice?.('Centred');
     },
+    /**
+     * How far below idle the lever is allowed to travel this frame.
+     *
+     * Called every frame rather than toggled, so that there is only ever one
+     * answer to "may this aeroplane reverse right now" and it lives where the
+     * aeroplane is: on the ground, above walking pace, with reversers fitted.
+     * The moment that stops being true the lever comes back to idle on its
+     * own, which is what stows them after landing and what makes selecting
+     * reverse in the air impossible rather than merely discouraged.
+     */
+    setReverseFloor(floor) {
+      reverseFloor = floor < 0 ? -1 : 0;
+      if (reverseFloor === 0 && state.throttle < 0) state.throttle = 0;
+    },
+    get reverseFloor() {
+      return reverseFloor;
+    },
     setThrottle(value) {
-      state.throttle = clamp(value, 0, 1);
+      state.throttle = clamp(value, reverseFloor, 1);
     },
     nudgeThrottle(delta) {
-      state.throttle = clamp(state.throttle + delta, 0, 1);
+      // The − button has its own gate, and it is the simplest one there is: a
+      // click cannot cross the idle stop, it can only land on it. Coming back
+      // from cruise power you therefore arrive at 0% and stay there until the
+      // next click, which is one deliberate press to select reverse rather
+      // than finding yourself in it on the way down.
+      const floor = state.throttle <= 0 ? reverseFloor : 0;
+      state.throttle = clamp(state.throttle + delta, floor, 1);
     },
     setTrim(value) {
       state.trim = clamp(value, -1, 1);

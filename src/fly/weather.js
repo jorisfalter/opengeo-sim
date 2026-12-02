@@ -163,8 +163,27 @@ const timeout = (ms) => {
   return { signal: control.signal, done: () => clearTimeout(timer) };
 };
 
-async function askMetar(lat, lon) {
-  const box = [lat - BOX_DEG, lon - BOX_DEG * 1.4, lat + BOX_DEG, lon + BOX_DEG * 1.4]
+/**
+ * Every station in a box, nearest the aeroplane first.
+ *
+ * The box is drawn round `centre` and the distances are measured from `from`,
+ * and those are two different places whenever the pilot has pinned the
+ * weather to a particular aerodrome: the query has to go where that station
+ * is, and the panel has to say how far away from *you* it is.
+ *
+ * All of them are kept rather than only the nearest, because the nearest is
+ * not always the one you want. Lined up at Nice with Cannes twenty-five
+ * kilometres down the coast, both are in the box, and which of the two is
+ * the aerodrome you are actually flying at is a question this file cannot
+ * answer — so it hands both up and lets the panel ask.
+ */
+async function askMetar(centre, from = centre) {
+  const box = [
+    centre.lat - BOX_DEG,
+    centre.lon - BOX_DEG * 1.4,
+    centre.lat + BOX_DEG,
+    centre.lon + BOX_DEG * 1.4,
+  ]
     .map((value) => value.toFixed(3))
     .join(',');
   const { signal, done } = timeout(FETCH_MS);
@@ -172,19 +191,17 @@ async function askMetar(lat, lon) {
     const response = await fetch(`${METAR}?bbox=${box}&format=json`, { signal });
     // 204 is the service saying there is no station in this box, which is not
     // an error — it is the reason the second source exists.
-    if (response.status === 204) return null;
+    if (response.status === 204) return [];
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const text = await response.text();
-    if (!text.trim()) return null;
+    if (!text.trim()) return [];
     const rows = JSON.parse(text);
-    if (!Array.isArray(rows) || !rows.length) return null;
-    const here = { lat, lon };
-    const usable = rows
-      .map((row) => fromMetar(row, here))
+    if (!Array.isArray(rows) || !rows.length) return [];
+    return rows
+      .map((row) => fromMetar(row, from))
       .filter((report) => report && report.lat !== null && report.distanceM !== null)
       // Freshest first within the same station, nearest first across them.
       .sort((a, b) => a.distanceM - b.distanceM);
-    return usable[0] ?? null;
   } finally {
     done();
   }
@@ -259,6 +276,11 @@ export function windText(report) {
 export function createWeather({ onNotice } = {}) {
   let report = null;
   let at = null; // where that report was fetched for
+  let nearby = []; // every station the last query found, nearest first
+  // The station the pilot asked for, if any. Pinning one moves the query to
+  // it as well as the choice, so that it keeps being found after you have
+  // flown out of the box the aeroplane's own position would draw.
+  let pinned = null;
   let fetchedAt = -Infinity;
   let busy = false;
   let failed = null;
@@ -266,19 +288,44 @@ export function createWeather({ onNotice } = {}) {
   const stale = (lat, lon) =>
     !report ||
     Date.now() - fetchedAt > FRESH_MS ||
-    (at && metres(at, { lat, lon }) > MOVED_M);
+    // Moving matters only while the weather is following the aeroplane. With
+    // a station pinned, the aeroplane flying away from it is the point, not a
+    // reason to go and ask again every five seconds.
+    (!pinned && at && metres(at, { lat, lon }) > MOVED_M);
 
-  async function refresh(lat, lon, { force = false } = {}) {
+  /**
+   * Which of the stations in the box this report should come from.
+   *
+   * A pin wins; then the aerodrome the panel is about, which is the fix for
+   * the thing that looked like a bug — on the ground at Nice with Cannes
+   * nearer to where the fetch happened, the ATIS was Cannes'. An aerodrome
+   * with its own observation should be read from its own observation. Failing
+   * both, the nearest, which is what it always did.
+   */
+  const choose = (rows, prefer) => {
+    const wanted = (pinned?.station ?? prefer ?? '').toUpperCase();
+    return (wanted && rows.find((row) => row.station === wanted)) || rows[0] || null;
+  };
+
+  async function refresh(lat, lon, { force = false, prefer = null } = {}) {
     if (busy || (!force && !stale(lat, lon))) return report;
     busy = true;
+    const centre = pinned ? { lat: pinned.lat, lon: pinned.lon } : { lat, lon };
     try {
       let next = null;
       try {
-        next = await askMetar(lat, lon);
+        const rows = await askMetar(centre, { lat, lon });
+        if (rows.length) {
+          nearby = rows;
+          next = choose(rows, prefer);
+        }
       } catch (error) {
         failed = `METAR: ${error.message}`;
       }
-      if (!next) {
+      // A pinned station that has gone quiet is not a reason to put a forecast
+      // model on the glass under its name.
+      if (!next && !pinned) {
+        nearby = [];
         try {
           next = await askModel(lat, lon);
         } catch (error) {
@@ -287,7 +334,7 @@ export function createWeather({ onNotice } = {}) {
       }
       if (next) {
         report = next;
-        at = { lat, lon };
+        at = centre;
         fetchedAt = Date.now();
         failed = null;
         onNotice?.(
@@ -339,6 +386,37 @@ export function createWeather({ onNotice } = {}) {
 
   return {
     get report() {
+      return report;
+    },
+    /** Every station the last query found, nearest the aeroplane first. */
+    get nearby() {
+      return nearby;
+    },
+    /** The station the pilot pinned, or null while it follows the aeroplane. */
+    get pinned() {
+      return pinned?.station ?? null;
+    },
+    /**
+     * Take the weather from one station and keep taking it from there.
+     *
+     * Only a station the last query actually returned, so this cannot invent
+     * an aerodrome; and the swap is immediate, because the observation is
+     * already in hand and making the pilot wait for a round trip to see the
+     * answer to a button they pressed is how a control stops feeling like one.
+     */
+    use(icao) {
+      const found = nearby.find((row) => row.station === String(icao).toUpperCase());
+      if (!found) return report;
+      pinned = { station: found.station, lat: found.lat, lon: found.lon };
+      report = found;
+      at = { lat: found.lat, lon: found.lon };
+      fetchedAt = Date.now();
+      return report;
+    },
+    /** Back to whichever station the aeroplane is nearest. */
+    auto() {
+      pinned = null;
+      fetchedAt = -Infinity;
       return report;
     },
     get failure() {

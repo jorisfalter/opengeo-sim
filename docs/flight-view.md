@@ -3572,6 +3572,136 @@ controls.js only exempted `BUTTON` from the flight controls, so the space bar
 would have paused the simulation instead of unfolding the text. That list now
 has `SUMMARY` on it.
 
+## Reverse thrust, and where the lever goes to find it
+
+*"een a380 heeft wel thrust reversers"* — which it does, and this simulator
+did not. There was no reverse anywhere in it: you landed, and you stopped on
+the wheel brakes and the speedbrake.
+
+**There is no key.** The first design had one, and it was wrong. Reverse is
+not a thing you switch on beside the gear and the flaps; it is a position on
+the throttle lever, behind a gate at the idle stop that you have to lift the
+lever over. So that is what it is here: hold `S` — the throttle, back — and
+the lever stops at idle the way it always has. Keep holding it, and after
+0.45 s the gate opens and the lever carries on into the reverse detent, as
+far as you keep pulling. The glass says `REV 72%` in amber where it said
+`0%`, and the N1 line says `· REVERSE` beside the power the engines are
+actually making, because the engines are making it: what changed is where
+the jet is pointing, not how hard it is blowing.
+
+The gate is the whole safety argument, and it needs nothing else, because the
+floor it opens onto is recomputed every frame rather than latched:
+
+```js
+controls.setReverseFloor(
+  (type.reverserEngines?.length ?? 0) > 0 &&
+    aircraft.onGround &&
+    (aircraft.groundSpeed ?? aircraft.speed ?? 0) > REVERSE_STOW_KT * KT
+    ? -1
+    : 0,
+);
+```
+
+Leave the ground and the floor closes and the lever comes back to idle by
+itself, which is the stowing; slow below twenty-five knots and the same thing
+happens, which is where a real reverser is stowed too, and for the real
+reason — below that it has stopped being worth anything and started throwing
+whatever is on the runway into its own engine.
+
+**In the flight model there is no reverse command.** JSBSim turns the
+thruster instead: `propulsion/engine[n]/reverser-angle-rad`, and the thrust
+comes out multiplied by its cosine. Straight back would be 180°, and no
+reverser does that — a cowl or a bucket turns the efflux forward and outward
+and perhaps half of it ends up usefully opposing the direction of travel.
+120° gives cos = −0.5, which is that half, and it is the one number in here
+worth arguing about. The buckets travel over a second and a quarter rather
+than snapping, which means they pass through 90° where the engine is pushing
+sideways and producing nothing, and the deceleration arrives a beat after you
+ask for it. That beat is why a notice says *Reverse thrust* on the glass.
+
+**Which engines.** Not all of them, and this is where the first measurement
+came back saying reverse thrust makes an A380 land *longer*:
+
+| | no reverse | reverse | |
+| --- | --- | --- | --- |
+| A380 | 788 m | **806 m** | the first attempt |
+| A380 | 788 m | **751 m** | with the outboard pair at idle |
+
+The A380 has reversers on the inboard pair only — engines 2 and 3 — because
+the outer two hang far enough outboard that their efflux would be blowing off
+the runway and picking up whatever is beside it. The first version sent the
+lever to all four, so while the inboard pair pushed back at half power the
+outboard pair pushed forward at full, and the sum came out the wrong way
+round. An engine with no reverser sits at idle while the lever is behind the
+gate. So `reverserEngines` is a list of indices rather than a flag: `[]` for
+the PC-24, which has none and stops on its brakes and its lift dump; `[0, 1]`
+for the A320; `[1, 2]` for the A380; `[0, 1, 2, 3]` for Concorde, with
+buckets rather than cowls — the same doors that shape the nozzle in
+supersonic cruise close behind the jet on the ground.
+
+Measured from touchdown with the speedbrake out and the brakes coming on
+after two seconds, flat and dry:
+
+| | roll, no reverse | roll, reverse | reverse alone, to 80 kt |
+| --- | --- | --- | --- |
+| A380, 145 kt | 788 m | 751 m (−5%) | 3,135 m → 2,081 m |
+| A320, 135 kt | 762 m | 646 m (−15%) | 2,187 m → 1,082 m |
+| Concorde, 160 kt | 873 m | 713 m (−18%) | 10,804 m → 1,568 m |
+
+Five per cent for the A380 looks thin until you notice that it is four
+engines' worth of aeroplane stopping on two engines' worth of reverse, on a
+dry runway where the brakes were already doing nearly all of it. The last
+column is the one that says whether the thing works: with the brakes left
+off, reverse alone takes a third off the distance for an A380 and half for an
+A320. On a wet runway — which this simulator does not have yet — those two
+columns swap places.
+
+In the browser, with the whole path from the keyboard down: the per-engine
+thrust on an A380 at full reverse reads `[3265, −30215, −30215, 3265]` lbs.
+Idle, reversed, reversed, idle.
+
+## The airport the panel was not naming
+
+*"ik sta nu opgelijnd op nice maar hij geeft atc een andere luchthaven"* —
+followed, a minute later, by *"volgens mij was dat wel de goede luchthaven ik
+heb dat gewoon niet goed gezien"*. It was the right airport. But the way it
+was not seen is worth fixing, because the panel really was showing two
+aerodromes at once and only saying so in a line that had scrolled away.
+
+The ATC sheet's title is the field whose runways are listed: `ATC · LFMN
+Nice-Côte d'Azur Airport`. The first line inside the ATIS box is the station
+the *weather* came from. At Nice those are usually the same place, and on a
+long final over the bay they are not — Cannes/Mandelieu is twenty-five
+kilometres down the coast and can easily be the nearer of the two to wherever
+the aeroplane happened to be when the observation was fetched. The sheet
+scrolls, the title goes out of the top of it first, and what is left on the
+screen is a panel that appears to be naming Cannes.
+
+Three things, in the order they matter:
+
+**The field's own station wins.** `refresh()` takes a `prefer` — the ident of
+the aerodrome the panel is about — and uses that station if it is in the box,
+rather than the nearest one to the aeroplane. An aerodrome with its own
+observation should be read from its own observation. On the ground at Nice
+the ATIS is now LFMN whatever is nearer to the fetch point.
+
+**The title stays put.** It is `position: sticky` at the top of the sheet,
+because it is the one line that says what all of this is about.
+
+**And you can choose.** Every station the bbox query returned is kept rather
+than only the nearest, and the ATIS box carries a row of them:
+
+```
+WEATHER FROM  [ LFMN here ]  [ LFMD 24 km ]
+```
+
+Press one and the weather comes from there — immediately, with no round trip,
+because the observation is already in hand. A pinned station also moves the
+query to itself, so it keeps being found after you have flown out of the
+sixty-kilometre box the aeroplane's own position would draw, and a `nearest`
+button appears to hand it back. That is the manual choice that was asked for,
+and the question *why is it saying Cannes* now has an answer you can press.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

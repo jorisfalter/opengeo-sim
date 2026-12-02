@@ -359,7 +359,9 @@ export function createPanel(root, { title, attribution, limits = {} }) {
           <h3>Keys</h3>
           <p class="fly-hud__keys">
             <kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>←</kbd><kbd>→</kbd> roll · <kbd>Q</kbd><kbd>E</kbd> rudder ·
-            <kbd>W</kbd><kbd>S</kbd> throttle · <kbd>[</kbd><kbd>]</kbd> trim · <kbd>G</kbd> gear ·
+            <kbd>W</kbd><kbd>S</kbd> throttle — keep holding <kbd>S</kbd> against the idle stop on
+            the roll-out and the lever goes through into reverse thrust, in the aeroplanes that have
+            it · <kbd>[</kbd><kbd>]</kbd> trim · <kbd>G</kbd> gear ·
             <kbd>F</kbd> flaps · <kbd>B</kbd> brakes · <kbd>V</kbd> speedbrake · <kbd>M</kbd> control law ·
             <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>K</kbd> ATC · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
             <kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> glance out of the window, springs back (or drag with the right mouse button); the two LOOK buttons turn the head 45° a click and leave it there ·
@@ -482,6 +484,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
     power: el('power'),
     fuelBar: el('fuelBar'),
     leverFill: el('leverFill'),
+    leverTrack: el('leverTrack'),
+    touchThrottle: el('touchThrottle'),
     leverCap: el('leverCap'),
     leverText: el('leverText'),
     brakeButton: el('brakeButton'),
@@ -580,7 +584,15 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       // drawn as a line across the lever, with the N1 figure saying why.
       const n1 = Math.round((a.throttle ?? 0) * 100);
       const limited = Boolean(a.thrustLimited);
-      text('power', limited ? `N1 ${n1}% · VMO LIMIT` : `N1 ${n1}%`);
+      // The engines are being asked for this much power whichever way the jet
+      // is pointing, so N1 is N1; what changes is where the thrust goes, and
+      // that gets a word of its own rather than a minus sign on a gauge that
+      // cannot have one.
+      const reversed = (extra.reverse ?? 0) > 0.05;
+      text(
+        'power',
+        `N1 ${n1}%${limited ? ' · VMO LIMIT' : ''}${reversed ? ' · REVERSE' : ''}`,
+      );
       nodes.power.classList.toggle('is-limited', limited);
       // The fuel. Everything here comes off the flight model's own tanks, so
       // the simple point-mass model — which has no tanks — shows a dash
@@ -604,13 +616,22 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         const pct = `${Math.round(left * 100)}%`;
         text('fuelTime', flow > 1 ? `${pct} · ${endurance(kg / flow)}` : pct);
       }
+      // Below idle the lever is in the reverse detent. It is drawn as the same
+      // bar filled the same amount, in amber and labelled REV, rather than as
+      // a bar that grows downwards: a lever that leaves the bottom of its own
+      // track reads as a fault, and this is a selection.
       const lever = Math.round((extra.lever ?? a.throttle ?? 0) * 100);
-      nodes.leverFill.style.height = `${lever}%`;
-      nodes.leverText.textContent = `${lever}%`;
+      const rev = lever < 0;
+      const fill = `${Math.abs(lever)}%`;
+      const label = rev ? `REV ${Math.abs(lever)}%` : `${lever}%`;
+      nodes.leverFill.style.height = fill;
+      nodes.leverText.textContent = label;
+      nodes.leverTrack.classList.toggle('is-reverse', rev);
       nodes.leverCap.hidden = !limited;
       nodes.leverCap.style.bottom = `${Math.round((a.thrustCap ?? 1) * 100)}%`;
-      nodes.touchFill.style.height = `${lever}%`;
-      nodes.touchLever.textContent = `${lever}%`;
+      nodes.touchFill.style.height = fill;
+      nodes.touchLever.textContent = label;
+      nodes.touchThrottle.classList.toggle('is-reverse', rev);
       nodes.tiltButton.classList.toggle('is-on', Boolean(extra.tilting));
       nodes.invertButton.classList.toggle('is-on', Boolean(extra.pitchInverted));
       nodes.tiltKeys.classList.toggle('is-on', Boolean(extra.tilting));
@@ -773,7 +794,11 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       const warnings = [];
       // Standing on the runway at full thrust and going nowhere is confusing
       // for exactly as long as nobody tells you the brake is on.
-      if (a.onGround && extra.brakes && (a.throttle ?? 0) > 0.25) warnings.push('BRAKE ON · B or click');
+      // Power against the brakes is worth saying; power against the brakes with
+      // the buckets out is a landing roll, which is not.
+      if (a.onGround && extra.brakes && (a.throttle ?? 0) > 0.25 && (extra.reverse ?? 0) < 0.05) {
+        warnings.push('BRAKE ON · B or click');
+      }
       if (a.stall) warnings.push('STALL');
       // The gear and the flaps have speeds of their own, and the glass is the
       // only place they exist: the flight model will happily hold the gear

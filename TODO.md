@@ -2,6 +2,14 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Gemeld tijdens het vliegen (2026-12-02)
+
+- [x] **Omkeerstuwkracht** (gemeld en gedaan 2026-12-02)
+  "een a380 heeft wel thrust reversers" — klopte: er zat nergens omkeerstuwkracht in. Geen nieuwe toets: reverse is een stand van de gashendel, achter de poort bij stationair. `S` vasthouden stopt zoals altijd bij 0%, en na 0,45 s gaat de hendel er doorheen; het glas leest `REV 72%` in amber en de N1-regel zegt `· REVERSE`. De vloer wordt elk frame opnieuw bepaald (op de grond, boven 25 knopen, toestel mét reversers), dus loskomen of afremmen klapt ze vanzelf in. In JSBSim is het de hoek van de stuwer: `reverser-angle-rad` op 120°, cos = −0,5, en de kleppen lopen in 1,25 s uit. `reverserEngines` is een lijst indices per toestel — PC-24 `[]`, A320 `[0,1]`, A380 `[1,2]` (alleen het binnenste paar, zoals in het echt), Concorde alle vier. Eerste meting gaf een *langere* landing (788 → 806 m) omdat de twee buitenste motoren vol vooruit bleven staan; motoren zonder reverser staan nu stationair zodra de hendel achter de poort zit, en dan is het 788 → 751 m. Zonder remmen van 145 naar 80 knopen: A380 3.135 → 2.081 m, A320 2.187 → 1.082 m, Concorde 10.804 → 1.568 m. Per motor gemeten in de browser: `[3265, −30215, −30215, 3265]` lbs.
+
+- [x] **Het ATC-venster leek een andere luchthaven te noemen** (gemeld 2026-12-02, "was wel de goede, ik heb dat niet goed gezien")
+  Het wás de goede: de titel zei LFMN Nice, de regel eronder zei LFMD Cannes — dat is het weerstation, niet het veld. Drie dingen gedaan zodat het niet weer zo leest: het weerbericht komt nu bij voorkeur van het station van het veld zelf (`prefer` in `weather.refresh`) in plaats van van het dichtstbijzijnde station bij het vliegtuig; de titel van het venster is `position: sticky` zodat hij niet als eerste wegscrollt; en alle stations uit de bbox blijven bewaard, met een rij knoppen "WEATHER FROM · LFMN here · LFMD 24 km" in het ATIS-blok. Eén klik en het weer komt daarvandaan — meteen, want de waarneming is al binnen — met een `nearest`-knop terug.
+
 ## Gemeld tijdens het vliegen (2026-12-01)
 
 - [x] **De volgende vijf verrassingsvelden staan nu klaar** (gevraagd en gedaan 2026-12-01)

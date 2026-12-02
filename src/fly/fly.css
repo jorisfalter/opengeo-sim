@@ -684,6 +684,25 @@ body {
   transition: height 0.12s linear;
 }
 
+/* Below idle. The bar fills the same way and the number reads REV, because a
+   reverse selection is a position on the lever rather than a failure of it —
+   but it is amber, because thrust pointing the other way is not a thing to
+   discover from the deceleration. */
+.fly-lever__bar.is-reverse i,
+.fly-touch__throttle.is-reverse i {
+  background: rgba(255, 176, 138, 0.38);
+}
+
+.fly-lever__bar.is-reverse,
+.fly-touch__throttle.is-reverse {
+  border-color: rgba(255, 176, 138, 0.75);
+}
+
+.fly-lever__bar.is-reverse span,
+.fly-touch__throttle.is-reverse span {
+  color: #ffd9c4;
+}
+
 /* Where the overspeed limit stands. A line across the lever, so a limit reads
    as a limit instead of as a lever moving by itself. */
 .fly-lever__bar b {
@@ -1716,6 +1735,65 @@ body {
   margin: 0 0 8px;
   font-size: 13px;
   color: #9fb0bd;
+}
+
+/* Which station the observation is from, and the others it could be from.
+   The sheet scrolls, and the first line to scroll out of sight is the title
+   that says which aerodrome the runways belong to — so the station line on
+   its own reads as the panel naming an airport, and it is naming a different
+   thing. These buttons are the answer: press one and the weather comes from
+   there instead. */
+.fly-atc__from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7e8c97;
+}
+
+.fly-atc__from button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--fly-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fly-text);
+  font: inherit;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.fly-atc__from button:hover {
+  border-color: var(--fly-accent);
+}
+
+.fly-atc__from button.is-on {
+  border-color: #7ed9b0;
+  color: #7ed9b0;
+}
+
+.fly-atc__from button span {
+  color: #7e8c97;
+  font-size: 10px;
+}
+
+/* The title stays put. It is the one line that says which aerodrome the
+   runways below belong to, and it was the first thing to scroll away. */
+.fly-atc h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -22px -22px 14px;
+  padding: 18px 22px 10px;
+  border-bottom: 1px solid var(--fly-line);
+  background: rgba(16, 18, 21, 0.98);
 }
 
 .fly-atc__atis dl {

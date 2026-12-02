@@ -63,6 +63,9 @@ const RATES = [0.25, 0.5, 1, 2, 4, 8];
 const LOW_RATE_CAP = 4;
 const LOW_ALTITUDE = 300; // metres above ground
 const KT = 0.514444;
+// Below this, in knots over the ground, a thrust reverser is stowed: it has
+// stopped being worth anything and started ingesting the runway.
+const REVERSE_STOW_KT = 25;
 const FT = 0.3048;
 const DEG = Math.PI / 180;
 const METERS_PER_DEGREE = 111320;
@@ -589,6 +592,7 @@ async function main() {
       aircraft,
       step: (input, dt, ground) => {
         aircraft.throttle = input.throttle;
+        aircraft.reverse = input.throttle < 0 ? 1 : 0;
         simpleStep(aircraft, input, dt, ground);
         // The point-mass model has no atmosphere, so the glass is given the
         // true airspeed as indicated. Below ten thousand feet the two are
@@ -692,7 +696,7 @@ async function main() {
     weatherClock += dt;
     if (weatherClock > 5) {
       weatherClock = 0;
-      weather.refresh(aircraft.lat, aircraft.lon);
+      weather.refresh(aircraft.lat, aircraft.lon, { prefer: atcFieldNow()?.ident });
     }
     if (!useJsbsim) return;
     const report = weather.report;
@@ -1313,6 +1317,10 @@ async function main() {
           valley is not an observation and should not look like one. The wind
           has a boundary layer, so it is weaker at wheel height than at a
           hundred feet, and gusts between the steady wind and the gust figure.
+          Where more than one aerodrome is reporting, <strong>Weather from</strong>
+          lists them and the weather comes from whichever one you press — the
+          title at the top of this panel is the field whose runways are listed
+          below, which is a different thing and is not always the same place.
         </p>
         <p>
           <strong>Wind: off</strong> gives you the still air this simulator used
@@ -1389,6 +1397,33 @@ async function main() {
             : report.visM >= 1000
               ? `${(report.visM / 1000).toFixed(1)} km`
               : `${report.visM} m`;
+      // Which aerodrome the observation came from, and the others it could
+      // have come from.
+      //
+      // This row exists because the line above it was read as the panel
+      // naming the wrong airport. It is not: the title says which field the
+      // runways belong to and this says which station the weather is from,
+      // and on a coast with two aerodromes twenty-five kilometres apart those
+      // are different sentences that look like the same one. Now they are a
+      // row of buttons, so the question "why is it saying Cannes" has an
+      // answer you can press.
+      const stations =
+        weather.nearby.length > 1 || weather.pinned
+          ? `<p class="fly-atc__from">Weather from${weather.nearby
+              .map(
+                (row) =>
+                  `<button type="button" data-station="${row.station}" class="${
+                    row.station === report.station ? 'is-on' : ''
+                  }">${row.station}<span>${
+                    row.distanceM < 2000 ? 'here' : `${Math.round(row.distanceM / 1000)} km`
+                  }</span></button>`,
+              )
+              .join('')}${
+              weather.pinned
+                ? '<button type="button" data-station="auto">nearest</button>'
+                : ''
+            }</p>`
+          : '';
       atis.innerHTML = `
         <p class="fly-atc__head">${
           report.source === 'metar'
@@ -1397,6 +1432,7 @@ async function main() {
               }`
             : 'Forecast model — no reporting station within 50 km'
         }${age === null ? '' : `, ${age < 1 ? 'just now' : `${age} min old`}`}</p>
+        ${stations}
         <dl>
           <div><dt>Wind</dt><dd>${windText(report)}</dd></div>
           <div><dt>QNH</dt><dd>${report.qnhHpa === null ? '—' : `${Math.round(report.qnhHpa)} hPa`}</dd></div>
@@ -1483,7 +1519,7 @@ async function main() {
     // Opening the panel is a reason to ask again: a METAR half an hour old is
     // what you get for free, and the one thing worse than no weather is
     // weather from before the front came through.
-    weather.refresh(aircraft.lat, aircraft.lon).then(renderAtc);
+    weather.refresh(aircraft.lat, aircraft.lon, { prefer: atcFieldNow()?.ident }).then(renderAtc);
   };
 
   /**
@@ -1522,7 +1558,21 @@ async function main() {
   atcSheet.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
-    const { action, runway, ident } = button.dataset;
+    const { action, runway, ident, station } = button.dataset;
+    if (station) {
+      if (station === 'auto') {
+        weather.auto();
+        weather
+          .refresh(aircraft.lat, aircraft.lon, { force: true, prefer: atcFieldNow()?.ident })
+          .then(renderAtc);
+        panel.notice('Weather from the nearest station again');
+      } else {
+        const picked = weather.use(station);
+        if (picked) panel.notice(`Weather from ${picked.station} — ${windText(picked)}`);
+      }
+      renderAtc();
+      return;
+    }
     if (runway && ident) {
       const field = searchAirports(ident, 1)[0];
       const end = field ? approachEnds(field).find((e) => e.runway === runway) : null;
@@ -1568,7 +1618,9 @@ async function main() {
         renderAtc();
         break;
       case 'atc-refresh':
-        weather.refresh(aircraft.lat, aircraft.lon, { force: true }).then(renderAtc);
+        weather
+          .refresh(aircraft.lat, aircraft.lon, { force: true, prefer: atcFieldNow()?.ident })
+          .then(renderAtc);
         renderAtc();
         break;
       case 'atc-any':
@@ -1696,6 +1748,9 @@ async function main() {
   let rateIndex = RATES.indexOf(1);
   let paused = false;
   let brakes = start.onGround;
+  // Whether the reversers were out last frame, so that coming out and going
+  // back in are each said once.
+  let reversing = false;
   // Rudder from the on-screen buttons, held rather than clicked.
   let buttonYaw = 0;
   let last = performance.now();
@@ -2075,6 +2130,22 @@ async function main() {
     const rate = low ? Math.min(LOW_RATE_CAP, RATES[rateIndex]) : RATES[rateIndex];
     const delta = paused ? 0 : real * rate;
 
+    // May the lever go below idle this frame?
+    //
+    // On the wheels, above walking pace, in an aeroplane with reversers. The
+    // question is asked every frame rather than answered by a switch, so that
+    // leaving the ground or slowing to a taxi brings the lever back to idle
+    // by itself — which is the stowing, and is why there is no key to forget
+    // to press. Below about twenty-five knots a reverser is doing nothing but
+    // throwing whatever is on the runway into its own engine, which is the
+    // real reason real ones are stowed there too.
+    controls.setReverseFloor(
+      (type.reverserEngines?.length ?? 0) > 0 &&
+        aircraft.onGround &&
+        (aircraft.groundSpeed ?? aircraft.speed ?? 0) > REVERSE_STOW_KT * KT
+        ? -1
+        : 0,
+    );
     const axes = controls.sample(wall);
     if (delta > 0) {
       // Taking the controls switches the autopilot out, the way it would —
@@ -2184,6 +2255,19 @@ async function main() {
       updateWeather(delta, flightClock);
       feedDice();
       sim.step(input, delta, groundHeight(aircraft.lat, aircraft.lon));
+      // Say it out loud. The buckets take a second and a quarter to travel and
+      // the deceleration arrives with them, so without a word on the glass the
+      // first second of reverse feels like nothing happening.
+      const out = (aircraft.reverse ?? 0) > 0.5;
+      if (out !== reversing) {
+        reversing = out;
+        const fitted = type.reverserEngines?.length ?? 0;
+        panel.notice(
+          out
+            ? `Reverse thrust${fitted < type.engines ? ` — ${fitted} of ${type.engines} engines` : ''}`
+            : 'Reversers stowed',
+        );
+      }
     }
 
     // The camera that rides behind the aeroplane.
@@ -2372,6 +2456,9 @@ async function main() {
       lever: axes.throttle,
       input: axes.yoke ? 'mouse' : axes.source,
       brakes,
+      // How far the buckets are out, so the lever can be drawn the other way
+      // round while they are. See panel.js.
+      reverse: aircraft.reverse ?? 0,
       speedbrake: sim.speedbrake,
       vref: vref(),
       // The wind, as a windsock would show it, and the pressure the altimeter

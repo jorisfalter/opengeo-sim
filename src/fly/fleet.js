@@ -78,6 +78,12 @@ export const FLEET = {
     vle: 250,
     vlo: 200,
     vfe: [null, 200, 175],
+    // Which engines have a thrust reverser, by index. This one has none: the
+    // PC-24 stops on its wheel brakes and its lift dump, and that is already
+    // in the landing roll above. An empty list is what makes the throttle
+    // refuse to go below idle in this aeroplane rather than quietly do
+    // nothing when it does.
+    reverserEngines: [],
     // The shortest runway the start menu's dice will offer. A PC-24 lands on
     // gravel and grass in real life, but a random unsurveyed 400 m strip is a
     // bad first impression.
@@ -179,6 +185,8 @@ export const FLEET = {
     vlo: 250,
     vfe: [null, 230, 200, 185, 177],
     // 2,000 m. The measured take-off distance to screen height at 68 tonnes
+    // Both engines, which is what a twin does.
+    reverserEngines: [0, 1],
     // is 1,817 m and the landing roll 848 m, so this is the take-off that
     // sets the figure, with a little in hand. It is also the number that
     // makes this aeroplane the useful one: 2,000 m of hard runway is what an
@@ -285,6 +293,12 @@ export const FLEET = {
     vle: 250,
     vlo: 220,
     vfe: [null, 263, 222, 196, 182],
+    // The inboard pair only, 2 and 3, which is the real aeroplane: the outer
+    // engines on an A380 have no reverser at all, because they hang far
+    // enough outboard that their efflux would be blowing off the runway and
+    // picking up whatever is beside it. So half the engines give reverse and
+    // the other half are at idle, and the asymmetry is symmetric.
+    reverserEngines: [1, 2],
     // 2,990 m. The measured take-off distance to screen height at 450 tonnes
     // is 2,756 m and the landing roll 862 m, so this is the take-off that
     // sets the figure, with a couple of hundred metres in hand. Anything
@@ -384,6 +398,9 @@ export const FLEET = {
     vle: 270,
     vlo: 250,
     vfe: [null],
+    // All four, with buckets rather than a cowl: the same doors that shape
+    // the nozzle in supersonic cruise close behind the jet on the ground.
+    reverserEngines: [0, 1, 2, 3],
     // 3,050 m, and that is not a comfort margin — it is measured. The
     // take-off run at 160 tonnes is 1,507 m to rotation and 2,979 m to screen
     // height, which is why Concorde flew from the handful of aerodromes it

@@ -50,7 +50,10 @@ export function createAircraft(start) {
 export function step(aircraft, input, dt, groundHeight) {
   const a = aircraft;
   const drag = LIMITS.dragK * a.speed * a.speed * (1 + (a.gear ? 0.35 : 0) + a.flaps * 0.3);
-  const thrust = a.throttle * LIMITS.maxThrust;
+  // A lever below idle is reverse thrust, and a reverser does not turn the
+  // whole jet round: half of it, which is the same figure the real flight
+  // model uses. See the reverser note in jsbsim.js.
+  const thrust = (a.throttle < 0 ? a.throttle * 0.5 : a.throttle) * LIMITS.maxThrust;
   const brake = a.onGround && a.brakes ? 4500 : 0;
 
   // Controls move commanded bank and flight path angle, with a rate limit that
