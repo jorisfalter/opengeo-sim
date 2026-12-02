@@ -81,7 +81,12 @@ export function createPanel(root, { title, attribution, limits = {} }) {
            that is in the aeroplane instead: a heading, an altitude and a
            speed, each one armed on its own. A row that is not armed is not a
            number the autopilot ignores — it is an axis it leaves to you,
-           wings level and the height you have. -->
+           wings level and the height you have.
+
+           The two boxes take the aeroplane's own numbers. They were 45,000 ft
+           and 400 knots for everything, which are a PC-24's, and on a Concorde
+           that is an autopilot which cannot be given either the speed or the
+           height the aeroplane cruises at. -->
       <div class="fly-ap" data-el="apPanel" hidden>
         <div class="fly-ap__row">
           <button data-action="ap-arm" data-field="hdg" data-el="apArmHdg" title="Fly this heading">HDG</button>
@@ -93,14 +98,14 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         <div class="fly-ap__row">
           <button data-action="ap-arm" data-field="alt" data-el="apArmAlt" title="Climb or descend to this altitude">ALT</button>
           <button data-action="ap-step" data-field="alt" data-step="-500" title="Five hundred feet down">−</button>
-          <input data-el="apAlt" data-field="alt" type="number" min="0" max="45000" step="500" inputmode="numeric" aria-label="Autopilot altitude">
+          <input data-el="apAlt" data-field="alt" type="number" min="0" max="${limits.apCeiling ?? 45000}" step="500" inputmode="numeric" aria-label="Autopilot altitude">
           <button data-action="ap-step" data-field="alt" data-step="500" title="Five hundred feet up">+</button>
           <span class="fly-ap__unit">ft</span>
         </div>
         <div class="fly-ap__row">
           <button data-action="ap-arm" data-field="spd" data-el="apArmSpd" title="Hold this indicated airspeed">SPD</button>
           <button data-action="ap-step" data-field="spd" data-step="-5" title="Five knots slower">−</button>
-          <input data-el="apSpd" data-field="spd" type="number" min="60" max="400" step="5" inputmode="numeric" aria-label="Autopilot speed">
+          <input data-el="apSpd" data-field="spd" type="number" min="60" max="${limits.apVmo ?? 400}" step="5" inputmode="numeric" aria-label="Autopilot speed">
           <button data-action="ap-step" data-field="spd" data-step="5" title="Five knots faster">+</button>
           <span class="fly-ap__unit">kt</span>
         </div>
@@ -816,9 +821,12 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       if (left !== null && (a.fuelKg ?? 0) <= 0.5) warnings.push('FUEL EMPTY');
       else if (left !== null && left < 0.08) warnings.push('FUEL LOW');
       // Two knots of slack over VMO: the thrust limit settles the aeroplane
-      // on 290, and a warning that flickers at the speed you are being held
-      // at is noise rather than information.
-      if (kias > 292) warnings.push('OVERSPEED');
+      // on the limit itself, and a warning that flickers at the speed you are
+      // being held at is noise rather than information. Both numbers come from
+      // the type. They used to be the PC-24's, written here as 292 and 0.76,
+      // which lit OVERSPEED on a Concorde at 294 knots — a quarter of the way
+      // to its VMO of 530.
+      if (limits.vmo && kias > limits.vmo + 2) warnings.push('OVERSPEED');
       // The protections, while they have the stick; see jsbsim.js protect().
       else if (a.guard === 'speed') warnings.push('VMO · NOSE HELD UP');
       // The thrust limit used to be a warning here. It is not one: hold the
@@ -827,7 +835,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       // you to read past it. It belongs on the lever and the N1 figure, where
       // it is a reading rather than an alarm.
       if (a.guard === 'alpha' && !a.stall) warnings.push('ALPHA LIMIT');
-      if ((a.mach ?? 0) > 0.76) warnings.push('MACH');
+      if (limits.mmo && (a.mach ?? 0) > limits.mmo + 0.02) warnings.push('MACH');
       if (extra.aglFt !== null && extra.aglFt < 500 && fpm < -1500 && !a.onGround) {
         warnings.push('SINK RATE');
       }

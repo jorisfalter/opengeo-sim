@@ -625,7 +625,15 @@ async function main() {
     title: type.title,
     attribution: ATTRIBUTION,
     // The speeds the airframe says no at, so the glass can say it first.
-    limits: { vle: type.vle, vlo: type.vlo, vfe: type.vfe },
+    limits: {
+      vle: type.vle,
+      vlo: type.vlo,
+      vfe: type.vfe,
+      vmo: type.vmo,
+      mmo: type.mmo,
+      apCeiling: type.apCeiling,
+      apVmo: type.apVmo,
+    },
   });
 
   // Where to go once you are down: a route off the runway and onto a stand,
@@ -1743,6 +1751,11 @@ async function main() {
   // actually flying. A row that is not armed is not a number it ignores: it
   // is an axis it leaves alone — wings level, or the height you have.
   const apSel = { hdg: 0, alt: 3000, spd: 220 };
+  // What the two boxes will take. Both used to be literals here, and both
+  // were the light jet's: a Concorde could not be given FL500 or 510 knots,
+  // which is the only altitude and the only speed it cruises at.
+  const clampAlt = (ft) => Math.min(type.apCeiling ?? 45000, Math.max(0, ft));
+  const clampSpd = (kt) => Math.min(type.apVmo ?? 400, Math.max(60, kt));
   const apArm = { hdg: false, alt: false, spd: false };
   let apSeeded = false;
   let rateIndex = RATES.indexOf(1);
@@ -1751,6 +1764,7 @@ async function main() {
   // Whether the reversers were out last frame, so that coming out and going
   // back in are each said once.
   let reversing = false;
+  let climbNoted = false;
   // Rudder from the on-screen buttons, held rather than clicked.
   let buttonYaw = 0;
   let last = performance.now();
@@ -2000,8 +2014,8 @@ async function main() {
     if (apSeeded && !force) return;
     apSeeded = true;
     apSel.hdg = Math.round((((aircraft.heading / DEG) % 360) + 360) % 360);
-    apSel.alt = Math.max(0, Math.round((aircraft.alt - datum) / FT / 100) * 100);
-    apSel.spd = Math.round(Math.max(80, aircraft.kias ?? 220) / 5) * 5;
+    apSel.alt = clampAlt(Math.round((aircraft.alt - datum) / FT / 100) * 100);
+    apSel.spd = clampSpd(Math.round(Math.max(80, aircraft.kias ?? 220) / 5) * 5);
   }
 
   /** Writes the state onto the panel; `open` also shows or hides it. */
@@ -2267,6 +2281,14 @@ async function main() {
             ? `Reverse thrust${fitted < type.engines ? ` — ${fitted} of ${type.engines} engines` : ''}`
             : 'Reversers stowed',
         );
+      }
+      // A delta climbs on speed, not on attitude. Hold the nose up on a
+      // Concorde and it sits at 190 knots and FL320 with the engines at full
+      // power and no more height in it — correctly, and with nothing on the
+      // glass to say why. One line, once, on the way up.
+      if (type.climbNote && !climbNoted && !aircraft.onGround && (aircraft.alt - datum) / FT > 10000) {
+        climbNoted = true;
+        panel.notice(type.climbNote);
       }
     }
 
@@ -2602,8 +2624,8 @@ async function main() {
       if (!Number.isFinite(value)) return;
       apSeeded = true;
       if (field === 'hdg') apSel.hdg = (((Math.round(value) % 360) + 360) % 360);
-      if (field === 'alt') apSel.alt = Math.min(45000, Math.max(0, Math.round(value)));
-      if (field === 'spd') apSel.spd = Math.min(400, Math.max(60, Math.round(value)));
+      if (field === 'alt') apSel.alt = clampAlt(Math.round(value));
+      if (field === 'spd') apSel.spd = clampSpd(Math.round(value));
     });
     // Enter hands the keyboard back to the aeroplane.
     input.addEventListener('keydown', (event) => {
@@ -2698,8 +2720,8 @@ async function main() {
         seedAp();
         const by = Number(step);
         if (field === 'hdg') apSel.hdg = (((apSel.hdg + by) % 360) + 360) % 360;
-        if (field === 'alt') apSel.alt = Math.min(45000, Math.max(0, apSel.alt + by));
-        if (field === 'spd') apSel.spd = Math.min(400, Math.max(60, apSel.spd + by));
+        if (field === 'alt') apSel.alt = clampAlt(apSel.alt + by);
+        if (field === 'spd') apSel.spd = clampSpd(apSel.spd + by);
         showAp(true);
         break;
       }

@@ -63,6 +63,10 @@ export const FLEET = {
     apVmo: 282,
     apMmo: 0.72,
     apFloor: [140, 110, 110],
+    // The highest the autopilot's altitude box will take, and the service
+    // ceiling is the honest number for it: 45,000 ft, which is where the
+    // PC-24 is certified to and where this box used to stop for everybody.
+    apCeiling: 45000,
     apBank: 35,
     // How high over the threshold the autopilot starts the flare.
     flareAgl: 9,
@@ -165,6 +169,8 @@ export const FLEET = {
     apVmo: 340,
     apMmo: 0.80,
     apFloor: [190, 165, 150, 138, 127],
+    // Maximum certified altitude, FL390.
+    apCeiling: 39000,
     apBank: 30,
     flareAgl: 12,
     // Five lever positions, as the real one has: 0, 1, 2, 3 and FULL. The
@@ -266,6 +272,8 @@ export const FLEET = {
     apVmo: 330,
     apMmo: 0.86,
     apFloor: [200, 180, 166, 155, 146],
+    // FL430, and the aeroplane only gets there light and late in a sector.
+    apCeiling: 43000,
     apBank: 25,
     // Twice the PC-24's: the main wheels are seven metres below the pilot and
     // the aeroplane takes four seconds to change its mind about anything.
@@ -386,6 +394,15 @@ export const FLEET = {
     apVmo: 510,
     apMmo: 2.0,
     apFloor: [250],
+    // Said once on the way up, because the aeroplane will not say it itself:
+    // the climb is flown on speed and the height follows. Hold the nose up at
+    // 190 knots instead and it stops at FL320 at full power.
+    climbNote: 'Climb on speed: 400 kt, then 530 — M2 and FL500 come with it',
+    // 60,000 ft, and this is the one that makes the box worth having: the
+    // Concorde climb-cruises from about FL500 to FL590 as it burns off
+    // fuel, so an autopilot that stops at 45,000 cannot fly the aeroplane
+    // to its own cruise altitude.
+    apCeiling: 60000,
     apBank: 25,
     flareAgl: 14,
     // There are no flaps, so there is one reference speed: 1.3 times the

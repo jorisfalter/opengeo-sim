@@ -3702,6 +3702,129 @@ sixty-kilometre box the aeroplane's own position would draw, and a `nearest`
 button appears to hand it back. That is the manual choice that was asked for,
 and the question *why is it saying Cannes* now has an answer you can press.
 
+## The Concorde's two ceilings
+
+Two messages, a minute apart, flying a Concorde out of Lyon:
+
+> hij zegt overspeed bij concorde
+
+> ik krijg hem ook niet boven de 32000 voet ik dacht dat concorde op 50k voet vloog
+
+The first is a bug and the second is not, and they are worth taking in that
+order because the first one is the kind that hides in a file nobody would
+think to look in.
+
+### The warning that was a PC-24's
+
+On the glass at 294 knots, 27,420 ft, M0.74, the warning line read OVERSPEED.
+Concorde's VMO is 530 knots. The number it was actually being compared with
+was in `src/fly/panel.js`:
+
+```js
+if (kias > 292) warnings.push('OVERSPEED');
+...
+if ((a.mach ?? 0) > 0.76) warnings.push('MACH');
+```
+
+290 and 0.74 are the PC-24's limits, plus a couple of knots and a couple of
+hundredths of slack so the warning does not flicker at the speed the thrust
+limiter settles on. They were written as literals when there was one
+aeroplane, and when `fleet.js` took over every other number in the simulator
+these two were missed — because a hard-coded limit does not fail, it just
+quietly describes the wrong aeroplane. The flight model was never confused:
+`protect()` in `jsbsim.js` has read `type.vmo` and `type.mmo` all along, which
+is why the N1 line correctly said nothing about a thrust limit while the
+warning line was shouting. Both now come off the type, through the same
+`limits` object the gear and flap speeds already used.
+
+### The height, which is not a bug
+
+The second message came with a screenshot: 31,870 ft, 190 KIAS, M0.54, N1
+100%, nose ten degrees up, and no more climb in it. That is right, and it is
+the aeroplane rather than the simulator.
+
+A slender delta makes its lift from the vortices off the leading edge, and it
+pays for them in drag. At 190 knots and FL320 a Concorde is a long way up the
+back of the drag curve, where every extra degree of nose-up buys more drag
+than lift, and four Olympus at full power are already spent holding what it
+has. The real aeroplane climbs the other way round: speed first, height
+follows. 400 knots subsonic, then 530, through M1 in a shallow climb, and
+FL500 arrives about half an hour after take-off with the aeroplane doing M2.
+`scripts/test-fdm.mjs concorde` has always flown exactly that and always
+reached it:
+
+```
+passing 20,000 ft: 525 KIAS / M1.094, 6776 fpm
+passing 30,000 ft: 523 KIAS / M1.301, 2991 fpm
+passing 40,000 ft: 525 KIAS / M1.593, 1903 fpm
+passing 50,000 ft: 526 KIAS / M1.970, 214 fpm   (24.8 min)
+```
+
+So the aerodynamics were never the problem. What was missing is that nothing
+in the cockpit says so, and — this part *was* a bug — the autopilot could not
+be told to do it either.
+
+### The autopilot that stopped at 45,000 ft
+
+```html
+<input data-el="apAlt" type="number" min="0" max="45000" step="500">
+<input data-el="apSpd" type="number" min="60" max="400" step="5">
+```
+
+45,000 ft is the PC-24's service ceiling and 400 knots is a round number near
+its VMO. On a Concorde they are an autopilot that cannot be given either the
+height or the speed the aeroplane cruises at: FL500 will not go in the box,
+and neither will 510 knots. Both are now the type's own — `apCeiling` in
+`fleet.js` beside the autopilot's other numbers, and `apVmo`, which was
+already there:
+
+| | ceiling | autopilot speed |
+| --- | --- | --- |
+| PC-24 | 45,000 ft | 282 kt |
+| A320 | 39,000 ft | 340 kt |
+| A380 | 43,000 ft | 330 kt |
+| Concorde | 60,000 ft | 510 kt |
+
+Sixty thousand rather than fifty for the Concorde, because the cruise is a
+climb: the aeroplane drifts up from about FL500 to FL590 as it burns off fuel,
+and an altitude box that stops at the bottom of that is still the wrong box.
+
+Flown in the browser, out of Lyon, hand-flown to 2,500 ft and then given to
+the autopilot with 50,000 ft and 510 knots in the boxes:
+
+| | |
+| --- | --- |
+| airborne | 38 s, 220 KIAS |
+| autopilot takes it | 102 s, 417 KIAS, 2,500 ft |
+| through M1 | 8 min, 18,247 ft |
+| past the old 45,000 ft limit | 19 min |
+| level | 24 min, 49,997 ft, M1.60 |
+| after 40 min | 50,003 ft, 490 KIAS, M1.84 and still accelerating |
+
+The warning line stayed empty the whole way up — no OVERSPEED at 510 knots, no
+MACH at M1.8, which is the first fix doing its job at the speeds the second
+one makes reachable. The last of the acceleration is the aeroplane getting
+lighter: M2 arrives when it has burned enough fuel, which is also how the real
+one did it.
+
+The handover altitude in that test is not arbitrary. Giving the autopilot a
+Concorde at 220 knots and sixty feet puts the nose down, because the speed
+floor in `holdAutopilot` is 262 knots clean and it is doing exactly what it is
+for — but the ground is right there. That is a separate trap and it is in
+`TODO.md` rather than quietly fixed here.
+
+### One line on the way up
+
+The remaining gap is that the aeroplane knows how it has to be climbed and the
+pilot does not. `climbNote` on the type, said once through 10,000 ft:
+
+> Climb on speed: 400 kt, then 530 — M2 and FL500 come with it
+
+Only the Concorde has one. The others climb the way everybody expects, so a
+line telling them to would be noise, and a simulator that explains the obvious
+teaches you to read past it — the same reason the thrust limit is a reading on
+the lever rather than a warning.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of
