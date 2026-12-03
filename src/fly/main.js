@@ -37,6 +37,7 @@ import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createNightscape } from './nightscape.js';
+import { createNightglow } from './nightglow.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
@@ -952,6 +953,11 @@ async function main() {
   // `?field=0` keeps the aerodrome dark.
   const nightscape = createNightscape(viewer, terrain);
   if (params.get('field') === '0') nightscape.toggle(false);
+  // And the towns beyond the field, which are too many lamps to place one by
+  // one: NASA's night photograph of the earth, fading in as you climb away
+  // from the lamps that are placed one by one. `?glow=0` turns it off.
+  const nightglow = createNightglow(viewer);
+  if (params.get('glow') === '0') nightglow.toggle();
   // Cloud, visibility and the gloom under a deck, all from the same
   // observation the wind comes from. `?sky=0` keeps the clear blue day this
   // simulator had before it.
@@ -975,6 +981,10 @@ async function main() {
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
   // simulator had before it.
   const rain = createRain(viewer);
+  // `?vis=1500` for a runway in mist. The halo round a lamp and the range it
+  // carries both come off this figure, and waiting for a real aerodrome to
+  // report fog is not a way to check them.
+  const visForced = params.has('vis') ? Number(params.get('vis')) : null;
   let rainForced = params.has('rain') ? Number(params.get('rain')) : null;
   if (rainForced === 0) rain.toggle(false);
   // A cloud base is feet above the station that reported it; this view works
@@ -2535,7 +2545,15 @@ async function main() {
     const altFtMsl = (aircraft.alt - datum) / FT;
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
-    lights.update(app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null), aircraft);
+    lights.update(
+      app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null),
+      aircraft,
+      sky.state ?? null,
+    );
+    // The city glow is a question of height above the ground and nothing
+    // else: at circuit height the street lamps have it, and by three
+    // thousand feet they are too small to see and this is all there is.
+    nightglow.update(sky.state?.night ?? 0, Math.max(0, aircraft.agl ?? 0));
     // The field you are at, which is not the runway you are flying to: taxi
     // lighting is worth seeing from the circuit as well as from the approach.
     const atField = airportsReady()
@@ -2544,10 +2562,11 @@ async function main() {
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
+    const reported = cloudForced.length
+      ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
+      : weather.report;
     sky.update(
-      cloudForced.length
-        ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
-        : weather.report,
+      visForced === null || !reported ? reported : { ...reported, visM: visForced },
       aircraft,
       cloudHeight,
     );
@@ -2932,6 +2951,7 @@ async function main() {
     papi,
     lights,
     nightscape,
+    nightglow,
     sky,
     rain,
     /**

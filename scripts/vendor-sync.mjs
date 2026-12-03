@@ -38,7 +38,9 @@ const PUBLISHED = [
   // The aerodrome: where the runways are, which lights they have, the PAPI.
   ['src/fly/airports.js', 'src/vendor/opengeo/airports.js'],
   ['src/fly/approach.js', 'src/vendor/opengeo/approach.js'],
+  ['src/fly/runwaylamps.js', 'src/vendor/opengeo/runwaylamps.js'],
   ['src/fly/lights.js', 'src/vendor/opengeo/lights.js'],
+  ['src/fly/nightglow.js', 'src/vendor/opengeo/nightglow.js'],
   ['src/fly/papi.js', 'src/vendor/opengeo/papi.js'],
   // The sun, which decides whether it is night: sky.js imports it, so a
   // consumer that takes sky.js without this one does not build.

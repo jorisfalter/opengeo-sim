@@ -13,6 +13,17 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [x] **Verlichte ramen** (gevraagd 2026-12-03, gedaan 2026-12-03)
   Punten langs de gevel in `scenery.js`, één per acht meter per verdieping, een kwart aan; welke is een hash van de positie, zodat dezelfde stad bij terugkomst dezelfde stad is. Chambéry plus Aix-les-Bains: 43.275 ramen over 12.000 gebouwen.
 
+- [x] **Het konijn, de stadsgloed en de halo's** (gevraagd 2026-12-03, gedaan 2026-12-03)
+  Drie dingen die alleen op final zichtbaar zijn, gebouwd op verzoek van randomlander's vraag hoe het realisme op een nachtelijke aanvlucht omhoog kan.
+  `src/fly/runwaylamps.js` is de rekenkant van `lights.js` zonder Cesium erin, zodat `scripts/test-lights.mjs` hem in Node kan toetsen aan de gepubliceerde afstanden (28 controles). De aanvlieglichten lopen van 420 naar 900 m, en over de buitenste 600 m staan nu flitsers die twee keer per seconde van buiten naar binnen lopen — ALSF-II, het konijn. Gemeten: 21 flitsers, hoogstens 7 tegelijk aan, 250 van de 500 ms helemaal donker.
+  `src/fly/nightglow.js` legt NASA's Black Marble (GIBS, geen sleutel, 2016, ~600 m/px, max level 8) als laag over de luchtfoto, met de onverlichte achtergrond rgb(27,25,51) weggesleuteld. Komt op tussen 250 en 850 m boven de grond: daaronder doen de echte lantaarns het werk en zou een pixel van 600 m een vlek over het veld zijn.
+  Halo's en draagafstand komen allebei uit `murkOf(zicht, nacht)`, zodat ze niet uit elkaar kunnen lopen. `?vis=1500` dwingt het zicht af om ze te kunnen zien zonder op echte mist te wachten.
+
+- [x] **Drie fouten die de foto's lieten zien** (2026-12-03)
+  `setGloom` zette de helderheid van *elke* beeldlaag op 0,06 's nachts, dus ook die van de stadslichten — de ene laag die juist moest branden. Lagen kunnen zich nu `unlit` noemen.
+  Wolkenbillboards die ná de laatste dimpas gelegd werden bleven wit, omdat die pas draait als de zon beweegt: boven Las Vegas om twee uur 's nachts een lucht vol middagcumulus. `layPuffs` vraagt de pas nu opnieuw aan.
+  Mist was 's nachts grijs. De mistterm telde met volle kracht licht op bij de nachtterm die het eruit haalde; mist is alleen licht omdat er daglicht in verstrooit. Nu `* (1 - night)`.
+
 - [ ] **De standaardtijd staat nog op de ochtend**
   `SUN_TIME` blijft '2026-09-30T10:20' tot de nacht genoeg lichts heeft om in te vliegen buiten de velden die gebakken zijn. Zodra er meer velden staan: overwegen om standaard op de echte tijd te zetten, zoals randomlander doet.
 

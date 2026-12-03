@@ -1,0 +1,164 @@
+// The approach lighting, checked against the published figures.
+//
+// src/fly/runwaylamps.js decides where every lamp of a runway goes and when
+// the strobes among them fire. None of that needs a browser, and none of it
+// is visible in a screenshot in a way that would catch an error: a crossbar
+// at 200 m instead of 300 looks exactly like a crossbar. So it is checked
+// here, against the numbers in the annex rather than against itself.
+//
+// The one thing this cannot check is whether the rabbit *reads* as a ball of
+// light running in. That is scripts/shot.mjs and a pair of eyes.
+import {
+  runwayLamps,
+  flasherLit,
+  murkOf,
+  APPROACH_RUN,
+  APPROACH_STEP,
+  CROSSBAR_AT,
+  EDGE_STEP,
+  FLASH_FROM,
+  FLASH_PERIOD_MS,
+  FLASH_SWEEP_MS,
+  HALO_CLEAR_M,
+} from '../src/fly/runwaylamps.js';
+
+let bad = 0;
+const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
+const fail = (what, detail) => {
+  bad += 1;
+  console.log(`  XX  ${what}${detail ? ` — ${detail}` : ''}`);
+};
+const check = (cond, what, detail = '') => (cond ? ok(what, detail) : fail(what, detail));
+
+// A big runway, a small one, and one with the threshold moved in — which is
+// the case that catches a layout written as if `along` started at the
+// pavement rather than at the place you are allowed to touch down.
+const BIG = { lengthM: 3600, widthM: 45 };
+const SMALL = { lengthM: 1100, widthM: 23 };
+const DISPLACED = { lengthM: 3000, widthM: 45, displacedM: 400 };
+
+console.log('De baan zelf');
+{
+  const lamps = runwayLamps(BIG);
+  // The bars also lie across the runway, so an edge is a lamp off the
+  // centreline that is not part of one.
+  const edges = lamps.filter((l) => Math.abs(l.across) > 1 && l.along >= 0
+    && (l.colour === 'white' || l.colour === 'amber'));
+  const left = edges.filter((l) => l.across < 0).map((l) => l.along).sort((a, b) => a - b);
+  const gaps = left.slice(1).map((v, i) => v - left[i]);
+  check(gaps.every((gap) => gap <= EDGE_STEP + 0.5),
+    'randlichten staan niet verder dan 60 m uit elkaar', `grootste gat ${Math.max(...gaps)} m`);
+  check(edges.filter((l) => l.across > 0).length === left.length,
+    'even veel links als rechts', `${left.length} per kant`);
+  check(edges.every((l) => Math.abs(Math.abs(l.across) - BIG.widthM / 2) < 0.01),
+    'ze staan op de rand van het beton', `${BIG.widthM / 2} m uit het hart`);
+
+  // Amber over the last 600 m, and nowhere else.
+  const amber = lamps.filter((l) => l.colour === 'amber');
+  check(amber.length > 0 && amber.every((l) => l.along >= BIG.lengthM - 600 - 0.5),
+    'de laatste 600 m is amber', `${amber.length} lampen`);
+  check(runwayLamps(SMALL).every((l) => l.colour !== 'amber'),
+    'een korte baan krijgt geen waarschuwing', `${SMALL.lengthM} m`);
+
+  const green = lamps.filter((l) => l.colour === 'green');
+  const red = lamps.filter((l) => l.colour === 'red');
+  check(green.length === 7 && green.every((l) => Math.abs(l.along) < 0.01),
+    'de drempelbalk is groen en staat op de drempel', `${green.length} lampen`);
+  check(red.length === 7 && red.every((l) => Math.abs(l.along - BIG.lengthM) < 0.01),
+    'de eindbalk is rood en staat op het eind', `${red.length} lampen`);
+}
+
+console.log('Voor de drempel');
+{
+  const lamps = runwayLamps(BIG);
+  const centre = lamps
+    .filter((l) => l.along < 0 && Math.abs(l.across) < 0.01 && l.flash === undefined)
+    .map((l) => -l.along)
+    .sort((a, b) => a - b);
+  check(centre.length === APPROACH_RUN / APPROACH_STEP,
+    'de hartlijn loopt 900 m door', `${centre.length} lampen, tot ${Math.max(...centre)} m`);
+  check(centre.every((at, i) => Math.abs(at - (i + 1) * APPROACH_STEP) < 0.01),
+    'elke 30 m een lamp');
+
+  const bar = lamps.filter((l) => Math.abs(l.along + CROSSBAR_AT) < 0.01 && Math.abs(l.across) > 1);
+  check(bar.length === 4, 'er is een dwarsbalk op 300 m', `${bar.length} lampen`);
+}
+
+console.log('Het konijn');
+{
+  const flash = runwayLamps(BIG).filter((l) => l.flash !== undefined);
+  const orders = flash.map((l) => l.flash).sort((a, b) => a - b);
+  check(flash.length === (APPROACH_RUN - FLASH_FROM) / 30 + 1,
+    'de flitsers staan over de buitenste 600 m', `${flash.length} stuks`);
+  check(orders.every((o, i) => o === i), 'ze zijn op volgorde genummerd');
+  const first = flash.find((l) => l.flash === 0);
+  const last = flash.find((l) => l.flash === flash.length - 1);
+  check(first.along < last.along,
+    'nummer 0 staat het verst weg, dus de golf loopt naar binnen',
+    `${-first.along} m naar ${-last.along} m`);
+  check(flash.every((l) => Math.abs(l.across) < 0.01), 'ze staan op het hart');
+
+  // Over one period every lamp fires exactly once, and the sweep is over
+  // long before the next one starts — otherwise two balls are in the air.
+  const total = flash.length;
+  const fired = new Set();
+  let busiest = 0;
+  let quiet = 0;
+  for (let t = 0; t < FLASH_PERIOD_MS; t += 1) {
+    let lit = 0;
+    for (let i = 0; i < total; i += 1) {
+      if (flasherLit(t, i, total)) {
+        fired.add(i);
+        lit += 1;
+      }
+    }
+    busiest = Math.max(busiest, lit);
+    if (lit === 0) quiet += 1;
+  }
+  check(fired.size === total, 'elke flitser komt elke periode aan de beurt',
+    `${fired.size} van ${total}`);
+  check(busiest >= 2 && busiest <= 9,
+    'het is een bal licht, geen lamp en ook niet de hele balk',
+    `hoogstens ${busiest} tegelijk aan`);
+  check(quiet > FLASH_PERIOD_MS / 3,
+    'en daarna is het stil tot de volgende keer', `${quiet} ms van de ${FLASH_PERIOD_MS} donker`);
+  check(flasherLit(7, 3, total) === flasherLit(7 + FLASH_PERIOD_MS, 3, total),
+    'twee keer per seconde, en elke keer hetzelfde');
+  check(!flasherLit(FLASH_SWEEP_MS + 100, total - 1, total),
+    'de golf is op voordat de periode om is');
+}
+
+console.log('Zicht');
+{
+  const clear = murkOf(HALO_CLEAR_M + 5000, 1);
+  const mist = murkOf(1500, 1);
+  const day = murkOf(1500, 0);
+  check(clear.halo === 0, 'in heldere lucht is een lamp een lamp', `halo ${clear.halo}`);
+  check(mist.halo > 0.2, 'in mist krijgt hij een glans', `halo ${mist.halo.toFixed(2)}`);
+  check(day.halo < mist.halo, 'overdag minder dan s nachts',
+    `${day.halo.toFixed(2)} tegen ${mist.halo.toFixed(2)}`);
+  check(mist.reach > 1500 && mist.reach < 3000,
+    'een lamp draagt verder dan het gemelde zicht, maar niet veel verder',
+    `${Math.round(mist.reach)} m bij 1500 m zicht`);
+  check(murkOf(50, 1).reach >= 900,
+    'en in de dikste mist blijft er iets te zien', `${murkOf(50, 1).reach} m`);
+  const steps = [400, 1000, 2000, 5000, 9000].map((v) => murkOf(v, 1).halo);
+  check(steps.every((v, i) => i === 0 || v < steps[i - 1]),
+    'dikkere lucht is altijd meer glans dan dunnere');
+}
+
+console.log('Verplaatste drempel');
+{
+  const lamps = runwayLamps(DISPLACED);
+  const edges = lamps.filter((l) => Math.abs(l.across) > 1 && l.along >= -DISPLACED.displacedM
+    && (l.colour === 'white' || l.colour === 'amber'));
+  check(Math.min(...edges.map((l) => l.along)) <= -DISPLACED.displacedM + 0.5,
+    'het beton begint achter de drempel', `${Math.min(...edges.map((l) => l.along))} m`);
+  const centre = lamps.filter((l) => l.along < 0 && Math.abs(l.across) < 0.01);
+  check(centre.length > 0, 'en de aanvlieglichten staan er nog steeds voor');
+  check(lamps.filter((l) => l.colour === 'green').every((l) => Math.abs(l.along) < 0.01),
+    'de groene balk staat op de drempel en niet op het beton');
+}
+
+console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
+process.exit(bad === 0 ? 0 : 1);
