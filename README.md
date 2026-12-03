@@ -158,6 +158,26 @@ repository; who is in the aeroplane and what it is doing belongs to the page
 you are looking at. And if it is reported to the wrong one, that one can say
 so — neither side has to be right first time.
 
+## How a change gets in
+
+Every change arrives on a branch and through a pull request, and `main`
+refuses anything else. Two checks have to pass first: `build` — the build
+itself, the glide path against trigonometry, and a whole flight flown without
+a browser — and `sky`, which loads the page in a real headless browser and
+looks at the weather out of the window.
+
+```sh
+npm run test:approach   # seconds, no network: a 3° slope rises 524 m in 10 km
+npm run test:fdm        # take-off, climb, cruise, stall
+npm run test:sky        # three etages drawn three ways, water on the glass
+```
+
+There is one writer here and nobody to approve a pull request, so the point
+is not the approval. It is that the tests run before the change is in rather
+than after, that `main` is always a state that built, and that every change
+has a diff page somebody can read later. `CLAUDE.md` has the same rules in
+the form a session working here will read them.
+
 ## Documentation
 
 | | |
