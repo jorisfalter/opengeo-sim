@@ -926,6 +926,19 @@ async function main() {
   // simulator had before it.
   const sky = createSky(viewer);
   if (params.get('sky') === '0') sky.toggle(false);
+  // The ray-marched box inside the nearest layer. `?vol=0` leaves the
+  // billboards to do all of it, which is what to reach for if a machine
+  // cannot keep up: it is forty samples a pixel over whatever the box covers.
+  if (params.get('vol') === '0') sky.volume.toggle(false);
+  // `?cloud=SCT2500,OVC28000` puts those layers in the sky whatever the
+  // observation says, which is the only way to look at a cloud on a clear
+  // day and the way scripts/sky-check.mjs gets a deterministic one. Covers
+  // and bases, exactly as a METAR writes them: feet above the field.
+  const cloudForced = (params.get('cloud') ?? '')
+    .split(',')
+    .map((part) => /^(FEW|SCT|BKN|OVC)(\d+)$/.exec(part.trim().toUpperCase()))
+    .filter(Boolean)
+    .map((match) => ({ cover: match[1], baseFt: Number(match[2]) }));
   // Water on the windscreen, from the same observation. `?rain=4` puts four
   // millimetres an hour on the glass whatever the weather says, which is the
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
@@ -2490,7 +2503,13 @@ async function main() {
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
-    sky.update(weather.report, aircraft, cloudHeight);
+    sky.update(
+      cloudForced.length
+        ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
+        : weather.report,
+      aircraft,
+      cloudHeight,
+    );
     // And the glass. Inside cloud there is no rain and the windscreen is wet
     // anyway, which is why `inCloud` goes in as well as the rate.
     rain.set(

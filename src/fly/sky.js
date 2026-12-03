@@ -26,6 +26,7 @@
 // Flying into a layer whites the world out, which is the one thing about
 // cloud that matters to a pilot: inside it the visibility is a few tens of
 // metres and every instrument you have just became the only thing you have.
+import { createVolume } from './volcloud.js';
 import {
   Cartesian2,
   Cartesian3,
@@ -77,7 +78,15 @@ const CLOUDS = 150;
 // Past this the deck is drawn as a sheet instead of as individual clouds.
 const SHEET_FROM = 0.5;
 // How far the aeroplane may move before the clouds are laid out again.
+//
+// Two distances, because the two halves cost different amounts. A sheet is a
+// rectangle up to 600 km across and rebuilding one is real work, so it is
+// left alone until the aeroplane has gone six kilometres. The billboards are
+// cheap, and they have to be relaid much more often than that: when there is
+// a volume (see volcloud.js) they are left out of the space it occupies, and
+// that space follows the aeroplane.
 const RELAY_M = 6000;
+const PUFF_RELAY_M = 800;
 
 // The three etages, because how high a cloud is is most of what it is.
 //
@@ -289,9 +298,13 @@ export function createSky(viewer) {
     }
   };
 
+  const volume = createVolume(viewer);
   let decks = [];
   let laidAt = null;
+  let puffsAt = null;
   let shape = '';
+  let puffShape = '';
+  let puffHole = '';
   let enabled = true;
   let state = { visibility: 60000, ceilingFt: null, inCloud: false, layers: 0 };
 
@@ -347,17 +360,18 @@ export function createSky(viewer) {
     return scene.primitives.add(primitive);
   }
 
+  /** How thick this file is treating a layer as being, in metres. */
+  const thickFor = (layer) => THICKNESS[layer.cover] * (BANDS[layer.band]?.thick ?? 1);
+
   /**
-   * Lays the cloud out around a point. Called when the layers change or when
-   * the aeroplane has moved far enough that the edge of the scatter would
-   * otherwise come into view.
+   * The sheets: the ceiling under a broken layer and the veil of a high one.
+   * Called when the layers change or when the aeroplane has moved six
+   * kilometres.
    */
-  function lay(centre, layers) {
-    clouds.removeAll();
+  function layDecks(centre, layers) {
     dropDecks();
     laidAt = centre;
-    const scale = Math.cos(centre.lat * (Math.PI / 180));
-    layers.forEach((layer, index) => {
+    for (const layer of layers) {
       const band = BANDS[layer.band];
       const density = DENSITY[layer.cover] ?? 0.2;
       // Cirrus gets a sheet at any cover, because that is what cirrus is: a
@@ -368,13 +382,35 @@ export function createSky(viewer) {
         decks.push(
           sheet(
             centre,
-            layer.height + THICKNESS[layer.cover] * band.thick * 0.35,
+            layer.height + thickFor(layer) * 0.35,
             clamp(density + (band.puffs === 0 ? 0.3 : 0), 0.18, 1) * band.alpha,
             band,
           ),
         );
       }
+    }
+  }
+
+  /**
+   * The billboards, with a hole in them where the ray-marched volume is.
+   *
+   * The hole is the whole reason this is a function of its own. Without it
+   * the same cloud is drawn twice in the same place — once as a volume you
+   * can fly into and once as a billboard that turns to face you — and the
+   * billboard wins, because it is nearer the camera as often as not.
+   */
+  function layPuffs(centre, layers, hole) {
+    clouds.removeAll();
+    puffsAt = centre;
+    const scale = Math.cos(centre.lat * (Math.PI / 180));
+    layers.forEach((layer, index) => {
+      const band = BANDS[layer.band];
+      const density = DENSITY[layer.cover] ?? 0.2;
       if (band.puffs === 0) return;
+      // Metres from the lay centre to the middle of the hole, which is the
+      // aeroplane and so is usually nearly zero.
+      const holeX = hole && hole.layer === layer ? (hole.lon - centre.lon) * M * scale : null;
+      const holeY = hole && hole.layer === layer ? (hole.lat - centre.lat) * M : null;
       // A layer that has a sheet needs only a handful of billboards for
       // texture along its edge; a hundred and fifty of them behind an
       // opaque ceiling is three hundred quads nobody can see.
@@ -382,6 +418,9 @@ export function createSky(viewer) {
         (density >= SHEET_FROM ? 50 : CLOUDS * (density / SHEET_FROM)) * band.puffs,
       );
       for (const spot of scatter(0x9e37 + index * 977, count, band.spread)) {
+        if (holeX !== null && Math.hypot(spot.x - holeX, spot.y - holeY) < hole.radiusM * 1.05) {
+          continue;
+        }
         clouds.add({
           position: Cartesian3.fromDegrees(
             centre.lon + spot.x / (M * scale),
@@ -410,13 +449,22 @@ export function createSky(viewer) {
       return state;
     },
 
+    /** The ray-marched box, so `?vol=0` and the console can reach it. */
+    volume,
+
     toggle(on) {
       enabled = on ?? !enabled;
+      // The volume follows the sky switch, in both directions: turning the
+      // weather back on and getting a scene with no cloud in it would be a
+      // switch that only works once.
+      volume.toggle(enabled);
       if (!enabled) {
         clouds.removeAll();
         dropDecks();
         shape = '';
+        puffShape = '';
         laidAt = null;
+        puffsAt = null;
         scene.fog.density = clear.density;
         scene.fog.minimumBrightness = clear.minimumBrightness;
         scene.skyAtmosphere.saturationShift = clear.saturation;
@@ -464,13 +512,23 @@ export function createSky(viewer) {
       const want = layers
         .map((layer) => `${layer.band}${layer.cover}${Math.round(layer.baseFt)}`)
         .join(',');
-      const moved =
-        !laidAt ||
-        Math.hypot((laidAt.lat - here.lat) * M, (laidAt.lon - here.lon) * M * Math.cos(here.lat * (Math.PI / 180))) >
-          RELAY_M;
-      if (want !== shape || moved) {
+      const far = (from) =>
+        !from ||
+        Math.hypot(
+          (from.lat - here.lat) * M,
+          (from.lon - here.lon) * M * Math.cos(here.lat * (Math.PI / 180)),
+        );
+      if (want !== shape || far(laidAt) > RELAY_M) {
         shape = want;
-        lay(here, layers);
+        layDecks(here, layers);
+      }
+      // Where the volume is, which decides where the billboards are not.
+      const hole = volume.place(aircraft, layers, thickFor);
+      const holeKey = hole ? `${hole.lat.toFixed(3)},${hole.lon.toFixed(3)}` : '';
+      if (want !== puffShape || holeKey !== puffHole || far(puffsAt) > PUFF_RELAY_M) {
+        puffShape = want;
+        puffHole = holeKey;
+        layPuffs(here, layers, hole);
       }
 
       // Inside a layer, or under one.
@@ -565,6 +623,7 @@ export function createSky(viewer) {
         inCloud,
         veil,
         layers: layers.length,
+        volume: volume.state,
         // Which etages are up there, lowest first, for the glass and for the
         // checks in scripts/.
         bands: layers.map((layer) => layer.band),
@@ -576,6 +635,7 @@ export function createSky(viewer) {
     destroy() {
       scene.primitives.remove(clouds);
       dropDecks();
+      volume.destroy();
       setGloom(1);
     },
   };

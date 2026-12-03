@@ -113,7 +113,7 @@ const run = await evaluate(`(() => {
     f.sky.update(report(clouds, extra), where, heightOf);
     const s = f.sky.state;
     return {
-      bands: s.bands, decks: s.decks, clouds: s.clouds,
+      bands: s.bands, decks: s.decks, clouds: s.clouds, volume: s.volume,
       inCloud: s.inCloud, veil: s.veil, visibility: s.visibility, ceilingFt: s.ceilingFt,
     };
   };
@@ -148,6 +148,8 @@ const run = await evaluate(`(() => {
     at(500),
     { source: 'model', station: null, elevM: 4061 },
   );
+  // Far above everything: nothing to fly through, so no box.
+  out.wayAbove = look([{ cover: 'BKN', baseFt: 1200 }], at(35000));
   // And the real observation the page fetched for itself, whatever it is.
   const live = f.weather.report;
   out.live = live
@@ -195,6 +197,19 @@ check(
 );
 check('het middelste en hoge dek zijn platen', d.decks >= 2, `${d.decks} platen`);
 check('onder alles: plafond op 12.000 ft', d.ceilingFt === 12000, `${d.ceilingFt} ft`);
+
+check('de volumewolk staat in de laag waar je bij bent',
+  run.threeDecks.volume.on && run.threeDecks.volume.band === 'low' && run.threeDecks.volume.baseFt === 1200,
+  `band ${run.threeDecks.volume.band}, basis ${run.threeDecks.volume.baseFt} ft`);
+// Het gat in de billboards is echt maar klein: de doos is 3 km in de ronde
+// en de billboards liggen over 24 km, dus het scheelt er een stuk of twee van
+// de honderd. Dat is geen assertie waard — het zou een test zijn die niet kan
+// falen — maar het aantal wordt wel afgedrukt.
+console.log(`      billboards met de doos erin: ${run.threeDecks.clouds}`);
+check('cirrus krijgt geen doos',
+  !run.inCirrus.volume.on, `volume ${run.inCirrus.volume.on}`);
+check('ver boven alles geen doos',
+  !run.wayAbove.volume.on, `volume ${run.wayAbove.volume.on}`);
 
 check('in waterwolk: zicht 60 m', run.inLow.inCloud && run.inLow.visibility === 60,
   `inCloud ${run.inLow.inCloud}, zicht ${run.inLow.visibility} m`);

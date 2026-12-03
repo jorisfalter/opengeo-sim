@@ -4008,6 +4008,63 @@ goed  regen zet de stage aan en loopt op — intensiteit 0.27 na 4 s
 goed  het droogt weer op — 0.27 -> 0.15
 ```
 
+## A cloud with an inside
+
+A billboard has no inside. It turns to face you, so you cannot fly into one:
+you fly through the plane it lives on and nothing happens. Everything in the
+section above is cloud seen from outside, which from underneath or from a
+distance is most of what cloud looks like — and misses the one moment that
+matters, the second and a half either side of entering a layer when the lumps
+stop being lumps and the world closes in.
+
+CesiumJS 1.130 added `Texture3D` and a `VolumeCloud` Sandcastle
+(`Apps/Sandcastle/gallery/development/VolumeCloud.html`), itself transplanted
+from Three.js's `webgl_volume_cloud`: a 3D texture ray-marched through a box
+by a hand-built `DrawCommand`, because Cesium's own `Primitive` builds its
+shaders around an `Appearance` and an appearance cannot hand the fragment
+shader a view ray. `src/fly/volcloud.js` follows that pattern, under the
+Apache-2.0 and MIT notices in its header. What is ours is the noise, the shape
+of a layer, where the box goes and when it is drawn at all.
+
+**Where the box goes** is the part that makes it affordable. It is six
+kilometres across, as thick as the layer, centred on the aeroplane, and put
+back around it every eight hundred metres. It is drawn only for a low or
+middle layer that the aeroplane is within 2,500 m of — cirrus is ice and a
+sheet, with nothing to fly through — and not at all when there is none. Past
+it the billboards carry on, and `layPuffs` leaves out the ones that would fall
+inside the box so that nothing is drawn twice: with three decks over Chambéry
+that is 109 billboards becoming 107, which is a small number and the right one.
+
+A 64³ texture of three-octave value noise, wrapped sideways so the layer runs
+on past the box and clamped vertically so it has a top and a bottom, with a
+profile baked in that is zero at the bottom, full a third of the way up and
+gone again at the top. That profile is what makes it a cloud rather than a fog
+bank: the base of a cumulus is the height at which the air got cold enough,
+and that height is the same everywhere, which is why a cloud base is flat.
+
+Two numbers were found by looking at the thing. **The grain**: jittering the
+ray's start by a whole step is the standard cure for the onion rings a fixed
+step count draws, and at fifty-odd steps it is also salt and pepper over the
+entire cloud, because neighbouring pixels then sample quite different places.
+Two thirds of a step trades the rings back for a grain fine enough to pass.
+**The light**: the shaded flank of a cloud ran from 0.55 to 1.0 of the tint,
+which renders a field of wet ash — what lights the flank of a cloud is the
+rest of the cloud, so it starts at 0.78 and the sunlit top goes over 1. The
+mean brightness of the deck went from 118 to 138 of 255.
+
+The cover word sets how much of the box is cloud, by the same densities the
+billboards use, turned inside out: OVC keeps everything above 0.34 of the
+noise and FEW only what is above 0.62.
+
+Known limits, in the order they will be noticed: the box is depth-tested
+against the back face it is drawn on, so a cloud in front of a mountain that
+is nearer than the far wall of the box is hidden by the mountain; forty to
+sixty samples a pixel over whatever the box covers is real work, and `?vol=0`
+turns it off; and the noise has no wind in it, so the cloud does not move.
+
+`?cloud=SCT2500,OVC28000` puts layers in the sky whatever the observation
+says, which is the only way to look at any of this on a clear day.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

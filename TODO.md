@@ -7,6 +7,9 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [x] **Wolken per etage in plaats van overal dezelfde cumulus** (gevraagd en gedaan 2026-12-03)
   Cesium kent één wolk: `Object.keys(CloudType)` is `['CUMULUS']`. Open-Meteo kent er drie banden van — `cloud_cover_low`, `_mid`, `_high`, bij GFS, DWD, KNMI en ECMWF echte modelvelden — en de band is het type, want de etages van de WMO zijn hoogtebanden. Het model draagt zijn eigen band mee (bij La Paz begint de middenband ónder het veld, dus de hoogte zegt het niet meer); een METAR geeft alleen een hoogte en die beslist dan. Laag: billboards en vanaf BKN een plaat. Midden: brede platte billboards met een gestippelde plaat. Hoog: alleen een gestreepte plaat, altijd, ook bij FEW — en geen white-out, want ijs is doorzichtig. Getest met `scripts/sky-check.mjs`. Zie `docs/flight-view.md`, "Three etages, and water on the glass".
 
+- [x] **Een wolk met een binnenkant** (gedaan 2026-12-03)
+  Cesium 1.130 heeft `Texture3D` en een `VolumeCloud`-sandcastle; `src/fly/volcloud.js` volgt dat patroon (Apache-2.0 / MIT, in de kop vermeld). Een doos van zes kilometer rond het vliegtuig, zo dik als de laag, met raymarching door 3D-ruis — alleen voor een lage of middelbare laag waar je bij in de buurt bent, en de billboards die erin zouden vallen blijven weg. `?vol=0` zet hem uit, `?cloud=SCT2500` zet er een laag neer om naar te kijken.
+
 - [x] **Regen op het glas** (gevraagd en gedaan 2026-12-03)
   Een post-processing stage, omdat een druppel breekt wat erachter zit en dat alleen kan als je de afgemaakte afbeelding kunt bemonsteren. Aangedreven door `precipMmH` uit de waarneming (METAR: het present-weather-groepje; model: `precipitation` en `snowfall`) en door de snelheid, want die trekt de druppels weg. In de wolk wordt het glas ook nat, zonder regen. `?rain=6` of `__fly.setRain(6)` om ernaar te kijken op een droge dag.
 
