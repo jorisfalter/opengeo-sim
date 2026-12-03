@@ -26,7 +26,7 @@
 // was seen on.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 // source in this repository -> where it goes in a consumer.
@@ -52,6 +52,12 @@ const PUBLISHED = [
   ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],
   // The moving map, which is the same world seen from above.
   ['src/fly/minimap.js', 'src/vendor/opengeo/minimap.js'],
+  // The baked night, one file per aerodrome. A directory rather than a list:
+  // fields are added by baking them, and a consumer whose nightscape.js finds
+  // no file for the field it is at draws nothing and says nothing about it —
+  // which is right for an aerodrome nobody has baked and wrong for one that
+  // was simply never carried over. So the whole directory travels.
+  ['public/fly/nightscape/', 'public/fly/nightscape/'],
   // Plumbing and the one model.
   ['src/base.js', 'src/vendor/base.js'],
   ['public/fly/airliner.glb', 'public/models/airliner.glb'],
@@ -107,8 +113,25 @@ function provenance(source, copy) {
 const stampPath = join(there, STAMP);
 const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : { files: {} };
 
+/**
+ * A directory entry stands for every file in it.
+ *
+ * Written with a trailing slash in the list above. Expanded here rather than
+ * at the point of use so that everything below — the comparison, the stamp,
+ * the "locally edited" guard — goes on working one file at a time.
+ */
+const expand = (entries) => entries.flatMap(([source, dest]) => {
+  if (!source.endsWith('/')) return [[source, dest]];
+  const from = join(here, source);
+  if (!existsSync(from)) return [];
+  return readdirSync(from)
+    .filter((name) => !name.startsWith('.'))
+    .sort()
+    .map((name) => [`${source}${name}`, `${dest}${name}`]);
+});
+
 const rows = [];
-for (const [source, dest] of PUBLISHED) {
+for (const [source, dest] of expand(PUBLISHED)) {
   const mine = readFileSync(join(here, source));
   const theirPath = join(there, dest);
   const theirs = existsSync(theirPath) ? readFileSync(theirPath) : null;
