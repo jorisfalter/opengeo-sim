@@ -2,6 +2,32 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Nacht (2026-12-03)
+
+- [x] **Er was geen nacht** (gevraagd 2026-12-03, gedaan 2026-12-03)
+  De globe werd ongelicht getekend, dus het was altijd tien uur 's ochtends. `src/fly/sun.js` rekent de zonstand uit (Astronomical Almanac, honderdste graad), `nightFactor` geeft één getal van 0 naar 1 tussen +2° en −6°, en alles wat 's nachts aangaat leest dat. Cesium's eigen belichting blijft bewust uit: orthofoto's hebben de zon van hun eigen ochtend al in zich, en er een tweede overheen leggen maakt de dalen om vier uur 's middags zwart. Gemeten bij Chambéry: +10,9° → 115 van 255, −2,8° → 76,7, −7,5° → 45,1. `?time=now`, `?time=22:30`, `?time=<iso>`.
+
+- [x] **Luchthavenlicht, stad en verkeer** (gevraagd 2026-12-03, gedaan 2026-12-03)
+  `scripts/build-nightscape.mjs` bakt per veld uit OSM; `src/fly/nightscape.js` legt de lampen. Blauwe taxibaanranden, groene hartlijn bij een veld met 80+ taxibanen, rode stopbalken haaks op de taxibaan, platformmasten met lichtplas, terminalomtrek, straatlantaarns zoals ze gemapt zijn, rijdend verkeer waarvan de kleur een inproduct is van de rijrichting tegen de lijn naar je oog, obstakellichten boven 45 m, en één handgeplaatste bundel boven Las Vegas. KLAS om tien uur lokaal: 8.436 randlichten, 3.163 hartlijn, 735 stopbalklampen, 41 masten, 376 lantaarns, 1.396 auto's op 254 kB.
+
+- [x] **Verlichte ramen** (gevraagd 2026-12-03, gedaan 2026-12-03)
+  Punten langs de gevel in `scenery.js`, één per acht meter per verdieping, een kwart aan; welke is een hash van de positie, zodat dezelfde stad bij terugkomst dezelfde stad is. Chambéry plus Aix-les-Bains: 43.275 ramen over 12.000 gebouwen.
+
+- [ ] **De standaardtijd staat nog op de ochtend**
+  `SUN_TIME` blijft '2026-09-30T10:20' tot de nacht genoeg lichts heeft om in te vliegen buiten de velden die gebakken zijn. Zodra er meer velden staan: overwegen om standaard op de echte tijd te zetten, zoals randomlander doet.
+
+- [ ] **`?time=22:30` is browsertijd, niet veldtijd**
+  Op een Amerikaans veld geeft `?time=22:00` dus twee uur 's middags lokaal. Een ISO-tijd werkt wel. Zou de tijdzone van het veld moeten gebruiken.
+
+- [ ] **Gebouwen schalen niet wereldwijd**
+  `scenery.js` bakt 1,5 tot 2 MB per stad. Voor randomlander's dertig velden is dat tientallen MB en wereldwijd honderden. Voorgesteld aan randomlander: een Overpass-proxy met schijfcache in hun finder, die bij het kiezen van een landing de gebouwen binnen 4 km ophaalt — zij hebben 45 seconden voorsprong en een backend, ik niet. Mijn `scenery.js` kan de tekenkant doen zodra het JSON dezelfde vorm heeft.
+
+- [ ] **Lichten op ander verkeer zijn van randomlander**
+  Zij hebben de ADS-B-data al en tekenen hem alleen op de moving map. De lampenset is naar ze toe gestuurd: rood bakboord / groen stuurboord over 110°, wit achter over 140°, rood baken 45 flitsen/min vanaf motor aan, witte strobes 60-90/min op de baan en in de lucht maar uit op het platform.
+
+- [ ] **OSM tagt bijna geen hoogte op masten**
+  Twee obstakels op Schiphol, drie op Las Vegas, nul op de meeste Franse velden. Een mast zonder `height` krijgt geen lamp. Zou aangevuld kunnen worden uit een ander bestand, of een standaardhoogte per `man_made`-type.
+
 ## Discipline en eigendom (2026-12-03)
 
 - [x] **Niets komt nog in `main` zonder dat de tests eerst hebben gedraaid** (gevraagd 2026-12-03, gedaan 2026-12-03)
