@@ -36,7 +36,10 @@ const stop = () => {
 };
 process.on('exit', stop);
 
-async function waitFor(url, tries = 40) {
+// Chrome has to come up before anything can be asked of it, and on a cold CI
+// runner that is not always inside twenty seconds. Forty was tight enough to
+// fail once in five; a minute costs nothing when it is not needed.
+async function waitFor(url, tries = 120) {
   for (let i = 0; i < tries; i += 1) {
     try {
       return await (await fetch(url)).json();
