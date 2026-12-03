@@ -53,6 +53,31 @@ import { ATTRIBUTION } from './providers.js';
 import './fly.css';
 
 const SUN_TIME = '2026-09-30T10:20:00+02:00';
+
+/**
+ * What the clock is set to, and therefore where the sun is.
+ *
+ * A late September morning by default: low enough to throw shadows down the
+ * valleys, high enough to fly in. It stays the default while the night has
+ * nothing lit in it — a world with the sun down and no street below it is a
+ * black screen, which is accurate and useless.
+ *
+ *   ?time=now                    the real moment, wherever you are
+ *   ?time=22:30                  that time this evening, local to the browser
+ *   ?time=2026-06-21T20:10:00Z   a particular instant
+ */
+function clockFrom(value) {
+  if (!value || value === 'default') return SUN_TIME;
+  if (value === 'now') return new Date().toISOString();
+  const clock = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (clock) {
+    const when = new Date();
+    when.setHours(Number(clock[1]), Number(clock[2]), 0, 0);
+    return when.toISOString();
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? SUN_TIME : new Date(parsed).toISOString();
+}
 // Time acceleration. Cruise is the boring part of any flight, so it goes up to
 // eight; close to the ground it is held back, because contact forces and the
 // gear want small steps and a crash at eight times speed is not a landing.
@@ -133,7 +158,7 @@ async function main() {
 
   status('Connecting terrain and aerial imagery…');
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
-    time: SUN_TIME,
+    time: clockFrom(params.get('time')),
   });
 
   // IGN heights are above sea level, the terrain renders above the ellipsoid.

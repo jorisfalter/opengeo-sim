@@ -27,8 +27,10 @@
 // cloud that matters to a pilot: inside it the visibility is a few tens of
 // metres and every instrument you have just became the only thing you have.
 import { createVolume } from './volcloud.js';
+import { darkness } from './sun.js';
 import {
   Cartesian2,
+  JulianDate,
   Cartesian3,
   CloudCollection,
   Color,
@@ -514,6 +516,26 @@ export function createSky(viewer) {
       }
 
       const here = { lat: aircraft.lat, lon: aircraft.lon };
+
+      // How dark it is, from the sun rather than from a clock.
+      //
+      // This globe is drawn unlit on purpose — `enableLighting` is off in
+      // scene.js — and that is not an oversight to be corrected now that
+      // there is night. The imagery is orthophotography, flown in daylight,
+      // with the sun of that morning already in it: every shadow, every lit
+      // south face. Letting Cesium light it again multiplies two suns
+      // together, and the valleys go black at four in the afternoon.
+      //
+      // So night is done the way the gloom under an overcast is already
+      // done: by turning the only lamp in this scene down, which is the
+      // imagery itself. What that gives up is the terminator — the line of
+      // dusk does not sweep across a two-hundred-kilometre view, the whole
+      // view dims together. What it keeps is a daylight that still looks
+      // like the photograph it is.
+      const sun = darkness(
+        JulianDate.toDate(viewer.clock.currentTime),
+        aircraft.lat, aircraft.lon, Math.max(0, aircraft.alt ?? 0),
+      );
       const want = layers
         .map((layer) => `${layer.band}${layer.cover}${Math.round(layer.baseFt)}`)
         .join(',');
@@ -615,8 +637,12 @@ export function createSky(viewer) {
       scene.fog.minimumBrightness = 0.7;
       // The sky loses its blue before it loses its brightness, which is what
       // a misty day looks like from the ground up.
-      scene.skyAtmosphere.saturationShift = -0.95 * (inCloud ? 1 : mist);
-      scene.skyAtmosphere.brightnessShift = 0.45 * (inCloud ? 1 : mist);
+      // Night takes the light out of the sky before it takes it out of the
+      // ground, which is the right way round: at the end of civil twilight
+      // the west is still pale and the fields below are already black.
+      const night = sun.night;
+      scene.skyAtmosphere.saturationShift = clamp(-0.95 * (inCloud ? 1 : mist) - 0.5 * night, -1, 1);
+      scene.skyAtmosphere.brightnessShift = clamp(0.45 * (inCloud ? 1 : mist) - 0.92 * night, -1, 1);
       // And the same two numbers again, on the globe, because that is where
       // the fog's own colour comes from.
       //
@@ -638,17 +664,25 @@ export function createSky(viewer) {
       // set above has never once been read. The shifts below are read, by the
       // same `czm_applyHSBShift` the sky atmosphere uses: take the blue out,
       // put the light in, and the fog is the colour fog is.
-      scene.globe.atmosphereSaturationShift = -1 * (inCloud ? 1 : mist);
-      scene.globe.atmosphereBrightnessShift = 0.75 * (inCloud ? 1 : mist);
+      scene.globe.atmosphereSaturationShift = clamp(-1 * (inCloud ? 1 : mist) - 0.5 * night, -1, 1);
+      scene.globe.atmosphereBrightnessShift = clamp(0.75 * (inCloud ? 1 : mist) - 0.9 * night, -1, 1);
       // Under an overcast the ground loses about a quarter of its light, and
       // the only lamp in this scene that can be turned down is the imagery
       // itself: the globe is drawn unlit, so there is no sun to dim.
-      setGloom(inCloud ? 1.15 : 1 - under * 0.28);
+      // Not to nothing. A moonless night over open country is as near black
+      // as makes no difference, but a photograph turned to zero is a hole in
+      // the world: you lose the coastline, the lake, the shape of the hill
+      // against the sky. Six percent is about what a quarter moon gives, and
+      // it is what a pilot actually has to look at between the lit places.
+      setGloom((inCloud ? 1.15 : 1 - under * 0.28) * (1 - 0.94 * night));
 
       state = {
         visibility: Math.round(visibility),
         reportedM: raw,
         ceilingFt,
+        // The sun, for everything that switches on after dark.
+        night,
+        sunDeg: Math.round(sun.elevationDeg * 10) / 10,
         inCloud,
         veil,
         layers: layers.length,

@@ -30,6 +30,8 @@ jobs:
       - run: npm run build
       # The glide path, against trigonometry that does not need a computer.
       - run: npm run test:approach
+      # Where the sun is, against the solstices and the equinox.
+      - run: npm run test:sun
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 
