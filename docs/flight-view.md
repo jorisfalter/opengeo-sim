@@ -4186,6 +4186,38 @@ Pressing V now says so rather than doing nothing, because a key that silently
 does nothing teaches you that the simulator is broken rather than that the
 aeroplane is different.
 
+## The murk has a top
+
+> boven een mistlaag zie je in het echt blauwe lucht, maar de app toont nu een
+> volledig witte lucht
+
+Reported from randomlander, which sits on an approach rather than flying out
+of one, and correct. The visibility was one ramp — the reported figure
+multiplied by up to six as you climbed — which never got out of it: four
+hundred metres of fog was still 2,400 m at any height, and 2,400 m of
+visibility paints a white sky all the way up.
+
+Surface visibility is a surface measurement, and the thing it measures is
+shallow. Radiation fog is a couple of hundred metres deep, which is why it
+burns off from the edges and why climbing out of it takes seconds. Mist under
+an inversion is a few hundred more. Haze is a kilometre or two and its top is
+the inversion itself. Above any of them there is nothing in the way.
+
+So the murk is given a depth, read off the visibility because that is the only
+thing the observation says about it — a station reports what it can see from
+the ground and never how deep the layer is:
+
+| reported | depth | at 1,500 ft |
+| --- | --- | --- |
+| under 1 km, fog | 150 m | 40 km, blue |
+| 1 to 5 km, mist | 600 m | thinning |
+| over 5 km, haze | 1,500 m | 10.6 km, still in it |
+
+Three steps rather than a curve, because they are three different phenomena.
+Inside the layer the visibility still thins a little with height; above it the
+transition is quick, because a fog top is sharp — measured in the check at
+407 m at fifty feet and 40 km at fifteen hundred.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

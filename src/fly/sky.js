@@ -254,6 +254,11 @@ function cloudTexture(kind) {
 
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 
+// What a clear day comes to. The same forty kilometres weather.js turns
+// "6 miles or more" into, for the same reason: it is a floor the observer
+// stopped counting at, not a measurement.
+const CLEAR_M = 40000;
+
 /** A repeatable scatter, so the clouds do not jump about when they are relaid. */
 function scatter(seed, count, spread) {
   const out = [];
@@ -568,10 +573,34 @@ export function createSky(viewer) {
       // parsed, in weather.js, because that is where it is known to be a
       // floor rather than a measurement. Everything here is a number.
       const raw = report?.visM ?? null;
-      const reported = raw;
-      const agl = (aircraft.agl ?? 1000) / 1;
-      const lift = clamp(1 + agl / 900, 1, 6);
-      const base = reported === null ? 40000 : clamp(reported * lift, 60, 60000);
+      const agl = aircraft.agl ?? 1000;
+
+      // The murk has a top, and above it the sky is blue.
+      //
+      // This used to be one ramp — the reported visibility multiplied by up
+      // to six as you climbed — which never quite got out of it: four hundred
+      // metres of fog was still 2,400 m at any height, and 2,400 m of
+      // visibility paints a white sky. Reported from randomlander, where the
+      // page sits on an approach rather than flying out of one: over a fog
+      // layer you see blue, and the app showed white.
+      //
+      // Surface visibility is a surface measurement and the thing it measures
+      // is shallow. Radiation fog is a couple of hundred metres deep, which
+      // is why it burns off from the edges and why the climb out of it takes
+      // seconds; mist under an inversion is a few hundred more; haze is a
+      // kilometre or two and its top is the inversion. Past that top there is
+      // nothing in the way and the visibility is the clear-day figure.
+      //
+      // The depth is read off the visibility itself, because that is the only
+      // thing the observation says about it — a station reports what it can
+      // see from the ground and never how deep the layer is. Three steps
+      // rather than a curve, because they are three different phenomena.
+      const murkM = raw === null ? 0 : raw < 1000 ? 150 : raw < 5000 ? 600 : 1500;
+      // Inside the layer it thins a little with height; above it, it is over
+      // with — and quickly, because a fog top is sharp.
+      const inside = raw === null ? CLEAR_M : clamp(raw * (1 + agl / 900), 60, 60000);
+      const above = clamp((agl - murkM) / Math.max(120, murkM * 0.8), 0, 1);
+      const base = inside + (CLEAR_M - inside) * above;
       // Fourteen kilometres inside cirrus: enough to lose the far mountains
       // and keep the near ones, which is what crossing an ice deck looks
       // like from the cockpit.

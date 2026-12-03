@@ -148,6 +148,13 @@ const run = await evaluate(`(() => {
     at(500),
     { source: 'model', station: null, elevM: 4061 },
   );
+  // Four hundred metres of fog, from inside it and from above it. Fog is
+  // shallow: at fifty feet you are in it and at fifteen hundred you are over
+  // it, looking at blue sky and a white sheet below.
+  out.inFog = look([], at(50, 50), { visM: 400, cover: 'OVX' });
+  out.overFog = look([], at(1500, 1500), { visM: 400, cover: 'OVX' });
+  // Haze is deeper, so the same height is still inside it.
+  out.inHaze = look([], at(1500, 1500), { visM: 7000, cover: 'SKC' });
   // Far above everything: nothing to fly through, so no box.
   out.wayAbove = look([{ cover: 'BKN', baseFt: 1200 }], at(35000));
   // And the real observation the page fetched for itself, whatever it is.
@@ -214,6 +221,13 @@ check('cirrus krijgt geen doos',
   !run.inCirrus.volume.on, `volume ${run.inCirrus.volume.on}`);
 check('ver boven alles geen doos',
   !run.wayAbove.volume.on, `volume ${run.wayAbove.volume.on}`);
+
+check('in de mist: het gemelde zicht', run.inFog.visibility < 600,
+  `${run.inFog.visibility} m op 50 ft`);
+check('boven de mist: blauwe lucht', run.overFog.visibility > 30000,
+  `${run.overFog.visibility} m op 1.500 ft`);
+check('nevel is dieper dan mist', run.inHaze.visibility < 25000,
+  `${run.inHaze.visibility} m op 1.500 ft bij 7 km gemeld`);
 
 check('in waterwolk: zicht 60 m', run.inLow.inCloud && run.inLow.visibility === 60,
   `inCloud ${run.inLow.inCloud}, zicht ${run.inLow.visibility} m`);

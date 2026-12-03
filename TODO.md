@@ -4,6 +4,9 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Weer om naar te kijken (2026-12-03)
 
+- [x] **Witte lucht boven een mistlaag** (gemeld door randomlander, gedaan 2026-12-03)
+  Het zicht was één helling — het gemelde getal maal maximaal zes met de hoogte — en kwam er dus nooit uit: 400 m mist bleef 2.400 m op elke hoogte, en 2.400 m zicht maakt een witte lucht. Mist, nevel en heiigheid hebben nu een dikte (150 / 600 / 1.500 m, afgelezen aan het gemelde zicht zelf) en daarboven is het gewoon helder. Gemeten: 407 m op 50 ft, 40 km op 1.500 ft.
+
 - [x] **De Concorde had ook geen spoiler** (gevraagd 2026-12-02, gedaan 2026-12-03)
   Het Speedbrake-kanaal in `concorde.xml` stond nog echt aan (0,018 weerstand, -0,04 lift) en kwam uit het generieke casco. Nu een dode aanslag zoals de flaps, en de twee aerodynamische termen zijn weg. De landingsrol die `test-fdm` meet was daardoor te kort: **774 m vanaf 162 KIAS in plaats van 750**, op remmen alleen. V zegt nu waarom er niets gebeurt.
 
