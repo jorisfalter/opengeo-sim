@@ -4260,6 +4260,202 @@ coming back to 96% at the top because the aeroplane has arrived at the speed
 it was asked for instead of chasing it. `scripts/fly-check.mjs` flies the
 PC-24 from Chambéry to a stop at Courchevel unchanged.
 
+## Night, and the two suns problem
+
+The world had no night in it. `scene.globe.enableLighting` was off, so the
+globe was drawn unlit and it was permanently about ten in the morning — which
+nobody minded, because every flight so far had been a day flight. randomlander
+changed that: it puts you on final at whatever time the aeroplane it found is
+actually landing, and a third of those are in the dark.
+
+The obvious fix is the one randomlander took: turn Cesium's lighting on and
+let the terminator do the work. It is wrong here, and the reason is worth
+writing down. **The imagery is already lit.** It is orthophotography, flown on
+a particular morning, with that morning's sun baked into every pixel: the
+shadow of every tree, the bright south face of every roof. Switching on
+`enableLighting` multiplies that photograph by a second sun, one that is
+somewhere else in the sky. In the middle of the day the error is small. At
+four in the afternoon the valleys go black while the photograph still shows
+them lit from the other side, and the result looks less like evening than
+like a rendering fault.
+
+So night is done the way the gloom under an overcast was already done: by
+turning down the only lamp in this scene, which is the imagery itself.
+`setGloom` already multiplied every imagery layer's brightness; now it is
+multiplied by `1 - 0.94 * night` as well, and the sky and ground atmosphere
+shifts take the light and the blue out of the air at the same time.
+
+What that gives up is the terminator. The line of dusk does not sweep across a
+two-hundred-kilometre view; the whole view dims together. From a cockpit at
+3,000 ft that is not a thing you can see. What it keeps is a daylight that
+still looks like the photograph it is.
+
+### Where the sun is
+
+`src/fly/sun.js` is the low-precision solar position from the Astronomical
+Almanac: a date and a place in, an elevation and an azimuth out, accurate to
+about a hundredth of a degree. Dusk takes twenty minutes to move six degrees,
+so that is four hundred times more precision than this needs, and it costs
+twenty lines.
+
+Two details that are not decoration:
+
+**The horizon drops as you climb.** The dip is 1.758 arcminutes per square
+root of a metre — the geometric figure is 1.93 and refraction bends the rest
+back over the edge — which at 35,000 ft is 3.03°. At our latitudes near sunset
+that is a quarter of an hour of extra daylight, and it is why a westbound
+evening flight seems to hang in the sunset. Measured over Amsterdam on 21 June
+at 20:10 UTC: the field is at −1.24° and already in twilight, the cockpit at
++1.79° and still in the sun.
+
+**One number for night.** `nightFactor` is 0 above +2° and 1 below −6°, the
+end of civil twilight, with a ramp between. Everything that comes on after
+dark reads that one number, so that the street lighting, the taxiway, the lit
+windows and the landing lights all come on together — which is what makes
+dusk look like dusk rather than like a switch.
+
+`scripts/test-sun.mjs` checks it against things that are true by definition
+rather than against a table: the noon sun stands exactly overhead on the
+Tropic of Cancer at the June solstice; the day is twelve hours long at every
+latitude at the equinox, counted a minute at a time; the sun does not set at
+78°N in June and gets no higher than −11.44° there in December, which is
+`90 − 78 − 23.44` and nothing else. As a by-product it prints the sunset at
+Amsterdam on 21 June: 22:07 local, which is the minute the newspaper prints.
+
+### What it measures
+
+Chambéry, 3 December, over two hours of one afternoon:
+
+| sun | night | frame brightness |
+| --- | --- | --- |
+| +10.9° | 0.00 | 115 of 255 |
+| +1.6° | 0.04 | 112.8 |
+| −2.8° | 0.60 | 76.7 |
+| −7.5° | 1.00 | 45.1 |
+
+The ground does not go to nothing: six percent of daylight is left, about what
+a quarter moon gives, because a photograph turned to zero is a hole in the
+world — you lose the coastline, the lake, the shape of the hill against the
+sky, which are the things a pilot actually has between the lit places.
+
+`?time=22:30` for that time this evening, `?time=now` for the real moment,
+`?time=2026-06-21T20:10:00Z` for a particular instant. The default is still
+the September morning, and it stays there until the night has something lit in
+it: a world with the sun down and no street below it is a black screen, which
+is accurate and useless.
+
+`scripts/shot.mjs` is the other half of this work. The tests here check
+numbers, and light is not a number — whether a field at dusk reads as dusk is
+answered by looking. It photographs the simulator through a headless browser
+and prints the frame's mean luminance, which is how the table above exists.
+
+## What is lit when it is dark
+
+Night with nothing in it is a black screen. The runway lights were already
+drawn from the published runway ends; everything else an airfield and the
+country round it shows after dark had to be looked up, because there is no
+table of it. OpenStreetMap has all of it and has it to the metre: 296,000
+taxiways, 49,000 aprons, 43,000 holding positions and 6.9 million street
+lamps, counted from taginfo on the day this was written.
+
+What OSM does not have is which lamps are on them. That is inferred from what
+the geometry *is* — blue down the edges of a taxiway, red across a holding
+position, floodlights over an apron — which is how aerodrome lighting is
+specified in the first place. Annex 14 says where the lamps go and OSM says
+where the taxiway goes, and between them there is nothing left to guess.
+
+`scripts/build-nightscape.mjs` bakes one file per field and
+`src/fly/nightscape.js` lays the lamps out of it:
+
+| | |
+| --- | --- |
+| taxiway edges | blue, both sides, 50 m apart and 20 m round a bend |
+| taxiway centreline | green, but only at a field with 80 taxiways or more |
+| holding positions | a red stop bar, square to the taxiway |
+| aprons | floodlight masts on a 180 m grid, each with a pool of light |
+| terminals | the outline, warm |
+| street lamps | as mapped, warm, on an 8 m pole |
+| roads | traffic, white one way and red the other |
+
+Three things in that are worth more than they cost.
+
+**The lamps are not in the file.** A taxiway edge is a line with a lamp every
+so many metres, and the line is a twentieth of the size of the lamps. Schiphol
+is 150 kB and comes out as 8,664 edge lights, 3,636 centreline lights, 686
+stop-bar lamps, 64 masts and 704 metres of lit terminal. Ten fields of the
+Alps and the Randstad together are 700 kB. Baked buildings, by comparison, are
+1.5 MB for one town.
+
+**Range is not one number.** A taxiway edge lamp is a few watts behind a blue
+filter — blue is what you give the parts you must not land on — and drawing
+ten thousand of them out to twenty kilometres does not make a taxiway, it
+makes a solid blue stripe along the horizon. That is what the first build
+looked like from the Schiphol threshold. Edges now carry 7 km, stop bars 9,
+masts and terminals 26, because a floodlight mast is exactly what you do see
+from twenty miles out.
+
+**A car's colour depends on where you are.** Headlights forward, tail lights
+back, so the colour is a dot product of the car's heading against the line
+from the car to the eye. Fly down one side of a motorway and it is a white
+river; cross it and the far carriageway turns red. It is one multiply per car
+per frame and it is the whole of why a road reads as a road.
+
+### Lit windows, and what is tall enough to hit
+
+A town from a cockpit at a thousand feet is not buildings; it is a carpet of
+small warm points at a density that says how many people live there. So the
+windows in `scenery.js` are points rather than geometry, walked round each
+footprint — a long frontage gets more than a gable end, which is what a
+building looks like — one every eight metres of wall per floor, with a quarter
+of them lit. Chambéry and Aix-les-Bains together come to 43,275 lit windows
+over 12,000 buildings.
+
+Which ones are lit is a hash of where the building is, not `Math.random`, and
+that is not fussiness: an area is unloaded when you fly away from it and
+rebuilt when you come back, so a random draw would light the town differently
+every time you turned round. A window also comes on a little earlier than a
+street lamp does, because people put the light on while there is still
+something left in the sky.
+
+Obstruction lighting is the other half. Annex 14 requires a red light on
+anything above 45 m, so every mast, tower and chimney OSM gives a height for
+gets the lamp that is really up there — steady below 100 m, and above it a
+short flash twice every two seconds, which is the middle of the 20 to 60 per
+minute the rules allow. These are the lights that stand clear of a town, and
+near a field they are the ones that matter.
+
+And for the few things worth recognising from the air there is a short
+hand-written table. There is no open library of landmark models and there is
+not going to be one, but the only part of a landmark you can see at night is
+the light it makes, and that is often a shape as simple as a line: the Luxor's
+beam over Las Vegas is forty-two xenon lamps pointing straight up, and it is
+the first thing anybody names about that skyline. The table has one entry and
+earns its place only while every entry is something a pilot would call out.
+
+### Clouds have to be told it is night too
+
+The first night build at Schiphol was a black field under a bright grey lid.
+Cloud is white because the sun is on it; after dark nothing is on it but the
+towns underneath, and an overcast at night is the darkest thing in the sky —
+darker than the sky, which still has the last of the twilight in it. The deck
+materials, the billboards and the volumetric cloud's `tint` are all multiplied
+by the same factor now. The frame went from 101.6 of 255 to 26.8.
+
+### What is checked
+
+`npm run test:night` reads every baked file without a browser: that nothing is
+further from the field than the box that was asked for — which catches a
+swapped latitude and longitude, the one mistake here that produces a
+plausible-looking file — that every taxiway is a line, every holding position
+has a bearing, every road is one of the classes that gets traffic, and that no
+lamp is in the file twice.
+
+It found something on the first run. Overpass returns a whole way when any
+part of it is in the bounding box, so a motorway through Annecy brought the
+next forty kilometres of itself with it, and the traffic ran off into a valley
+nobody was looking at. Ways are clipped to the box now, and a road that leaves
+and comes back is two roads, which is true enough for putting headlights on.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

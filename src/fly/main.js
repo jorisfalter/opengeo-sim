@@ -36,6 +36,7 @@ import { createSound } from './sound.js';
 import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
+import { createNightscape } from './nightscape.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
@@ -53,6 +54,31 @@ import { ATTRIBUTION } from './providers.js';
 import './fly.css';
 
 const SUN_TIME = '2026-09-30T10:20:00+02:00';
+
+/**
+ * What the clock is set to, and therefore where the sun is.
+ *
+ * A late September morning by default: low enough to throw shadows down the
+ * valleys, high enough to fly in. It stays the default while the night has
+ * nothing lit in it — a world with the sun down and no street below it is a
+ * black screen, which is accurate and useless.
+ *
+ *   ?time=now                    the real moment, wherever you are
+ *   ?time=22:30                  that time this evening, local to the browser
+ *   ?time=2026-06-21T20:10:00Z   a particular instant
+ */
+function clockFrom(value) {
+  if (!value || value === 'default') return SUN_TIME;
+  if (value === 'now') return new Date().toISOString();
+  const clock = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (clock) {
+    const when = new Date();
+    when.setHours(Number(clock[1]), Number(clock[2]), 0, 0);
+    return when.toISOString();
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? SUN_TIME : new Date(parsed).toISOString();
+}
 // Time acceleration. Cruise is the boring part of any flight, so it goes up to
 // eight; close to the ground it is held back, because contact forces and the
 // gear want small steps and a crash at eight times speed is not a landing.
@@ -133,7 +159,7 @@ async function main() {
 
   status('Connecting terrain and aerial imagery…');
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
-    time: SUN_TIME,
+    time: clockFrom(params.get('time')),
   });
 
   // IGN heights are above sea level, the terrain renders above the ellipsoid.
@@ -921,6 +947,11 @@ async function main() {
   // runway you are about to use is the one you asked ATC for — which is when
   // a lit runway is worth most, because in fog you cannot see where it is.
   const lights = createLights(viewer, terrain);
+  // And the rest of the field after dark: blue taxiways, red stop bars, the
+  // floodlit apron, the terminal. Nothing is fetched or built by day.
+  // `?field=0` keeps the aerodrome dark.
+  const nightscape = createNightscape(viewer, terrain);
+  if (params.get('field') === '0') nightscape.toggle(false);
   // Cloud, visibility and the gloom under a deck, all from the same
   // observation the wind comes from. `?sky=0` keeps the clear blue day this
   // simulator had before it.
@@ -2293,7 +2324,7 @@ async function main() {
 
       lowFlying = (aircraft.agl ?? 1e9) < 150;
       updateClipping(aircraft.lat, aircraft.lon);
-      if (!params.has('bare')) scenery.update(aircraft.lat, aircraft.lon);
+      if (!params.has('bare')) scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
       detailFor(aircraft);
       lookahead.update(aircraft);
       // Below five thousand feet there is a field worth having a runway at.
@@ -2505,6 +2536,11 @@ async function main() {
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
     lights.update(app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null), aircraft);
+    // The field you are at, which is not the runway you are flying to: taxi
+    // lighting is worth seeing from the circuit as well as from the approach.
+    const atField = airportsReady()
+      ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
+    nightscape.update(atField?.ident ?? null, aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
@@ -2895,6 +2931,7 @@ async function main() {
     recorder,
     papi,
     lights,
+    nightscape,
     sky,
     rain,
     /**

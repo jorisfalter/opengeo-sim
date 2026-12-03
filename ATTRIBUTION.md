@@ -37,7 +37,7 @@ arises.
 
 | Source | Used for | Licence | Requires |
 | --- | --- | --- | --- |
-| **OpenStreetMap** (via Overpass API) | Track centrelines, signals, switches, stations, barriers, airport outlines, the African inventory | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
+| **OpenStreetMap** (via Overpass API) | Track centrelines, signals, switches, stations, barriers, airport outlines, taxiways, holding positions, aprons, terminals, street lamps, roads, the African inventory | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
 | **PDOK / Kadaster** 3D Basisvoorziening, Luchtfoto, AHN | Dutch terrain, imagery, buildings, railhead heights | CC BY 4.0 | Attribution |
 | **IGN Géoplateforme** BD ORTHO, RGE ALTI | French imagery and runway elevations | Open licence, no fee ([CGU](https://cartes.gouv.fr/cgu)) | Attribution |
 | **Re:Earth Terrain** (Copernicus GLO-30, NASADEM, EGM2008) | Global terrain mesh for the flight view | Open, see provider | Attribution |
@@ -56,7 +56,7 @@ arises.
 **Source code** can carry any licence. Nothing above is copyleft for code.
 
 **Generated data files are a different question.** `public/africa/*.geojson`,
-`public/ride/*.json` and `public/fly/*.json` are derived from OpenStreetMap, so
+`public/ride/*.json`, `public/fly/*.json` and `public/fly/nightscape/*.json` are derived from OpenStreetMap, so
 under ODbL they are derivative databases and must be offered under ODbL as
 well, with attribution. That obligation stops at the data: it does not reach
 the program that reads it.

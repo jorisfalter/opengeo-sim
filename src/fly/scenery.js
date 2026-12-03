@@ -17,6 +17,9 @@ import {
   ColorGeometryInstanceAttribute,
   GeometryInstance,
   PerInstanceColorAppearance,
+  DistanceDisplayCondition,
+  NearFarScalar,
+  PointPrimitiveCollection,
   PolygonGeometry,
   PolygonHierarchy,
   Primitive,
@@ -38,8 +41,95 @@ const pick = (lat, lon) => {
   return PALETTE[hash % PALETTE.length];
 };
 
+// Lit windows.
+//
+// What a town looks like from a cockpit at a thousand feet is not buildings;
+// it is a carpet of small warm points at a density that says how many people
+// live there. So the windows are points rather than geometry, and there are
+// roughly as many of them as there are dwellings: one for a house, ten for a
+// block of flats, from the height OSM already knows.
+//
+// Which windows are lit is decided by a hash of where the building is, not by
+// Math.random, for a reason that matters more than it sounds: an area is
+// unloaded when you fly away from it and rebuilt when you come back, and with
+// a random draw the town would be differently lit every time you turned
+// round. A hash gives the same town twice.
+const FLOOR_M = 3.2;
+const WINDOW_COLOURS = [
+  '#ffd9a0', '#ffe9c8', '#ffcd85', '#fff1dc', '#ffc271',
+].map((css) => Color.fromCssColorString(css));
+// How much of a town is awake. A quarter of the windows is what a photograph
+// of a suburb at ten in the evening looks like; all of them is an office
+// block at four in the afternoon, which is the mistake to avoid.
+const LIT_SHARE = 0.26;
+const WINDOW_RANGE_M = 14000;
+
+/** A stable 0..1 from three integers, so the same window is the same window. */
+function hashed(a, b, c) {
+  let h = (Math.round(a * 1e5) * 374761393 + Math.round(b * 1e5) * 668265263 + c * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Where the lit windows of one building are.
+ *
+ * Walked round the footprint rather than placed on a face, because a footprint
+ * is already a ring of wall and walking it gives windows on every side in the
+ * right proportion: a long frontage gets more than a gable end, which is what
+ * a building looks like.
+ */
+function windowsOf(building, datum, out) {
+  const ring = building.p;
+  const height = building.h;
+  const floors = Math.max(1, Math.floor(height / FLOOR_M));
+  const base = building.g + datum;
+  // One window every eight metres of frontage, per floor, and then a quarter
+  // of them are on.
+  let seen = 0;
+  for (let i = 0; i < ring.length - 1; i += 1) {
+    const [lat1, lon1] = ring[i];
+    const [lat2, lon2] = ring[i + 1];
+    const span = Math.hypot(
+      (lat2 - lat1) * METERS_PER_DEGREE,
+      (lon2 - lon1) * METERS_PER_DEGREE * Math.cos((lat1 * Math.PI) / 180),
+    );
+    const many = Math.floor(span / 8);
+    for (let w = 0; w < many; w += 1) {
+      for (let floor = 0; floor < floors; floor += 1) {
+        seen += 1;
+        if (hashed(lat1, lon1, seen) > LIT_SHARE) continue;
+        const t = (w + 0.5) / many;
+        out.push({
+          lat: lat1 + (lat2 - lat1) * t,
+          lon: lon1 + (lon2 - lon1) * t,
+          height: base + (floor + 0.55) * FLOOR_M,
+          colour: WINDOW_COLOURS[seen % WINDOW_COLOURS.length],
+        });
+      }
+    }
+  }
+}
+
 export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
   const areas = new Map();
+  let lit = 0;
+
+  /** Fade one area's windows to the hour. */
+  const shine = (area) => {
+    if (!area.windows) return;
+    const on = lit > 0.04;
+    area.windows.points.show = on;
+    if (!on) return;
+    // A window comes on earlier than a street lamp does: people put the light
+    // on while there is still something left in the sky.
+    const alpha = Math.min(1, lit * 1.8);
+    const { points, shades } = area.windows;
+    for (let i = 0; i < points.length && i < shades.length; i += 1) {
+      points.get(i).color = shades[i].withAlpha(alpha);
+    }
+  };
+
   // A phone has a tenth of the fill rate, so it gets a tenth of the forest.
   const budget = window.matchMedia?.('(pointer: coarse)').matches ? 1200 : 7000;
 
@@ -93,6 +183,36 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     });
   }
 
+  /**
+   * The same buildings, lit from inside.
+   *
+   * Built once with the area and then left alone; only the colours are
+   * touched as dusk comes on. A phone gets a quarter of the windows for the
+   * same reason it gets a tenth of the forest.
+   */
+  function lightWindows(data) {
+    const spots = [];
+    const share = window.matchMedia?.('(pointer: coarse)').matches ? 4 : 1;
+    for (let i = 0; i < data.buildings.length; i += share) {
+      windowsOf(data.buildings[i], datum, spots);
+      if (spots.length > 60000) break;
+    }
+    if (!spots.length) return null;
+    const points = new PointPrimitiveCollection();
+    for (const spot of spots) {
+      points.add({
+        position: Cartesian3.fromDegrees(spot.lon, spot.lat, spot.height),
+        color: spot.colour,
+        pixelSize: 2.5,
+        outlineWidth: 0,
+        distanceDisplayCondition: new DistanceDisplayCondition(0, WINDOW_RANGE_M),
+        scaleByDistance: new NearFarScalar(300, 2, 5000, 1),
+      });
+    }
+    points.show = false;
+    return { points, shades: spots.map((spot) => spot.colour) };
+  }
+
   const distanceTo = (bbox, lat, lon) => {
     const [south, west, north, east] = bbox;
     const dLat = Math.max(south - lat, 0, lat - north) * METERS_PER_DEGREE;
@@ -107,8 +227,17 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       if (!areas.has(id)) areas.set(id, { id, bbox, primitive: null, loading: false, failed: false });
     },
 
-    /** Called every frame: brings nearby areas in and lets distant ones go. */
-    update(lat, lon) {
+    /**
+     * Called every frame: brings nearby areas in, lets distant ones go, and
+     * turns the lights on as dusk comes.
+     *
+     * @param {number} night  0 by day, 1 after civil twilight — sky.state.night
+     */
+    update(lat, lon, night = 0) {
+      if (Math.abs(night - lit) > 0.02) {
+        lit = night;
+        for (const area of areas.values()) shine(area);
+      }
       updateDutch(lat, lon);
       for (const area of areas.values()) {
         const distance = distanceTo(area.bbox, lat, lon);
@@ -121,6 +250,12 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
               area.primitive = build(data);
               area.count = data.buildings.length;
               viewer.scene.primitives.add(area.primitive);
+              area.windows = lightWindows(data);
+              if (area.windows) {
+                viewer.scene.primitives.add(area.windows.points);
+                area.windowCount = area.windows.shades.length;
+                shine(area);
+              }
               if (trees) {
                 const planted = plantTrees(viewer, data.forest, { budget });
                 area.trees = planted?.billboards ?? null;
@@ -136,6 +271,10 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         } else if (distance > FAR && area.primitive) {
           viewer.scene.primitives.remove(area.primitive);
           area.primitive = null;
+          if (area.windows) {
+            viewer.scene.primitives.remove(area.windows.points);
+            area.windows = null;
+          }
           if (area.trees) {
             viewer.scene.primitives.remove(area.trees);
             area.trees = null;
@@ -147,7 +286,8 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     get loaded() {
       const loaded = [...areas.values()]
         .filter((a) => a.primitive)
-        .map((a) => `${a.id}: ${a.count} gebouwen, ${a.treeCount ?? 0} bomen`);
+        .map((a) => `${a.id}: ${a.count} gebouwen, ${a.treeCount ?? 0} bomen, `
+          + `${a.windowCount ?? 0} ramen`);
       if (dutch) loaded.unshift('PDOK 3D-gebouwen (heel NL)');
       return loaded;
     },

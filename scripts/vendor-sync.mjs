@@ -40,11 +40,16 @@ const PUBLISHED = [
   ['src/fly/approach.js', 'src/vendor/opengeo/approach.js'],
   ['src/fly/lights.js', 'src/vendor/opengeo/lights.js'],
   ['src/fly/papi.js', 'src/vendor/opengeo/papi.js'],
+  // The sun, which decides whether it is night: sky.js imports it, so a
+  // consumer that takes sky.js without this one does not build.
+  ['src/fly/sun.js', 'src/vendor/opengeo/sun.js'],
   // The weather, and everything that follows from it.
   ['src/fly/weather.js', 'src/vendor/opengeo/weather.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
   ['src/fly/volcloud.js', 'src/vendor/opengeo/volcloud.js'],
+  // What is lit after dark: the aerodrome, the town and the traffic.
+  ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],
   // The moving map, which is the same world seen from above.
   ['src/fly/minimap.js', 'src/vendor/opengeo/minimap.js'],
   // Plumbing and the one model.
