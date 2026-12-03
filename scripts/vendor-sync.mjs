@@ -48,6 +48,8 @@ const PUBLISHED = [
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
   ['src/fly/volcloud.js', 'src/vendor/opengeo/volcloud.js'],
+  // What is lit after dark: the aerodrome, the town and the traffic.
+  ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],
   // The moving map, which is the same world seen from above.
   ['src/fly/minimap.js', 'src/vendor/opengeo/minimap.js'],
   // Plumbing and the one model.

@@ -307,6 +307,10 @@ export function createSky(viewer) {
 
   const volume = createVolume(viewer);
   let decks = [];
+  // Every deck material now on the scene, with the colour it was made with.
+  let sheets = [];
+  // What the clouds were last dimmed to, so the pass is not run every frame.
+  let cloudLit = -1;
   let laidAt = null;
   let puffsAt = null;
   let shape = '';
@@ -318,6 +322,8 @@ export function createSky(viewer) {
   const dropDecks = () => {
     for (const deck of decks) scene.primitives.remove(deck);
     decks = [];
+    sheets = [];
+    cloudLit = -1;
   };
 
   /**
@@ -364,6 +370,10 @@ export function createSky(viewer) {
       }),
       asynchronous: false,
     });
+    // Kept so that night can turn the deck down. The colour it was built with
+    // goes with it: reading the current one back would read the dimmed one,
+    // and the deck would get darker every frame until it was black.
+    sheets.push({ material, base: Color.clone(material.uniforms.color) });
     return scene.primitives.add(primitive);
   }
 
@@ -675,6 +685,28 @@ export function createSky(viewer) {
       // against the sky. Six percent is about what a quarter moon gives, and
       // it is what a pilot actually has to look at between the lit places.
       setGloom((inCloud ? 1.15 : 1 - under * 0.28) * (1 - 0.94 * night));
+
+      // Cloud is white because the sun is on it.
+      //
+      // After dark nothing is on it but the towns underneath, and an overcast
+      // at night is the darkest thing in the sky — darker than the sky
+      // itself, which still has the last of the twilight and the stars in it.
+      // Left white it turns midnight into an overcast noon, which is exactly
+      // what the first night build looked like from Schiphol: a black field
+      // under a bright grey lid.
+      if (Math.abs(night - cloudLit) > 0.02) {
+        cloudLit = night;
+        const lit = 1 - 0.86 * night;
+        for (const { material, base } of sheets) {
+          material.uniforms.color = new Color(
+            base.red * lit, base.green * lit, base.blue * lit, base.alpha,
+          );
+        }
+        for (let i = 0; i < clouds.length; i += 1) {
+          clouds.get(i).color = new Color(lit, lit, lit, 1);
+        }
+        volume.light(lit);
+      }
 
       state = {
         visibility: Math.round(visibility),

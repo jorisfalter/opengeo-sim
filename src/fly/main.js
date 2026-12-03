@@ -36,6 +36,7 @@ import { createSound } from './sound.js';
 import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
+import { createNightscape } from './nightscape.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
@@ -946,6 +947,11 @@ async function main() {
   // runway you are about to use is the one you asked ATC for — which is when
   // a lit runway is worth most, because in fog you cannot see where it is.
   const lights = createLights(viewer, terrain);
+  // And the rest of the field after dark: blue taxiways, red stop bars, the
+  // floodlit apron, the terminal. Nothing is fetched or built by day.
+  // `?field=0` keeps the aerodrome dark.
+  const nightscape = createNightscape(viewer, terrain);
+  if (params.get('field') === '0') nightscape.toggle(false);
   // Cloud, visibility and the gloom under a deck, all from the same
   // observation the wind comes from. `?sky=0` keeps the clear blue day this
   // simulator had before it.
@@ -2530,6 +2536,11 @@ async function main() {
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
     lights.update(app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null), aircraft);
+    // The field you are at, which is not the runway you are flying to: taxi
+    // lighting is worth seeing from the circuit as well as from the approach.
+    const atField = airportsReady()
+      ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
+    nightscape.update(atField?.ident ?? null, aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
@@ -2920,6 +2931,7 @@ async function main() {
     recorder,
     papi,
     lights,
+    nightscape,
     sky,
     rain,
     /**

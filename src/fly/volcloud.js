@@ -365,12 +365,13 @@ export function createVolume(viewer) {
   let centre = null;
   let shown = null;
   let enabled = true;
+  const TINT = new Color(0.96, 0.97, 1, 1);
   const uniforms = {
     threshold: 0.42,
     opacity: 0.38,
     tiles: TILES,
     steps: 56,
-    tint: new Color(0.96, 0.97, 1, 1),
+    tint: Color.clone(TINT),
   };
 
   const build = () => {
@@ -411,6 +412,18 @@ export function createVolume(viewer) {
         baseFt: shown?.baseFt ?? null,
         threshold: uniforms.threshold,
       };
+    },
+
+    /**
+     * How much light is falling on this cloud, 1 by day and near nothing at
+     * night. The whole of the lighting in the shader is `tint` times a
+     * self-shadowing term, so one multiply on the way in is the honest place
+     * to put it: a cloud at midnight is not a grey cloud, it is a white
+     * cloud with nothing shining on it.
+     */
+    light(factor) {
+      const lit = Math.max(0, Math.min(1, factor));
+      uniforms.tint = new Color(TINT.red * lit, TINT.green * lit, TINT.blue * lit, 1);
     },
 
     toggle(on) {

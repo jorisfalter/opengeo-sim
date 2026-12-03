@@ -99,7 +99,32 @@ if (!(await evaluate('!!window.__fly'))) {
 // shutter waits. Without this the photograph is of a grey globe.
 await new Promise((r) => setTimeout(r, settle * 1000));
 
+// At night there is a second thing to wait for. The ground lighting cannot be
+// laid until the terrain under the field has arrived, because it has to stand
+// on something, and on a slow field that is another half minute. Waiting for
+// it rather than guessing at it is the difference between a photograph of an
+// aerodrome and a photograph of the dark.
+for (let i = 0; i < 60; i += 1) {
+  const ready = await evaluate(`(() => {
+    const night = window.__fly?.sky?.state?.night ?? 0;
+    if (night <= 0.04) return true;
+    return (window.__fly?.nightscape?.state?.ground ?? null) !== null;
+  })()`);
+  if (ready) break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+// And one more pass, so the frame taken is not the first one with lamps on it.
+await new Promise((r) => setTimeout(r, 1500));
+
+// `--eval "<expression>"` asks the page a question and prints the answer, for
+// the times when the photograph shows nothing and you need to know why.
+const askAt = process.argv.indexOf('--eval');
+if (askAt > 0) {
+  console.log(await evaluate(`(async () => JSON.stringify(await (async () => { ${process.argv[askAt + 1]} })()))()`));
+}
+
 const sky = await evaluate('JSON.stringify(window.__fly.sky?.state ?? {})');
+const field = await evaluate('JSON.stringify(window.__fly.nightscape?.state ?? {})');
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 const png = Buffer.from(shot.result.data, 'base64');
 await mkdir(dirname(out), { recursive: true });
@@ -129,4 +154,13 @@ const state = JSON.parse(sky || '{}');
 console.log(`${out}  ${Math.round(png.length / 1024)} kB`);
 console.log(`  helderheid ${lit} van 255`
   + (state.sunDeg === undefined ? '' : `  ·  zon ${state.sunDeg}°, nacht ${state.night?.toFixed?.(2)}`));
+const ground = JSON.parse(field || '{}');
+if (ground.icao) {
+  console.log(`  veld ${ground.icao} op ${Math.round(ground.ground)} m: `
+    + `${ground.edge} rand, ${ground.centre} hart, ${ground.stop} stopbalk, `
+    + `${ground.flood} mast, ${ground.terminal} terminal, `
+    + `${ground.lamp} lantaarn, ${ground.car} auto`);
+} else {
+  console.log(`  veld: niets geladen (${field})`);
+}
 process.exit(0);

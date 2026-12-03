@@ -32,6 +32,8 @@ jobs:
       - run: npm run test:approach
       # Where the sun is, against the solstices and the equinox.
       - run: npm run test:sun
+      # And that the baked night data is where the field is.
+      - run: npm run test:night
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 

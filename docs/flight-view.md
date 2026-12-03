@@ -4349,6 +4349,81 @@ numbers, and light is not a number — whether a field at dusk reads as dusk is
 answered by looking. It photographs the simulator through a headless browser
 and prints the frame's mean luminance, which is how the table above exists.
 
+## What is lit when it is dark
+
+Night with nothing in it is a black screen. The runway lights were already
+drawn from the published runway ends; everything else an airfield and the
+country round it shows after dark had to be looked up, because there is no
+table of it. OpenStreetMap has all of it and has it to the metre: 296,000
+taxiways, 49,000 aprons, 43,000 holding positions and 6.9 million street
+lamps, counted from taginfo on the day this was written.
+
+What OSM does not have is which lamps are on them. That is inferred from what
+the geometry *is* — blue down the edges of a taxiway, red across a holding
+position, floodlights over an apron — which is how aerodrome lighting is
+specified in the first place. Annex 14 says where the lamps go and OSM says
+where the taxiway goes, and between them there is nothing left to guess.
+
+`scripts/build-nightscape.mjs` bakes one file per field and
+`src/fly/nightscape.js` lays the lamps out of it:
+
+| | |
+| --- | --- |
+| taxiway edges | blue, both sides, 50 m apart and 20 m round a bend |
+| taxiway centreline | green, but only at a field with 80 taxiways or more |
+| holding positions | a red stop bar, square to the taxiway |
+| aprons | floodlight masts on a 180 m grid, each with a pool of light |
+| terminals | the outline, warm |
+| street lamps | as mapped, warm, on an 8 m pole |
+| roads | traffic, white one way and red the other |
+
+Three things in that are worth more than they cost.
+
+**The lamps are not in the file.** A taxiway edge is a line with a lamp every
+so many metres, and the line is a twentieth of the size of the lamps. Schiphol
+is 150 kB and comes out as 8,664 edge lights, 3,636 centreline lights, 686
+stop-bar lamps, 64 masts and 704 metres of lit terminal. Ten fields of the
+Alps and the Randstad together are 700 kB. Baked buildings, by comparison, are
+1.5 MB for one town.
+
+**Range is not one number.** A taxiway edge lamp is a few watts behind a blue
+filter — blue is what you give the parts you must not land on — and drawing
+ten thousand of them out to twenty kilometres does not make a taxiway, it
+makes a solid blue stripe along the horizon. That is what the first build
+looked like from the Schiphol threshold. Edges now carry 7 km, stop bars 9,
+masts and terminals 26, because a floodlight mast is exactly what you do see
+from twenty miles out.
+
+**A car's colour depends on where you are.** Headlights forward, tail lights
+back, so the colour is a dot product of the car's heading against the line
+from the car to the eye. Fly down one side of a motorway and it is a white
+river; cross it and the far carriageway turns red. It is one multiply per car
+per frame and it is the whole of why a road reads as a road.
+
+### Clouds have to be told it is night too
+
+The first night build at Schiphol was a black field under a bright grey lid.
+Cloud is white because the sun is on it; after dark nothing is on it but the
+towns underneath, and an overcast at night is the darkest thing in the sky —
+darker than the sky, which still has the last of the twilight in it. The deck
+materials, the billboards and the volumetric cloud's `tint` are all multiplied
+by the same factor now. The frame went from 101.6 of 255 to 26.8.
+
+### What is checked
+
+`npm run test:night` reads every baked file without a browser: that nothing is
+further from the field than the box that was asked for — which catches a
+swapped latitude and longitude, the one mistake here that produces a
+plausible-looking file — that every taxiway is a line, every holding position
+has a bearing, every road is one of the classes that gets traffic, and that no
+lamp is in the file twice.
+
+It found something on the first run. Overpass returns a whole way when any
+part of it is in the bounding box, so a motorway through Annecy brought the
+next forty kilometres of itself with it, and the traffic ran off into a valley
+nobody was looking at. Ways are clipped to the box now, and a road that leaves
+and comes back is two roads, which is true enough for putting headlights on.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of
