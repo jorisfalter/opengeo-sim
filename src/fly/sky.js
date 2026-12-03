@@ -299,9 +299,16 @@ export function createSky(viewer) {
     globeSaturation: scene.globe.atmosphereSaturationShift,
     globeBrightness: scene.globe.atmosphereBrightnessShift,
   };
+  // Night is made by turning the daylight photography down, because the
+  // photography has the sun of its own morning baked into it and cannot be
+  // relit. A layer that is already a photograph *of* the night — nightglow's
+  // city lights — must be left alone, or the one thing that is supposed to
+  // glow is dimmed along with everything that is supposed to go dark. Such a
+  // layer marks itself `unlit`.
   const setGloom = (value) => {
     for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
-      viewer.imageryLayers.get(i).brightness = value;
+      const layer = viewer.imageryLayers.get(i);
+      if (!layer.unlit) layer.brightness = value;
     }
   };
 
@@ -418,6 +425,12 @@ export function createSky(viewer) {
    */
   function layPuffs(centre, layers, hole) {
     clouds.removeAll();
+    // A new billboard is born white. The dimming below only runs when the
+    // sun has moved, so cloud laid down after dusk would stay white until
+    // dawn — which at Las Vegas at two in the morning is a sky full of
+    // noon-lit cumulus over a black desert. Asking for the pass again is one
+    // assignment; noticing why it was needed cost a photograph.
+    cloudLit = -1;
     puffsAt = centre;
     const scale = Math.cos(centre.lat * (Math.PI / 180));
     layers.forEach((layer, index) => {
@@ -651,8 +664,15 @@ export function createSky(viewer) {
       // ground, which is the right way round: at the end of civil twilight
       // the west is still pale and the fields below are already black.
       const night = sun.night;
+      // Mist is bright because daylight scatters in it. After dark there is
+      // no daylight to scatter, and fog is the darkest thing there is —
+      // which is why an approach in night fog is flown on the lights alone.
+      // Without the `1 - night` the two terms fight: a field in 3 km
+      // visibility at ten at night came out the pale grey of a foggy
+      // afternoon, lit by a sun that had set five hours before.
+      const murk = (inCloud ? 1 : mist) * (1 - night);
       scene.skyAtmosphere.saturationShift = clamp(-0.95 * (inCloud ? 1 : mist) - 0.5 * night, -1, 1);
-      scene.skyAtmosphere.brightnessShift = clamp(0.45 * (inCloud ? 1 : mist) - 0.92 * night, -1, 1);
+      scene.skyAtmosphere.brightnessShift = clamp(0.45 * murk - 0.92 * night, -1, 1);
       // And the same two numbers again, on the globe, because that is where
       // the fog's own colour comes from.
       //
@@ -675,7 +695,7 @@ export function createSky(viewer) {
       // same `czm_applyHSBShift` the sky atmosphere uses: take the blue out,
       // put the light in, and the fog is the colour fog is.
       scene.globe.atmosphereSaturationShift = clamp(-1 * (inCloud ? 1 : mist) - 0.5 * night, -1, 1);
-      scene.globe.atmosphereBrightnessShift = clamp(0.75 * (inCloud ? 1 : mist) - 0.9 * night, -1, 1);
+      scene.globe.atmosphereBrightnessShift = clamp(0.75 * murk - 0.9 * night, -1, 1);
       // Under an overcast the ground loses about a quarter of its light, and
       // the only lamp in this scene that can be turned down is the imagery
       // itself: the globe is drawn unlit, so there is no sun to dim.

@@ -5,6 +5,7 @@
 #
 #   test:approach  arithmetic on paper — a 3° slope rises 524 m in 10 km
 #   test:fdm       fly the aeroplane without a browser: take-off, climb, stall
+#   test:lights    where every lamp of a runway goes, and when it flashes
 #   test:sky       load the page in a real browser and look at the weather
 #
 # The first two are Node and take seconds. The third needs WebGL, so it runs
@@ -34,6 +35,7 @@ jobs:
       - run: npm run test:sun
       # And that the baked night data is where the field is.
       - run: npm run test:night
+      - run: npm run test:lights
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 

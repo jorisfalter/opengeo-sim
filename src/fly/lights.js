@@ -18,10 +18,20 @@
 //     anything else on it.
 //   - **An end bar**, red, across the far end.
 //   - **Approach lights** on the extended centreline, white, every 30 m for
-//     420 m before the threshold, with a crossbar at 300 m. A real ALSF or
-//     CALVERT is a far more elaborate thing than this; a centreline and one
-//     bar is the part that does the work, which is telling you where the
-//     centreline is and how far out you are.
+//     900 m before the threshold, with a crossbar at 300 m.
+//   - **Sequenced flashers** over the outer 600 m of that: a strobe at every
+//     station from 300 m out to 900 m, firing in turn from the far end
+//     inwards, twice a second. Pilots call it the rabbit. On a dark approach
+//     it is the first thing you see — a white ball running in towards the
+//     field, kilometres before the runway itself is anything at all — and it
+//     is the one part of an aerodrome that cannot be drawn as a still
+//     picture, which is why it was missing until now.
+//   - **Halos**, in murk. A lamp seen through two kilometres of mist is not
+//     a point but a point inside a glow, and the size of that glow is how a
+//     pilot judges, without thinking about it, how thick the air is. The
+//     same figure decides how far out the lamps are visible at all: in
+//     2,000 m they have to arrive late, or the approach lighting is doing
+//     the one thing it must never do, which is lie about the weather.
 //
 // Drawn as points rather than as geometry for the reason papi.js draws points:
 // a light is a light at any range, and a 30 cm lamp housing five kilometres
@@ -41,31 +51,31 @@ import {
   sampleTerrainMostDetailed,
 } from 'cesium';
 
+import {
+  flasherLit,
+  murkOf,
+  runwayLamps,
+  HALO_MAX_ALPHA,
+  HALO_PIXELS,
+  RANGE_M,
+} from './runwaylamps.js';
+
 const M = 111320;
 const DEG = Math.PI / 180;
-// Spacings, in metres. The real figures: runway edge lights at most 60 m
-// apart, approach centreline lights at 30, the crossbar 300 m from the
-// threshold.
-const EDGE_STEP = 60;
-const APPROACH_STEP = 30;
-const APPROACH_RUN = 420;
-const CROSSBAR_AT = 300;
-const CROSSBAR_HALF = 15;
-// The last 600 m of edge lights are yellow on a runway longer than 1,800 m.
-const CAUTION_ZONE = 600;
-const CAUTION_MIN_LENGTH = 1800;
-// Beyond this there is no point having put them there, and installing them
-// costs a terrain probe.
-const RANGE_M = 45000;
 const LAMP_HEIGHT = 0.35;
 
 // Measured against the real thing rather than chosen: edge lights are a cold
 // white, the threshold a signal green, the end a signal red, the caution
-// zone amber.
-const WHITE = Color.fromCssColorString('#fff6e2');
-const GREEN = Color.fromCssColorString('#2bff7a');
-const RED = Color.fromCssColorString('#ff2b16');
-const AMBER = Color.fromCssColorString('#ffc14d');
+// zone amber. A xenon strobe is bluer and far brighter than a filament edge
+// light, and drawing it the same warm white is what makes a still of the
+// rabbit read as more approach lights rather than as flashbulbs.
+const COLOURS = {
+  white: Color.fromCssColorString('#fff6e2'),
+  green: Color.fromCssColorString('#2bff7a'),
+  red: Color.fromCssColorString('#ff2b16'),
+  amber: Color.fromCssColorString('#ffc14d'),
+  flash: Color.fromCssColorString('#ffffff'),
+};
 
 const offset = (point, course, along, across) => {
   const rad = course * DEG;
@@ -77,47 +87,6 @@ const offset = (point, course, along, across) => {
   };
 };
 
-/**
- * Every lamp for one runway, as positions in the runway's own frame.
- *
- * `along` is metres from the landing threshold, positive down the runway and
- * negative out in front of it; `across` is metres right of the centreline.
- * Keeping them in this frame rather than in degrees is what makes the whole
- * thing readable — a crossbar is "300 m out, 15 m either side" and not two
- * pages of trigonometry.
- */
-function lampsFor(approach) {
-  const out = [];
-  const half = Math.max(9, approach.widthM / 2);
-  const displaced = approach.displacedM ?? 0;
-  // The pavement starts behind the threshold when the threshold is displaced.
-  const start = -displaced;
-  const finish = approach.lengthM - displaced;
-  const caution = approach.lengthM >= CAUTION_MIN_LENGTH ? finish - CAUTION_ZONE : finish;
-
-  for (let along = start; along <= finish + 1; along += EDGE_STEP) {
-    const colour = along >= caution ? AMBER : WHITE;
-    out.push({ along, across: -half, colour });
-    out.push({ along, across: half, colour });
-  }
-  // The bars, seven lamps across each, which is what makes them read as a bar
-  // rather than as two more edge lights.
-  for (let i = 0; i < 7; i += 1) {
-    const across = -half + (i * (half * 2)) / 6;
-    out.push({ along: 0, across, colour: GREEN });
-    out.push({ along: finish, across, colour: RED });
-  }
-  // In front of the threshold.
-  for (let along = -APPROACH_STEP; along >= -APPROACH_RUN; along -= APPROACH_STEP) {
-    out.push({ along, across: 0, colour: WHITE });
-  }
-  for (let i = -2; i <= 2; i += 1) {
-    if (i === 0) continue;
-    out.push({ along: -CROSSBAR_AT, across: (i * CROSSBAR_HALF) / 2, colour: WHITE });
-  }
-  return out;
-}
-
 export function createLights(viewer, terrain) {
   const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
   let key = null;
@@ -125,11 +94,21 @@ export function createLights(viewer, terrain) {
   let retryAt = 0;
   let enabled = true;
   let count = 0;
+  // The lamps that have to be told something every frame: the strobes, and
+  // the glow around every steady lamp. Kept as plain arrays of primitive
+  // handles, because walking a PointPrimitiveCollection and asking each
+  // point what it is would be the same work done again sixty times a second.
+  let flashers = [];
+  let halos = [];
+  let murk = { halo: -1, reach: -1 };
 
   const clear = () => {
     points.removeAll();
     key = null;
     count = 0;
+    flashers = [];
+    halos = [];
+    murk = { halo: -1, reach: -1 };
   };
 
   /**
@@ -173,12 +152,37 @@ export function createLights(viewer, terrain) {
     };
 
     points.removeAll();
-    for (const lamp of lampsFor(approach)) {
+    flashers = [];
+    halos = [];
+    murk = { halo: -1, reach: -1 };
+    for (const lamp of runwayLamps(approach)) {
       const spot = offset(approach, approach.course, lamp.along, lamp.across);
-      points.add({
-        position: Cartesian3.fromDegrees(spot.lon, spot.lat, heightAt(lamp.along) + LAMP_HEIGHT),
-        color: lamp.colour,
-        pixelSize: 6,
+      const flashing = lamp.flash !== undefined;
+      const colour = COLOURS[lamp.colour];
+      // The strobe sits a hand above the steady lamp it shares a station
+      // with, so that the two are not one point fighting itself for depth.
+      const up = LAMP_HEIGHT + (flashing ? 0.15 : 0);
+      const position = Cartesian3.fromDegrees(spot.lon, spot.lat, heightAt(lamp.along) + up);
+      if (!flashing) {
+        // The glow, laid down first and left invisible. update() gives it an
+        // opacity once it knows how thick the air is; in clear weather it
+        // stays at zero and costs a point that is never drawn.
+        halos.push({
+          point: points.add({
+            position,
+            color: colour.withAlpha(0),
+            pixelSize: HALO_PIXELS,
+            outlineWidth: 0,
+            scaleByDistance: new NearFarScalar(400, 1.1, 18000, 0.7),
+            distanceDisplayCondition: new DistanceDisplayCondition(0, 28000),
+          }),
+          colour,
+        });
+      }
+      const point = points.add({
+        position,
+        color: flashing ? colour.withAlpha(0) : colour,
+        pixelSize: flashing ? 9 : 6,
         outlineWidth: 0,
         // Smaller than the PAPI's eight pixels, because there are a hundred
         // of them and at two miles they must read as two converging rows
@@ -187,6 +191,7 @@ export function createLights(viewer, terrain) {
         translucencyByDistance: new NearFarScalar(12000, 1, 26000, 0.3),
         distanceDisplayCondition: new DistanceDisplayCondition(0, 28000),
       });
+      if (flashing) flashers.push({ point, order: lamp.flash, colour });
     }
     count = points.length;
   }
@@ -222,8 +227,25 @@ export function createLights(viewer, terrain) {
       retryAt = 0;
     },
 
-    /** Called every frame with the approach in use, or null when there is none. */
-    update(approach, aircraft) {
+    /** How many strobes are alight this frame, for the checks in scripts/. */
+    get flashing() {
+      let lit = 0;
+      for (const strobe of flashers) if (strobe.point.color.alpha > 0.5) lit += 1;
+      return lit;
+    },
+    /** The halo opacity in use, for the checks in scripts/. */
+    get halo() {
+      return Math.round(Math.max(0, murk.halo) * 100) / 100;
+    },
+
+    /**
+     * Called every frame with the approach in use, or null when there is none.
+     *
+     * @param {object} sky  `{ night, visibility }` from sky.js, or nothing,
+     *                      in which case the lamps are steady and clear — a
+     *                      runway in a world with no weather in it.
+     */
+    update(approach, aircraft, sky = null, now = performance.now()) {
       if (!enabled) return;
       if (!approach || approach.lighted === false) {
         if (key) clear();
@@ -239,11 +261,54 @@ export function createLights(viewer, terrain) {
         return;
       }
       const wanted = `${approach.ident}/${approach.runway}`;
-      if (wanted === key) return;
-      if (installing || performance.now() < retryAt) return;
-      installing = install(approach).finally(() => {
-        installing = null;
-      });
+      if (wanted !== key) {
+        if (installing || now < retryAt) return;
+        installing = install(approach).finally(() => {
+          installing = null;
+        });
+        return;
+      }
+
+      // The weather, when it has moved enough to be worth two hundred
+      // property writes. Below that the lamps are left where they are: this
+      // runs every frame, and visibility wanders by a metre at a time.
+      const night = sky?.night ?? 0;
+      const visibility = sky?.visibility ?? 60000;
+      const wantMurk = murkOf(visibility, night);
+      if (Math.abs(wantMurk.halo - murk.halo) > 0.01
+        || Math.abs(wantMurk.reach - murk.reach) > 250) {
+        murk = wantMurk;
+        // A lamp fades over the last third of its reach rather than
+        // vanishing at a line, which is what happens in life and also the
+        // only way the eye is not told exactly where the edge of the
+        // simulation is.
+        const fade = new NearFarScalar(murk.reach * 0.62, 1, murk.reach, 0);
+        const visible = new DistanceDisplayCondition(0, murk.reach);
+        for (const glow of halos) {
+          glow.point.color = glow.colour.withAlpha(murk.halo);
+          glow.point.translucencyByDistance = fade;
+          glow.point.distanceDisplayCondition = visible;
+          glow.point.pixelSize = HALO_PIXELS * (0.5 + 1.5 * (murk.halo / HALO_MAX_ALPHA));
+        }
+        for (let i = 0; i < points.length; i += 1) {
+          const point = points.get(i);
+          point.translucencyByDistance = fade;
+          point.distanceDisplayCondition = visible;
+        }
+      }
+
+      // The rabbit. Nothing else in this file moves, and it moves every
+      // frame: twenty-one writes, which is cheaper than deciding not to.
+      if (flashers.length) {
+        const bright = night > 0.12 || visibility < 8000;
+        for (const strobe of flashers) {
+          const lit = bright && flasherLit(now, strobe.order, flashers.length);
+          const alpha = lit ? 1 : 0;
+          if (strobe.point.color.alpha !== alpha) {
+            strobe.point.color = strobe.colour.withAlpha(alpha);
+          }
+        }
+      }
     },
 
     destroy() {

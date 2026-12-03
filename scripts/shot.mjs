@@ -128,6 +128,15 @@ if (askAt > 0) {
 
 const sky = await evaluate('JSON.stringify(window.__fly.sky?.state ?? {})');
 const field = await evaluate('JSON.stringify(window.__fly.nightscape?.state ?? {})');
+// The runway's own lamps, the strobes among them that are alight in this
+// very frame, and how much of NASA's night photograph is showing.
+const runway = await evaluate(`JSON.stringify({
+  lamps: window.__fly.lights?.count ?? 0,
+  runway: window.__fly.lights?.runway ?? null,
+  flashing: window.__fly.lights?.flashing ?? 0,
+  halo: window.__fly.lights?.halo ?? 0,
+  glow: window.__fly.nightglow?.alpha ?? 0,
+})`);
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 const png = Buffer.from(shot.result.data, 'base64');
 await mkdir(dirname(out), { recursive: true });
@@ -157,6 +166,14 @@ const state = JSON.parse(sky || '{}');
 console.log(`${out}  ${Math.round(png.length / 1024)} kB`);
 console.log(`  helderheid ${lit} van 255`
   + (state.sunDeg === undefined ? '' : `  ·  zon ${state.sunDeg}°, nacht ${state.night?.toFixed?.(2)}`));
+const lamps = JSON.parse(runway || '{}');
+if (lamps.runway) {
+  console.log(`  baan ${lamps.runway}: ${lamps.lamps} lampen, `
+    + `${lamps.flashing} flitsers aan, halo ${lamps.halo}`);
+} else {
+  console.log('  baan: geen aanvlieglichten in beeld');
+}
+console.log(`  stadsgloed ${lamps.glow}`);
 const ground = JSON.parse(field || '{}');
 if (ground.icao) {
   console.log(`  veld ${ground.icao} op ${Math.round(ground.ground)} m: `
