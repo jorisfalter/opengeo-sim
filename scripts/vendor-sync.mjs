@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+// What this repository publishes to the projects that borrow its world.
+//
+//   node scripts/vendor-sync.mjs ../randomlander            # what is out of date
+//   node scripts/vendor-sync.mjs ../randomlander --write    # bring it up to date
+//
+// Why this exists, and why it lives here rather than there.
+//
+// randomlander draws the same world this simulator does — the same imagery and
+// terrain, the same runway lights and PAPI, and since 2026-12-03 the same sky,
+// weather, rain and cloud — by keeping a copy of the files in its own
+// `src/vendor/opengeo/`. That copy is maintained by hand, which worked exactly
+// as long as somebody remembered. The failure mode is not dramatic and it is
+// the bad kind: the two drift, a fix lands in one of them, and the other goes
+// on being wrong in a way nobody can see by reading either repository.
+//
+// The script sits in the *producer* because that is where the ownership sits.
+// These modules have one writer, this one, and several readers; a consumer
+// that could edit its copy and push it back would need review discipline that
+// two separate sessions do not have. So the arrangement is one way: this
+// repository changes them, the script carries them over, and a consumer that
+// has edited its copy is told so rather than silently overwritten.
+//
+// It is also the thing that makes "report the bug to either of us" work.
+// Anything in the list below is this repository's to fix, whichever page it
+// was seen on.
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+// source in this repository -> where it goes in a consumer.
+const PUBLISHED = [
+  // The world: what is out of the window and how it is drawn.
+  ['src/fly/providers.js', 'src/vendor/opengeo/providers.js'],
+  ['src/fly/scene.js', 'src/vendor/opengeo/scene.js'],
+  ['src/fly/terrain.js', 'src/vendor/opengeo/terrain.js'],
+  // The aerodrome: where the runways are, which lights they have, the PAPI.
+  ['src/fly/airports.js', 'src/vendor/opengeo/airports.js'],
+  ['src/fly/approach.js', 'src/vendor/opengeo/approach.js'],
+  ['src/fly/lights.js', 'src/vendor/opengeo/lights.js'],
+  ['src/fly/papi.js', 'src/vendor/opengeo/papi.js'],
+  // The weather, and everything that follows from it.
+  ['src/fly/weather.js', 'src/vendor/opengeo/weather.js'],
+  ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
+  ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
+  ['src/fly/volcloud.js', 'src/vendor/opengeo/volcloud.js'],
+  // The moving map, which is the same world seen from above.
+  ['src/fly/minimap.js', 'src/vendor/opengeo/minimap.js'],
+  // Plumbing and the one model.
+  ['src/base.js', 'src/vendor/base.js'],
+  ['public/fly/airliner.glb', 'public/models/airliner.glb'],
+];
+
+const STAMP = 'src/vendor/opengeo/sync.json';
+
+const [target, ...flags] = process.argv.slice(2);
+if (!target) {
+  console.error('gebruik: node scripts/vendor-sync.mjs <pad-naar-consument> [--write] [--force]');
+  process.exit(2);
+}
+const write = flags.includes('--write');
+const force = flags.includes('--force');
+const here = resolve(process.cwd());
+const there = resolve(target);
+if (!existsSync(there)) {
+  console.error(`niet gevonden: ${there}`);
+  process.exit(2);
+}
+
+const sha = (buffer) => createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+const git = (...args) => execFileSync('git', args, { cwd: here, maxBuffer: 1 << 28 });
+const head = git('rev-parse', '--short', 'HEAD').toString().trim();
+
+/**
+ * Which commit a consumer's copy came from, when nothing recorded it.
+ *
+ * The first run of this script meets files that were copied by hand, so there
+ * is no stamp to read. Rather than give up and call them "unknown", it walks
+ * this file's own history and finds the commit whose version matches — which
+ * is both the answer and, usually, reassuring: it names the commit the README
+ * over there already claims.
+ */
+function provenance(source, copy) {
+  let log;
+  try {
+    log = git('log', '--format=%h', '-40', '--', source).toString().trim().split('\n');
+  } catch {
+    return null;
+  }
+  for (const commit of log) {
+    if (!commit) continue;
+    try {
+      if (sha(git('show', `${commit}:${source}`)) === sha(copy)) return commit;
+    } catch {
+      /* the file did not exist in that commit */
+    }
+  }
+  return null;
+}
+
+const stampPath = join(there, STAMP);
+const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : { files: {} };
+
+const rows = [];
+for (const [source, dest] of PUBLISHED) {
+  const mine = readFileSync(join(here, source));
+  const theirPath = join(there, dest);
+  const theirs = existsSync(theirPath) ? readFileSync(theirPath) : null;
+  const recorded = stamp.files?.[dest] ?? null;
+  let state;
+  let note = '';
+  if (theirs === null) {
+    state = 'ontbreekt';
+  } else if (sha(theirs) === sha(mine)) {
+    state = 'bij';
+  } else if (recorded && recorded !== sha(theirs)) {
+    // The stamp says what was handed over; this is not it.
+    state = 'lokaal gewijzigd';
+  } else if (recorded) {
+    state = 'verouderd';
+  } else {
+    // No stamp: ask the history where this copy came from.
+    const from = provenance(source, theirs);
+    state = from ? 'verouderd' : 'lokaal gewijzigd';
+    note = from ? `uit ${from}` : 'herkomst onbekend';
+  }
+  rows.push({ source, dest, state, note, mine });
+}
+
+const width = Math.max(...rows.map((r) => r.dest.length));
+for (const row of rows) {
+  console.log(`${row.dest.padEnd(width)}  ${row.state}${row.note ? ` (${row.note})` : ''}`);
+}
+
+const behind = rows.filter((r) => r.state === 'verouderd' || r.state === 'ontbreekt');
+const edited = rows.filter((r) => r.state === 'lokaal gewijzigd');
+console.log(
+  `\n${rows.length - behind.length - edited.length} bij, ${behind.length} verouderd, ` +
+    `${edited.length} lokaal gewijzigd · hier is ${head}`,
+);
+
+if (!write) {
+  if (behind.length) console.log('`--write` kopieert de verouderde bestanden.');
+  if (edited.length) {
+    console.log('Lokaal gewijzigde bestanden worden nooit overschreven zonder `--force`.');
+    console.log('Als die wijziging hier hoort, stuur hem naar opengeo-sim in plaats van hem daar te houden.');
+  }
+  process.exit(behind.length || edited.length ? 1 : 0);
+}
+
+const doing = force ? [...behind, ...edited] : behind;
+for (const row of doing) {
+  const path = join(there, row.dest);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, row.mine);
+  stamp.files[row.dest] = sha(row.mine);
+  console.log(`geschreven: ${row.dest}`);
+}
+for (const row of rows) {
+  // Record what is in place now, so that the next run can tell an out-of-date
+  // copy from one somebody has edited.
+  if (row.state === 'bij') stamp.files[row.dest] = sha(row.mine);
+}
+stamp.from = 'opengeo-sim (github jorisfalter/opengeo-sim, MIT)';
+stamp.commit = head;
+stamp.at = new Date().toISOString().slice(0, 10);
+writeFileSync(stampPath, `${JSON.stringify(stamp, null, 2)}\n`);
+console.log(`\nstempel bijgewerkt: ${STAMP} op ${head}`);
+if (edited.length && !force) {
+  console.log(`${edited.length} lokaal gewijzigd en overgeslagen.`);
+  process.exit(1);
+}

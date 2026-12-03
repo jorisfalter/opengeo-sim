@@ -4218,6 +4218,48 @@ Inside the layer the visibility still thins a little with height; above it the
 transition is quick, because a fog top is sharp — measured in the check at
 407 m at fifty feet and 40 km at fifteen hundred.
 
+## The throttle that came off when the power was needed
+
+The wobble left written down at the end of "The climb you can afford" was
+worse than it looked, and it was mine:
+
+```
+ 4 min: 14,678 ft, 510 KIAS, N1 95%
+ 6 min: 23,570 ft, 458 KIAS, N1 15%
+```
+
+Fifteen per cent N1 on a Concorde in the climb. The cause is two control loops
+being handed the same number. `afford` cuts the demanded climb to nothing when
+the speed is falling, so that the elevator stops buying height with knots —
+and the same cut number went to the autothrottle, which read it as "the
+aeroplane is climbing twenty metres a second more than anybody asked for" and
+closed the levers. **The throttle came off because the aeroplane needed the
+power.** The evidence was in the two logs: without `afford` the N1 line sits
+at 100% all the way up, with it the lever chops.
+
+So there are two climbs now. `askedVs` is what the aeroplane is being asked
+for — altitude error, capped by what the type has in it — and `wantedVs` is
+what the stick is allowed to fly once affordability has had its say. The
+elevator gets the second; the thrust lever gets the first. Which is the
+textbook arrangement arrived at from the wrong end: **in a climb the thrust is
+set and the elevator flies the speed**, and the autothrottle only holds speed
+once the climbing is over, when the two numbers are the same anyway.
+
+Flown out of Lyon, the same way as the other three:
+
+| | 4 min | 10 min | 16 min | 24 min | 40 min |
+| --- | --- | --- | --- | --- | --- |
+| 12 m/s for everything | 8,800 ft | 22,977 ft | 37,136 ft | 49,997 ft | 490 kt, M1.835 |
+| per type | 14,678 ft | 32,805 ft | — | 49,978 ft | 494 kt, M1.852 |
+| and the throttle fixed | 14,678 ft | 35,009 ft | 45,150 ft | 49,998 ft | **511 kt, M1.916** |
+
+The middle of that climb is now what a Concorde climb looks like in the book:
+500 to 505 knots held constant from six minutes to sixteen, the Mach number
+rising with the altitude rather than the speed falling away, and the levers
+coming back to 96% at the top because the aeroplane has arrived at the speed
+it was asked for instead of chasing it. `scripts/fly-check.mjs` flies the
+PC-24 from Chambéry to a stop at Courchevel unchanged.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

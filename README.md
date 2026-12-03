@@ -108,6 +108,56 @@ What follows from that is a pipeline rather than an asset library:
 - `scripts/build-airport.mjs` — runway and apron geometry from OSM outlines
   plus the IGN elevation service.
 
+## The world, and who owns it
+
+Another project on this machine, `randomlander`, puts you in the cockpit of a
+real airliner on final approach, live, from ADS-B. It draws the same world
+this simulator does, by keeping a copy of these files in its own
+`src/vendor/opengeo/`:
+
+| | |
+| --- | --- |
+| `providers.js` `scene.js` `terrain.js` | the imagery, the globe, the elevation |
+| `airports.js` `approach.js` `lights.js` `papi.js` | where the runways are, their lights, the PAPI |
+| `weather.js` `sky.js` `rain.js` `volcloud.js` | the observation, and everything you can see of it |
+| `minimap.js` | the moving map |
+
+**One writer.** These modules are changed here and nowhere else. A consumer
+that edits its copy is told so by the script below rather than quietly
+overwritten, and a change that belongs in them belongs in this repository. It
+is a one-way arrangement on purpose: the alternative is a shared package with
+two writers, which needs a reviewer who knows both uses, and that is a bigger
+promise than either side can keep today.
+
+```sh
+node scripts/vendor-sync.mjs ../randomlander           # what is out of date
+node scripts/vendor-sync.mjs ../randomlander --write   # bring it up to date
+```
+
+It records what it handed over in the consumer's `src/vendor/opengeo/sync.json`,
+so a later run can tell a copy that is merely old from one somebody has
+edited. On a consumer that has never been stamped it works the provenance out
+by walking this repository's history for the commit whose version matches.
+
+**Which means bugs have an address.** Anything above is this repository's,
+whichever page it was seen on:
+
+| what you noticed | whose |
+| --- | --- |
+| the ground, the imagery, a runway in the wrong place | here |
+| runway lights, approach lights, the PAPI | here |
+| cloud, visibility, rain on the glass, the sky's colour | here |
+| the moving map | here |
+| which aeroplane is landing, where it is, its track and flare | randomlander |
+| the PFD and ND, the badge, the landing light | randomlander |
+| the aeroplane you are flying, the autopilot, the instruments | here |
+
+The rule behind the table, for anything not in it: **the world is here, the
+flight is theirs.** What you see out of the window belongs to this
+repository; who is in the aeroplane and what it is doing belongs to the page
+you are looking at. And if it is reported to the wrong one, that one can say
+so — neither side has to be right first time.
+
 ## Documentation
 
 | | |

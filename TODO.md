@@ -4,6 +4,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Weer om naar te kijken (2026-12-03)
 
+- [x] **De gasregelaar kneep dicht als het vliegtuig juist vermogen nodig had** (gemeld 2026-12-03, gedaan 2026-12-03)
+  Twee regelkringen kregen hetzelfde getal. `afford` snijdt de gevraagde klim weg zodat het hoogteroer geen hoogte meer koopt met knopen — en datzelfde gesneden getal ging naar de autothrottle, die las "dit vliegtuig klimt twintig meter per seconde harder dan gevraagd" en trok de hendels naar 15% N1. Nu zijn er twee klimmen: `askedVs` (gevraagd) voor de hendel, `wantedVs` (toegestaan) voor de stick. Dat is ook gewoon hoe het hoort: in de klim staat de stuwkracht vast en vliegt het hoogteroer de snelheid. Gemeten: 500-505 knopen constant van 6 tot 16 minuten, M1,92 op veertig minuten tegen M1,85.
+
+- [x] **Gedeelde code met randomlander: `scripts/vendor-sync.mjs`** (gevraagd 2026-12-03, gedaan 2026-12-03)
+  Veertien bestanden die randomlander van ons kopieert, met één schrijver: hier. Het script zegt wat verouderd is en wat daar lokaal gewijzigd is (en overschrijft dat laatste nooit zonder `--force`), zet een stempel in `src/vendor/opengeo/sync.json` en leidt bij een consument zonder stempel de herkomst af uit onze eigen geschiedenis. Eigendomstabel staat in `README.md`, "The world, and who owns it".
+
 - [x] **Witte lucht boven een mistlaag** (gemeld door randomlander, gedaan 2026-12-03)
   Het zicht was één helling — het gemelde getal maal maximaal zes met de hoogte — en kwam er dus nooit uit: 400 m mist bleef 2.400 m op elke hoogte, en 2.400 m zicht maakt een witte lucht. Mist, nevel en heiigheid hebben nu een dikte (150 / 600 / 1.500 m, afgelezen aan het gemelde zicht zelf) en daarboven is het gewoon helder. Gemeten: 407 m op 50 ft, 40 km op 1.500 ft.
 

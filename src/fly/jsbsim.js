@@ -919,11 +919,10 @@ export function autopilot(fdm, route, state, dt = 1 / 60) {
   const routeKias = Math.min(wantedSpeed / KT, limitKias(fdm));
   const routeAfford =
     routeKias - a.kias < 5 ? 1 : clamp(0.3 + (a.kiasTrend ?? 0) * 2.5, 0, 1);
-  const wantedVs = clamp(
-    (wantedAlt - a.alt) * 0.03,
-    flare ? -0.8 : -maxDown,
-    (type.apClimb ?? 14) * routeAfford,
-  );
+  // Asked for, and allowed: see holdAutopilot below for why the thrust lever
+  // is given the first and the elevator the second.
+  const askedVs = clamp((wantedAlt - a.alt) * 0.03, flare ? -0.8 : -maxDown, type.apClimb ?? 14);
+  const wantedVs = Math.min(askedVs, (type.apClimb ?? 14) * routeAfford);
   const gamma = Math.asin(clamp(wantedVs / Math.max(a.speed, 50), -0.3, 0.3));
   let pitch = clamp(gamma + a.alpha, -12 * DEG, 16 * DEG);
 
@@ -933,7 +932,7 @@ export function autopilot(fdm, route, state, dt = 1 / 60) {
   const floor = floorFor(type, a.flaps, a.gear);
   if (a.kias < floor) pitch = Math.min(pitch, a.alpha - (floor - a.kias) * 0.4 * DEG);
 
-  let throttle = autoThrottle(a, tasFor(a, routeKias), wantedVs, dt);
+  let throttle = autoThrottle(a, tasFor(a, routeKias), askedVs, dt);
   if (flare) throttle = Math.min(throttle, 0.1);
 
   // Down: everything that stops an aeroplane, at once. Courchevel's runway is
@@ -980,6 +979,12 @@ const tasFor = (a, kias) => kias * KT * (a.speed / Math.max(1, a.kias * KT));
  * actually does — about three seconds from idle to full — and works on total
  * energy, because climbing and accelerating both need thrust while trading one
  * for the other needs none. The deadband stops it fidgeting once it is there.
+ *
+ * `wantedVs` here must be the climb the aeroplane is being *asked* for and not
+ * the one the stick is allowed to fly: those are two different numbers the
+ * moment the pitch loop gives up climb to get speed back, and handing this the
+ * second one makes it take the power off at precisely the moment the aeroplane
+ * is short of energy. See holdAutopilot.
  */
 function autoThrottle(a, wantedTas, wantedVs, dt) {
   const energyError = (wantedVs - a.vs) + (wantedTas - a.speed) * 0.35;
@@ -1052,9 +1057,28 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
     !holdSpeed || wantedKias - a.kias < 5
       ? 1
       : clamp(0.3 + (a.kiasTrend ?? 0) * 2.5, 0, 1);
-  const wantedVs = holdAlt
-    ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -(type.apSink ?? 10), (type.apClimb ?? 12) * afford)
+  // Two climbs, and the difference between them is the whole of the
+  // autothrottle's business.
+  //
+  // `askedVs` is the climb the aeroplane is being asked for: altitude error,
+  // capped by what the type has. `wantedVs` is what the stick is allowed to
+  // fly after the affordability rule above has had its say. The elevator gets
+  // the second; the thrust lever gets the first — and giving it the second
+  // was measured doing exactly the wrong thing. Cutting the demanded climb to
+  // nothing to convert thrust into speed told the autothrottle the aeroplane
+  // was climbing twenty metres a second more than anybody wanted, so it
+  // closed the levers to 15% N1 and the Concorde lost fifty knots at the one
+  // moment it was already short of them. The throttle came off *because* the
+  // aeroplane needed the power.
+  //
+  // Which is the textbook arrangement, arrived at the hard way: in a climb
+  // the thrust is set and the elevator flies the speed. The autothrottle only
+  // holds speed once the climbing is over, and then the two numbers are the
+  // same anyway.
+  const askedVs = holdAlt
+    ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -(type.apSink ?? 10), type.apClimb ?? 12)
     : (a.vs ?? 0);
+  const wantedVs = holdAlt ? Math.min(askedVs, (type.apClimb ?? 12) * afford) : askedVs;
   let pitch = null;
   if (holdAlt) {
     const gamma = Math.asin(clamp(wantedVs / Math.max(a.speed, 50), -0.25, 0.25));
@@ -1063,7 +1087,7 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
     if (a.kias < floor) pitch = Math.min(pitch, a.alpha - (floor - a.kias) * 0.4 * DEG);
   }
 
-  const throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), wantedVs, dt) : null;
+  const throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), askedVs, dt) : null;
   return { attitude: { pitch, bank }, throttle };
 }
 
