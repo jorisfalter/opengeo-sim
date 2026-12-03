@@ -4400,6 +4400,38 @@ from the car to the eye. Fly down one side of a motorway and it is a white
 river; cross it and the far carriageway turns red. It is one multiply per car
 per frame and it is the whole of why a road reads as a road.
 
+### Lit windows, and what is tall enough to hit
+
+A town from a cockpit at a thousand feet is not buildings; it is a carpet of
+small warm points at a density that says how many people live there. So the
+windows in `scenery.js` are points rather than geometry, walked round each
+footprint — a long frontage gets more than a gable end, which is what a
+building looks like — one every eight metres of wall per floor, with a quarter
+of them lit. Chambéry and Aix-les-Bains together come to 43,275 lit windows
+over 12,000 buildings.
+
+Which ones are lit is a hash of where the building is, not `Math.random`, and
+that is not fussiness: an area is unloaded when you fly away from it and
+rebuilt when you come back, so a random draw would light the town differently
+every time you turned round. A window also comes on a little earlier than a
+street lamp does, because people put the light on while there is still
+something left in the sky.
+
+Obstruction lighting is the other half. Annex 14 requires a red light on
+anything above 45 m, so every mast, tower and chimney OSM gives a height for
+gets the lamp that is really up there — steady below 100 m, and above it a
+short flash twice every two seconds, which is the middle of the 20 to 60 per
+minute the rules allow. These are the lights that stand clear of a town, and
+near a field they are the ones that matter.
+
+And for the few things worth recognising from the air there is a short
+hand-written table. There is no open library of landmark models and there is
+not going to be one, but the only part of a landmark you can see at night is
+the light it makes, and that is often a shape as simple as a line: the Luxor's
+beam over Las Vegas is forty-two xenon lamps pointing straight up, and it is
+the first thing anybody names about that skyline. The table has one entry and
+earns its place only while every entry is something a pilot would call out.
+
 ### Clouds have to be told it is night too
 
 The first night build at Schiphol was a black field under a bright grey lid.

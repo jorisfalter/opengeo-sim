@@ -168,6 +168,8 @@ async function build(field) {
   way["aeroway"="terminal"](${box});
   node["highway"="street_lamp"](${box});
   way["highway"~"${DRIVEN}"](${box});
+  node["man_made"~"^(mast|tower|chimney)$"](${box});
+  way["man_made"~"^(mast|tower|chimney)$"](${box});
 );
 out body geom;`;
 
@@ -202,7 +204,7 @@ out body geom;`;
     }
     // Further than a taxiway is wide means it is not on one we fetched.
     if (bearing !== null && nearest < 30) {
-      holds.push([round6(node.lat), round6(node.lon), Math.round(bearing)]);
+      holds.push([round6(node.lat), round6(node.lon), Math.round(bearing) % 360]);
     }
   }
 
@@ -235,6 +237,42 @@ out body geom;`;
     .filter((e) => e.type === 'node' && e.tags?.highway === 'street_lamp')
     .map((node) => [round6(node.lat), round6(node.lon)]);
 
+  // Obstruction lighting.
+  //
+  // Anything tall enough to hit has a red light on it, and that is not a
+  // stylistic choice: ICAO Annex 14 requires low-intensity red obstacle
+  // lights on structures above 45 m and more of them as they get taller. So
+  // every mast, tower and chimney OSM gives a height for turns into the lamp
+  // that is really up there. Near an aerodrome these are the lights you see
+  // standing clear of the town, and they are the ones that matter.
+  const metres = (tags) => {
+    const raw = tags?.height ?? tags?.['building:height'] ?? null;
+    if (raw === null) return null;
+    const value = Number.parseFloat(String(raw).replace(',', '.'));
+    if (!Number.isFinite(value)) return null;
+    // A height in feet is written with a quote in OSM, rarely but it happens.
+    return /'|ft/.test(String(raw)) ? value * 0.3048 : value;
+  };
+  const obstructions = [];
+  for (const element of elements) {
+    const made = element.tags?.man_made;
+    if (!['mast', 'tower', 'chimney'].includes(made)) continue;
+    const height = metres(element.tags);
+    if (height === null || height < 45) continue;
+    const here = element.type === 'node'
+      ? { lat: element.lat, lon: element.lon }
+      : (() => {
+        const ring = geom(element);
+        if (!ring.length) return null;
+        return {
+          lat: ring.reduce((a, p) => a + p.lat, 0) / ring.length,
+          lon: ring.reduce((a, p) => a + p.lon, 0) / ring.length,
+        };
+      })();
+    if (!here) continue;
+    obstructions.push([round6(here.lat), round6(here.lon), Math.round(height)]);
+  }
+
   // The roads worth putting traffic on, with the class kept so the viewer can
   // put more cars on a motorway than on a B-road.
   const roads = elements
@@ -257,6 +295,7 @@ out body geom;`;
     terminals,
     lamps,
     roads,
+    obstructions,
   };
 }
 
@@ -305,7 +344,8 @@ for (const field of fields) {
     await writeFile(path, json);
     console.log(`${field.icao}: ${out.taxiways.length} taxibanen, ${out.holds.length} stopposities, `
       + `${out.floods.length} masten, ${out.terminals.length} terminals, `
-      + `${out.lamps.length} lantaarns, ${out.roads.length} wegen — ${Math.round(json.length / 1024)} kB`);
+      + `${out.lamps.length} lantaarns, ${out.roads.length} wegen, `
+      + `${out.obstructions.length} obstakels — ${Math.round(json.length / 1024)} kB`);
   } catch (error) {
     console.warn(`${field.icao}: ${error.message}`);
   }

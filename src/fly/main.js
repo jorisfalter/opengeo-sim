@@ -2324,7 +2324,7 @@ async function main() {
 
       lowFlying = (aircraft.agl ?? 1e9) < 150;
       updateClipping(aircraft.lat, aircraft.lon);
-      if (!params.has('bare')) scenery.update(aircraft.lat, aircraft.lon);
+      if (!params.has('bare')) scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
       detailFor(aircraft);
       lookahead.update(aircraft);
       // Below five thousand feet there is a field worth having a runway at.

@@ -159,7 +159,8 @@ if (ground.icao) {
   console.log(`  veld ${ground.icao} op ${Math.round(ground.ground)} m: `
     + `${ground.edge} rand, ${ground.centre} hart, ${ground.stop} stopbalk, `
     + `${ground.flood} mast, ${ground.terminal} terminal, `
-    + `${ground.lamp} lantaarn, ${ground.car} auto`);
+    + `${ground.lamp} lantaarn, ${ground.car} auto, `
+    + `${ground.obstacle} obstakel, ${ground.beacon} baken`);
 } else {
   console.log(`  veld: niets geladen (${field})`);
 }

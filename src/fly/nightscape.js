@@ -41,9 +41,12 @@ import {
   DistanceDisplayCondition,
   EllipseGeometry,
   GeometryInstance,
+  Material,
   NearFarScalar,
   PerInstanceColorAppearance,
   PointPrimitiveCollection,
+  PolylineGeometry,
+  PolylineMaterialAppearance,
   Primitive,
   sampleTerrainMostDetailed,
 } from 'cesium';
@@ -101,6 +104,38 @@ const WARM = Color.fromCssColorString('#ffd9a0');
 const POOL = Color.fromCssColorString('#ffcf8c');
 // Sodium is going and LED is coming, so a town at night is two colours now.
 // Warm for the old lamps, which is still most of them away from the city.
+const OBSTACLE = Color.fromCssColorString('#ff2a1c');
+const OBSTACLE_RANGE_M = 40000;
+// Annex 14 again: below a hundred metres a steady low-intensity red is
+// enough; above it the light flashes, twenty to sixty times a minute. Thirty
+// is the middle of that, and a flash is short — it is a warning, not a lamp.
+const FLASH_ABOVE_M = 100;
+const FLASH_PERIOD_S = 2;
+const FLASH_ON_S = 0.45;
+
+/**
+ * The handful of things that are worth recognising from the air.
+ *
+ * There is no open library of landmark models and there is not going to be
+ * one, so this is not a way to draw a building: it is a way to draw the
+ * *light* a famous thing makes, which is the only part of it you can see at
+ * night anyway. The Luxor's beam is the clearest case there is — forty-two
+ * xenon lamps pointing straight up, visible from a long way out of Las Vegas
+ * and the first thing anybody names about that skyline — and it is a line.
+ *
+ * Hand-placed and deliberately short. A list like this earns its place only
+ * while every entry is something a pilot would actually call out.
+ */
+const BEACONS = {
+  KLAS: [{
+    name: 'Luxor Sky Beam',
+    lat: 36.09555, lon: -115.17625,
+    topM: 4000,
+    colour: '#e8f0ff',
+    width: 14,
+  }],
+};
+
 const STREET = Color.fromCssColorString('#ffb765');
 const HEADLIGHT = Color.fromCssColorString('#fdfbf2');
 const TAILLIGHT = Color.fromCssColorString('#ff3a22');
@@ -156,6 +191,11 @@ export function createNightscape(viewer, terrain) {
   const movers = viewer.scene.primitives.add(new PointPrimitiveCollection());
   let cars = [];
   let lastAt = null;
+  let tries = 0;
+  let retryAt = 0;
+  let flashers = []; // indices into `points` of the lights that flash
+  let beams = [];
+  let clock = 0;
   let pools = null;
   let icao = null;
   let loading = null;
@@ -163,7 +203,10 @@ export function createNightscape(viewer, terrain) {
   let enabled = true;
   let lit = 0; // the night factor these lamps were last drawn for
   const shades = []; // each lamp's colour at full night, parallel to `points`
-  const noCounts = () => ({ edge: 0, centre: 0, stop: 0, flood: 0, terminal: 0, lamp: 0, car: 0 });
+  const noCounts = () => ({
+    edge: 0, centre: 0, stop: 0, flood: 0, terminal: 0,
+    lamp: 0, car: 0, obstacle: 0, beacon: 0,
+  });
   let counts = noCounts();
 
   const dropPools = () => {
@@ -177,6 +220,9 @@ export function createNightscape(viewer, terrain) {
     points.removeAll();
     movers.removeAll();
     cars = [];
+    flashers = [];
+    for (const beam of beams) viewer.scene.primitives.remove(beam);
+    beams = [];
     shades.length = 0;
     dropPools();
     icao = null;
@@ -277,6 +323,50 @@ export function createNightscape(viewer, terrain) {
     // lit and which are not is the real one. That pattern is what makes a
     // town read as a town from three thousand feet, and the dark between the
     // villages read as fields.
+    // Whatever is tall enough to hit, with the light that says so. These are
+    // the ones you see standing clear of a town, and the only lamps here that
+    // are not about the aerodrome at all.
+    for (const [lat, lon, height] of data.obstructions ?? []) {
+      shades.push(OBSTACLE);
+      const index = points.length;
+      points.add({
+        position: Cartesian3.fromDegrees(lon, lat, base + height),
+        color: OBSTACLE,
+        pixelSize: 5,
+        outlineWidth: 0,
+        distanceDisplayCondition: new DistanceDisplayCondition(0, OBSTACLE_RANGE_M),
+        scaleByDistance: new NearFarScalar(500, 2, 9000, 1),
+      });
+      if (height >= FLASH_ABOVE_M) flashers.push(index);
+      counts.obstacle += 1;
+    }
+
+    // And the one or two things worth recognising, where there are any.
+    for (const beacon of BEACONS[data.icao] ?? []) {
+      const beam = viewer.scene.primitives.add(new Primitive({
+        geometryInstances: new GeometryInstance({
+          geometry: new PolylineGeometry({
+            positions: [
+              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base),
+              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base + beacon.topM),
+            ],
+            width: beacon.width,
+            vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT,
+          }),
+        }),
+        appearance: new PolylineMaterialAppearance({
+          material: Material.fromType('PolylineGlow', {
+            color: Color.fromCssColorString(beacon.colour).withAlpha(0.55),
+            glowPower: 0.32,
+            taperPower: 0.5,
+          }),
+        }),
+        asynchronous: false,
+      }));
+      beams.push(beam);
+      counts.beacon += 1;
+    }
+
     for (const [lat, lon] of data.lamps ?? []) {
       add(lat, lon, STREET, 3, STREET_HEIGHT_M, LAMP_RANGE_M);
       counts.lamp += 1;
@@ -361,13 +451,22 @@ export function createNightscape(viewer, terrain) {
     const base = await groundAt(data.lat ?? lat, data.lon ?? lon);
     if (icao !== wanted) return;
     if (base === null) {
-      icao = null; // no terrain yet; try again on the next pass
+      // No terrain under the field yet. Try again, but not on the next frame:
+      // a probe is a network call, and sixty a second at a field whose tiles
+      // are slow is rude to the service and no faster.
+      icao = null;
+      tries += 1;
+      retryAt = performance.now() + Math.min(8000, 1200 * tries);
       return;
     }
+    tries = 0;
     ground = base;
     points.removeAll();
     movers.removeAll();
     cars = [];
+    flashers = [];
+    for (const beam of beams) viewer.scene.primitives.remove(beam);
+    beams = [];
     shades.length = 0;
     dropPools();
     lay(data, base);
@@ -385,6 +484,17 @@ export function createNightscape(viewer, terrain) {
    * this file is as cheap for as much.
    */
   function drive(dt) {
+    clock += dt;
+    // The flashing obstacle lights, which are a warning and not a lamp: a
+    // short flash twice every two seconds rather than a slow pulse.
+    if (flashers.length) {
+      const on = (clock % FLASH_PERIOD_S) < FLASH_ON_S;
+      const alpha = on ? Math.min(1, lit * 1.3) : 0;
+      for (const index of flashers) {
+        const point = points.get(index);
+        if (point) point.color = OBSTACLE.withAlpha(alpha);
+      }
+    }
     if (!cars.length || !movers.show) return;
     const eye = viewer.camera.positionCartographic;
     const eyeLat = (eye.latitude * 180) / Math.PI;
@@ -440,11 +550,12 @@ export function createNightscape(viewer, terrain) {
     for (let i = 0; i < points.length && i < shades.length; i += 1) {
       points.get(i).color = shades[i].withAlpha(alpha);
     }
+    for (const beam of beams) beam.show = on;
   }
 
   return {
     get state() {
-      return { icao, ground, night: lit, ...counts };
+      return { icao, ground, night: lit, tries, ...counts };
     },
 
     toggle(on) {
@@ -479,7 +590,7 @@ export function createNightscape(viewer, terrain) {
         if (icao) apply();
         return;
       }
-      if (wanted !== icao && !loading) {
+      if (wanted !== icao && !loading && performance.now() >= retryAt) {
         loading = install(wanted, lat, lon).finally(() => {
           loading = null;
         });
@@ -492,6 +603,13 @@ export function createNightscape(viewer, terrain) {
       clear();
       viewer.scene.primitives.remove(points);
       viewer.scene.primitives.remove(movers);
+    },
+
+    /** The hand-placed landmarks this module knows, for the documentation. */
+    get beacons() {
+      return Object.fromEntries(
+        Object.entries(BEACONS).map(([field, list]) => [field, list.map((b) => b.name)]),
+      );
     },
   };
 }

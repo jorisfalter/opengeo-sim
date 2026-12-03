@@ -57,6 +57,7 @@ for (const name of files) {
   for (const [lat, lon] of data.floods) walk(lat, lon);
   for (const ring of data.terminals) for (const [lat, lon] of ring) walk(lat, lon);
   for (const [lat, lon] of data.lamps ?? []) walk(lat, lon);
+  for (const [lat, lon] of data.obstructions ?? []) walk(lat, lon);
   for (const road of data.roads ?? []) for (const [lat, lon] of road.line) walk(lat, lon);
   check(strays === 0, 'alles ligt bij het veld', `${points} punten, ${strays} erbuiten`);
 
@@ -76,6 +77,10 @@ for (const name of files) {
   const seen = new Set((data.lamps ?? []).map(([lat, lon]) => `${lat},${lon}`));
   check(seen.size === (data.lamps ?? []).length,
     'geen dubbele lantaarns', `${seen.size} van ${(data.lamps ?? []).length}`);
+
+  check((data.obstructions ?? []).every(([, , height]) => height >= 45 && height < 1000),
+    'elk obstakel is hoog genoeg om er een lamp op te zetten',
+    `${(data.obstructions ?? []).length} stuks`);
 
   check(typeof data.source === 'string' && /ODbL/.test(data.source),
     'de licentie staat erin', data.source);
