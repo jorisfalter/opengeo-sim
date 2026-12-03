@@ -1,4 +1,15 @@
-# The build is the test that matters most here: it is what the browser runs.
+# What has to be true before a change goes into main.
+#
+# The build is the test that matters most, because it is what the browser runs.
+# Beyond that there are three tests, in order of how cheaply they fail:
+#
+#   test:approach  arithmetic on paper — a 3° slope rises 524 m in 10 km
+#   test:fdm       fly the aeroplane without a browser: take-off, climb, stall
+#   test:sky       load the page in a real browser and look at the weather
+#
+# The first two are Node and take seconds. The third needs WebGL, so it runs
+# in its own job: it is the slow one, and when it breaks it should be obvious
+# which half of the world broke.
 name: Build
 
 on:
@@ -17,5 +28,23 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The glide path, against trigonometry that does not need a computer.
+      - run: npm run test:approach
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
+
+  sky:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Three etages drawn three ways, and water on the windscreen. Chrome is
+      # already on the runner; there is no GPU, so Cesium gets SwiftShader,
+      # which the script asks for itself.
+      - run: google-chrome --version
+      - run: npm run test:sky

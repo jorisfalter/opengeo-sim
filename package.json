@@ -16,11 +16,13 @@
     "prebuild": "node scripts/sync-wasm.mjs",
     "test:fdm": "node scripts/test-fdm.mjs",
     "test:approach": "node scripts/test-approach.mjs",
+    "test:sky": "node scripts/sky-check.mjs",
     "check:deploy": "node scripts/deploy-check.mjs",
     "build:scenery": "node scripts/build-scenery.mjs",
     "build:airports": "node scripts/build-airport-index.mjs",
     "build:routes": "node scripts/build-routes.mjs",
-    "build:model": "node scripts/build-traffic-model.mjs"
+    "build:model": "node scripts/build-traffic-model.mjs",
+    "check:vendor": "node scripts/vendor-sync.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",
