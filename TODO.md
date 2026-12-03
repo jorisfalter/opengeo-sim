@@ -2,6 +2,17 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Discipline en eigendom (2026-12-03)
+
+- [x] **Niets komt nog in `main` zonder dat de tests eerst hebben gedraaid** (gevraagd 2026-12-03, gedaan 2026-12-03)
+  Er was CI, en die was groen, en dat was de kleinere helft van de waarheid: hij bouwde en vloog, zei niets over het glijpad of de lucht, en draaide op pushes naar `main` — dus hij rapporteerde over wijzigingen die er al in zaten. Nu: `test:approach` in de build-job, `test:sky` in een eigen job (WebGL, 1 min 13 op GitHub Actions), en een ruleset op `main` die alleen een pull request met beide vinkjes toelaat. Getest: een rechtstreekse push wordt geweigerd. `CLAUDE.md` in de repo beschrijft de route. Valkuil voor de volgende keer: GitHub zet in een nieuwe ruleset *require extra approval for unattributed changes* standaard aan, en onze `Co-Authored-By`-trailer is voor GitHub een onbekende auteur — dan kan geen enkele PR meer merged worden.
+
+- [x] **randomlander staat op GitHub** (gevraagd 2026-12-03, gedaan 2026-12-03)
+  `jorisfalter/randomlander`, privé, met hun instemming aangemaakt en gepusht; hele geschiedenis eerst op secrets gescand. Twee gestapelde PR's aangeboden en niets rechtstreeks op hun `main` gezet: CI (build) en een contracttest die onze gevendorde modules toetst aan wat hun app er werkelijk uit leest. Hun werkboom en hun `dist/` zijn niet aangeraakt — gebouwd in een losse kloon.
+
+- [ ] **Baaneinden die OurAirports afrondt** (gemeld door randomlander 2026-12-03)
+  OurAirports rondt sommige baaneinden af op drie decimalen (RJBB 06R/24L: lon 135.259), waardoor baanlichten en PAPI ~9 m zijwaarts naast het asfalt op de luchtfoto staan — Joris zag het op Kansai 24L. randomlander corrigeert het nu zelf met OSM-middenlijnen: elk OurAirports-einde loodrecht op de OSM-as geprojecteerd, alleen zijdelings zodat een way met stopway de drempel niet verschuift, en alleen als beide einden binnen 120 m matchen. Eerste resultaten 3-5 m op EHAM/LFPG/LFPO, 72 van 107 banen. Als dat hier in de airports-index komt, kan hun eigen stap weg. Zie `/opt/codex-workspaces/randomlander/scripts/fetch-osm-runways.mjs`.
+
 ## Weer om naar te kijken (2026-12-03)
 
 - [x] **De gasregelaar kneep dicht als het vliegtuig juist vermogen nodig had** (gemeld 2026-12-03, gedaan 2026-12-03)
