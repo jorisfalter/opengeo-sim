@@ -429,6 +429,12 @@ export const FLEET = {
     apSink: 12,
     apBank: 25,
     flareAgl: 14,
+    // And no speedbrake either: no spoilers, no airbrakes, no lift dump. The
+    // whole trailing edge is elevon and the wing is the fuel system, so there
+    // is nowhere to put one — and a delta does not need one, because the
+    // vortex drag that holds it up at low speed is the airbrake. What slows
+    // it on the ground is the wheel brakes and the four buckets.
+    speedbrake: false,
     // There are no flaps, so there is one reference speed: 1.3 times the
     // one-g stall at the landing weight, which on the lift curve in
     // concorde.xml is 162 knots at 111 tonnes — the published approach

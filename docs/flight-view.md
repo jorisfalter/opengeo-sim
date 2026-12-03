@@ -4159,6 +4159,33 @@ and it loses fifty knots before opening again. That is the autothrottle
 hunting, not the climb rule, and it is the reason for the dip at eight minutes
 in the table above.
 
+## The airbrake that was not there
+
+> had een concorde geen flaps btw
+
+No flaps, and the model already knew: the Flaps channel in `concorde.xml` is a
+deliberate dead stop with a comment saying a slender delta makes its landing
+lift out of vortices and incidence instead. The speedbrake next to it was not
+— it was live, worth 0.018 of drag and −0.04 of lift, and it was left over
+from the generic airframe these models started as.
+
+Concorde had no spoilers, no airbrakes and no lift dump. There is nowhere to
+put one: the whole trailing edge is elevon and the wing is the fuel system.
+And it does not need one, because the vortex drag that holds a delta up at low
+speed is the airbrake — put the nose down and it comes down. What slows it on
+the runway is the wheel brakes, the four reverser buckets and the aeroplane
+itself.
+
+So the channel is a dead stop now, like the flaps, and the two aerodynamic
+terms that read it are gone. `scripts/test-fdm.mjs` commands the speedbrake
+for its landing-roll measurement, which means the Concorde's roll was being
+shortened by something that never existed: **774 m from 162 KIAS instead of
+750**, flat and dry, on brakes alone.
+
+Pressing V now says so rather than doing nothing, because a key that silently
+does nothing teaches you that the simulator is broken rather than that the
+aeroplane is different.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

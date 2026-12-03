@@ -318,11 +318,29 @@
     </channel>
 
     <channel name="Speedbrake">
+      <!--
+        There is none, and this channel is a dead stop for the same reason the
+        Flaps channel above is one.
+
+        Concorde had no spoilers, no airbrakes and no lift dump. A slender
+        delta does not need a spoiler to come down - put the nose down and the
+        vortex drag that holds it up at low speed does the work - and there is
+        nowhere to put one: the whole trailing edge is elevon, and the wing is
+        the fuel system. What slows it on the runway is the wheel brakes, the
+        four reverser buckets and the drag of the thing itself. This channel
+        was left over from the generic airframe these models started as, and
+        until it was taken out, pressing V on a Concorde extended an airbrake
+        that never existed, worth 0.018 of drag and -0.04 of lift.
+
+        Kept as a channel rather than deleted so that fcs/speedbrake-cmd-norm
+        still exists for anything that sets it; the position never leaves
+        zero, so the aerodynamic terms that read it are gone.
+      -->
       <kinematic name="Speedbrake Control">
         <input>fcs/speedbrake-cmd-norm</input>
         <traverse>
           <setting><position>0</position><time>0</time></setting>
-          <setting><position>1</position><time>3</time></setting>
+          <setting><position>0</position><time>0</time></setting>
         </traverse>
         <output>fcs/speedbrake-pos-norm</output>
       </kinematic>
@@ -369,15 +387,6 @@
           <property>metrics/Sw-sqft</property>
           <property>fcs/elevator-pos-rad</property>
           <value>0.25</value>
-        </product>
-      </function>
-      <function name="aero/coefficient/CLspeedbrake">
-        <description>Lift dump from the speedbrake</description>
-        <product>
-          <property>aero/qbar-psf</property>
-          <property>metrics/Sw-sqft</property>
-          <property>fcs/speedbrake-pos-norm</property>
-          <value>-0.04</value>
         </product>
       </function>
     </axis>
@@ -451,15 +460,6 @@
           <property>metrics/Sw-sqft</property>
           <property>gear/gear-pos-norm</property>
           <value>0.020</value>
-        </product>
-      </function>
-      <function name="aero/coefficient/CDspeedbrake">
-        <description>Drag from the speedbrake</description>
-        <product>
-          <property>aero/qbar-psf</property>
-          <property>metrics/Sw-sqft</property>
-          <property>fcs/speedbrake-pos-norm</property>
-          <value>0.018</value>
         </product>
       </function>
     </axis>

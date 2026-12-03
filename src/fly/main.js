@@ -1908,7 +1908,12 @@ async function main() {
           setBrakes(!brakes);
           break;
         case 'KeyV':
-          sim.setSpeedbrake(!sim.speedbrake);
+          if (type.speedbrake === false) {
+            // Not a silent no-op: a key that does nothing teaches you that
+            // the simulator is broken rather than that the aeroplane is
+            // different.
+            panel.notice('No speedbrake on a Concorde — brakes and the four buckets');
+          } else sim.setSpeedbrake(!sim.speedbrake);
           break;
         case 'KeyC':
           setView(

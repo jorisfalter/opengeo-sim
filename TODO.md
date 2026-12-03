@@ -4,6 +4,9 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Weer om naar te kijken (2026-12-03)
 
+- [x] **De Concorde had ook geen spoiler** (gevraagd 2026-12-02, gedaan 2026-12-03)
+  Het Speedbrake-kanaal in `concorde.xml` stond nog echt aan (0,018 weerstand, -0,04 lift) en kwam uit het generieke casco. Nu een dode aanslag zoals de flaps, en de twee aerodynamische termen zijn weg. De landingsrol die `test-fdm` meet was daardoor te kort: **774 m vanaf 162 KIAS in plaats van 750**, op remmen alleen. V zegt nu waarom er niets gebeurt.
+
 - [x] **De klim was 2.360 fpm voor elk vliegtuig** (gevraagd en gedaan 2026-12-03)
   `apClimb` en `apSink` staan nu per type in `fleet.js` (PC-24 18 m/s, A320 12, A380 10, Concorde 25). Alleen het plafond omhoog zetten brak de Concorde: hij klom twee keer zo snel en stierf op FL440 met 254 knopen. Daarom klimt de autopilot nu met wat de snelheid niet gebruikt — `a.kiasTrend`, gemeten in `sample()` op de klok van de simulatie, want `accelerations/*` zijn lichaamsassen met de zwaartekracht erin. Gemeten: FL500 op 24 min en M1,85 op 40 min (was M1,84), maar op 4 minuten 14.678 ft in plaats van 8.800. Zie `docs/flight-view.md`, "The climb you can afford".
   Nog open: op 4 minuten raakt de Concorde zijn snelheidsgrens, knijpt de autothrottle dicht tot 15% N1 en verliest hij vijftig knopen voor hij weer opengaat. Dat is het gasregelaar-geslinger, niet de klimregel.
