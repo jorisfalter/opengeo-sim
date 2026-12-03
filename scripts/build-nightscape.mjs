@@ -84,23 +84,35 @@ function simplify(points, tolerance, lat0) {
  * true enough for putting headlights on.
  */
 function clipTo(line, centre, radius) {
-  const inside = (p) => Math.hypot(
+  const away = (p) => Math.hypot(
     (p.lat - centre.lat) * M_PER_DEG,
     (p.lon - centre.lon) * metresPerLon(centre.lat),
-  ) <= radius;
+  );
+  // Where a segment crosses the circle, rather than the vertex on the far
+  // side of it. Taking the vertex looks the same on a street with a corner
+  // every fifty metres and is wrong by twelve kilometres on the Tokyo Bay
+  // Aqua-Line, which runs straight across the water in one segment — found at
+  // Haneda, by the check that says nothing may be further out than the box.
+  const edge = (a, b) => {
+    const da = away(a);
+    const db = away(b);
+    const t = Math.min(1, Math.max(0, (radius - da) / ((db - da) || 1)));
+    return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+  };
   const out = [];
   let run = [];
+  let previous = null;
   for (const point of line) {
-    if (inside(point)) {
+    if (away(point) <= radius) {
+      // Coming in: start at the edge, not at the first vertex inside it.
+      if (!run.length && previous) run.push(edge(point, previous));
       run.push(point);
-    } else {
-      // One point past the edge, so the road does not stop short of it.
-      if (run.length) {
-        run.push(point);
-        out.push(run);
-        run = [];
-      }
+    } else if (run.length) {
+      run.push(edge(run[run.length - 1], point));
+      out.push(run);
+      run = [];
     }
+    previous = point;
   }
   if (run.length) out.push(run);
   return out.filter((part) => part.length > 1);
