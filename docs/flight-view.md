@@ -3825,6 +3825,189 @@ line telling them to would be noise, and a simulator that explains the obvious
 teaches you to read past it — the same reason the thrust limit is a reading on
 the lever rather than a warning.
 
+## Three etages, and water on the glass
+
+> Zijn er opensource libraries om het weer visueel mooi weer te geven eg
+> verschillende typen wolken etc
+
+> Regen op het glas is inderdaad super belangrijk voor randomlander
+
+The honest answer to the first question is that the library this simulator is
+built on has one cloud. `Object.keys(Cesium.CloudType)` is `['CUMULUS']`, and
+`CumulusCloud` is a billboard; there is no stratus, no cirrus and no
+cumulonimbus to ask for. Everything below is therefore drawn here.
+
+What is worth reading before writing any of it:
+
+- **`@takram/three-geospatial`** (MIT): geospatial volumetric clouds with Beer
+  shadow maps, temporal upscaling and light shafts, on top of a Three.js
+  implementation of Bruneton's precomputed atmospheric scattering. Its
+  `CloudLayer` API is the idea this section steals: three layers at 750 m,
+  1,000 m and 7,500 m, each reading one channel of a weather texture, with the
+  cloud's *type* falling out of its height, its density and how much shape
+  detail it is given rather than out of an enum of names.
+- **CesiumJS 1.130** (June 2025) added 3D textures and a `VolumeCloud`
+  Sandcastle: a 128³ Perlin texture ray-marched through a box with custom
+  GLSL, ported from Three.js. `Texture3D` and `VoxelPrimitive` are both
+  exported by the version in `package.json`. That is the route to a cloud you
+  fly *through* rather than past, and it is the next piece of work.
+- **FlightGear** moved to voxel clouds after 2024.X — a 3D texture stored as a
+  PNG that is chopped into Z layers, drawn out to 45 km — and Thorsten Renk's
+  Advanced Weather picks the cloud types in each layer to match the weather
+  situation rather than scattering one type everywhere. Both are GPL, so they
+  are ideas here and not files: this repository is MIT.
+
+### The band is the type
+
+Open-Meteo was already being asked for `cloud_cover`, one percentage, and
+`fromModel` deliberately returned `cloudsFt: []` with a comment saying that a
+percentage is not a cloud layer and inventing a base from one would be making
+things up. That was right, and it also meant every model report drew the same
+grey deck at 4,000 ft.
+
+The same service answers `cloud_cover_low`, `cloud_cover_mid` and
+`cloud_cover_high`, and in GFS, DWD, KNMI and ECMWF those are the model's own
+fields rather than a split of the total. The bands are fixed by height — low
+below 3 km, middle 3 to 8, high above 8 — which is the WMO's division into
+etages. So the band *is* the type: cover in the high band is cirrus and cover
+in the low band is stratus or cumulus.
+
+Asked over Lyon on the morning of 3 December 2026, with the field at 241 m:
+
+```
+cloud_cover 100, low 18, mid 100, high 94
+temperature_2m 2.1, dew_point_2m 1.2, visibility 18800, precipitation 0
+```
+
+Which is three layers where there was one: FEW at 400 ft, OVC at 13,200 and
+OVC at 28,200.
+
+The 400 ft is the only number here that is calculated rather than reported,
+and it is calculated rather than invented. Espy's rule puts the lifting
+condensation level 400 ft above the ground for every degree of spread between
+temperature and dew point; nine tenths of a degree of spread is a base on the
+floor, which is what a near-saturated winter morning in the Rhône valley has.
+The other two bases are the middle of their own etage, which is a statement
+about the band rather than about the cloud, and they are measured from the sea
+and handed over as feet above the field — so cirrus over Innsbruck is not put
+29,000 ft above an aerodrome that is already at 1,900.
+
+### Which etage a layer is in
+
+A model layer carries its band, because the band is what was asked for. A
+METAR does not: it gives a height, and the etage follows from it.
+
+That split is not tidiness. Working the band back out of the height goes wrong
+in both directions. At La Paz, 13,300 ft up, the middle band *starts below the
+aerodrome*, so its base has to be clamped to 4,000 ft and a clamped height no
+longer says which band it came from — the height alone would call altostratus
+low cloud. And in the other direction, cloud 2,000 ft over a 6,000 ft plateau
+is low cloud, with the lumps and the white-out of low cloud, whatever the
+altimeter says; measuring the etage from the sea would draw altocumulus. So:
+the source says, or the height above the field says. Both cases are in
+`scripts/sky-check.mjs`.
+
+### What each one draws
+
+| | low, to 6,500 ft | middle, to 20,000 | high |
+| --- | --- | --- | --- |
+| billboards | full count, tall | half, wide and flat | none |
+| sheet | from BKN | from BKN, thinner | always, even at FEW |
+| texture | plain white | mackerel dapple | stretched fibres |
+| across | 90 km | 220 km | 600 km |
+| inside it | white-out, 60 m | white-out, 60 m | milky, 14 km |
+| gloom underneath | full | 60% | 18% |
+
+Two of those rows are the whole point.
+
+**Cirrus gets a sheet at any cover and never gets a billboard.** A veil at two
+oktas is still a veil; three cumulus billboards at 29,000 ft are three lumps
+of cotton wool in a place where the sky has brush strokes.
+
+**Ice does not white you out.** Water closes in to sixty metres and every
+instrument you have becomes the only thing you have. A cirrus deck is thin
+enough to put a halo round the sun — an aeroplane crossing one goes milky, not
+blind, and fourteen kilometres is what that looks like from the cockpit.
+Treating the two the same meant a Concorde in the cruise could be blinded by a
+layer it was nowhere near the density of.
+
+The two sheet textures are drawn at load rather than shipped as pictures: four
+octaves of value noise on a wrapped lattice, stretched eight to one for cirrus
+and barely at all for altocumulus, thresholded high and low respectively. A
+photograph of cirrus is somebody's copyright, and more to the point a sheet
+600 km across has to tile.
+
+### Rain on the glass
+
+Everything else in this simulator is out there. This is the one thing that is
+on the aeroplane, and it is a post-processing stage for three reasons, in
+order of how much they matter:
+
+1. **A drop refracts.** It has to sample the finished picture somewhere other
+   than the pixel it is drawing, and `colorTexture` is that picture.
+   Translucent geometry in front of the camera could never bend the approach
+   lights; it could only ever be white.
+2. **It needs no depth**, which is the thing this scene cannot give a shader
+   (see "The fog that was navy" above: a near plane at 0.1 m and a far plane
+   ten million kilometres out leave nothing in a float to read a distance back
+   from). The drops are on the windscreen, at no distance at all.
+3. It is one full-screen pass while it is raining and nothing at all when it
+   is dry, because the stage is switched off rather than run with the
+   intensity at zero.
+
+A hash on a grid gives every cell one drop with its own size, place and pace;
+the drop is dragged up its own column by the airflow at `0.3 + 0.009` per
+knot, leaves a thinning trail behind it, and sheds beads that stay where they
+are. Both numbers that make it look like water were found by looking at it:
+
+**The drops were one to three pixels wide**, and the windscreen looked dry.
+The radius was written as 0.055 — in cell widths, which is what the distance
+field is measured in, and a cell is about eighty pixels. 0.22 of a cell is a
+seventeen-pixel drop, which is what rain on glass actually looks like.
+
+**Every drop was nine times longer than it was wide**, because the cell is
+three times taller than it is wide and the code divided the vertical distance
+by three instead of multiplying by it. Lit and moving, that does not read as a
+windscreen at all. It reads as rain falling past the window.
+
+Two more things earn their line. A drop is a lens with a very short focal
+length: it gathers a whole hemisphere, and out of doors most of a hemisphere
+is sky — so a drop over a dark wood is bright and one against the sky is
+barely there. Sampling the finished picture a fifth of a screen higher up is a
+cheap stand-in for that hemisphere, and it is the line that makes these read
+as water rather than as smudges. And a trail is *not* a lens: it is a film a
+few molecules thick lying in the airflow. Refracting it like a drop pulled the
+treeline down into long dark spikes — not a windscreen in rain, a windscreen
+melting. It gets a little sideways bend and nothing vertical at all.
+
+Inside cloud the glass wets over without a drop ever hitting it, so `inCloud`
+goes into the stage as well as the rate. `?rain=6` puts six millimetres an
+hour on the windscreen whatever the weather says, which is the only way to
+look at it on a dry day, and `__fly.setRain()` is the same knob from the
+console.
+
+Not modelled: wipers, ice, and the way a drop crawls sideways in a crosswind.
+
+### Checked
+
+`node scripts/sky-check.mjs` loads the built page in headless Chrome and hands
+`sky.update` crafted observations — the one place a test may invent weather —
+because all of this is geometry, a canvas texture and a shader, and none of it
+can be checked in Node.
+
+```
+goed  drie dekken, drie etages — banden low, mid, high, 2 dekken, 109 billboards
+goed  onder alles: plafond op 12.000 ft
+goed  in waterwolk: zicht 60 m — inCloud true
+goed  in cirrus: melkig, niet blind — veil true, zicht 14000 m
+goed  FEW cirrus krijgt toch een plaat — 1 plaat, 0 billboards
+goed  FEW cumulus krijgt billboards en geen plaat — 0 platen, 30 billboards
+goed  etage gemeten vanaf het veld, niet vanaf zeeniveau
+goed  een modelrapport draagt zijn eigen band — La Paz: mid, high
+goed  regen zet de stage aan en loopt op — intensiteit 0.27 na 4 s
+goed  het droogt weer op — 0.27 -> 0.15
+```
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

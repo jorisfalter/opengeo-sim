@@ -21,7 +21,8 @@
 //    for everywhere a METAR station is not: the bbox query returns 204 over
 //    an empty patch of Corsica, and that 204 is the signal to fall back. CORS
 //    is open (`access-control-allow-origin: *`), no key, 600 requests a
-//    minute.
+//    minute. It is asked for cloud in three bands rather than as one
+//    percentage, because the band is the cloud's type: see `bandLayers`.
 //
 // What it does **not** do is pretend. A model wind over a field with no
 // station says so — the panel prints "model" instead of a station name — and
@@ -87,6 +88,112 @@ function toMetres(visib) {
   return null;
 }
 
+/** A cover percentage as the word a METAR would use for it. */
+const coverWord = (pct) =>
+  pct === null ? null : pct > 87 ? 'OVC' : pct > 62 ? 'BKN' : pct > 25 ? 'SCT' : pct > 6 ? 'FEW' : 'SKC';
+
+const clampTo = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+
+/**
+ * The base of the lowest cloud, from the thermometer.
+ *
+ * Espy's rule: the lifting condensation level sits about 400 feet above the
+ * ground for every degree Celsius of spread between temperature and dew
+ * point. It is the arithmetic a glider pilot does before launching, it is
+ * good to a few hundred feet on a convective day, and it is the only honest
+ * way to turn a model's "62% low cloud" into a height you can fly up to.
+ * Rounded to the hundred feet a METAR would report, and never below 300:
+ * below that the spread is saying fog, which is visibility's business and not
+ * a cloud layer's.
+ */
+const espyFt = (tempC, dewC) =>
+  tempC === null || dewC === null
+    ? null
+    : clampTo(Math.round(((tempC - dewC) * 400) / 100) * 100, 300, 8000);
+
+// The middle and high bands get the middle of their own etage rather than a
+// base, because a band is all the model is telling us: Open-Meteo's middle
+// band is 3 to 8 km and its high band starts at 8. Both are heights above the
+// sea turned into feet above the station below, so that cirrus over Innsbruck
+// is not put 29,000 ft above a field that is already at 1,900.
+const MID_MSL_FT = 14000;
+const HIGH_MSL_FT = 29000;
+
+/**
+ * Cloud as three layers, from the model's three band percentages.
+ *
+ * This is the thing a single `cloud_cover` could never say. The bands are
+ * fixed by height — low below 3 km, middle 3 to 8, high above 8 — which is
+ * the same division the WMO uses for the etages, so cover in the high band is
+ * cirrus and cover in the low band is stratus or cumulus. In GFS, DWD, KNMI
+ * and ECMWF these are the model's own fields rather than a split of the
+ * total; a model that only has a total (MET Nordic) returns nothing here and
+ * falls back to the total, as before.
+ *
+ * What is invented and what is not: the low base is measured, from the spread
+ * (see `espyFt`). The other two are the middle of their band, which is a
+ * statement about the band. The percentages are all measured. Nothing here
+ * claims a thickness.
+ */
+function bandLayers(current, elevM, tempC, dewC) {
+  const elevFt = (elevM ?? 0) / 0.3048;
+  const low = num(current.cloud_cover_low);
+  const mid = num(current.cloud_cover_mid);
+  const high = num(current.cloud_cover_high);
+  if (low === null && mid === null && high === null) return [];
+  const out = [];
+  // The band travels with the layer, because the band is what was asked for.
+  // Working it back out of the height would go wrong over a plateau: at La
+  // Paz, 13,300 ft up, the middle band starts below the aerodrome and the
+  // base has to be clamped, and a clamped height no longer says which band it
+  // came from.
+  const add = (band, pct, baseFt) => {
+    const cover = coverWord(pct);
+    if (!cover || cover === 'SKC' || !(baseFt > 0)) return;
+    out.push({ cover, baseFt: Math.round(baseFt / 100) * 100, pct: Math.round(pct), band });
+  };
+  add('low', low, espyFt(tempC, dewC) ?? 3500);
+  add('mid', mid, Math.max(4000, MID_MSL_FT - elevFt));
+  add('high', high, Math.max(10000, HIGH_MSL_FT - elevFt));
+  return out;
+}
+
+// How hard it falls, in millimetres an hour, per hour-long METAR code. These
+// are the middles of the usual ranges rather than measurements: a METAR says
+// what is falling and how hard in one of three steps, never a rate.
+const PRECIP_MMH = { DZ: 0.3, RA: 2.5, SN: 1.2, SG: 0.8, IC: 0.2, PL: 2, GR: 12, GS: 5, UP: 1 };
+const FROZEN = new Set(['SN', 'SG', 'IC', 'PL', 'GR', 'GS']);
+
+/**
+ * What is falling, from a METAR's present-weather group.
+ *
+ * `-RA` is light rain, `+SHRA` a heavy shower, `VCSH` a shower somewhere else
+ * — and that last one matters, because something in the vicinity is not
+ * landing on your windscreen. The intensity steps are the standard ones: a
+ * minus is about a third of moderate, a plus three or four times it.
+ */
+function fromWx(wx) {
+  const text = String(wx ?? '').toUpperCase();
+  if (!text.trim()) return { mmH: 0, frozen: false, wx: '' };
+  let mmH = 0;
+  let frozen = false;
+  for (const group of text.split(/\s+/)) {
+    // In the vicinity: reported, not happening here.
+    if (group.startsWith('VC')) continue;
+    const light = group.includes('-');
+    const heavy = group.includes('+');
+    const bare = group.replace(/[-+]/g, '');
+    for (const code of Object.keys(PRECIP_MMH)) {
+      if (!bare.includes(code)) continue;
+      const rate = PRECIP_MMH[code] * (heavy ? 3.5 : light ? 0.35 : 1);
+      // A shower is heavier than the same code in steady rain.
+      mmH = Math.max(mmH, bare.includes('SH') ? rate * 1.4 : rate);
+      if (FROZEN.has(code)) frozen = true;
+    }
+  }
+  return { mmH: Math.round(mmH * 10) / 10, frozen, wx: text.trim() };
+}
+
 /**
  * One station's observation, as this file wants it.
  *
@@ -98,6 +205,7 @@ function fromMetar(row, where) {
   const windKt = num(row.wspd);
   if (windKt === null) return null;
   const dir = typeof row.wdir === 'number' ? row.wdir : null;
+  const precip = fromWx(row.wxString);
   return {
     source: 'metar',
     station: String(row.icaoId ?? '').toUpperCase(),
@@ -121,6 +229,11 @@ function fromMetar(row, where) {
           .map((layer) => ({ cover: layer.cover ?? '', baseFt: layer.base }))
       : [],
     fltCat: row.fltCat ?? null,
+    // What is falling, for the windscreen. A station says this and a model
+    // only has a rate, so both end up as millimetres an hour.
+    precipMmH: precip.mmH,
+    frozen: precip.frozen,
+    wx: precip.wx,
     raw: row.rawOb ?? '',
   };
 }
@@ -131,6 +244,13 @@ function fromModel(data, where) {
   const windKt = num(current.wind_speed_10m);
   if (windKt === null) return null;
   const cover = num(current.cloud_cover);
+  const tempC = num(current.temperature_2m);
+  const dewC = num(current.dew_point_2m);
+  const layers = bandLayers(current, num(data.elevation), tempC, dewC);
+  // `precipitation` is the millimetres in the hour up to now, which for a
+  // current value is near enough a rate; snowfall arrives in centimetres.
+  const rain = num(current.precipitation) ?? 0;
+  const snow = num(current.snowfall) ?? 0;
   return {
     source: 'model',
     station: null,
@@ -144,14 +264,19 @@ function fromModel(data, where) {
     windKt,
     gustKt: num(current.wind_gusts_10m),
     qnhHpa: toHpa(current.pressure_msl),
-    tempC: num(current.temperature_2m),
-    dewC: num(current.dew_point_2m),
+    tempC,
+    dewC,
     visM: num(current.visibility),
-    // A percentage is not a cloud layer, and inventing a base from one would
-    // be making things up. The cover word is honest; the height is left out.
-    cover: cover === null ? null : cover > 87 ? 'OVC' : cover > 62 ? 'BKN' : cover > 25 ? 'SCT' : cover > 6 ? 'FEW' : 'SKC',
-    cloudsFt: [],
+    cover: coverWord(cover),
+    // Three bands, each with the base its own etage gives it. A model that
+    // has only a total cover returns nothing here and the sky falls back to
+    // one deck at a plausible height, which is what this used to do for every
+    // model report: honest, and the same grey cumulus every time.
+    cloudsFt: layers,
     fltCat: null,
+    precipMmH: snow > 0 ? Math.max(rain, snow * 7) : rain,
+    frozen: snow > 0,
+    wx: '',
     raw: '',
     where,
   };
@@ -211,7 +336,8 @@ async function askModel(lat, lon) {
   const query =
     `?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}` +
     '&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,' +
-    'temperature_2m,dew_point_2m,cloud_cover,visibility&wind_speed_unit=kn';
+    'temperature_2m,dew_point_2m,cloud_cover,cloud_cover_low,cloud_cover_mid,' +
+    'cloud_cover_high,visibility,precipitation,snowfall&wind_speed_unit=kn';
   const { signal, done } = timeout(FETCH_MS);
   try {
     const response = await fetch(OPEN_METEO + query, { signal });

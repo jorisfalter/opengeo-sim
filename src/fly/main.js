@@ -36,7 +36,8 @@ import { createSound } from './sound.js';
 import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
-import { createSky } from './sky.js';
+import { createSky, cloudName } from './sky.js';
+import { createRain } from './rain.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
@@ -925,6 +926,13 @@ async function main() {
   // simulator had before it.
   const sky = createSky(viewer);
   if (params.get('sky') === '0') sky.toggle(false);
+  // Water on the windscreen, from the same observation. `?rain=4` puts four
+  // millimetres an hour on the glass whatever the weather says, which is the
+  // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
+  // simulator had before it.
+  const rain = createRain(viewer);
+  let rainForced = params.has('rain') ? Number(params.get('rain')) : null;
+  if (rainForced === 0) rain.toggle(false);
   // A cloud base is feet above the station that reported it; this view works
   // in metres above the ellipsoid, and `datum` is the difference between the
   // two for wherever we are.
@@ -1394,8 +1402,17 @@ async function main() {
       }</p>`;
     } else {
       const age = report.obsAt ? Math.round((Date.now() - report.obsAt) / 60000) : null;
+      // Each layer with the etage it is in, where that is worth saying. A
+      // low deck is the default case and needs no word; "OVC 28,200 ft
+      // cirrus" is the line that explains why the sky has gone white and the
+      // ground has not gone dark.
       const clouds = report.cloudsFt.length
-        ? report.cloudsFt.map((layer) => `${layer.cover} ${layer.baseFt} ft`).join(', ')
+        ? report.cloudsFt
+            .map((layer) => {
+              const name = cloudName(layer);
+              return `${layer.cover} ${layer.baseFt} ft${name ? ` ${name}` : ''}`;
+            })
+            .join(', ')
         : report.cover ?? '—';
       const vis =
         report.visM === null
@@ -1449,6 +1466,13 @@ async function main() {
           }</dd></div>
           <div><dt>Visibility</dt><dd>${vis}</dd></div>
           <div><dt>Cloud</dt><dd>${clouds}</dd></div>
+          ${
+            report.precipMmH
+              ? `<div><dt>${report.frozen ? 'Snow' : 'Rain'}</dt><dd>${report.precipMmH} mm/h${
+                  report.wx ? ` — ${report.wx}` : ''
+                }</dd></div>`
+              : ''
+          }
         </dl>
         ${report.raw ? `<code class="fly-atc__raw">${report.raw}</code>` : ''}
         <p class="fly-atc__now">${[
@@ -1460,6 +1484,7 @@ async function main() {
               }`
             : 'sky off',
           sky.state.inCloud ? 'in cloud' : sky.state.ceilingFt ? `ceiling ${sky.state.ceilingFt} ft` : null,
+          rain.state.on ? 'water on the glass' : null,
           windOn && weather.turbulenceKt > 0.6
             ? `${weather.turbulenceKt > 4 ? 'moderate' : 'light'} turbulence`
             : null,
@@ -2466,6 +2491,13 @@ async function main() {
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
     sky.update(weather.report, aircraft, cloudHeight);
+    // And the glass. Inside cloud there is no rain and the windscreen is wet
+    // anyway, which is why `inCloud` goes in as well as the rate.
+    rain.set(
+      rainForced ?? weather.report?.precipMmH ?? 0,
+      aircraft.kias ?? 0,
+      sky.state.inCloud,
+    );
     // The glass reads what the subscale is set to; everything that is
     // geometry — the glide path, the PAPI, the black box — reads the truth.
     panel.update(aircraft, {
@@ -2840,6 +2872,19 @@ async function main() {
     papi,
     lights,
     sky,
+    rain,
+    /**
+     * Put water on the glass by hand: `__fly.setRain(6)` for six millimetres
+     * an hour, `__fly.setRain(null)` to give it back to the observation. The
+     * same knob `?rain=` turns from the URL, and the way scripts/sky-check.mjs
+     * drives it — going round the frame loop instead would mean two things
+     * setting the same intensity sixty times a second, which is a fight the
+     * test loses.
+     */
+    setRain: (mmH) => {
+      rainForced = mmH === null || mmH === undefined ? null : Number(mmH);
+      return rainForced;
+    },
     minimap,
     weather,
     // The queue of surprise fields, and what is on the shelf for them.

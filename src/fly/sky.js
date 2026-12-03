@@ -16,7 +16,9 @@
 // - **Cloud** is Cesium's own `CloudCollection`, which draws procedural
 //   cumulus billboards, with a flat deck under a broken or overcast layer
 //   because at eight oktas what you see from below is a ceiling and not a
-//   collection of individual clouds.
+//   collection of individual clouds. Cesium has exactly one cloud type —
+//   `Object.keys(CloudType)` is `['CUMULUS']` — so everything that is not a
+//   cumulus is drawn here instead, by etage: see `BANDS`.
 // - **Gloom**, because underneath an overcast the ground is darker, and
 //   that is half of what an overcast *looks* like. It is one multiply in the
 //   same shader.
@@ -70,19 +72,181 @@ const FOG_K = 1.7320508;
 // and said out loud here rather than hidden in the drawing code.
 const THICKNESS = { FEW: 250, SCT: 300, BKN: 500, OVC: 600 };
 const DENSITY = { FEW: 0.10, SCT: 0.28, BKN: 0.55, OVC: 0.80 };
-// How many billboards a layer gets at full density, over a 24 km circle.
+// How many billboards a layer gets at full density, over the band's circle.
 const CLOUDS = 150;
-const SPREAD = 24000;
 // Past this the deck is drawn as a sheet instead of as individual clouds.
 const SHEET_FROM = 0.5;
-const DECK_KM = 90;
 // How far the aeroplane may move before the clouds are laid out again.
 const RELAY_M = 6000;
+
+// The three etages, because how high a cloud is is most of what it is.
+//
+// This is the whole answer to "the sky is always the same cumulus". A cover
+// figure arrives with a height, and the height says which of three quite
+// different things is up there:
+//
+// - **Low**, below 6,500 ft: cumulus and stratus. Lumps whose shape you can
+//   see, a sheet once the layer is broken or overcast, and the white-out when
+//   you fly into one. This is what the file did for everything.
+// - **Middle**, to 20,000 ft: altocumulus and altostratus. The same water,
+//   but the elements are far wider than they are tall, and from below a
+//   mackerel sky reads as a pattern and not as a crowd of lumps. Wide flat
+//   billboards, a thinner sheet, and a dappled texture on it.
+// - **High**: cirrus. Ice, and the one etage that does not white you out — it
+//   is thin enough to see the sun through, which is why it makes haloes
+//   rather than darkness. One large streaked sheet and no billboards at all,
+//   because a cumulus billboard at 29,000 ft is a lump of cotton wool in a
+//   place where the sky has brush strokes.
+//
+// `spread` and `deckKm` grow with height for the dull reason that you see
+// further at altitude: at FL300 the horizon is nearly 400 km away, so a 90 km
+// sheet would be a visible lid. The high sheet is 600 km across, which is
+// most of the way there and as much geometry as is worth building.
+const BANDS = {
+  low: {
+    to: 6500, spread: 24000, deckKm: 90, alpha: 0.95, gloom: 1, thick: 1,
+    puffs: 1, scale: [1800, 900], max: [900, 420, 900], texture: null,
+    whiteout: true,
+  },
+  mid: {
+    to: 20000, spread: 60000, deckKm: 220, alpha: 0.72, gloom: 0.6, thick: 1.4,
+    puffs: 0.5, scale: [3400, 800], max: [1700, 190, 1700], texture: 'mackerel',
+    whiteout: true,
+  },
+  high: {
+    to: Infinity, spread: 90000, deckKm: 600, alpha: 0.5, gloom: 0.18, thick: 4,
+    puffs: 0, scale: [4000, 700], max: [2000, 120, 2000], texture: 'cirrus',
+    whiteout: false,
+  },
+};
+
+/**
+ * What to call a layer on the glass.
+ *
+ * Not "cumulus" and not "stratus": a METAR reports a base and a cover and
+ * never which of the two it is (only TCU and CB are named, because those two
+ * are a warning rather than a description). So the glass says which etage it
+ * is in, which is the part that is known.
+ */
+const NAMES = { low: '', mid: 'mid-level', high: 'cirrus' };
+export const cloudName = (layer) =>
+  NAMES[BANDS[layer.band] ? layer.band : bandOf(layer.baseFt)] ?? '';
+
+/**
+ * Which etage a base belongs to, from its height above the field.
+ *
+ * Above the field, not above the sea, because that is how both the WMO's
+ * etages and a METAR's cloud groups are measured: cloud 2,000 ft over a
+ * 6,000 ft plateau is low cloud, with the lumps and the white-out of low
+ * cloud, and calling it altocumulus because of the altimeter would draw the
+ * wrong thing. A model report does not come through here at all — it carries
+ * its own band, because the band is what was asked for.
+ */
+const bandOf = (aglFt) => (aglFt < BANDS.low.to ? 'low' : aglFt < BANDS.mid.to ? 'mid' : 'high');
+
+// Cirrus and a mackerel sky, drawn here rather than shipped as a picture.
+//
+// Two reasons, and the second is the real one. A photograph of cirrus is
+// somebody's copyright and this repository is MIT; but more to the point a
+// sheet 600 km across has to tile, and a photograph does not tile. So both
+// textures are value noise — a hash on a lattice, smoothstepped, four
+// octaves, with the lattice wrapped so that the edges meet exactly.
+//
+// The difference between cirrus and altocumulus is one number. Cirrus is
+// noise stretched eight to one, because ice at 30,000 ft is drawn out into
+// fibres by a wind that is always stronger up there, and it is thresholded
+// high so that most of the sheet is empty sky. Altocumulus is barely
+// stretched and thresholded low, which leaves rounded cells with lanes
+// between them — which is what a mackerel sky is named after.
+const TEX = 512;
+const textures = new Map();
+
+const smoothstep = (t) => t * t * (3 - 2 * t);
+
+/** A wrapping lattice of random values, `gx` by `gy`. */
+function lattice(gx, gy, seed) {
+  const out = new Float32Array(gx * gy);
+  let state = (seed * 2654435761) >>> 0;
+  for (let i = 0; i < out.length; i += 1) {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    out[i] = state / 4294967296;
+  }
+  return out;
+}
+
+/** Value noise at `u`,`v` in [0,1), periodic in both. */
+function noise(grid, gx, gy, u, v) {
+  const x = u * gx;
+  const y = v * gy;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = smoothstep(x - x0);
+  const fy = smoothstep(y - y0);
+  const ax = ((x0 % gx) + gx) % gx;
+  const ay = ((y0 % gy) + gy) % gy;
+  const bx = (ax + 1) % gx;
+  const by = (ay + 1) % gy;
+  const v00 = grid[ay * gx + ax];
+  const v10 = grid[ay * gx + bx];
+  const v01 = grid[by * gx + ax];
+  const v11 = grid[by * gx + bx];
+  return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+}
+
+/**
+ * A tiling cloud sheet as a canvas: white, with the pattern in the alpha.
+ *
+ * The alpha channel is the cloud and the colour is flat, which is what lets
+ * one texture serve every opacity: the sheet's own `color` uniform multiplies
+ * it, so FEW and OVC share a texture and differ in one number.
+ */
+function cloudTexture(kind) {
+  const cached = textures.get(kind);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = TEX;
+  canvas.height = TEX;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(TEX, TEX);
+  const cirrus = kind === 'cirrus';
+  // Features this many times longer across the sheet than along it.
+  const stretch = cirrus ? 8 : 1.6;
+  // How much of the sheet is sky rather than cloud.
+  const floor = cirrus ? 0.5 : 0.36;
+  const octaves = [];
+  for (let o = 0; o < 4; o += 1) {
+    const gy = 4 * 2 ** o;
+    const gx = Math.max(2, Math.round(gy / stretch));
+    octaves.push({ gx, gy, amp: 0.5 ** o, grid: lattice(gx, gy, 0x51c + o * 7919) });
+  }
+  const total = octaves.reduce((sum, o) => sum + o.amp, 0);
+  for (let y = 0; y < TEX; y += 1) {
+    for (let x = 0; x < TEX; x += 1) {
+      let n = 0;
+      for (const o of octaves) n += noise(o.grid, o.gx, o.gy, x / TEX, y / TEX) * o.amp;
+      n /= total;
+      let a = clamp((n - floor) / (1 - floor), 0, 1);
+      // Cirrus has hard-edged fibres and soft ends; altocumulus has soft
+      // cells. One exponent each.
+      a = cirrus ? a ** 1.5 : a ** 0.8;
+      const i = (y * TEX + x) * 4;
+      // Ice is slightly bluer than water cloud, and a shade of that is worth
+      // having even when the sheet is mostly white.
+      image.data[i] = cirrus ? 247 : 250;
+      image.data[i + 1] = cirrus ? 250 : 251;
+      image.data[i + 2] = 255;
+      image.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  context.putImageData(image, 0, 0);
+  textures.set(kind, canvas);
+  return canvas;
+}
 
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 
 /** A repeatable scatter, so the clouds do not jump about when they are relaid. */
-function scatter(seed, count) {
+function scatter(seed, count, spread) {
   const out = [];
   let state = seed >>> 0;
   const next = () => {
@@ -92,7 +256,7 @@ function scatter(seed, count) {
   for (let i = 0; i < count; i += 1) {
     // Square root of a uniform gives an even density over the disc rather
     // than a crowd in the middle.
-    const r = Math.sqrt(next()) * SPREAD;
+    const r = Math.sqrt(next()) * spread;
     const a = next() * Math.PI * 2;
     out.push({
       x: Math.cos(a) * r,
@@ -136,9 +300,17 @@ export function createSky(viewer) {
     decks = [];
   };
 
-  /** A flat sheet at `height`, big enough to be a ceiling rather than a lid. */
-  function sheet(centre, height, alpha) {
-    const halfLat = (DECK_KM * 1000) / 2 / M;
+  /**
+   * A flat sheet at `height`, big enough to be a ceiling rather than a lid.
+   *
+   * Textured for the two upper etages and plain white for the lowest, which
+   * is not an aesthetic choice: under a low overcast there is nothing to see
+   * but grey, while an altostratus deck and a cirrus veil are both patterns
+   * — and a pattern is how you tell at a glance how high the thing above you
+   * is.
+   */
+  function sheet(centre, height, alpha, band) {
+    const halfLat = (band.deckKm * 1000) / 2 / M;
     const halfLon = halfLat / Math.cos(centre.lat * (Math.PI / 180));
     const geometry = new RectangleGeometry({
       rectangle: Rectangle.fromDegrees(
@@ -150,12 +322,20 @@ export function createSky(viewer) {
       height,
       vertexFormat: MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat,
     });
+    // One tile about every 150 km, so the features keep the size they were
+    // drawn at whether the sheet is 90 km across or 600.
+    const tiles = Math.max(1, Math.round(band.deckKm / 150));
+    const material = band.texture
+      ? Material.fromType('Image', {
+          image: cloudTexture(band.texture),
+          repeat: new Cartesian2(tiles, tiles),
+          color: new Color(1, 1, 1, alpha),
+        })
+      : Material.fromType('Color', { color: new Color(0.94, 0.95, 0.97, alpha) });
     const primitive = new Primitive({
       geometryInstances: new GeometryInstance({ geometry }),
       appearance: new MaterialAppearance({
-        material: Material.fromType('Color', {
-          color: new Color(0.94, 0.95, 0.97, alpha),
-        }),
+        material,
         translucent: true,
         // Seen from both sides: from underneath it is the ceiling, from on
         // top it is the floor you are flying over.
@@ -178,23 +358,42 @@ export function createSky(viewer) {
     laidAt = centre;
     const scale = Math.cos(centre.lat * (Math.PI / 180));
     layers.forEach((layer, index) => {
+      const band = BANDS[layer.band];
       const density = DENSITY[layer.cover] ?? 0.2;
-      if (density >= SHEET_FROM) {
-        decks.push(sheet(centre, layer.height + THICKNESS[layer.cover] * 0.35, density * 0.95));
+      // Cirrus gets a sheet at any cover, because that is what cirrus is: a
+      // veil at two oktas is still a veil, and three billboards at 29,000 ft
+      // would be three lumps of cotton wool. Water cloud gets one only once
+      // it is broken or overcast.
+      if (density >= SHEET_FROM || band.puffs === 0) {
+        decks.push(
+          sheet(
+            centre,
+            layer.height + THICKNESS[layer.cover] * band.thick * 0.35,
+            clamp(density + (band.puffs === 0 ? 0.3 : 0), 0.18, 1) * band.alpha,
+            band,
+          ),
+        );
       }
+      if (band.puffs === 0) return;
       // A layer that has a sheet needs only a handful of billboards for
       // texture along its edge; a hundred and fifty of them behind an
       // opaque ceiling is three hundred quads nobody can see.
-      const count = density >= SHEET_FROM ? 50 : Math.round(CLOUDS * (density / SHEET_FROM));
-      for (const spot of scatter(0x9e37 + index * 977, count)) {
+      const count = Math.round(
+        (density >= SHEET_FROM ? 50 : CLOUDS * (density / SHEET_FROM)) * band.puffs,
+      );
+      for (const spot of scatter(0x9e37 + index * 977, count, band.spread)) {
         clouds.add({
           position: Cartesian3.fromDegrees(
             centre.lon + spot.x / (M * scale),
             centre.lat + spot.y / M,
             layer.height + spot.up,
           ),
-          scale: new Cartesian2(1800 * spot.size, 900 * spot.size),
-          maximumSize: new Cartesian3(900 * spot.size, 420 * spot.size, 900 * spot.size),
+          scale: new Cartesian2(band.scale[0] * spot.size, band.scale[1] * spot.size),
+          maximumSize: new Cartesian3(
+            band.max[0] * spot.size,
+            band.max[1] * spot.size,
+            band.max[2] * spot.size,
+          ),
           slice: spot.slice,
           brightness: 1.0,
         });
@@ -243,6 +442,8 @@ export function createSky(viewer) {
         .map((layer) => ({
           cover: layer.cover,
           baseFt: layer.baseFt,
+          // What the observation says, or what its height says.
+          band: BANDS[layer.band] ? layer.band : bandOf(layer.baseFt),
           height: heightOf(layer.baseFt),
         }));
       // A model report has a cover word and no base, which is honest about
@@ -250,11 +451,19 @@ export function createSky(viewer) {
       // deck at a plausible height and the panel says where the number came
       // from.
       if (!layers.length && report?.cover && THICKNESS[report.cover]) {
-        layers.push({ cover: report.cover, baseFt: 4000, height: heightOf(4000), guessed: true });
+        layers.push({
+          cover: report.cover,
+          baseFt: 4000,
+          band: bandOf(4000),
+          height: heightOf(4000),
+          guessed: true,
+        });
       }
 
       const here = { lat: aircraft.lat, lon: aircraft.lon };
-      const want = layers.map((layer) => `${layer.cover}${Math.round(layer.baseFt)}`).join(',');
+      const want = layers
+        .map((layer) => `${layer.band}${layer.cover}${Math.round(layer.baseFt)}`)
+        .join(',');
       const moved =
         !laidAt ||
         Math.hypot((laidAt.lat - here.lat) * M, (laidAt.lon - here.lon) * M * Math.cos(here.lat * (Math.PI / 180))) >
@@ -265,17 +474,33 @@ export function createSky(viewer) {
       }
 
       // Inside a layer, or under one.
+      //
+      // Two kinds of inside, because there are two kinds of cloud. Water
+      // closes in: sixty metres, and every instrument you have is the only
+      // thing you have. Ice does not — a cirrus deck is thin enough to put a
+      // halo round the sun, and an aeroplane crossing one goes milky rather
+      // than blind. Treating the two the same meant a Concorde in the cruise
+      // at FL500 could be white-outed by a cirrus layer it was nowhere near
+      // the density of.
       let inCloud = false;
-      let under = 0;
+      let veil = false;
+      let shade = 0;
       let ceilingFt = null;
       for (const layer of layers) {
-        const top = layer.height + THICKNESS[layer.cover];
-        if (aircraft.alt > layer.height - 30 && aircraft.alt < top) inCloud = true;
+        const band = BANDS[layer.band];
+        const top = layer.height + THICKNESS[layer.cover] * band.thick;
+        const inside = aircraft.alt > layer.height - 30 && aircraft.alt < top;
+        if (inside && band.whiteout) inCloud = true;
+        if (inside && !band.whiteout) veil = true;
         if (aircraft.alt < layer.height) {
-          under = Math.max(under, DENSITY[layer.cover] ?? 0);
+          // Layers add up: a day with three decks is darker underneath than a
+          // day with one, and the upper two count for less because less of
+          // the light they take was going to reach the ground anyway.
+          shade += (DENSITY[layer.cover] ?? 0) * band.gloom;
           if ((DENSITY[layer.cover] ?? 0) >= SHEET_FROM && ceilingFt === null) ceilingFt = layer.baseFt;
         }
       }
+      const under = clamp(shade, 0, 1);
 
       // Visibility. The reported figure is the one on the ground; above the
       // haze layer the air is usually clearer, so it is relaxed with height —
@@ -289,7 +514,10 @@ export function createSky(viewer) {
       const agl = (aircraft.agl ?? 1000) / 1;
       const lift = clamp(1 + agl / 900, 1, 6);
       const base = reported === null ? 40000 : clamp(reported * lift, 60, 60000);
-      const visibility = inCloud ? 60 : base;
+      // Fourteen kilometres inside cirrus: enough to lose the far mountains
+      // and keep the near ones, which is what crossing an ice deck looks
+      // like from the cockpit.
+      const visibility = inCloud ? 60 : veil ? Math.min(base, 14000) : base;
       const mist = clamp(1 - visibility / 14000, 0, 1);
       scene.fog.density = clamp(FOG_K / visibility, 2e-5, 0.03);
       // How dark the fog may get, for a globe that is lit. This one is not —
@@ -335,8 +563,13 @@ export function createSky(viewer) {
         reportedM: raw,
         ceilingFt,
         inCloud,
+        veil,
         layers: layers.length,
+        // Which etages are up there, lowest first, for the glass and for the
+        // checks in scripts/.
+        bands: layers.map((layer) => layer.band),
         clouds: clouds.length,
+        decks: decks.length,
       };
     },
 

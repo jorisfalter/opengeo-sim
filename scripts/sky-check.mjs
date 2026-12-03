@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// Checks the sky in a real browser: three etages drawn three ways, and water
+// on the windscreen.
+//
+//   node scripts/sky-check.mjs
+//
+// What this is for. The weather arrives as cover and a base, and src/fly/sky.js
+// turns the base into an etage — low, middle, high — and draws each one
+// differently: cumulus billboards low down, flat wide ones in the middle, and
+// for cirrus a streaked sheet and no billboards at all. All of that is
+// geometry and a canvas texture, so it cannot be checked in Node: it needs a
+// WebGL context, a Cesium scene, and the module's own idea of what is up
+// there. So the page is loaded for real and `sky.update` is handed crafted
+// observations, which is the one place a test may invent weather.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+
+const PORT = 4471;
+const CDP = 9823;
+
+const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
+  stdio: 'ignore',
+});
+const chrome = spawn(
+  process.env.CHROME ?? 'google-chrome',
+  [
+    '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
+    '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
+    '--window-size=1280,800', 'about:blank',
+  ],
+  { stdio: 'ignore' },
+);
+const stop = () => {
+  http.kill();
+  chrome.kill();
+};
+process.on('exit', stop);
+
+async function waitFor(url, tries = 40) {
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      return await (await fetch(url)).json();
+    } catch {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  throw new Error(`niets op ${url}`);
+}
+
+const targets = await waitFor(`http://127.0.0.1:${CDP}/json/list`);
+await waitFor(`http://127.0.0.1:${PORT}/fly.html`).catch(() => {});
+const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
+let id = 0;
+const pending = new Map();
+const problems = [];
+await once(ws, 'open');
+ws.addEventListener('message', (event) => {
+  const msg = JSON.parse(event.data);
+  if (msg.id && pending.has(msg.id)) {
+    pending.get(msg.id)(msg);
+    pending.delete(msg.id);
+  }
+  if (msg.method === 'Runtime.exceptionThrown') {
+    problems.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text);
+  }
+});
+const send = (method, params = {}) =>
+  new Promise((resolve) => {
+    const n = ++id;
+    pending.set(n, resolve);
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+const evaluate = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) {
+    throw new Error(r.result.exceptionDetails.exception?.description ?? 'evaluate faalde');
+  }
+  return r.result?.result?.value;
+};
+
+await send('Runtime.enable');
+await send('Page.enable');
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim` });
+
+for (let i = 0; i < 120; i += 1) {
+  if (await evaluate('!!window.__fly')) break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+if (!(await evaluate('!!window.__fly'))) {
+  console.error('vlucht niet geladen:', await evaluate("document.querySelector('#loading')?.textContent"));
+  process.exit(1);
+}
+console.log('geladen:', await evaluate('window.__fly.type.name'));
+
+// Everything below hands sky.update an observation and an aeroplane and reads
+// back what it made of them. `heightOf` is the page's own conversion, one
+// line, repeated here because main.js keeps it in a closure.
+const run = await evaluate(`(() => {
+  const f = window.__fly;
+  const FT = 0.3048;
+  const here = { lat: f.aircraft.lat, lon: f.aircraft.lon };
+  const report = (clouds, extra = {}) => ({
+    source: 'metar', station: 'TEST', elevM: 235, visM: 40000,
+    tempC: 12, dewC: 4, cover: clouds[0]?.cover ?? 'SKC', cloudsFt: clouds,
+    precipMmH: 0, frozen: false, wx: '', ...extra,
+  });
+  // Feet above the station to metres above the ellipsoid, as main.js does it.
+  const heightOf = (ft) => 235 + ft * FT + f.datum;
+  const at = (altFt, aglFt = altFt) => ({
+    lat: here.lat, lon: here.lon, alt: heightOf(altFt), agl: aglFt * FT,
+  });
+  const look = (clouds, where, extra) => {
+    f.sky.update(report(clouds, extra), where, heightOf);
+    const s = f.sky.state;
+    return {
+      bands: s.bands, decks: s.decks, clouds: s.clouds,
+      inCloud: s.inCloud, veil: s.veil, visibility: s.visibility, ceilingFt: s.ceilingFt,
+    };
+  };
+
+  const out = {};
+  // One day, three decks: scud at 1,200 ft, altostratus at 12,000, cirrus at
+  // 28,000. Seen from 500 ft, which is under all three.
+  out.threeDecks = look(
+    [{ cover: 'SCT', baseFt: 1200 }, { cover: 'BKN', baseFt: 12000 }, { cover: 'OVC', baseFt: 28000 }],
+    at(500),
+  );
+  // Inside the low layer: water, so the white-out.
+  out.inLow = look([{ cover: 'OVC', baseFt: 1200 }], at(1400));
+  // Inside the cirrus: ice, so milky and not blind.
+  out.inCirrus = look([{ cover: 'OVC', baseFt: 28000 }], at(29000));
+  // Two oktas of cirrus is still a veil, and must still get a sheet.
+  out.fewCirrus = look([{ cover: 'FEW', baseFt: 29000 }], at(5000));
+  // Two oktas of cumulus is not a sheet; it is billboards.
+  out.fewCumulus = look([{ cover: 'FEW', baseFt: 2500 }], at(1000));
+  // A field at 6,000 ft: a layer 2,000 ft above it is still low cloud, with
+  // the lumps and the white-out of low cloud, whatever the altimeter says.
+  out.highField = look(
+    [{ cover: 'BKN', baseFt: 2000 }, { cover: 'SCT', baseFt: 25000 }],
+    at(500),
+    { elevM: 1830 },
+  );
+  // And a model report, which carries its own band: at La Paz the middle
+  // band starts below the aerodrome, so its base is clamped to 4,000 ft and
+  // the height alone would call it low cloud.
+  out.modelBands = look(
+    [{ cover: 'BKN', baseFt: 4000, band: 'mid' }, { cover: 'SCT', baseFt: 10000, band: 'high' }],
+    at(500),
+    { source: 'model', station: null, elevM: 4061 },
+  );
+  // And the real observation the page fetched for itself, whatever it is.
+  const live = f.weather.report;
+  out.live = live
+    ? {
+        source: live.source,
+        station: live.station,
+        layers: live.cloudsFt.map((l) => l.cover + ' ' + l.baseFt + ' ft'),
+        precipMmH: live.precipMmH ?? null,
+        wx: live.wx ?? '',
+      }
+    : null;
+  return out;
+})()`);
+
+// And the glass. The ramp is in seconds of wall clock rather than in frames,
+// so this has to actually wait rather than call `set` in a tight loop.
+const rain = await evaluate(`(async () => {
+  const f = window.__fly;
+  const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = {};
+  f.setRain(0);
+  await settle(2500);
+  out.dry = f.rain.state;
+  f.setRain(6);
+  await settle(4000);
+  out.wet = { ...f.rain.state, kias: Math.round(f.aircraft.kias ?? 0) };
+  f.setRain(0);
+  await settle(4000);
+  out.drying = f.rain.state;
+  f.setRain(null);
+  return out;
+})()`);
+
+const fails = [];
+const check = (name, ok, saw) => {
+  console.log(`${ok ? 'goed' : 'FOUT'}  ${name}${saw === undefined ? '' : ` — ${saw}`}`);
+  if (!ok) fails.push(name);
+};
+
+const d = run.threeDecks;
+check(
+  'drie dekken, drie etages',
+  JSON.stringify(d.bands) === JSON.stringify(['low', 'mid', 'high']),
+  `banden ${d.bands.join(', ')}, ${d.decks} dekken, ${d.clouds} billboards`,
+);
+check('het middelste en hoge dek zijn platen', d.decks >= 2, `${d.decks} platen`);
+check('onder alles: plafond op 12.000 ft', d.ceilingFt === 12000, `${d.ceilingFt} ft`);
+
+check('in waterwolk: zicht 60 m', run.inLow.inCloud && run.inLow.visibility === 60,
+  `inCloud ${run.inLow.inCloud}, zicht ${run.inLow.visibility} m`);
+check('in cirrus: melkig, niet blind',
+  !run.inCirrus.inCloud && run.inCirrus.veil && run.inCirrus.visibility === 14000,
+  `inCloud ${run.inCirrus.inCloud}, veil ${run.inCirrus.veil}, zicht ${run.inCirrus.visibility} m`);
+check('FEW cirrus krijgt toch een plaat',
+  run.fewCirrus.decks === 1 && run.fewCirrus.clouds === 0,
+  `${run.fewCirrus.decks} plaat, ${run.fewCirrus.clouds} billboards`);
+check('FEW cumulus krijgt billboards en geen plaat',
+  run.fewCumulus.decks === 0 && run.fewCumulus.clouds > 10,
+  `${run.fewCumulus.decks} platen, ${run.fewCumulus.clouds} billboards`);
+check('etage gemeten vanaf het veld, niet vanaf zeeniveau',
+  JSON.stringify(run.highField.bands) === JSON.stringify(['low', 'high']),
+  `veld op 6.000 ft: ${run.highField.bands.join(', ')}`);
+check('een modelrapport draagt zijn eigen band',
+  JSON.stringify(run.modelBands.bands) === JSON.stringify(['mid', 'high']),
+  `La Paz: ${run.modelBands.bands.join(', ')}`);
+
+check('droog glas: de stage staat uit', !rain.dry.on, `intensiteit ${rain.dry.intensity}`);
+check('regen zet de stage aan en loopt op',
+  rain.wet.on && rain.wet.intensity > 0.2,
+  `intensiteit ${rain.wet.intensity} na 4 s`);
+// Parked, this one cannot fail, so it says so rather than printing "goed"
+// for a tautology: the drag is only worth checking once there is an airflow.
+if (rain.wet.kias > 5) {
+  check('de snelheid trekt de druppels weg',
+    Math.abs(rain.wet.drag - (0.3 + rain.wet.kias * 0.009)) < 0.03,
+    `drag ${rain.wet.drag} bij ${rain.wet.kias} kt`);
+} else {
+  console.log(`n.v.t. de snelheid trekt de druppels weg — stilstaand, drag ${rain.wet.drag}`);
+}
+check('het droogt weer op', rain.drying.intensity < rain.wet.intensity,
+  `${rain.wet.intensity} -> ${rain.drying.intensity}`);
+
+if (run.live) {
+  console.log(
+    `live: ${run.live.source}${run.live.station ? ` ${run.live.station}` : ''} — ` +
+      `${run.live.layers.length ? run.live.layers.join(', ') : 'geen lagen'}` +
+      `${run.live.precipMmH ? `, ${run.live.precipMmH} mm/u` : ''}${run.live.wx ? ` (${run.live.wx})` : ''}`,
+  );
+}
+
+if (problems.length) {
+  console.log(`\nfouten in de console:\n  ${problems.join('\n  ')}`);
+  fails.push('console');
+}
+console.log(fails.length ? `\n${fails.length} fout: ${fails.join(', ')}` : '\nAlles goed.');
+process.exit(fails.length ? 1 : 0);
