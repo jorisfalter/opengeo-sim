@@ -30,7 +30,7 @@ import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
-import { components, createWeather, windText } from './weather.js';
+import { components, coverText, createWeather, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createSound } from './sound.js';
 import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
@@ -1426,7 +1426,7 @@ async function main() {
               return `${layer.cover} ${layer.baseFt} ft${name ? ` ${name}` : ''}`;
             })
             .join(', ')
-        : report.cover ?? '—';
+        : coverText(report.cover);
       const vis =
         report.visM === null
           ? '—'

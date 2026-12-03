@@ -4065,6 +4065,100 @@ turns it off; and the noise has no wind in it, so the cloud does not move.
 `?cloud=SCT2500,OVC28000` puts layers in the sky whatever the observation
 says, which is the only way to look at any of this on a clear day.
 
+## The climb you can afford
+
+> nu klimt ie wel echt ehel traag is dat normaal
+
+Partly the aeroplane and partly me, and the part that was me was the fifth
+hard-coded number of its kind in a week. In `holdAutopilot`:
+
+```js
+const wantedVs = holdAlt ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -10, 12) : (a.vs ?? 0);
+```
+
+Twelve metres a second is 2,362 fpm, for every aircraft in the fleet, which is
+exactly the flat rate the measured climb showed from 2,500 ft to level-off.
+After the PC-24's VMO, its MMO, its ceiling and its autopilot speed, this was
+the same bug one more time: a number that is right for one aeroplane, written
+where the fleet goes.
+
+So `apClimb` and `apSink` joined `apCeiling` in `fleet.js` — 18 m/s for the
+PC-24, 12 for the A320, 10 for the A380, 25 for the Concorde, which has it:
+the flight model measures 3,559 fpm at 1,000 ft and 7,814 at 10,000.
+
+### Which broke the Concorde
+
+Measured out of Lyon with the new cap and nothing else:
+
+| | 4 min | 8 min | 10 min | 12 min | 20 min | 40 min |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12 m/s for everything | 8,800 ft, 508 kt | 18,247 ft, 510 kt | 22,977 ft | 27,689 ft | 46,542 ft | 50,003 ft, M1.84 |
+| the cap alone | 14,678 ft, 510 kt | 34,314 ft, 449 kt | 44,077 ft, 321 kt | 44,211 ft, 254 kt | 37,799 ft | 38,542 ft, M0.85 |
+
+It climbs twice as fast and then it dies. By ten minutes it is 190 knots below
+its cruise speed; by twelve it has spent everything and falls back to FL380,
+where it sits at M0.82 for the next half hour. **The aeroplane that used to
+reach FL500 and M1.84 could no longer get there**, because it was allowed to
+climb faster than it could pay for. Height and speed come out of the same
+account.
+
+### What tells a good climb from a bad one
+
+Not the speed. Two minutes after take-off the Concorde is sixty knots below
+its cruise speed and climbing at full rate is exactly right; at FL380 it is
+fifty knots below and climbing at all is wrong. Same deficit, opposite answer.
+
+What tells them apart is **which way the speed is going** — and nothing in the
+model carried that. `accelerations/*` is body axes with gravity in them, which
+answers a different question: an aeroplane pitched up is decelerating in the
+only sense that matters here while `udot` says otherwise. So `sample()` now
+measures it, on the simulation's own clock because the step is not always a
+sixtieth of a second, smoothed over about two seconds:
+
+```js
+a.kiasTrend = (a.kiasTrend ?? 0) * (1 - weight) + ((a.kias - this._trendKias) / since) * weight;
+```
+
+and the autopilot climbs with what the speed is not using:
+
+```js
+const afford =
+  !holdSpeed || wantedKias - a.kias < 5 ? 1 : clamp(0.3 + (a.kiasTrend ?? 0) * 2.5, 0, 1);
+```
+
+At or near the speed being held: climb. Below it: climb with as much as the
+speed is gaining, and with nothing at all while it is falling. The aeroplane
+levels off, accelerates and goes up again, which is the technique written down
+rather than a number that happens to produce it — and is why the Concorde's
+own climb note says to climb on speed and let the height follow.
+
+Both autopilots do it: the route one and the hold-what-you-have one.
+
+### What it comes to
+
+Flown out of Lyon again, hand-flown to 2,500 ft and handed over at 417 knots,
+with 50,000 and 510 in the boxes:
+
+| | 4 min | 8 min | 12 min | 20 min | 24 min | 40 min |
+| --- | --- | --- | --- | --- | --- | --- |
+| cap and afford | 14,678 ft, 510 kt | 26,724 ft, 425 kt | 37,516 ft, 449 kt | 48,105 ft, 443 kt | 49,978 ft | 50,003 ft, 494 kt, M1.85 |
+
+Against the flat 2,360 fpm it is nearly twice as high at four minutes and
+reaches the same cruise at the same time — FL500 at twenty-four minutes, M1.85
+at forty against M1.84 — which is the honest result rather than the hoped-for
+one. The aeroplane's total energy is what it is; what has changed is that the
+climb is now fast where the aeroplane has thrust to spare and level where it
+has not, instead of 2,360 fpm everywhere. The PC-24 shows the same thing
+without the transonic complication: `scripts/fly-check.mjs` now records 3,682
+fpm one minute after take-off out of Chambéry, where it used to record 2,360,
+and still lands at Courchevel.
+
+One wobble is left and is written down rather than fixed: at four minutes the
+Concorde reaches its speed limit exactly, the autothrottle closes to 15% N1,
+and it loses fifty knots before opening again. That is the autothrottle
+hunting, not the climb rule, and it is the reason for the dip at eight minutes
+in the table above.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

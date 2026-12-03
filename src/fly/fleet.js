@@ -67,6 +67,14 @@ export const FLEET = {
     // ceiling is the honest number for it: 45,000 ft, which is where the
     // PC-24 is certified to and where this box used to stop for everybody.
     apCeiling: 45000,
+    // How fast the autopilot is willing to climb and descend, in metres a
+    // second. 18 is 3,540 fpm, which a light jet does at low level and
+    // nothing like at FL400 — the aeroplane runs out of thrust long before
+    // the autopilot runs out of permission, and that is the right way round.
+    // This used to be 12 for every aircraft in the fleet, written into
+    // jsbsim.js, which is why every climb was a flat 2,360 fpm.
+    apClimb: 18,
+    apSink: 10,
     apBank: 35,
     // How high over the threshold the autopilot starts the flare.
     flareAgl: 9,
@@ -171,6 +179,10 @@ export const FLEET = {
     apFloor: [190, 165, 150, 138, 127],
     // Maximum certified altitude, FL390.
     apCeiling: 39000,
+    // 2,360 fpm up and 2,000 down: an airliner's numbers, and the ones the
+    // whole fleet used to be given.
+    apClimb: 12,
+    apSink: 10,
     apBank: 30,
     flareAgl: 12,
     // Five lever positions, as the real one has: 0, 1, 2, 3 and FULL. The
@@ -274,6 +286,11 @@ export const FLEET = {
     apFloor: [200, 180, 166, 155, 146],
     // FL430, and the aeroplane only gets there light and late in a sector.
     apCeiling: 43000,
+    // Heavy, and it climbs like it: about 2,000 fpm off a long sector's
+    // take-off weight, and a descent kept gentle because there are five
+    // hundred people in the back.
+    apClimb: 10,
+    apSink: 8,
     apBank: 25,
     // Twice the PC-24's: the main wheels are seven metres below the pilot and
     // the aeroplane takes four seconds to change its mind about anything.
@@ -403,6 +420,13 @@ export const FLEET = {
     // fuel, so an autopilot that stops at 45,000 cannot fly the aeroplane
     // to its own cruise altitude.
     apCeiling: 60000,
+    // 25 m/s is 4,900 fpm, and the Concorde has it: the flight model measures
+    // 3,559 fpm at 1,000 ft and 7,814 at 10,000, where it is accelerating
+    // through the transonic drag rise with four Olympus at full power. The
+    // old 12 m/s ceiling held it to 2,360 fpm from the runway to FL500 —
+    // twenty minutes of climbing at a third of what the aeroplane had in it.
+    apClimb: 25,
+    apSink: 12,
     apBank: 25,
     flareAgl: 14,
     // There are no flaps, so there is one reference speed: 1.3 times the

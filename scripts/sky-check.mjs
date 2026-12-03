@@ -165,7 +165,11 @@ const run = await evaluate(`(() => {
 })()`);
 
 // And the glass. The ramp is in seconds of wall clock rather than in frames,
-// so this has to actually wait rather than call `set` in a tight loop.
+// so this has to actually wait rather than call `set` in a tight loop — and
+// it may not assert a particular intensity at a particular moment: the ramp
+// advances once a frame with the step clamped to half a second, and a
+// headless browser on a busy machine manages about one frame a second. What
+// is checked is that it comes on, rises, and goes away again.
 const rain = await evaluate(`(async () => {
   const f = window.__fly;
   const settle = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -174,10 +178,10 @@ const rain = await evaluate(`(async () => {
   await settle(2500);
   out.dry = f.rain.state;
   f.setRain(6);
-  await settle(4000);
+  await settle(6000);
   out.wet = { ...f.rain.state, kias: Math.round(f.aircraft.kias ?? 0) };
   f.setRain(0);
-  await settle(4000);
+  await settle(6000);
   out.drying = f.rain.state;
   f.setRain(null);
   return out;
@@ -231,8 +235,8 @@ check('een modelrapport draagt zijn eigen band',
 
 check('droog glas: de stage staat uit', !rain.dry.on, `intensiteit ${rain.dry.intensity}`);
 check('regen zet de stage aan en loopt op',
-  rain.wet.on && rain.wet.intensity > 0.2,
-  `intensiteit ${rain.wet.intensity} na 4 s`);
+  rain.wet.on && rain.wet.intensity > rain.dry.intensity && rain.wet.intensity > 0.05,
+  `intensiteit ${rain.wet.intensity} na 6 s`);
 // Parked, this one cannot fail, so it says so rather than printing "goed"
 // for a tautology: the drag is only worth checking once there is an airflow.
 if (rain.wet.kias > 5) {

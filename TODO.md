@@ -4,6 +4,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Weer om naar te kijken (2026-12-03)
 
+- [x] **De klim was 2.360 fpm voor elk vliegtuig** (gevraagd en gedaan 2026-12-03)
+  `apClimb` en `apSink` staan nu per type in `fleet.js` (PC-24 18 m/s, A320 12, A380 10, Concorde 25). Alleen het plafond omhoog zetten brak de Concorde: hij klom twee keer zo snel en stierf op FL440 met 254 knopen. Daarom klimt de autopilot nu met wat de snelheid niet gebruikt — `a.kiasTrend`, gemeten in `sample()` op de klok van de simulatie, want `accelerations/*` zijn lichaamsassen met de zwaartekracht erin. Gemeten: FL500 op 24 min en M1,85 op 40 min (was M1,84), maar op 4 minuten 14.678 ft in plaats van 8.800. Zie `docs/flight-view.md`, "The climb you can afford".
+  Nog open: op 4 minuten raakt de Concorde zijn snelheidsgrens, knijpt de autothrottle dicht tot 15% N1 en verliest hij vijftig knopen voor hij weer opengaat. Dat is het gasregelaar-geslinger, niet de klimregel.
+
 - [x] **Wolken per etage in plaats van overal dezelfde cumulus** (gevraagd en gedaan 2026-12-03)
   Cesium kent één wolk: `Object.keys(CloudType)` is `['CUMULUS']`. Open-Meteo kent er drie banden van — `cloud_cover_low`, `_mid`, `_high`, bij GFS, DWD, KNMI en ECMWF echte modelvelden — en de band is het type, want de etages van de WMO zijn hoogtebanden. Het model draagt zijn eigen band mee (bij La Paz begint de middenband ónder het veld, dus de hoogte zegt het niet meer); een METAR geeft alleen een hoogte en die beslist dan. Laag: billboards en vanaf BKN een plaat. Midden: brede platte billboards met een gestippelde plaat. Hoog: alleen een gestreepte plaat, altijd, ook bij FEW — en geen white-out, want ijs is doorzichtig. Getest met `scripts/sky-check.mjs`. Zie `docs/flight-view.md`, "Three etages, and water on the glass".
 

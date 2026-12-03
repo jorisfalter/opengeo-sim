@@ -296,6 +296,27 @@ class Fdm {
     // makes goes with how fast it is turning.
     a.groundSpeed = this.get('velocities/vg-fps') * FT;
     a.gLoad = this.get('accelerations/Nz');
+    // Which way the speed is going, in knots a second, smoothed over about
+    // two seconds.
+    //
+    // Nothing else in the model carries this, and `accelerations/*` is not
+    // it: those are body axes with gravity in them, which answers a different
+    // question — an aeroplane pitched up is decelerating in the only sense
+    // that matters here while `udot` says otherwise. The autopilot needs it
+    // to tell a climb that is being paid for out of thrust from one that is
+    // being paid for out of airspeed, and those look identical in a snapshot.
+    // Timed on the simulation's own clock, because the step is not always
+    // a sixtieth of a second: scripts/fly-check.mjs runs it as fast as it can.
+    const clock = this.get('simulation/sim-time-sec');
+    const since = this._trendAt == null ? 0 : clock - this._trendAt;
+    if (since > 0 && since < 2 && this._trendKias != null) {
+      const weight = Math.min(1, since / 2);
+      a.kiasTrend = (a.kiasTrend ?? 0) * (1 - weight) + ((a.kias - this._trendKias) / since) * weight;
+    } else if (a.kiasTrend == null) {
+      a.kiasTrend = 0;
+    }
+    this._trendAt = clock;
+    this._trendKias = a.kias;
     // What the engines are getting. This is the *delivered* throttle, which is
     // not the same thing as the lever: the overspeed limit sits between them,
     // and the glass has to show both or a limit looks like a lever moving by
@@ -887,8 +908,22 @@ export function autopilot(fdm, route, state, dt = 1 / 60) {
   // Vertical speed first, then the pitch attitude that flies it. Pitch is the
   // flight path angle plus the angle of attack, which is why this loop needs
   // the aeroplane's own alpha rather than a guess.
-  const maxDown = a.gear ? 6 : 12;
-  const wantedVs = clamp((wantedAlt - a.alt) * 0.03, flare ? -0.8 : -maxDown, 14);
+  // Both ends from the type: see fleet.js. With the gear down the descent is
+  // held to half of it, because a 2,000-fpm descent on final is not an
+  // approach, it is an arrival.
+  const maxDown = a.gear ? (type.apSink ?? 12) / 2 : (type.apSink ?? 12);
+  // And the climb only with what the speed is not already using — the same
+  // rule, and for the same reason, as the one in holdAutopilot below, where
+  // it is explained. A route is flown to a height and a speed as much as a
+  // free flight is.
+  const routeKias = Math.min(wantedSpeed / KT, limitKias(fdm));
+  const routeAfford =
+    routeKias - a.kias < 5 ? 1 : clamp(0.3 + (a.kiasTrend ?? 0) * 2.5, 0, 1);
+  const wantedVs = clamp(
+    (wantedAlt - a.alt) * 0.03,
+    flare ? -0.8 : -maxDown,
+    (type.apClimb ?? 14) * routeAfford,
+  );
   const gamma = Math.asin(clamp(wantedVs / Math.max(a.speed, 50), -0.3, 0.3));
   let pitch = clamp(gamma + a.alpha, -12 * DEG, 16 * DEG);
 
@@ -898,7 +933,7 @@ export function autopilot(fdm, route, state, dt = 1 / 60) {
   const floor = floorFor(type, a.flaps, a.gear);
   if (a.kias < floor) pitch = Math.min(pitch, a.alpha - (floor - a.kias) * 0.4 * DEG);
 
-  let throttle = autoThrottle(a, tasFor(a, Math.min(wantedSpeed / KT, limitKias(fdm))), wantedVs, dt);
+  let throttle = autoThrottle(a, tasFor(a, routeKias), wantedVs, dt);
   if (flare) throttle = Math.min(throttle, 0.1);
 
   // Down: everything that stops an aeroplane, at once. Courchevel's runway is
@@ -978,10 +1013,48 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
   const limit = Math.min(25, type.apBank) * DEG;
   const bank = holdHeading ? clamp(error * 1.6, -limit, limit) : null;
 
-  // What the autothrottle is working against: the climb it is being asked for
-  // when it is flying the height, and the climb the pilot has actually got
-  // when it is not — otherwise the lever fights the stick.
-  const wantedVs = holdAlt ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -10, 12) : (a.vs ?? 0);
+  // With nothing asked for, cruise at the limit: that is what the aeroplane is
+  // for, and anything slower is a choice nobody made.
+  const wantedKias = Math.min(target.speed ?? limitKias(fdm), limitKias(fdm));
+
+  // The climb, limited twice.
+  //
+  // First by what the aeroplane has in it, which is a number in fleet.js and
+  // used to be a hard 12 m/s here for everything that flies — the fifth
+  // number of its kind found in a week, after the PC-24's VMO, its MMO, its
+  // ceiling and its autopilot speed, and the most visible of them: every
+  // type, from the PC-24 to the Concorde, climbed at exactly 2,360 fpm.
+  //
+  // And then by whether it can afford it, which is the limit that matters and
+  // the one that was missing. Height and speed come out of the same account.
+  // Raising the Concorde's cap to 25 m/s and leaving it at that was measured
+  // out of Lyon: FL340 at eight minutes and still 449 kt, 321 kt two minutes
+  // later, and by twelve minutes it had spent everything — 254 kt, falling
+  // back to FL380, where it sat at M0.82 for the next half hour. The
+  // aeroplane that used to reach FL500 and M1.84 could no longer get there,
+  // because it was allowed to climb faster than it could pay for.
+  //
+  // The test for "can it afford this" is not how far below the speed it is.
+  // Measured, both ways: two minutes after take-off the Concorde is sixty
+  // knots below its cruise speed and climbing at full rate is exactly right,
+  // because it is accelerating hard; at FL380 it is fifty knots below and
+  // climbing at all is wrong, because it is not. The deficit is the same and
+  // the answer is the opposite. What tells them apart is which way the speed
+  // is going.
+  //
+  // So: at or near the speed being held, climb. Below it, climb with as much
+  // as the speed is gaining — and with nothing at all while it is falling.
+  // The aeroplane then levels off, accelerates, and goes up again, which is
+  // the technique written down rather than a number that happens to produce
+  // it, and is why the Concorde's note says to climb on speed and let the
+  // height follow.
+  const afford =
+    !holdSpeed || wantedKias - a.kias < 5
+      ? 1
+      : clamp(0.3 + (a.kiasTrend ?? 0) * 2.5, 0, 1);
+  const wantedVs = holdAlt
+    ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -(type.apSink ?? 10), (type.apClimb ?? 12) * afford)
+    : (a.vs ?? 0);
   let pitch = null;
   if (holdAlt) {
     const gamma = Math.asin(clamp(wantedVs / Math.max(a.speed, 50), -0.25, 0.25));
@@ -990,9 +1063,6 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
     if (a.kias < floor) pitch = Math.min(pitch, a.alpha - (floor - a.kias) * 0.4 * DEG);
   }
 
-  // With nothing asked for, cruise at the limit: that is what the aeroplane is
-  // for, and anything slower is a choice nobody made.
-  const wantedKias = Math.min(target.speed ?? limitKias(fdm), limitKias(fdm));
   const throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), wantedVs, dt) : null;
   return { attitude: { pitch, bank }, throttle };
 }

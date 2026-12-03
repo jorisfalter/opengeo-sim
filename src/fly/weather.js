@@ -88,6 +88,22 @@ function toMetres(visib) {
   return null;
 }
 
+/**
+ * The sky cover in words, for a report that has no layers to list.
+ *
+ * `OVX` is the one that needs it: it is not a cover but a statement that the
+ * sky cannot be seen at all — fog, or snow, with a vertical visibility
+ * instead of a ceiling — and it has no base, which is why nothing is drawn
+ * for it and why the glass has nothing else to say. Printed raw it reads as
+ * a typo for OVC.
+ */
+export const coverText = (cover) =>
+  cover === 'OVX'
+    ? 'sky obscured'
+    : cover === 'SKC' || cover === 'CLR' || cover === 'CAVOK'
+      ? 'clear'
+      : (cover ?? '—');
+
 /** A cover percentage as the word a METAR would use for it. */
 const coverWord = (pct) =>
   pct === null ? null : pct > 87 ? 'OVC' : pct > 62 ? 'BKN' : pct > 25 ? 'SCT' : pct > 6 ? 'FEW' : 'SKC';
