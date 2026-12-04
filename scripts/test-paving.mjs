@@ -1,0 +1,166 @@
+// The concrete, checked against the figures rather than against itself.
+//
+// src/fly/paving.js turns a centreline and a width into a surface and paints
+// the markings on it. None of that needs a browser, and a ribbon that is
+// subtly wrong — mitred the wrong way at a bend, or half a width out — looks
+// exactly like a right one in a screenshot until you stand on it.
+import {
+  AIMING_FROM_M,
+  AIMING_MIN_RUNWAY_M,
+  CENTRELINE_GAP_M,
+  CENTRELINE_STRIPE_M,
+  LAYERS,
+  THRESHOLD_FROM_M,
+  alongLine,
+  dashes,
+  frameAt,
+  lengthOf,
+  patch,
+  ribbon,
+  runwayPaint,
+  sortSurfaces,
+  widthOf,
+} from '../src/fly/paving.js';
+
+let bad = 0;
+const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
+const fail = (what, detail) => {
+  bad += 1;
+  console.log(`  XX  ${what}${detail ? ` — ${detail}` : ''}`);
+};
+const check = (cond, what, detail = '') => (cond ? ok(what, detail) : fail(what, detail));
+
+const area = (ring) => {
+  let sum = 0;
+  for (let i = 0; i < ring.length; i += 1) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[(i + 1) % ring.length];
+    sum += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(sum) / 2;
+};
+
+console.log('Het raamwerk');
+{
+  const { to, from } = frameAt(52.3314, 4.74003);
+  check(Math.abs(to([52.3314, 4.74003])[0]) < 1e-9, 'de oorsprong ligt op nul');
+  // A tenth of a degree of latitude is 11.132 km, everywhere.
+  const north = to([52.4314, 4.74003]);
+  check(Math.abs(north[1] - 11132) < 1, 'een tiende graad noord is 11,1 km', `${north[1].toFixed(0)} m`);
+  // And back again, to the centimetre.
+  const there = from(to([52.34, 4.75]));
+  check(Math.abs(there[0] - 52.34) < 1e-7 && Math.abs(there[1] - 4.75) < 1e-7,
+    'heen en terug komt op dezelfde plek uit');
+}
+
+console.log('Het lint');
+{
+  // A straight kilometre, forty-five metres wide, is 45,000 square metres.
+  const straight = [[0, 0], [0, 1000]];
+  const ring = ribbon(straight, 45);
+  check(ring.length === 4, 'een rechte baan is een rechthoek', `${ring.length} punten`);
+  check(Math.abs(area(ring) - 45000) < 1, 'en precies breedte maal lengte groot',
+    `${Math.round(area(ring))} m²`);
+  const across = ring.map((p) => p[0]);
+  check(Math.abs(Math.max(...across) - 22.5) < 1e-9 && Math.abs(Math.min(...across) + 22.5) < 1e-9,
+    'het beton ligt symmetrisch om de hartlijn', `${Math.max(...across)} m uit het hart`);
+  // A ribbon must not cross itself at a bend — the failure that turns a
+  // taxiway corner into a bow tie.
+  const bend = ribbon([[0, 0], [0, 200], [200, 400]], 23);
+  check(bend.length === 6, 'een bocht houdt al zijn punten', `${bend.length}`);
+  check(area(bend) > 23 * 300, 'en blijft een vlak met oppervlak', `${Math.round(area(bend))} m²`);
+  check(ribbon([[0, 0]], 23).length === 0, 'een los punt is geen baan');
+  check(ribbon([[0, 0], [0, 0.001]], 23).length === 0, 'en twee punten op elkaar ook niet');
+}
+
+console.log('Langs de lijn');
+{
+  const line = [[0, 0], [0, 600], [600, 600]];
+  check(Math.abs(lengthOf(line) - 1200) < 1e-9, 'de lengte telt de benen op', `${lengthOf(line)} m`);
+  const halfway = alongLine(line, 600);
+  check(Math.abs(halfway.y - 600) < 1e-6 && Math.abs(halfway.x) < 1e-6,
+    'halverwege is precies op de knik');
+  const later = alongLine(line, 900);
+  check(Math.abs(later.x - 300) < 1e-6, 'en daarna loopt hij het tweede been in',
+    `x ${later.x.toFixed(0)}`);
+  check(Math.abs(Math.hypot(later.dx, later.dy) - 1) < 1e-9, 'de richting is een eenheidsvector');
+  check(alongLine([[0, 0]], 5) === null, 'op een lijn van een punt staat niets');
+}
+
+console.log('De verf');
+{
+  const spot = { x: 0, y: 0, dx: 0, dy: 1 };
+  const bar = patch(spot, 30, 1.8);
+  check(Math.abs(area(bar) - 54) < 1e-6, 'een streep is lengte maal breedte', `${area(bar)} m²`);
+  const offset = patch(spot, 30, 1.8, 11);
+  const middleOf = (ring) => ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
+  check(Math.abs(Math.abs(middleOf(offset)) - 11) < 1e-6,
+    'en een verschoven streep ligt elf meter naast de hartlijn',
+    `${middleOf(offset).toFixed(2)} m`);
+  check(Math.abs(middleOf(bar)) < 1e-6, 'terwijl de niet-verschoven erop ligt');
+  check(Math.abs(area(offset) - area(bar)) < 1e-6, 'verschuiven verandert de maat niet');
+
+  const broken = dashes([[0, 0], [0, 1000]], {
+    stripeM: CENTRELINE_STRIPE_M, gapM: CENTRELINE_GAP_M, widthM: 0.9,
+  });
+  check(broken.length === 20, 'dertig om de vijftig meter past twintig keer in een kilometer',
+    `${broken.length} strepen`);
+  check(broken.every((s) => Math.abs(area(s) - 27) < 1e-6), 'elke streep is even groot');
+}
+
+console.log('Een hele baan');
+{
+  const runway = [[0, 0], [0, 3400]];
+  const marks = runwayPaint(runway, 45);
+  check(marks.length > 40, 'er wordt echt geschilderd', `${marks.length} vlakken verf`);
+  // Twelve threshold bars at each end is the published code for a 45 m
+  // runway, and a pilot reads the width off that number.
+  const low = marks.filter((m) => m.every((p) => p[1] < THRESHOLD_FROM_M + 31));
+  check(low.length === 12, 'twaalf drempelstrepen voor vijfenveertig meter breed',
+    `${low.length}`);
+  const high = marks.filter((m) => m.every((p) => p[1] > 3400 - THRESHOLD_FROM_M - 31));
+  check(high.length === 12, 'en aan de andere kant ook twaalf', `${high.length}`);
+  check(marks.every((m) => m.every((p) => Math.abs(p[0]) <= 22.5 + 0.01)),
+    'geen verf naast het beton',
+    `verst ${Math.max(...marks.flat().map((p) => Math.abs(p[0]))).toFixed(1)} m uit het hart`);
+  check(marks.every((m) => m.every((p) => p[1] >= -0.01 && p[1] <= 3400.01)),
+    'en niets voor of voorbij de baan');
+  // The aiming point sits four hundred metres in, which is where you look in
+  // the flare; it is not painted on a runway too short to need one.
+  const aiming = marks.filter((m) => {
+    const y = m.reduce((sum, p) => sum + p[1], 0) / m.length;
+    return Math.abs(y - (AIMING_FROM_M + 22.5)) < 1;
+  });
+  check(aiming.length === 2, 'twee blokken op het richtpunt', `${aiming.length}`);
+  const short = runwayPaint([[0, 0], [0, 1200]], 30);
+  const anyAiming = short.filter((m) => {
+    const y = m.reduce((sum, p) => sum + p[1], 0) / m.length;
+    return Math.abs(y - (AIMING_FROM_M + 22.5)) < 1;
+  });
+  check(anyAiming.length === 0, `en geen op een baan korter dan ${AIMING_MIN_RUNWAY_M} m`);
+  const narrow = runwayPaint([[0, 0], [0, 2000]], 30);
+  const narrowLow = narrow.filter((m) => m.every((p) => p[1] < THRESHOLD_FROM_M + 31));
+  check(narrowLow.length === 8, 'acht strepen voor dertig meter breed', `${narrowLow.length}`);
+  check(runwayPaint([[0, 0], [0, 50]], 30).length === 0, 'op vijftig meter beton niets');
+}
+
+console.log('Wat er getekend wordt');
+{
+  check(widthOf({ kind: 'taxiway', width: 30 }) === 30, 'een gemeten breedte wint');
+  check(widthOf({ kind: 'taxiway' }) === 23, 'en anders is een taxibaan drieentwintig meter');
+  check(widthOf({ kind: 'taxilane' }) === 15, 'een taxilane vijftien');
+  const sorted = sortSurfaces([
+    { kind: 'runway', points: [[0, 0], [0, 1]] },
+    { kind: 'apron', points: [[0, 0], [0, 1]] },
+    { kind: 'wedstrijdbaan', points: [[0, 0], [0, 1]] },
+    { kind: 'taxiway', points: [[0, 0]] },
+  ]);
+  check(sorted.length === 2, 'wat geen verharding is of geen vlak wordt overgeslagen',
+    `${sorted.length} van 4`);
+  check(sorted[0].kind === 'apron' && sorted[1].kind === 'runway',
+    'en het platform gaat onder de baan, zoals het gebouwd is');
+  check(LAYERS[LAYERS.length - 1] === 'runway', 'de baan ligt bovenop');
+}
+
+console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
+process.exit(bad === 0 ? 0 : 1);

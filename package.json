@@ -28,7 +28,9 @@
     "build:model": "node scripts/build-traffic-model.mjs",
     "check:vendor": "node scripts/vendor-sync.mjs",
     "shot": "node scripts/shot.mjs",
-    "test:optics": "node scripts/test-optics.mjs"
+    "test:optics": "node scripts/test-optics.mjs",
+    "build:paving": "node scripts/build-paving.mjs",
+    "test:paving": "node scripts/test-paving.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",
