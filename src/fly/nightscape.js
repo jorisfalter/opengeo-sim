@@ -33,6 +33,7 @@
 // place. The data files hold lines, not lamps — a taxiway edge is a line
 // with a lamp every so many metres, and the line is a twentieth of the size.
 import { asset } from '../base.js';
+import { murkRange } from './runwaylamps.js';
 import {
   Cartesian3,
   Cartographic,
@@ -202,7 +203,10 @@ export function createNightscape(viewer, terrain) {
   let ground = null;
   let enabled = true;
   let lit = 0; // the night factor these lamps were last drawn for
+  let murked = -1; // the visibility these ranges were last cut to
+  let centre = null; // where the field is, for the one distance test below
   const shades = []; // each lamp's colour at full night, parallel to `points`
+  const reaches = []; // and how far each one carries in clear air
   const noCounts = () => ({
     edge: 0, centre: 0, stop: 0, flood: 0, terminal: 0,
     lamp: 0, car: 0, obstacle: 0, beacon: 0,
@@ -224,6 +228,9 @@ export function createNightscape(viewer, terrain) {
     for (const beam of beams) viewer.scene.primitives.remove(beam);
     beams = [];
     shades.length = 0;
+    reaches.length = 0;
+    murked = -1;
+    centre = null;
     dropPools();
     icao = null;
     ground = null;
@@ -256,6 +263,7 @@ export function createNightscape(viewer, terrain) {
     const lat0 = data.lat;
     const add = (lat, lon, colour, size, height = LAMP_HEIGHT_M, range = EDGE_RANGE_M) => {
       shades.push(colour);
+      reaches.push(range);
       points.add({
         position: Cartesian3.fromDegrees(lon, lat, base + height),
         color: colour,
@@ -328,6 +336,7 @@ export function createNightscape(viewer, terrain) {
     // are not about the aerodrome at all.
     for (const [lat, lon, height] of data.obstructions ?? []) {
       shades.push(OBSTACLE);
+      reaches.push(OBSTACLE_RANGE_M);
       const index = points.length;
       points.add({
         position: Cartesian3.fromDegrees(lon, lat, base + height),
@@ -468,9 +477,14 @@ export function createNightscape(viewer, terrain) {
     for (const beam of beams) viewer.scene.primitives.remove(beam);
     beams = [];
     shades.length = 0;
+    reaches.length = 0;
     dropPools();
+    centre = { lat: data.lat ?? lat, lon: data.lon ?? lon };
     lay(data, base);
     apply();
+    // Freshly laid lamps carry their clear-air ranges, so the weather has to
+    // be asked for again even if it has not moved a metre.
+    murked = -1;
   }
 
   /**
@@ -553,9 +567,96 @@ export function createNightscape(viewer, terrain) {
     for (const beam of beams) beam.show = on;
   }
 
+  /**
+   * And the weather, which this did not read at all until now.
+   *
+   * Reported from randomlander on final at Schiphol in 2.4 km of mist: the
+   * runway lamps were murked away as they should be, and the apron five
+   * kilometres beyond was still at full blaze. The apron was visible and the
+   * runway was not, which is the wrong way round and worse than either lamp
+   * being wrong on its own, because what you read off a lit field at night
+   * is which part of it is nearest.
+   *
+   * Each lamp keeps its own clear-air range — a blue taxiway edge light and
+   * a floodlight mast are not the same light and never carry the same
+   * distance — and the murk cuts into that range from the outside. The
+   * cutting is `murkRange`, shared with lights.js so that the runway and the
+   * rest of the field cannot disagree about the weather they are in.
+   *
+   * There may be twelve thousand lamps here, so this runs on a change of
+   * four hundred metres of visibility and not on a change: in steady weather
+   * it runs once per field, and even in moving weather a few times a minute.
+   * The `DistanceDisplayCondition` and `NearFarScalar` objects are shared
+   * between all the lamps of one design range, of which there are six —
+   * Cesium clones what it is given into the primitive, so handing the same
+   * object to ten thousand points is ten thousand clones of two numbers and
+   * not ten thousand objects.
+   */
+  function murkify(visibilityM) {
+    // `murked` starts below zero and is put back there whenever the lamps
+    // are laid again, because freshly laid lamps carry their clear-air
+    // ranges. The first call after that has to do the work however close the
+    // number happens to be: this read -1 as a visibility of one metre and
+    // skipped the pass for being within four hundred metres of it, which is
+    // how a field in sixty metres of cloud stayed lit to the horizon.
+    if (murked >= 0 && Math.abs(visibilityM - murked) < 400) return;
+    murked = visibilityM;
+    const cache = new Map();
+    const cut = (design) => {
+      let made = cache.get(design);
+      if (!made) {
+        const far = murkRange(design, visibilityM);
+        made = {
+          see: new DistanceDisplayCondition(0, far),
+          // Fading over the last third rather than vanishing at a line, for
+          // the reason lights.js does it: a hard edge tells the eye exactly
+          // where the simulation stops.
+          fade: new NearFarScalar(far * 0.66, 1, far, 0),
+        };
+        cache.set(design, made);
+      }
+      return made;
+    };
+    for (let i = 0; i < points.length && i < reaches.length; i += 1) {
+      const point = points.get(i);
+      const made = cut(reaches[i]);
+      point.distanceDisplayCondition = made.see;
+      point.translucencyByDistance = made.fade;
+    }
+    const car = cut(CAR_RANGE_M);
+    for (let i = 0; i < movers.length; i += 1) {
+      const point = movers.get(i);
+      point.distanceDisplayCondition = car.see;
+      point.translucencyByDistance = car.fade;
+    }
+  }
+
+  /**
+   * The apron pools, which are one primitive and cannot be told about
+   * distance per instance, so they are told about it as a whole.
+   *
+   * They all lie on the same field, so one test against the field's own
+   * position is as good as thirty: either you are near enough to the
+   * aerodrome to see lit ground on it or you are not.
+   */
+  function showPools(away) {
+    if (!pools) return;
+    const on = enabled && lit > 0.04;
+    const far = murked < 0 ? POOL_RANGE_M : murkRange(POOL_RANGE_M, murked);
+    pools.show = on && (away === null || away <= far);
+  }
+
   return {
     get state() {
-      return { icao, ground, night: lit, tries, ...counts };
+      return {
+        icao, ground, night: lit, tries,
+        // What the weather is doing to the ranges, for the checks in
+        // scripts/ — the apron blazing through fog was invisible to every
+        // number this module reported until it reported this one.
+        visibility: murked,
+        reach: murked < 0 ? null : Math.round(murkRange(MAST_RANGE_M, murked)),
+        ...counts,
+      };
     },
 
     toggle(on) {
@@ -569,8 +670,11 @@ export function createNightscape(viewer, terrain) {
      * @param {number} lat
      * @param {number} lon
      * @param {number} night  0 by day, 1 after civil twilight
+     * @param {number} [visibilityM]  `sky.state.visibility`. Left out, the
+     *                 field is drawn in clear air, which is what it did
+     *                 before it was told about the weather at all.
      */
-    update(wanted, lat, lon, night) {
+    update(wanted, lat, lon, night, visibilityM = 60000) {
       const changed = Math.abs(night - lit) > 0.02;
       lit = night;
       // Measured, not assumed: a frame is 16 ms on a desktop and 50 on a
@@ -597,6 +701,11 @@ export function createNightscape(viewer, terrain) {
       } else if (changed) {
         apply();
       }
+      murkify(visibilityM);
+      showPools(centre === null ? null : Math.hypot(
+        (lat - centre.lat) * M_PER_DEG,
+        (lon - centre.lon) * M_PER_DEG * Math.cos(lat * DEG),
+      ));
     },
 
     destroy() {

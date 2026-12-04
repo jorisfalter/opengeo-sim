@@ -32,6 +32,11 @@
 //     same figure decides how far out the lamps are visible at all: in
 //     2,000 m they have to arrive late, or the approach lighting is doing
 //     the one thing it must never do, which is lie about the weather.
+//   - **Almost none of it, by day.** All of the above is what a runway shows
+//     after dark or in murk. In clear sunshine the edge lights, the bars and
+//     the strobes go out entirely and the approach centreline is left at its
+//     day setting, because that is what you see from the air: sunlit
+//     concrete, markings, and a PAPI. The arithmetic is `lampGlow`.
 //
 // Drawn as points rather than as geometry for the reason papi.js draws points:
 // a light is a light at any range, and a 30 cm lamp housing five kilometres
@@ -53,6 +58,7 @@ import {
 
 import {
   flasherLit,
+  lampGlow,
   murkOf,
   runwayLamps,
   HALO_MAX_ALPHA,
@@ -100,7 +106,12 @@ export function createLights(viewer, terrain) {
   // point what it is would be the same work done again sixty times a second.
   let flashers = [];
   let halos = [];
+  // The steady lamps, with the two things the hour of the day decides for
+  // them: which opacity floor they have (an approach light has a day
+  // setting, an edge light does not) and how big they are drawn.
+  let lamps = [];
   let murk = { halo: -1, reach: -1 };
+  let glow = { show: -1 };
 
   const clear = () => {
     points.removeAll();
@@ -108,7 +119,9 @@ export function createLights(viewer, terrain) {
     count = 0;
     flashers = [];
     halos = [];
+    lamps = [];
     murk = { halo: -1, reach: -1 };
+    glow = { show: -1 };
   };
 
   /**
@@ -154,7 +167,9 @@ export function createLights(viewer, terrain) {
     points.removeAll();
     flashers = [];
     halos = [];
+    lamps = [];
     murk = { halo: -1, reach: -1 };
+    glow = { show: -1 };
     for (const lamp of runwayLamps(approach)) {
       const spot = offset(approach, approach.course, lamp.along, lamp.across);
       const flashing = lamp.flash !== undefined;
@@ -179,10 +194,13 @@ export function createLights(viewer, terrain) {
           colour,
         });
       }
+      const size = flashing ? 9 : 6;
       const point = points.add({
         position,
-        color: flashing ? colour.withAlpha(0) : colour,
-        pixelSize: flashing ? 9 : 6,
+        // Dark until update() has been told what hour it is. One frame, and
+        // better than a frame of noon lamps at full blast.
+        color: colour.withAlpha(0),
+        pixelSize: size,
         outlineWidth: 0,
         // Smaller than the PAPI's eight pixels, because there are a hundred
         // of them and at two miles they must read as two converging rows
@@ -191,7 +209,13 @@ export function createLights(viewer, terrain) {
         translucencyByDistance: new NearFarScalar(12000, 1, 26000, 0.3),
         distanceDisplayCondition: new DistanceDisplayCondition(0, 28000),
       });
-      if (flashing) flashers.push({ point, order: lamp.flash, colour });
+      if (flashing) {
+        flashers.push({ point, order: lamp.flash, colour });
+      } else {
+        // Anything out in front of the threshold is the approach system,
+        // which is the part that keeps a day setting.
+        lamps.push({ point, colour, size, approach: lamp.along < 0 });
+      }
     }
     count = points.length;
   }
@@ -230,12 +254,20 @@ export function createLights(viewer, terrain) {
     /** How many strobes are alight this frame, for the checks in scripts/. */
     get flashing() {
       let lit = 0;
-      for (const strobe of flashers) if (strobe.point.color.alpha > 0.5) lit += 1;
+      for (const strobe of flashers) if (strobe.point.color.alpha > 0.2) lit += 1;
       return lit;
     },
     /** The halo opacity in use, for the checks in scripts/. */
     get halo() {
       return Math.round(Math.max(0, murk.halo) * 100) / 100;
+    },
+    /**
+     * How much of itself the system is showing: 0 in clear sunshine, 1 at
+     * night. For the checks in scripts/, which is how the daylight blaze was
+     * found in the first place — by a photograph, not by reading the code.
+     */
+    get glow() {
+      return Math.round(Math.max(0, glow.show) * 100) / 100;
     },
 
     /**
@@ -297,13 +329,24 @@ export function createLights(viewer, terrain) {
         }
       }
 
+      // And the hour of the day, on the same terms: only when it has moved
+      // far enough to see. Dusk takes twenty minutes, so this runs perhaps
+      // fifty times in it rather than seventy thousand.
+      const wantGlow = lampGlow(visibility, night);
+      if (Math.abs(wantGlow.show - glow.show) > 0.01) {
+        glow = wantGlow;
+        for (const lamp of lamps) {
+          lamp.point.color = lamp.colour.withAlpha(lamp.approach ? glow.approach : glow.runway);
+          lamp.point.pixelSize = lamp.size * glow.size;
+        }
+      }
+
       // The rabbit. Nothing else in this file moves, and it moves every
       // frame: twenty-one writes, which is cheaper than deciding not to.
       if (flashers.length) {
-        const bright = night > 0.12 || visibility < 8000;
         for (const strobe of flashers) {
-          const lit = bright && flasherLit(now, strobe.order, flashers.length);
-          const alpha = lit ? 1 : 0;
+          const lit = glow.flash > 0 && flasherLit(now, strobe.order, flashers.length);
+          const alpha = lit ? glow.flash : 0;
           if (strobe.point.color.alpha !== alpha) {
             strobe.point.color = strobe.colour.withAlpha(alpha);
           }

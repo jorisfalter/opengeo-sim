@@ -11,7 +11,9 @@
 import {
   runwayLamps,
   flasherLit,
+  lampGlow,
   murkOf,
+  murkRange,
   APPROACH_RUN,
   APPROACH_STEP,
   CROSSBAR_AT,
@@ -20,6 +22,7 @@ import {
   FLASH_PERIOD_MS,
   FLASH_SWEEP_MS,
   HALO_CLEAR_M,
+  DAY_APPROACH_ALPHA,
 } from '../src/fly/runwaylamps.js';
 
 let bad = 0;
@@ -145,6 +148,69 @@ console.log('Zicht');
   const steps = [400, 1000, 2000, 5000, 9000].map((v) => murkOf(v, 1).halo);
   check(steps.every((v, i) => i === 0 || v < steps[i - 1]),
     'dikkere lucht is altijd meer glans dan dunnere');
+}
+
+console.log('Overdag');
+{
+  // What was reported: Fiumicino and Zürich at nine in the morning, clear,
+  // with the runway lit like hell while the rest of the field was correctly
+  // dark. A lamp in sunlight is not a lamp you can see.
+  const noon = lampGlow(9999, 0);
+  const night = lampGlow(9999, 1);
+  const dusk = lampGlow(9999, 0.5);
+  const fogday = lampGlow(400, 0);
+  check(noon.runway === 0, 'bij helder weer overdag staan de baanlichten uit',
+    `alpha ${noon.runway}`);
+  check(noon.approach > 0 && noon.approach <= 0.25,
+    'de naderingslichten houden hun dagstand', `alpha ${noon.approach}`);
+  check(noon.approach === DAY_APPROACH_ALPHA, 'en die is precies de dagstand');
+  check(noon.flash === 0, 'het konijn loopt niet in de zon');
+  check(noon.size < 1, 'en een lamp is overdag ook kleiner', `maal ${noon.size}`);
+  check(night.runway === 1 && night.approach === 1 && night.size === 1,
+    's nachts verandert er niets aan wat er al was');
+  check(night.flash > 0.9, 'en het konijn loopt op volle kracht', `alpha ${night.flash.toFixed(2)}`);
+  check(dusk.runway > 0.5, 'in de schemering zijn ze al over de helft',
+    `alpha ${dusk.runway.toFixed(2)} bij nacht 0,5`);
+  check(dusk.runway < night.runway, 'maar nog niet zo ver als s nachts');
+  check(fogday.runway > 0.9,
+    'in dikke mist branden ze ook op klaarlichte dag — daar zijn ze voor',
+    `alpha ${fogday.runway.toFixed(2)} bij 400 m zicht`);
+  check(fogday.flash > 0.9, 'en het konijn ook');
+  check(lampGlow(5000, 0).runway > 0.3 && lampGlow(5000, 0).runway < 0.7,
+    'bij 5 km waas overdag komen ze halverwege op',
+    `alpha ${lampGlow(5000, 0).runway.toFixed(2)}`);
+  const rising = [9999, 8000, 6000, 4000, 2000, 800].map((v) => lampGlow(v, 0).runway);
+  check(rising.every((v, i) => i === 0 || v > rising[i - 1]),
+    'minder zicht is altijd meer lamp, nooit minder');
+  const dawn = [0, 0.2, 0.4, 0.6, 0.8, 1].map((n) => lampGlow(9999, n).runway);
+  check(dawn.every((v, i) => i === 0 || v > dawn[i - 1]),
+    'en donkerder is altijd meer lamp');
+}
+
+console.log('Hoe ver een lamp draagt');
+{
+  // The other half of the same report: the runway murked away at Schiphol in
+  // 2.4 km while the apron five kilometres beyond it was at full blaze.
+  const EDGE = 7000;
+  const MAST = 26000;
+  check(murkRange(MAST, 9999) === MAST, 'een METAR van 9999 betekent tien of meer en snijdt niets af');
+  check(murkRange(MAST, 60000) === MAST, 'en geen weer ook niet');
+  const mist = murkRange(MAST, 2400);
+  check(mist < 5000, 'in 2,4 km mist staat het platform niet meer op vijf kilometer aan',
+    `${Math.round(mist)} m`);
+  check(murkRange(EDGE, 2400) === mist,
+    'baan en platform worden met hetzelfde zicht afgesneden');
+  check(murkRange(EDGE, 8000) === EDGE,
+    'maar een taxibaanlamp houdt zijn eigen bereik zolang de lucht het toelaat',
+    `${murkRange(EDGE, 8000)} m`);
+  check(murkRange(MAST, 8000) < MAST && murkRange(MAST, 8000) > 10000,
+    'en een mast draagt in lichte waas nog ver, maar niet zesentwintig kilometer',
+    `${Math.round(murkRange(MAST, 8000))} m`);
+  const cuts = [9000, 6000, 3000, 1000, 300].map((v) => murkRange(MAST, v));
+  check(cuts.every((v, i) => i === 0 || v < cuts[i - 1]),
+    'dikkere lucht snijdt altijd dieper');
+  check(murkRange(MAST, 100) >= 900, 'en in de dikste mist blijft het dichtbij zichtbaar',
+    `${murkRange(MAST, 100)} m`);
 }
 
 console.log('Verplaatste drempel');
