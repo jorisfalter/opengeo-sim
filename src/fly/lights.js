@@ -60,10 +60,13 @@ import {
   flasherLit,
   lampGlow,
   murkOf,
+  murkRange,
   runwayLamps,
   HALO_MAX_ALPHA,
   HALO_PIXELS,
+  LAMP_RANGE_M,
   RANGE_M,
+  STEADY,
 } from './runwaylamps.js';
 
 const M = 111320;
@@ -189,7 +192,7 @@ export function createLights(viewer, terrain) {
             pixelSize: HALO_PIXELS,
             outlineWidth: 0,
             scaleByDistance: new NearFarScalar(400, 1.1, 18000, 0.7),
-            distanceDisplayCondition: new DistanceDisplayCondition(0, 28000),
+            distanceDisplayCondition: new DistanceDisplayCondition(0, LAMP_RANGE_M),
           }),
           colour,
         });
@@ -207,14 +210,15 @@ export function createLights(viewer, terrain) {
         // rather than as a white smear.
         scaleByDistance: new NearFarScalar(400, 1.2, 18000, 0.45),
         translucencyByDistance: new NearFarScalar(12000, 1, 26000, 0.3),
-        distanceDisplayCondition: new DistanceDisplayCondition(0, 28000),
+        distanceDisplayCondition: new DistanceDisplayCondition(0, LAMP_RANGE_M),
       });
       if (flashing) {
         flashers.push({ point, order: lamp.flash, colour });
       } else {
-        // Anything out in front of the threshold is the approach system,
-        // which is the part that keeps a day setting.
-        lamps.push({ point, colour, size, approach: lamp.along < 0 });
+        // The approach system keeps a day setting; the runway's own lamps do
+        // not. Which is which comes from runwaylamps.js, because a displaced
+        // threshold puts runway edge lights in front of the threshold too.
+        lamps.push({ point, colour, size, approach: lamp.approach === true });
       }
     }
     count = points.length;
@@ -306,7 +310,12 @@ export function createLights(viewer, terrain) {
       // runs every frame, and visibility wanders by a metre at a time.
       const night = sky?.night ?? 0;
       const visibility = sky?.visibility ?? 60000;
-      const wantMurk = murkOf(visibility, night);
+      const haze = murkOf(visibility, night);
+      // The same cut nightscape.js makes, from the same function, against
+      // this lamp's own clear-air range. Without that the runway and the
+      // apron disagree about the weather they are in, which is the thing
+      // this was supposed to stop.
+      const wantMurk = { halo: haze.halo, reach: murkRange(LAMP_RANGE_M, visibility) };
       if (Math.abs(wantMurk.halo - murk.halo) > 0.01
         || Math.abs(wantMurk.reach - murk.reach) > 250) {
         murk = wantMurk;
@@ -316,11 +325,11 @@ export function createLights(viewer, terrain) {
         // simulation is.
         const fade = new NearFarScalar(murk.reach * 0.62, 1, murk.reach, 0);
         const visible = new DistanceDisplayCondition(0, murk.reach);
-        for (const glow of halos) {
-          glow.point.color = glow.colour.withAlpha(murk.halo);
-          glow.point.translucencyByDistance = fade;
-          glow.point.distanceDisplayCondition = visible;
-          glow.point.pixelSize = HALO_PIXELS * (0.5 + 1.5 * (murk.halo / HALO_MAX_ALPHA));
+        for (const ring of halos) {
+          ring.point.color = ring.colour.withAlpha(murk.halo);
+          ring.point.translucencyByDistance = fade;
+          ring.point.distanceDisplayCondition = visible;
+          ring.point.pixelSize = HALO_PIXELS * (0.5 + 1.5 * (murk.halo / HALO_MAX_ALPHA));
         }
         for (let i = 0; i < points.length; i += 1) {
           const point = points.get(i);
@@ -332,7 +341,7 @@ export function createLights(viewer, terrain) {
       // And the hour of the day, on the same terms: only when it has moved
       // far enough to see. Dusk takes twenty minutes, so this runs perhaps
       // fifty times in it rather than seventy thousand.
-      const wantGlow = lampGlow(visibility, night);
+      const wantGlow = sky ? lampGlow(visibility, night) : STEADY;
       if (Math.abs(wantGlow.show - glow.show) > 0.01) {
         glow = wantGlow;
         for (const lamp of lamps) {

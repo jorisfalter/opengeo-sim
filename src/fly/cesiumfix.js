@@ -32,7 +32,8 @@
 // sphere drawn tightly round the cloud *centres* would cull a cloud whose
 // own two kilometres of width still hang in view after its centre has left
 // it, and clouds that disappear when you look away from them would be a
-// worse bug than the one being fixed.
+// worse bug than the one being fixed. For the same reason the sphere is
+// recomputed on every frame rather than written once: see below.
 import { BoundingSphere, Cartesian3, CloudCollection } from 'cesium';
 
 let applied = false;
@@ -45,9 +46,16 @@ export function applyCesiumFixes() {
     inner.call(this, frameState);
     const commands = this._colorCommands;
     if (!commands?.length) return;
-    let missing = false;
-    for (const command of commands) if (command && !command.boundingVolume) missing = true;
-    if (!missing) return;
+    // Every frame, and not only the first one. Cesium keeps the same
+    // DrawCommand objects from frame to frame and never touches their
+    // bounding volume, while sky.js throws the whole cloud collection away
+    // and lays it again every eight hundred metres the aeroplane travels. So
+    // a sphere written once stays pinned where the clouds were when the
+    // simulator started — and because giving a command a volume also
+    // subjects it to frustum and horizon culling, which it escaped entirely
+    // while it had none, that stale sphere would delete the weather from the
+    // sky after a few minutes of flying. On every platform, not only the one
+    // this file exists for.
     const clouds = this._clouds ?? [];
     const positions = [];
     let widest = 0;
@@ -67,7 +75,7 @@ export function applyCesiumFixes() {
     sphere.radius += widest;
     this._fixSphere = sphere;
     for (const command of commands) {
-      if (command && !command.boundingVolume) command.boundingVolume = sphere;
+      if (command) command.boundingVolume = sphere;
     }
   };
   return true;

@@ -23,6 +23,8 @@ import {
   FLASH_SWEEP_MS,
   HALO_CLEAR_M,
   DAY_APPROACH_ALPHA,
+  LAMP_RANGE_M,
+  STEADY,
 } from '../src/fly/runwaylamps.js';
 
 let bad = 0;
@@ -176,6 +178,8 @@ console.log('Overdag');
     'in dikke mist branden ze ook op klaarlichte dag — daar zijn ze voor',
     `alpha ${fogday.runway.toFixed(2)} bij 400 m zicht`);
   check(fogday.flash > 0.9, 'en het konijn ook');
+  check(STEADY.runway === 1 && STEADY.approach === 1 && STEADY.flash === 0,
+    'zonder weer branden de lampen rustig en flitst er niets');
   check(lampGlow(5000, 0).runway > 0.3 && lampGlow(5000, 0).runway < 0.7,
     'bij 5 km waas overdag komen ze halverwege op',
     `alpha ${lampGlow(5000, 0).runway.toFixed(2)}`);
@@ -193,8 +197,18 @@ console.log('Hoe ver een lamp draagt');
   // 2.4 km while the apron five kilometres beyond it was at full blaze.
   const EDGE = 7000;
   const MAST = 26000;
-  check(murkRange(MAST, 9999) === MAST, 'een METAR van 9999 betekent tien of meer en snijdt niets af');
-  check(murkRange(MAST, 60000) === MAST, 'en geen weer ook niet');
+  check(murkRange(MAST, 40000) === MAST, 'in heldere lucht houdt een lamp zijn eigen bereik',
+    `${murkRange(MAST, 40000)} m`);
+  check(murkRange(MAST, 60000) === MAST, 'en als er geen weer gemeld is ook');
+  // The first version cut at 9999 "because that is the METAR code for ten
+  // kilometres or more". weather.js has already turned that into forty
+  // kilometres before anything here sees it, so all the threshold did was
+  // put a step in the middle of ordinary haze.
+  const around = [9500, 9900, 9999, 10000, 10100, 10500].map((v) => murkRange(MAST, v));
+  const steps = around.slice(1).map((v, i) => Math.abs(v - around[i]));
+  check(Math.max(...steps) < 900,
+    'en er zit geen drempel in: vijftig meter klimmen mag de masten niet laten opspringen',
+    `grootste sprong ${Math.round(Math.max(...steps))} m`);
   const mist = murkRange(MAST, 2400);
   check(mist < 5000, 'in 2,4 km mist staat het platform niet meer op vijf kilometer aan',
     `${Math.round(mist)} m`);
@@ -203,6 +217,11 @@ console.log('Hoe ver een lamp draagt');
   check(murkRange(EDGE, 8000) === EDGE,
     'maar een taxibaanlamp houdt zijn eigen bereik zolang de lucht het toelaat',
     `${murkRange(EDGE, 8000)} m`);
+  // The whole point of one function: in murk thick enough to matter, the
+  // runway and the apron are cut to the same distance.
+  check(murkRange(LAMP_RANGE_M, 2400) === murkRange(MAST, 2400),
+    'de baan en het platform worden in mist op precies dezelfde afstand afgesneden',
+    `${Math.round(murkRange(LAMP_RANGE_M, 2400))} m`);
   check(murkRange(MAST, 8000) < MAST && murkRange(MAST, 8000) > 10000,
     'en een mast draagt in lichte waas nog ver, maar niet zesentwintig kilometer',
     `${Math.round(murkRange(MAST, 8000))} m`);
@@ -224,6 +243,19 @@ console.log('Verplaatste drempel');
   check(centre.length > 0, 'en de aanvlieglichten staan er nog steeds voor');
   check(lamps.filter((l) => l.colour === 'green').every((l) => Math.abs(l.along) < 0.01),
     'de groene balk staat op de drempel en niet op het beton');
+  // The case that caught a real one: with the threshold moved in, the
+  // pavement also starts at a negative `along`, so "in front of the
+  // threshold" is not the same question as "part of the approach system".
+  // The edge rows stand at half the width out; the crossbar lamps also lie
+  // off the centreline, but only fifteen metres of it.
+  const kant = DISPLACED.widthM / 2 - 1;
+  const voor = lamps.filter((l) => l.along < 0 && Math.abs(l.across) > kant
+    && (l.colour === 'white' || l.colour === 'amber'));
+  check(voor.length > 0, 'er staan baanlichten voor de drempel', `${voor.length} stuks`);
+  check(voor.every((l) => !l.approach),
+    'en die horen niet bij het aanvlieglichtsysteem, dus ze gaan overdag wel uit');
+  check(lamps.filter((l) => l.approach).every((l) => l.along <= -APPROACH_STEP + 0.01),
+    'alles wat wel bij de nadering hoort staat ook echt voor het beton');
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
