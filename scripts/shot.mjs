@@ -140,6 +140,7 @@ const runway = await evaluate(`JSON.stringify({
   glow: window.__fly.nightglow?.alpha ?? 0,
   exposure: window.__fly.optics?.exposure ?? 0,
   film: window.__fly.optics?.film ?? 0,
+  grain: window.__fly.detail?.amount ?? 0,
 })`);
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 const png = Buffer.from(shot.result.data, 'base64');
@@ -196,7 +197,8 @@ if (lamps.runway) {
   console.log('  baan: geen aanvlieglichten in beeld');
 }
 console.log(`  stadsgloed ${lamps.glow}  ·  belichting ${lamps.exposure}`
-  + (lamps.film ? `, film ${lamps.film}` : ''));
+  + (lamps.film ? `, film ${lamps.film}` : '')
+  + (lamps.grain ? `, korrel ${lamps.grain}` : ''));
 const laid = JSON.parse(paving || '{}');
 if (laid.icao) {
   console.log(`  verharding ${laid.icao}: ${laid.surfaces} vlakken, ${laid.paint} strepen`);

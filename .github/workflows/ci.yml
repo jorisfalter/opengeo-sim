@@ -42,6 +42,8 @@ jobs:
       - run: npm run test:paving
       # The colour of the light: monotonic, bounded, and off after dark.
       - run: npm run test:airtint
+      # The grain: that the wrap leaves the noise where the world is.
+      - run: npm run test:detail
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 

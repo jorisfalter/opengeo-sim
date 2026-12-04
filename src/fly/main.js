@@ -43,6 +43,7 @@ import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
 import { createWindows } from './windows.js';
+import { createDetail } from './detail.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
@@ -995,6 +996,9 @@ async function main() {
   if (params.get('paving') === '0') pavement.toggle(false);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
+  // Grain back into ground the viewing angle has stretched flat. `?grain=0`
+  // off, `?grain=0.6` for more than the default.
+  const detail = createDetail(viewer, params.has('grain') ? Number(params.get('grain')) : 0.3);
   const windows = createWindows(document.querySelector('#hud'), {
     on: params.get('frame') === '1'
       || (params.get('frame') !== '0' && Number(params.get('film')) > 0),
@@ -3017,6 +3021,7 @@ async function main() {
     optics,
     pavement,
     windows,
+    detail,
     /**
      * Put water on the glass by hand: `__fly.setRain(6)` for six millimetres
      * an hour, `__fly.setRain(null)` to give it back to the observation. The
