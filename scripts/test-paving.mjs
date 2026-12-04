@@ -248,7 +248,7 @@ console.log('Baannummers en touchdownzone');
   const tdzBars = TDZ_GROUPS.reduce((n, g) => n + g.bars, 0) * 2 * 2;
   const short = runwayPaint([[0, 0], [0, 1000]], 30);
   check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);
-  check(tdzBars === 44, 'vijf groepen 3-3-2-2-1, beide kanten, beide einden');
+  check(tdzBars === 40, 'vijf groepen 3-3-2-1-1 (richtpunt op de plaats van de derde), beide kanten, beide einden');
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);

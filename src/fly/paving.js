@@ -53,11 +53,13 @@ export const AIMING_WIDTH_M = 6;
 export const AIMING_OFFSET_M = 11;
 export const AIMING_MIN_RUNWAY_M = 1500;
 // Touchdown zone (Annex 14, pattern A): pairs of bar groups every 150 m from
-// the threshold, three bars, then two, then one, each 22.5 m long and 1.8 m
-// wide. How many pairs a runway gets depends on its length, and the aiming
-// point counts as one of them — so a 2,400 m runway has six in all.
+// the threshold, three bars, three, two, two, one, one, each 22.5 m long and
+// 3 m wide with 1.5 m between (5.2.6.7; 1.8 m is the threshold bar, not
+// this). How many pairs a runway gets depends on its length, and the aiming
+// point takes the place of the third pair (a two) — so a 2,400 m runway has
+// six in all: 3, 3, aiming point, 2, 1, 1. Corrected by review.
 export const TDZ_BAR_LENGTH_M = 22.5;
-export const TDZ_BAR_M = 1.8;
+export const TDZ_BAR_M = 3;
 export const TDZ_BAR_GAP_M = 1.5;
 // How close to the centreline the innermost bar of a group may stand.
 //
@@ -81,7 +83,7 @@ export const TDZ_GROUPS = [
   { at: 150, bars: 3 },
   { at: 300, bars: 3 },
   { at: 600, bars: 2 },
-  { at: 750, bars: 2 },
+  { at: 750, bars: 1 },
   { at: 900, bars: 1 },
 ];
 export const tdzPairs = (lengthM) => (lengthM < 900 ? 1 : lengthM < 1200 ? 2 : lengthM < 1500 ? 3 : lengthM < 2400 ? 4 : 6);
