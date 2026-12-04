@@ -40,6 +40,8 @@ jobs:
       - run: npm run test:optics
       # The concrete: a ribbon's area, and twelve threshold bars for 45 m.
       - run: npm run test:paving
+      # The colour of the light: monotonic, bounded, and off after dark.
+      - run: npm run test:airtint
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 

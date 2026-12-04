@@ -997,6 +997,13 @@ async function main() {
   // carries both come off this figure, and waiting for a real aerodrome to
   // report fog is not a way to check them.
   const visForced = params.has('vis') ? Number(params.get('vis')) : null;
+  // `?temp=1&dew=-6` forces the thermometer, which is the only way to see a
+  // cold clear morning in July without waiting six months for one.
+  const tempForced = params.has('temp') ? Number(params.get('temp')) : null;
+  const dewForced = params.has('dew') ? Number(params.get('dew')) : null;
+  // The colour of the light is the one judgement about how a picture should
+  // look rather than a measurement, so it has its own switch.
+  if (params.get('tint') === '0') sky.tint(false);
   let rainForced = params.has('rain') ? Number(params.get('rain')) : null;
   if (rainForced === 0) rain.toggle(false);
   // A cloud base is feet above the station that reported it; this view works
@@ -2602,7 +2609,12 @@ async function main() {
       ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
       : weather.report;
     sky.update(
-      visForced === null || !reported ? reported : { ...reported, visM: visForced },
+      !reported ? reported : {
+        ...reported,
+        ...(visForced === null ? {} : { visM: visForced }),
+        ...(tempForced === null ? {} : { tempC: tempForced }),
+        ...(dewForced === null ? {} : { dewC: dewForced }),
+      },
       aircraft,
       cloudHeight,
     );

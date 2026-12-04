@@ -50,6 +50,8 @@ const PUBLISHED = [
   ['src/fly/cesiumfix.js', 'src/vendor/opengeo/cesiumfix.js'],
   // The weather, and everything that follows from it.
   ['src/fly/weather.js', 'src/vendor/opengeo/weather.js'],
+  // The colour of the light: sky.js imports it, same rule as sun.js.
+  ['src/fly/airtint.js', 'src/vendor/opengeo/airtint.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
   // The eye: exposure, bloom, and the lens when one is asked for.

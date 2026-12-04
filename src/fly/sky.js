@@ -43,6 +43,7 @@ import {
 } from 'cesium';
 
 import { applyCesiumFixes } from './cesiumfix.js';
+import { tintMoved, tintOf } from './airtint.js';
 
 const M = 111320;
 const FT = 0.3048;
@@ -318,6 +319,28 @@ export function createSky(viewer) {
     }
   };
 
+  /**
+   * The colour of the light, which is a different question from how much of
+   * it there is.
+   *
+   * See airtint.js for why this is saturation and gamma and the colour of
+   * the atmosphere, and never a hue rotation on the ground.
+   */
+  let tint = null;
+  let tinting = true;
+  const setTint = (want) => {
+    if (!tinting || !tintMoved(want, tint)) return;
+    tint = want;
+    for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
+      const layer = viewer.imageryLayers.get(i);
+      if (layer.unlit) continue;
+      layer.saturation = want.saturation;
+      layer.gamma = want.gamma;
+    }
+    scene.skyAtmosphere.hueShift = want.skyHue;
+    scene.globe.atmosphereHueShift = want.skyHue;
+  };
+
   const volume = createVolume(viewer);
   let decks = [];
   // Every deck material now on the scene, with the colour it was made with.
@@ -487,6 +510,27 @@ export function createSky(viewer) {
 
     /** The ray-marched box, so `?vol=0` and the console can reach it. */
     volume,
+
+    /**
+     * The colour of the light, which is the one thing in here that is a
+     * judgement about how a picture should look rather than a measurement.
+     * `?tint=0` gives back the photograph as the aeroplane flew over it.
+     */
+    tint(on) {
+      tinting = on ?? !tinting;
+      if (!tinting) {
+        for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
+          const layer = viewer.imageryLayers.get(i);
+          if (layer.unlit) continue;
+          layer.saturation = 1;
+          layer.gamma = 1;
+        }
+        scene.skyAtmosphere.hueShift = 0;
+        scene.globe.atmosphereHueShift = 0;
+      }
+      tint = null;
+      return tinting;
+    },
 
     toggle(on) {
       enabled = on ?? !enabled;
@@ -677,8 +721,28 @@ export function createSky(viewer) {
       // visibility at ten at night came out the pale grey of a foggy
       // afternoon, lit by a sun that had set five hours before.
       const murk = (inCloud ? 1 : mist) * (1 - night);
-      scene.skyAtmosphere.saturationShift = clamp(-0.95 * (inCloud ? 1 : mist) - 0.5 * night, -1, 1);
-      scene.skyAtmosphere.brightnessShift = clamp(0.45 * murk - 0.92 * night, -1, 1);
+      // And the colour of the light, which is a different question from how
+      // much of it there is: a cold dry morning is a deep blue sky and a
+      // hard edge on everything, a warm humid afternoon is pale and milky.
+      // See airtint.js — dew point is what separates them, because the
+      // spread between temperature and dew point is how far the air is from
+      // saturated. Added to the murk terms rather than replacing them: fog
+      // still decides most of this, and this decides what kind of day the
+      // fog is sitting in.
+      const air = tintOf({
+        tempC: report?.tempC ?? null,
+        dewC: report?.dewC ?? null,
+        sunDeg: sun.elevationDeg,
+        visibilityM: visibility,
+        night,
+      });
+      setTint(air);
+      scene.skyAtmosphere.saturationShift = clamp(
+        -0.95 * (inCloud ? 1 : mist) - 0.5 * night + air.skySaturation, -1, 1,
+      );
+      scene.skyAtmosphere.brightnessShift = clamp(
+        0.45 * murk - 0.92 * night + air.skyBrightness, -1, 1,
+      );
       // And the same two numbers again, on the globe, because that is where
       // the fog's own colour comes from.
       //
@@ -700,8 +764,17 @@ export function createSky(viewer) {
       // set above has never once been read. The shifts below are read, by the
       // same `czm_applyHSBShift` the sky atmosphere uses: take the blue out,
       // put the light in, and the fog is the colour fog is.
-      scene.globe.atmosphereSaturationShift = clamp(-1 * (inCloud ? 1 : mist) - 0.5 * night, -1, 1);
-      scene.globe.atmosphereBrightnessShift = clamp(0.75 * murk - 0.9 * night, -1, 1);
+      // The same colour shift again, on the globe. It has to move with the
+      // sky and not independently: with the sky lifted for humid air and
+      // this left where it was, a dark navy band stood along the horizon
+      // under a pale sky — the haze and the air above it disagreeing about
+      // what day it was.
+      scene.globe.atmosphereSaturationShift = clamp(
+        -1 * (inCloud ? 1 : mist) - 0.5 * night + air.skySaturation * 0.7, -1, 1,
+      );
+      scene.globe.atmosphereBrightnessShift = clamp(
+        0.75 * murk - 0.9 * night + air.skyBrightness * 1.2, -1, 1,
+      );
       // Under an overcast the ground loses about a quarter of its light, and
       // the only lamp in this scene that can be turned down is the imagery
       // itself: the globe is drawn unlit, so there is no sun to dim.
@@ -741,6 +814,9 @@ export function createSky(viewer) {
         // The sun, for everything that switches on after dark.
         night,
         sunDeg: Math.round(sun.elevationDeg * 10) / 10,
+        // How warm and how damp the light is, for the checks in scripts/.
+        warmth: Math.round((tint?.warmth ?? 0) * 100) / 100,
+        damp: Math.round((tint?.damp ?? 0) * 100) / 100,
         inCloud,
         veil,
         layers: layers.length,
