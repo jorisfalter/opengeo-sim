@@ -128,6 +128,7 @@ if (askAt > 0) {
 
 const sky = await evaluate('JSON.stringify(window.__fly.sky?.state ?? {})');
 const field = await evaluate('JSON.stringify(window.__fly.nightscape?.state ?? {})');
+const paving = await evaluate('JSON.stringify(window.__fly.pavement?.state ?? {})');
 // The runway's own lamps, the strobes among them that are alight in this
 // very frame, and how much of NASA's night photograph is showing.
 const runway = await evaluate(`JSON.stringify({
@@ -178,6 +179,10 @@ if (lamps.runway) {
 }
 console.log(`  stadsgloed ${lamps.glow}  ·  belichting ${lamps.exposure}`
   + (lamps.film ? `, film ${lamps.film}` : ''));
+const laid = JSON.parse(paving || '{}');
+if (laid.icao) {
+  console.log(`  verharding ${laid.icao}: ${laid.surfaces} vlakken, ${laid.paint} strepen`);
+}
 const ground = JSON.parse(field || '{}');
 if (ground.icao) {
   console.log(`  veldzicht ${ground.visibility} m, lampen tot ${ground.reach} m`);

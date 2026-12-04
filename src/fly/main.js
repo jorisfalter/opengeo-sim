@@ -41,6 +41,7 @@ import { createNightglow } from './nightglow.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
+import { createPavement } from './pavement.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
@@ -987,6 +988,10 @@ async function main() {
   // which a pilot does not see and a video does. `?optics=0` turns the whole
   // thing off and gives back the picture as it was rendered.
   const optics = createOptics(viewer, Number(params.get('film')) || 0, params.get('hdr') === '1');
+  // The concrete, drawn rather than photographed. `?paving=0` gives back the
+  // orthophoto, which at eye height is the smear this exists to replace.
+  const pavement = createPavement(viewer);
+  if (params.get('paving') === '0') pavement.toggle(false);
   if (params.get('optics') === '0') optics.toggle(false);
   // `?vis=1500` for a runway in mist. The halo round a lamp and the range it
   // carries both come off this figure, and waiting for a real aerodrome to
@@ -2578,6 +2583,7 @@ async function main() {
     // lighting is worth seeing from the circuit as well as from the approach.
     const atField = airportsReady()
       ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
+    pavement.update(atField?.ident ?? null);
     nightscape.update(
       atField?.ident ?? null,
       aircraft.lat,
@@ -2989,6 +2995,7 @@ async function main() {
     sky,
     rain,
     optics,
+    pavement,
     /**
      * Put water on the glass by hand: `__fly.setRain(6)` for six millimetres
      * an hour, `__fly.setRain(null)` to give it back to the observation. The
