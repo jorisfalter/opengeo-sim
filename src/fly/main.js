@@ -40,6 +40,7 @@ import { createNightscape } from './nightscape.js';
 import { createNightglow } from './nightglow.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
+import { createOptics, shakeAt } from './optics.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
@@ -981,6 +982,12 @@ async function main() {
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
   // simulator had before it.
   const rain = createRain(viewer);
+  // The eye in front of all of it. `?film=0.8` adds the camera as well:
+  // grain, colour fringing, a deeper vignette — the artefacts of a lens,
+  // which a pilot does not see and a video does. `?optics=0` turns the whole
+  // thing off and gives back the picture as it was rendered.
+  const optics = createOptics(viewer, Number(params.get('film')) || 0, params.get('hdr') === '1');
+  if (params.get('optics') === '0') optics.toggle(false);
   // `?vis=1500` for a runway in mist. The halo round a lamp and the range it
   // carries both come off this figure, and waiting for a real aerodrome to
   // report fog is not a way to check them.
@@ -2470,10 +2477,23 @@ async function main() {
       const sy = Math.sin(look.yaw);
       const ct = Math.cos(tilt);
       const st = Math.sin(tilt);
+      // An aeroplane is never quite still, and a camera that is tells the
+      // viewer at once that nothing here is real. Centimetres, in the
+      // aeroplane's own frame, from the concrete under the nose wheel or
+      // from the air the aircraft is in.
+      const shake = shakeAt(
+        performance.now() / 1000,
+        aircraft,
+        sky.state?.inCloud === true,
+      );
       viewer.camera.setView({
         destination: Matrix4.multiplyByPoint(
           seat,
-          new Cartesian3(0, type.eye.forward, type.eye.up),
+          new Cartesian3(
+            shake.right,
+            type.eye.forward + shake.forward,
+            type.eye.up + shake.up,
+          ),
           new Cartesian3(),
         ),
         orientation: {
@@ -2580,6 +2600,10 @@ async function main() {
       aircraft,
       cloudHeight,
     );
+    // And the eye, which only now knows what it is looking at. After sky
+    // and before the glass: the exposure follows the weather, and the water
+    // on the windscreen is in front of the eye, not behind it.
+    optics.update(sky.state ?? null);
     // And the glass. Inside cloud there is no rain and the windscreen is wet
     // anyway, which is why `inCloud` goes in as well as the rate.
     rain.set(
@@ -2964,6 +2988,7 @@ async function main() {
     nightglow,
     sky,
     rain,
+    optics,
     /**
      * Put water on the glass by hand: `__fly.setRain(6)` for six millimetres
      * an hour, `__fly.setRain(null)` to give it back to the observation. The

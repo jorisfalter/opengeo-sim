@@ -137,6 +137,8 @@ const runway = await evaluate(`JSON.stringify({
   halo: window.__fly.lights?.halo ?? 0,
   burn: window.__fly.lights?.glow ?? 0,
   glow: window.__fly.nightglow?.alpha ?? 0,
+  exposure: window.__fly.optics?.exposure ?? 0,
+  film: window.__fly.optics?.film ?? 0,
 })`);
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 const png = Buffer.from(shot.result.data, 'base64');
@@ -174,7 +176,8 @@ if (lamps.runway) {
 } else {
   console.log('  baan: geen aanvlieglichten in beeld');
 }
-console.log(`  stadsgloed ${lamps.glow}`);
+console.log(`  stadsgloed ${lamps.glow}  ·  belichting ${lamps.exposure}`
+  + (lamps.film ? `, film ${lamps.film}` : ''));
 const ground = JSON.parse(field || '{}');
 if (ground.icao) {
   console.log(`  veldzicht ${ground.visibility} m, lampen tot ${ground.reach} m`);

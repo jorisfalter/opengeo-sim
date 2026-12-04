@@ -52,6 +52,8 @@ const PUBLISHED = [
   ['src/fly/weather.js', 'src/vendor/opengeo/weather.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
+  // The eye: exposure, bloom, and the lens when one is asked for.
+  ['src/fly/optics.js', 'src/vendor/opengeo/optics.js'],
   ['src/fly/volcloud.js', 'src/vendor/opengeo/volcloud.js'],
   // What is lit after dark: the aerodrome, the town and the traffic.
   ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],

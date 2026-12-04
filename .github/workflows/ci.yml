@@ -36,6 +36,8 @@ jobs:
       # And that the baked night data is where the field is.
       - run: npm run test:night
       - run: npm run test:lights
+      # The eye: how fast a pupil opens, and that the shake is centimetres.
+      - run: npm run test:optics
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 
