@@ -37,8 +37,22 @@ import { Cartesian3, PostProcessStage } from 'cesium';
 
 // The scale of the grain, in metres. Two layers: one at about the size of a
 // paving slab, one at about the size of a field's worth of unevenness.
+//
+// The coarse one is a whole number of fine ones, and that is the point of
+// the odd .8. For the wrap below to be invisible, the period it wraps to
+// has to be a whole number of *both* scales — otherwise the layer that does
+// not divide it jumps to a different part of its own noise every time the
+// camera crosses a boundary. It did: the period was 2.2 x 19 = 41.8 m,
+// which is nineteen fine cells and 2.2 coarse ones, so the coarse layer
+// snapped every 41.8 metres of flying. Found by review, and the test that
+// was supposed to catch it only checked period / FINE === COARSE, which is
+// true by construction whatever the numbers are.
 export const FINE_M = 2.2;
-export const COARSE_M = 19;
+export const COARSE_M = FINE_M * 9;      // 19.8 m
+// How many fine cells the noise is wrapped to. Ninety is 198 m: a whole
+// number of both scales, and far enough apart that the repeat is never two
+// visible patches of the same ground at once inside the 420 m reach.
+export const WRAP_CELLS = 90;
 // Beyond this the photograph is not stretched enough to need help.
 export const REACH_M = 420;
 
@@ -88,16 +102,25 @@ void main() {
     return;
   }
   float packed = czm_unpackDepth(texture(groundDepth, gl_FragCoord.xy / czm_viewport.zw));
-  // Zero is the sky, which has no surface to put grain on.
-  if (packed == 0.0) {
-    out_FragColor = colour;
-    return;
-  }
 
-  vec4 eye = czm_windowToEyeCoordinates(gl_FragCoord.xy, packed);
+  // Everything the derivatives below need is worked out for every fragment,
+  // before any per-pixel branch. dFdx and dFdy are only defined when all
+  // four fragments of a quad reach them, and the two returns that used to
+  // stand here - sky, and beyond the reach - are per-pixel. A lane that
+  // left early never wrote toPoint, so along every silhouette against the
+  // sky and along the fade boundary the normal was whatever happened to be
+  // in the register. Found by review. Sky fragments are clamped to the far
+  // plane rather than left at zero, so that a quad straddling a roofline
+  // gets a large derivative rather than a meaningless one.
+  vec4 eye = czm_windowToEyeCoordinates(gl_FragCoord.xy, packed == 0.0 ? 1.0 : packed);
   vec3 eyePosition = eye.xyz / eye.w;
+  vec3 toPoint = czm_inverseViewRotation * eyePosition;
+  vec3 acrossX = dFdx(toPoint);
+  vec3 acrossY = dFdy(toPoint);
+
+  // Zero is the sky, which has no surface to put grain on.
   float range = length(eyePosition);
-  if (range > reach) {
+  if (packed == 0.0 || range > reach) {
     out_FragColor = colour;
     return;
   }
@@ -109,13 +132,12 @@ void main() {
   // from the camera, which is small, rotated into world axes — and the
   // camera's own position arrives already wrapped to the noise periods,
   // worked out on the processor where the numbers are doubles.
-  vec3 toPoint = czm_inverseViewRotation * eyePosition;
   vec3 at = origin + toPoint;
 
   // The surface, from how that position changes across the screen. Cheaper
   // and more honest than the globe's normal: it is the normal of what was
   // actually drawn, including the concrete from pavement.js.
-  vec3 normal = normalize(cross(dFdx(toPoint), dFdy(toPoint)));
+  vec3 normal = normalize(cross(acrossX, acrossY));
   vec3 look = normalize(toPoint);
   // One at a grazing angle, zero face-on. This is the stretch itself: a
   // texel's footprint grows as the inverse of this.
@@ -161,9 +183,11 @@ void main() {
  * Reported by randomlander, who hit the throw in a dev build, and confirmed
  * here in the deployed bundle: `d(t.red)?…:d(t.x)&&(…)`, with no else.
  */
-export function wrapOrigin(position, fine = FINE_M, coarse = COARSE_M, result = new Cartesian3()) {
+export function wrapOrigin(position, fine = FINE_M, result = new Cartesian3()) {
   // One period that both scales divide into, so a single wrap serves both.
-  const period = fine * coarse;
+  // That is a claim about the three numbers and it is checked in
+  // test-detail.mjs, rather than being true because it is written here.
+  const period = fine * WRAP_CELLS;
   const wrap = (value) => {
     const rest = value % period;
     return rest < 0 ? rest + period : rest;
@@ -225,7 +249,7 @@ export function createDetail(viewer, amount = 0.3) {
         coarse: () => COARSE_M,
         // Into the same Cartesian3 every frame. Safe because Cesium's uniform
         // clones what it is handed before comparing it with last frame's.
-        origin: () => wrapOrigin(scene.camera.positionWC ?? Cartesian3.ZERO, FINE_M, COARSE_M, origin),
+        origin: () => wrapOrigin(scene.camera.positionWC ?? Cartesian3.ZERO, FINE_M, origin),
       },
     }),
   );
@@ -243,11 +267,21 @@ export function createDetail(viewer, amount = 0.3) {
     },
 
     /**
-     * Whether grain is actually being added right now, as opposed to asked
-     * for. Not the same question as `amount`: the stage can be on at full
-     * strength and still paint nothing, because the globe's depth is not
-     * there this frame. scripts/shot.mjs prints both, so that a measurement
-     * cannot quietly be of a frame with no grain in it.
+     * Whether the stage could add grain to the frame just rendered.
+     *
+     * Not the same question as `amount`, which is what was asked for: the
+     * stage can be on at full strength and paint nothing, because the
+     * globe's depth was not there. scripts/shot.mjs prints both.
+     *
+     * It is deliberately the weaker claim. The shader has three more exits
+     * of its own — the sky, ground beyond the reach, and a surface too
+     * nearly face-on to be stretched — and nothing out here can see those.
+     * A camera looking straight down at a roof reports true and adds
+     * nothing, correctly: the grain is for stretched ground, and that is
+     * not stretched ground. What this rules out is the one case that would
+     * make a measurement a lie, which is the stage having had nothing to
+     * read. And it is read between frames, so it is about the last frame
+     * rendered rather than about a frame yet to come.
      */
     get drawing() {
       return stage.enabled && enabled && strength > 0 && depthReady();

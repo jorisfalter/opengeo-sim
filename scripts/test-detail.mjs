@@ -11,7 +11,7 @@
 // dirty lens and not as a bug.
 import { Cartesian3 } from 'cesium';
 
-import { wrapOrigin, COARSE_M, FINE_M, REACH_M } from '../src/fly/detail.js';
+import { wrapOrigin, COARSE_M, FINE_M, REACH_M, WRAP_CELLS } from '../src/fly/detail.js';
 
 let bad = 0;
 const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
@@ -21,7 +21,7 @@ const fail = (what, detail) => {
 };
 const check = (cond, what, detail = '') => (cond ? ok(what, detail) : fail(what, detail));
 
-const period = FINE_M * COARSE_M;
+const period = FINE_M * WRAP_CELLS;
 
 console.log('De omwikkeling');
 {
@@ -49,7 +49,7 @@ console.log('De omwikkeling');
   // And into a Cartesian3 handed in, which is what the per-frame uniform
   // does so that it does not allocate sixty times a second.
   const reused = new Cartesian3();
-  const back = wrapOrigin(schiphol, FINE_M, COARSE_M, reused);
+  const back = wrapOrigin(schiphol, FINE_M, reused);
   check(back === reused, 'een meegegeven Cartesian3 wordt hergebruikt');
   check(back.x === wrapped.x, 'en geeft hetzelfde antwoord');
 
@@ -87,8 +87,20 @@ console.log('De maten');
   check(COARSE_M > FINE_M * 4, 'de grove is veel groter', `${COARSE_M} m`);
   check(REACH_M > 100 && REACH_M < 2000,
     'en voorbij een paar honderd meter is de foto weer scherp genoeg', `${REACH_M} m`);
-  check(Math.abs((period / FINE_M) - COARSE_M) < 1e-9 && Math.abs((period / COARSE_M) - FINE_M) < 1e-9,
-    'een omwikkeling bedient allebei de lagen');
+  // The one that matters, and the one the old version of this check could
+  // not fail: the period has to be a whole number of *both* scales. It was
+  // not — 2.2 x 19 = 41.8 is nineteen fine cells and 2.2 coarse ones — so
+  // the coarse layer jumped to a different part of its own noise every 41.8
+  // metres of flying. The old assertion compared period / FINE with COARSE,
+  // which is true whatever the numbers are when the period is their
+  // product, so it watched nothing. Found by review.
+  const whole = (value) => Math.abs(value - Math.round(value)) < 1e-9;
+  check(whole(period / FINE_M), 'de periode is een heel aantal fijne cellen',
+    `${(period / FINE_M).toFixed(6)}`);
+  check(whole(period / COARSE_M), 'en een heel aantal grove',
+    `${(period / COARSE_M).toFixed(6)}`);
+  check(period > REACH_M / 4, 'en hij is groot genoeg om niet binnen een blik te herhalen',
+    `${period.toFixed(1)} m tegen ${REACH_M} m zicht`);
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
