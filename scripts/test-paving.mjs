@@ -11,11 +11,17 @@ import {
   CENTRELINE_STRIPE_M,
   LAYERS,
   THRESHOLD_FROM_M,
+  THRESHOLD_LENGTH_M,
+  DESIGNATOR_GAP_M,
   GLYPHS,
   TDZ_GROUPS,
+  TDZ_BAR_LENGTH_M,
+  TDZ_BAR_M,
+  TDZ_INNER_MIN_M,
   alongLine,
   dashes,
   designators,
+  designatorRun,
   paintText,
   tdzPairs,
   frameAt,
@@ -185,7 +191,60 @@ console.log('Baannummers en touchdownzone');
   const long = runwayPaint([[0, 0], [0, 3000]], 45);
   const named = runwayPaint([[0, 0], [0, 3000]], 45, '36L/18R');
   const glyphStrokes = ['3', '6', 'L', '1', '8', 'R'].reduce((n, c) => n + GLYPHS[c].length, 0);
-  check(named.length - long.length === glyphStrokes, 'met ref komen precies de cijfers erbij', `${named.length - long.length}`);
+  // One stroke per segment of the six glyphs, and one centreline dash fewer:
+  // the line now starts past the number instead of through it.
+  check(named.length - long.length === glyphStrokes - 1,
+    'met ref komen de cijfers erbij en wijkt de hartlijn', `${named.length - long.length}`);
+  // The property that fix is actually about: nothing is painted down the
+  // middle of the designator. Before it, the first dash ran from 48 to 78 m
+  // at 45 cm either side of the centre, straight through the 1,1 m gap
+  // between the 3 and the 6 and through the middle of the L below them.
+  const bandFrom = THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + DESIGNATOR_GAP_M;
+  const bandTo = designatorRun('36L');
+  const through = named.filter((ring) => {
+    const v = ring.map((q) => q[1]);
+    return Math.min(...v) < bandTo && Math.max(...v) > bandFrom
+      && Math.min(...ring.map((q) => Math.abs(q[0]))) < 0.5;
+  });
+  check(through.length === 0, 'geen hartlijnstreep door het baannummer', `${through.length}`);
+  check(designatorRun('36L') > designatorRun('36'), 'met een letter reikt het nummer verder');
+  check(designatorRun(null) === 0, 'zonder ref is er niets om voor te wijken');
+
+  // A touchdown zone that fits the runway it is on. The bars are pushed
+  // inward on a narrow runway, and without a floor they cross the centreline:
+  // at 18 m both innermost bars came out centred on zero — two identical
+  // polygons in one primitive — and at 15 m the pair was inside out.
+  // Only the touchdown-zone bars are judged here, by their length. The
+  // aiming point at eleven metres and the threshold bars hang over the edge
+  // of an 18 m runway too, and that is older than this change: it is in
+  // TODO.md as its own line rather than fixed quietly inside somebody
+  // else's pull request.
+  const tdzOf = (marks) => marks.filter((ring) => {
+    const v = ring.map((q) => q[1]);
+    const run = Math.max(...v) - Math.min(...v);
+    return Math.abs(run - TDZ_BAR_LENGTH_M) < 1;
+  }).map((ring) => ring.reduce((sum, q) => sum + q[0], 0) / ring.length);
+  for (const widthM of [45, 30, 23, 18, 15]) {
+    const middles = tdzOf(runwayPaint([[0, 0], [0, 2000]], widthM)).map(Math.abs);
+    check(middles.length > 0, `${widthM} m: er staat een touchdownzone`, `${middles.length}`);
+    const closest = Math.min(...middles);
+    check(closest >= TDZ_INNER_MIN_M, `${widthM} m: geen balk op de hartlijn`, closest.toFixed(2));
+    const widest = Math.max(...middles) + TDZ_BAR_M / 2;
+    check(widest <= widthM / 2, `${widthM} m: en geen balk over de rand`, widest.toFixed(2));
+  }
+
+  // And no touchdown zone at all on a stub. OpenStreetMap cuts a runway into
+  // pieces and tags every piece aeroway=runway; the 579 m and 451 m
+  // fragments of Schiphol's 18R each collected twelve bars.
+  const stub = runwayPaint([[0, 0], [0, 579]], 45);
+  const full = runwayPaint([[0, 0], [0, 2000]], 45);
+  const bars = (marks) => marks.filter((ring) => {
+    const v = ring.map((q) => q[1]);
+    return Math.max(...v) - Math.min(...v) > TDZ_BAR_LENGTH_M - 1
+      && Math.max(...v) - Math.min(...v) < TDZ_BAR_LENGTH_M + 1;
+  }).length;
+  check(bars(stub) === 0, 'een stuk baan van 579 m krijgt geen touchdownzone', `${bars(stub)}`);
+  check(bars(full) > 0, 'een baan van 2.000 m wel', `${bars(full)}`);
   const tdzBars = TDZ_GROUPS.reduce((n, g) => n + g.bars, 0) * 2 * 2;
   const short = runwayPaint([[0, 0], [0, 1000]], 30);
   check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);

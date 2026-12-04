@@ -59,6 +59,24 @@ export const AIMING_MIN_RUNWAY_M = 1500;
 export const TDZ_BAR_LENGTH_M = 22.5;
 export const TDZ_BAR_M = 1.8;
 export const TDZ_BAR_GAP_M = 1.5;
+// How close to the centreline the innermost bar of a group may stand.
+//
+// Without a floor the group is pushed inwards on a narrow runway until it
+// crosses the centreline: at 18 m the two innermost bars are both centred on
+// offset zero, which is two identical polygons in the same GroundPrimitive —
+// the exact stencil fight the white-and-yellow split in pavement.js was made
+// to stop — and at 15 m the pair comes out inside out. Found by review,
+// measured at 2,000 m by 18 and by 15. Below that width the group is cut
+// short from the outside instead, by the pavement test in the loop.
+export const TDZ_INNER_MIN_M = 1.5;
+// No touchdown zone on a runway too short to have one. Annex 14's table
+// starts at a pair for anything under 900 m, which is about a landing
+// distance and not about a stub: OpenStreetMap splits a runway into pieces
+// and tags each piece aeroway=runway, so without this the 579 m and 451 m
+// fragments of Schiphol's 18R each collected twelve bars in the middle of
+// pavement that is nowhere near anybody's touchdown zone. 24 spurious bars
+// on the one baked field, found by review.
+export const TDZ_MIN_RUNWAY_M = 900;
 export const TDZ_GROUPS = [
   { at: 150, bars: 3 },
   { at: 300, bars: 3 },
@@ -309,6 +327,24 @@ export function designators(ref, bearingDeg) {
 }
 
 /**
+ * How far up the runway the designator reaches, from the threshold.
+ *
+ * The centreline has to start past it. It did not: the first dash runs from
+ * 48 m to 78 m at 45 cm either side of the centre, and the two digits sit at
+ * 62.5 to 72.4 m with a 1.1 m gap between them — so every runway with a ref
+ * got a white bar painted down the middle of its own number, and through the
+ * middle of the L or the R below it. Seven of Schiphol's eleven painted
+ * runway ways. Found by review and measured before it was believed.
+ */
+export function designatorRun(name) {
+  if (!name) return 0;
+  const letter = /[LCR]$/.test(name);
+  const base = THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + DESIGNATOR_GAP_M;
+  const top = base + (letter ? GLYPH_HEIGHT_M + GLYPH_LINE_GAP_M : 0);
+  return top + GLYPH_HEIGHT_M + GLYPH_STROKE_M / 2;
+}
+
+/**
  * Everything painted on one runway.
  *
  * Both ends get a threshold and an aiming point, because a runway is two
@@ -324,13 +360,21 @@ export function runwayPaint(xy, widthM, ref = null) {
   const total = lengthOf(xy);
   if (total < 100) return out;
 
-  // The centreline, which starts and ends well inside the thresholds.
+  const names = designators(ref, bearingOf(xy));
+
+  // The centreline, which starts and ends well inside the thresholds — and,
+  // where there is a designator, past the far end of it. Both ends of the
+  // runway are measured and the longer wins, because one line serves both.
+  const clear = names
+    ? Math.max(designatorRun(names[0]), designatorRun(names[1])) + CENTRELINE_GAP_M / 2
+    : 0;
+  const lineFrom = Math.max(THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + 12, clear);
   out.push(...dashes(xy, {
     stripeM: CENTRELINE_STRIPE_M,
     gapM: CENTRELINE_GAP_M,
     widthM: CENTRELINE_WIDTH_M,
-    fromM: THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + 12,
-    toM: total - (THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + 12),
+    fromM: lineFrom,
+    toM: total - lineFrom,
   }));
 
   // The threshold bars. How many is the published code for the width, and
@@ -338,11 +382,13 @@ export function runwayPaint(xy, widthM, ref = null) {
   // middle, which is why the count is even and the centre is skipped.
   const bars = Math.max(4, Math.round(widthM / 3.75 / 2) * 2);
   const reversed = [...xy].reverse();
-  const names = designators(ref, bearingOf(xy));
   const pairs = tdzPairs(total);
   // The bars stand outside the aiming point's inner edge, as far from the
   // centreline as the runway allows.
-  const tdzInner = Math.min(AIMING_OFFSET_M - AIMING_WIDTH_M / 2, widthM / 2 - 3 * (TDZ_BAR_M + TDZ_BAR_GAP_M));
+  const tdzInner = Math.max(
+    TDZ_INNER_MIN_M,
+    Math.min(AIMING_OFFSET_M - AIMING_WIDTH_M / 2, widthM / 2 - 3 * (TDZ_BAR_M + TDZ_BAR_GAP_M)),
+  );
   for (const [end, line] of [xy, reversed].entries()) {
     const at = alongLine(line, THRESHOLD_FROM_M + THRESHOLD_LENGTH_M / 2);
     if (!at) continue;
@@ -364,13 +410,18 @@ export function runwayPaint(xy, widthM, ref = null) {
 
     // Touchdown zone. Only in the first half of the runway, since the other
     // half is the other end's, and the aiming point counts as one pair.
-    const groups = TDZ_GROUPS.slice(0, Math.max(0, pairs - (aiming ? 1 : 0)))
-      .filter((g) => g.at + TDZ_BAR_LENGTH_M < total / 2);
+    const groups = total < TDZ_MIN_RUNWAY_M ? []
+      : TDZ_GROUPS.slice(0, Math.max(0, pairs - (aiming ? 1 : 0)))
+        .filter((g) => g.at + TDZ_BAR_LENGTH_M < total / 2);
     for (const g of groups) {
       const at = alongLine(line, g.at + TDZ_BAR_LENGTH_M / 2);
       if (!at) continue;
       for (let k = 0; k < g.bars; k += 1) {
         const off = tdzInner + TDZ_BAR_M / 2 + k * (TDZ_BAR_M + TDZ_BAR_GAP_M);
+        // A bar that would hang over the edge is not drawn. On a 45 m runway
+        // nothing is cut; on an 18 m one the outermost of the three is, which
+        // is the honest answer to a group that does not fit.
+        if (off + TDZ_BAR_M / 2 > widthM / 2 - 1) break;
         out.push(patch(at, TDZ_BAR_LENGTH_M, TDZ_BAR_M, off));
         out.push(patch(at, TDZ_BAR_LENGTH_M, TDZ_BAR_M, -off));
       }
