@@ -169,6 +169,29 @@ export function createDetail(viewer, amount = 0.3) {
   let strength = Math.min(1, Math.max(0, amount));
   let enabled = strength > 0;
   const origin = new Cartesian3();
+  // The depth this stage reads does not always exist.
+  //
+  // GlobeDepth.update sets uniformState.globeDepthTexture to undefined at the
+  // start of every frame, and the only thing that puts it back is
+  // executeCopyDepth, which runs inside the loop over frustums that have
+  // globe commands in them. A frame with no globe tiles drawn — the first
+  // few of a flight, a title screen with the earth seen from space, a view
+  // with the globe off — therefore reaches the post-processing stage with
+  // nothing there, and UniformSampler.set does gl.bindTexture(v._target, …)
+  // on undefined without checking. That is a TypeError inside Cesium's
+  // render, which stops the render loop for good.
+  //
+  // Reported by randomlander, who hits it on frame six of a flight; it does
+  // not happen here because this simulator's globe has tiles before the
+  // stage is ever switched on. Which is a reason to fix it here rather than
+  // to leave it: a bug that only the other project can see is still this
+  // module's bug, and vendor-sync carries this file to them.
+  //
+  // So the stage runs only when the texture was there last frame. preRender
+  // is before GlobeDepth.update clears it, so what is read here is the
+  // previous frame's answer; the cost of being one frame behind is one frame
+  // without grain after the globe appears, which nobody can see.
+  const context = scene.context;
 
   const stage = scene.postProcessStages.add(
     new PostProcessStage({
@@ -185,7 +208,13 @@ export function createDetail(viewer, amount = 0.3) {
       },
     }),
   );
-  stage.enabled = enabled;
+  stage.enabled = false;
+
+  const depthReady = () => context?.uniformState?.globeDepthTexture != null;
+  const gate = () => {
+    stage.enabled = enabled && strength > 0 && depthReady();
+  };
+  scene.preRender.addEventListener(gate);
 
   return {
     get enabled() {
@@ -196,20 +225,26 @@ export function createDetail(viewer, amount = 0.3) {
       return enabled ? Math.round(strength * 100) / 100 : 0;
     },
 
+    /** Whether the stage is actually running this frame, for scripts/. */
+    get drawing() {
+      return stage.enabled;
+    },
+
     set(value) {
       strength = Math.min(1, Math.max(0, value));
       enabled = strength > 0;
-      stage.enabled = enabled;
+      gate();
       return strength;
     },
 
     toggle(on) {
       enabled = on ?? !enabled;
-      stage.enabled = enabled && strength > 0;
+      gate();
       return enabled;
     },
 
     destroy() {
+      scene.preRender.removeEventListener(gate);
       scene.postProcessStages.remove(stage);
     },
   };

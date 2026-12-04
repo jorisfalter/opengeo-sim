@@ -6,6 +6,20 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [ ] **Verf die over de rand van een smalle baan hangt**
   Ouder dan de touchdownzone en bij die review gevonden, dus apart gezet in plaats van stilletjes meegefixt. Het richtpunt staat op elf meter van de hartlijn en de drempelbalken reiken tot vijftien; op een baan van achttien meter breed liggen die allebei in het gras. `runwayPaint` zou net als de touchdownzone moeten weten hoe breed de baan onder de verf is. Gemeten op 2.000 m bij 18 en bij 15 m.
+## Korrel (2026-12-04)
+
+- [x] **De korrelstage liet Cesium crashen op een beeld zonder globe-tegels** (gemeld 2026-12-04 door randomlander, gedaan 2026-12-04)
+  `GlobeDepth.update` zet `uniformState.globeDepthTexture` aan het begin van elk beeld op undefined, en het enige dat hem terugzet is `executeCopyDepth`, dat in de lus over frustums met globe-commando's draait. Een beeld waarin geen enkele globe-tegel getekend wordt — de eerste beelden van een vlucht, een titelscherm met de aarde vanuit de ruimte — komt dus bij de postprocessing aan zonder textuur, en `UniformSampler.set` doet `gl.bindTexture(v._target, …)` zonder te kijken. Dat is een TypeError binnen Cesium's render en daarna tekent hij niets meer. Hier gebeurt het niet, omdat onze globe al tegels heeft voordat de stage aangaat; bij randomlander op beeld zes van een vlucht wel. Opgelost in `detail.js` zelf en niet in `main.js`, want `vendor-sync` draagt dit bestand naar hen toe: de stage draait alleen als de textuur er het vorige beeld was.
+
+
+- [x] **De korrel liep met het oog mee in plaats van op de grond te blijven** (gemeld 2026-12-04 door randomlander, gedaan 2026-12-04)
+  `wrapOrigin` gaf een array terug en Cesium kan daar geen vec3-uniform mee zetten: `UniformFloatVec3.set` zoekt `.red`, dan `.x`, en gooit als het geen van beide vindt. In de uitgeleverde bundel stript de minifier die else weg — `d(t.red)?...:d(t.x)&&(...)`, gelezen in `/opt/apps/opengeo-sim/public/cesium/Cesium.js` — dus er werd niets gegooid én niets geschreven. De uniform bleef op WebGL's standaard (0,0,0), dus `at = toPoint`, en `toPoint` is de vector vanaf de camera. De ruis was dus een functie van waar iets staat ten opzichte van het oog: precies de vuile ruit waarvan de derde alinea van `detail.js` belooft dat het er geen is. Nu een `Cartesian3`, elke frame in dezelfde. De test toetst eerst het type en dan pas de rekenkunde.
+  Wél gelukt, na een idee van randomlander: met een vaste camera. `scripts/shot.mjs --lock lat,lon,alt,koers,pitch` rekent de positie uit lat/lon/hoogte uit en schrijft hem elk beeld in de camera, zodat twee runs van twee builds het oog op dezelfde meter zetten. Daarmee houdt de controle wél stand, en dan is het antwoord er in één regel. Schiphol 18R, vijftig meter, kijkend langs de baan, grond onder de glas:
+  · controle, korrel uit, twee runs: **0,07 %** van de beeldpunten anders
+  · nieuwe build, korrel aan, twee runs: **8,22 %**
+  · **oude build, korrel aan, twee runs: 71,11 %**
+  De oude korrel verschoof dus negen keer zo hard bij een cameraverplaatsing van minder dan een meter als de nieuwe. Dat is precies wat de fout voorspelt: met `origin` op nul is de ruiscoördinaat `toPoint`, de vector vanaf de camera, dus die schuift één op één mee met het oog — en de fijne periode is 2,2 m, dus een halve meter is al een half ander patroon. Met `origin = wrap(camera)` heffen de twee elkaar op en blijft er 8,22 % over, omdat de uniform de camera op een iets ander moment in het beeld leest dan waarmee de diepte getekend is. Mijn eerdere poging zonder vaste camera had een controle van 94 % en was dus waardeloos.
+
 ## Velden (2026-12-04)
 
 - [x] **De dobbelsteen zette je op een militaire basis** (gemeld 2026-12-04, gedaan 2026-12-04)
@@ -96,6 +110,7 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [ ] **Google's fotogrammetrie proberen — wacht op Joris**
   De enige echte afkorting naar "niet van echt te onderscheiden": Google Photorealistic 3D Tiles, fotogrammetrie van een groot deel van de wereld, werkt rechtstreeks in CesiumJS. Een dag werk om te zien wat het met onze nadering doet, en dan een eerlijk besluit.
+  Prijs opgezocht op 2026-12-04, SKU C6E1-98B2-DBD0 "Map Tiles API: Photorealistic 3D Tiles": 1.000 gratis per maand, daarna $6,00 per 1.000 tot 100.000, aflopend naar $2,40 boven de vijf miljoen. De eenheid is het root-tilesetverzoek en niet de tegel — Google zegt het nergens in een zin, maar de quotapagina wel van de andere kant ("maximum 10.000 root tileset queries per day", "unlimited renderer-originating tile requests"), en een sessie dekt drie uur tegels. Reken op een tot zes root-verzoeken per vlucht: bij honderd vluchten per dag $12 tot $100 per maand, bij duizend $170 tot $950, en dan is het dagplafond ook in zicht. De sleutel staat in de browser van een publieke site, dus domeinbeperking plus een factureringsplafond is geen luxe.
   Kan hier niet zonder Joris. Het vraagt een sleutel van Google Maps Platform of een Cesium ion-token, allebei een account met facturatie, en dit project draait bewust zonder: `scene.js` zet `Ion.defaultAccessToken = ''`. De voorwaarden zijn ook een keuze en geen detail — de tegels worden per aanvraag afgerekend, moeten live gestreamd worden, mogen niet gebakken of afgeleid worden, en de naamsvermelding is verplicht. Dat maakt het product afhankelijk van een gemeterde dienst, wat het tegenovergestelde is van de rest van dit project.
   Als het antwoord nee is: de open tegenhanger is nationale 3D-gebouwenbestanden met echte dakvormen — 3D BAG, swissBUILDINGS3D, de LoD2-sets van de Duitse deelstaten, BD TOPO — land voor land, zoals de luchtfoto's.
 

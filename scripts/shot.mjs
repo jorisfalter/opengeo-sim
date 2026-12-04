@@ -119,6 +119,74 @@ for (let i = 0; i < 60; i += 1) {
 // And one more pass, so the frame taken is not the first one with lamps on it.
 await new Promise((r) => setTimeout(r, 1500));
 
+// `--lock lat,lon,alt,hdg,pitch` pins the camera to an absolute place.
+//
+// Without it two photographs of "the same" view are not comparable, and that
+// is not a small effect: measured at Schiphol, two frames taken from the
+// same URL with nothing switched on differed in 94% of the ground pixels,
+// because the aeroplane settles onto the terrain differently every run. Any
+// before-and-after measured on top of that noise says nothing at all.
+//
+// The position is worked out here from latitude, longitude and height rather
+// than snapshotted from wherever the aeroplane happened to be, so that two
+// runs of two different builds put the eye in the same place to the metre.
+// It is written into the camera on every preRender, which is after the
+// simulator's own camera work, so the flight model can go on running
+// underneath it.
+//
+// Idea from randomlander, who built the same thing to photograph runway
+// numbers. Their version waits on a frame count; this one waits on a clock,
+// because software rendering manages about a frame a second and six hundred
+// frames is ten minutes.
+const lockAt = process.argv.indexOf('--lock');
+if (lockAt > 0) {
+  const [lat, lon, alt, hdg, pitch] = process.argv[lockAt + 1].split(',').map(Number);
+  const answer = await evaluate(`(async () => JSON.stringify(await (async () => {
+    const d2r = Math.PI / 180;
+    const a = 6378137, f = 1 / 298.257223563, e2 = f * (2 - f);
+    const la = ${lat} * d2r, lo = ${lon} * d2r;
+    const N = a / Math.sqrt(1 - e2 * Math.sin(la) ** 2);
+    const P = {
+      x: (N + ${alt}) * Math.cos(la) * Math.cos(lo),
+      y: (N + ${alt}) * Math.cos(la) * Math.sin(lo),
+      z: (N * (1 - e2) + ${alt}) * Math.sin(la),
+    };
+    const east = { x: -Math.sin(lo), y: Math.cos(lo), z: 0 };
+    const north = { x: -Math.sin(la) * Math.cos(lo), y: -Math.sin(la) * Math.sin(lo), z: Math.cos(la) };
+    const up = { x: Math.cos(la) * Math.cos(lo), y: Math.cos(la) * Math.sin(lo), z: Math.sin(la) };
+    const mix = (ke, kn, ku) => ({
+      x: ke * east.x + kn * north.x + ku * up.x,
+      y: ke * east.y + kn * north.y + ku * up.y,
+      z: ke * east.z + kn * north.z + ku * up.z,
+    });
+    const ch = Math.cos(${hdg} * d2r), sh = Math.sin(${hdg} * d2r);
+    const cp = Math.cos(${pitch} * d2r), sp = Math.sin(${pitch} * d2r);
+    const D = mix(sh * cp, ch * cp, sp);
+    const U = mix(-sh * sp, -ch * sp, cp);
+    const put = (v, w) => { v.x = w.x; v.y = w.y; v.z = w.z; };
+    const scene = window.__fly.viewer.scene;
+    const cam = scene.camera;
+    scene.preRender.addEventListener(() => {
+      put(cam.position, P);
+      put(cam.direction, D);
+      put(cam.up, U);
+      put(cam.right, {
+        x: D.y * U.z - D.z * U.y, y: D.z * U.x - D.x * U.z, z: D.x * U.y - D.y * U.x,
+      });
+    });
+    // Then wait for the globe to stop fetching, on a clock.
+    const until = Date.now() + 25000;
+    let loaded = false;
+    while (Date.now() < until) {
+      if (scene.globe.tilesLoaded) { loaded = true; break; }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+    return { tegels: loaded ? 'klaar' : 'nog bezig', x: Math.round(cam.position.x) };
+  })()))()`);
+  console.log(`  camera vast op ${lat}, ${lon}, ${alt} m, koers ${hdg}°  ·  ${answer}`);
+}
+
 // `--eval "<expression>"` asks the page a question and prints the answer, for
 // the times when the photograph shows nothing and you need to know why.
 const askAt = process.argv.indexOf('--eval');
