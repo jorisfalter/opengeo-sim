@@ -37,13 +37,29 @@ import { Cartesian3, PostProcessStage } from 'cesium';
 
 // The scale of the grain, in metres. Two layers: one at about the size of a
 // paving slab, one at about the size of a field's worth of unevenness.
+//
+// The coarse one is a whole number of fine ones, and that is the point of
+// the odd .8. For the wrap below to be invisible, the period it wraps to
+// has to be a whole number of *both* scales — otherwise the layer that does
+// not divide it jumps to a different part of its own noise every time the
+// camera crosses a boundary. It did: the period was 2.2 x 19 = 41.8 m,
+// which is nineteen fine cells and 2.2 coarse ones, so the coarse layer
+// snapped every 41.8 metres of flying. Found by review, and the test that
+// was supposed to catch it only checked period / FINE === COARSE, which is
+// true by construction whatever the numbers are.
 export const FINE_M = 2.2;
-export const COARSE_M = 19;
+export const COARSE_M = FINE_M * 9;      // 19.8 m
+// How many fine cells the noise is wrapped to. Ninety is 198 m: a whole
+// number of both scales, and far enough apart that the repeat is never two
+// visible patches of the same ground at once inside the 420 m reach.
+export const WRAP_CELLS = 90;
 // Beyond this the photograph is not stretched enough to need help.
 export const REACH_M = 420;
 
 const FS = `
 uniform sampler2D colorTexture;
+uniform sampler2D groundDepth;  // the globe's depth, or a 1x1 stand-in
+uniform float haveDepth;        // 1 when groundDepth is the real thing
 uniform float amount;     // how much grain, 0 is off
 uniform float reach;      // metres, beyond which nothing is done
 uniform vec3 origin;      // the camera's world position, wrapped to the periods
@@ -72,23 +88,39 @@ float noise(vec3 p) {
 
 void main() {
   vec4 colour = texture(colorTexture, v_textureCoordinates);
-  // The globe's own depth, read the way Cesium's own shaders read it.
+  // The globe's own depth, handed in rather than taken from
+  // czm_globeDepthTexture — see the uniform below for why that automatic
+  // one is a crash waiting for a frame with no globe in it.
+  //
   // The sampler called depthTexture, with czm_readDepth, is the
   // obvious-looking pair and is not the one: in a post-processing stage that sampler comes back empty,
   // which reads as a world at infinite distance and a shader that quietly
   // does nothing. Cost: an afternoon, found by painting the depth buffer on
   // the screen and getting a white rectangle.
-  float packed = czm_unpackDepth(texture(czm_globeDepthTexture, gl_FragCoord.xy / czm_viewport.zw));
-  // Zero is the sky, which has no surface to put grain on.
-  if (amount <= 0.0 || packed == 0.0) {
+  if (amount <= 0.0 || haveDepth < 0.5) {
     out_FragColor = colour;
     return;
   }
+  float packed = czm_unpackDepth(texture(groundDepth, gl_FragCoord.xy / czm_viewport.zw));
 
-  vec4 eye = czm_windowToEyeCoordinates(gl_FragCoord.xy, packed);
+  // Everything the derivatives below need is worked out for every fragment,
+  // before any per-pixel branch. dFdx and dFdy are only defined when all
+  // four fragments of a quad reach them, and the two returns that used to
+  // stand here - sky, and beyond the reach - are per-pixel. A lane that
+  // left early never wrote toPoint, so along every silhouette against the
+  // sky and along the fade boundary the normal was whatever happened to be
+  // in the register. Found by review. Sky fragments are clamped to the far
+  // plane rather than left at zero, so that a quad straddling a roofline
+  // gets a large derivative rather than a meaningless one.
+  vec4 eye = czm_windowToEyeCoordinates(gl_FragCoord.xy, packed == 0.0 ? 1.0 : packed);
   vec3 eyePosition = eye.xyz / eye.w;
+  vec3 toPoint = czm_inverseViewRotation * eyePosition;
+  vec3 acrossX = dFdx(toPoint);
+  vec3 acrossY = dFdy(toPoint);
+
+  // Zero is the sky, which has no surface to put grain on.
   float range = length(eyePosition);
-  if (range > reach) {
+  if (packed == 0.0 || range > reach) {
     out_FragColor = colour;
     return;
   }
@@ -100,13 +132,12 @@ void main() {
   // from the camera, which is small, rotated into world axes — and the
   // camera's own position arrives already wrapped to the noise periods,
   // worked out on the processor where the numbers are doubles.
-  vec3 toPoint = czm_inverseViewRotation * eyePosition;
   vec3 at = origin + toPoint;
 
   // The surface, from how that position changes across the screen. Cheaper
   // and more honest than the globe's normal: it is the normal of what was
   // actually drawn, including the concrete from pavement.js.
-  vec3 normal = normalize(cross(dFdx(toPoint), dFdy(toPoint)));
+  vec3 normal = normalize(cross(acrossX, acrossY));
   vec3 look = normalize(toPoint);
   // One at a grazing angle, zero face-on. This is the stretch itself: a
   // texel's footprint grows as the inverse of this.
@@ -152,9 +183,11 @@ void main() {
  * Reported by randomlander, who hit the throw in a dev build, and confirmed
  * here in the deployed bundle: `d(t.red)?…:d(t.x)&&(…)`, with no else.
  */
-export function wrapOrigin(position, fine = FINE_M, coarse = COARSE_M, result = new Cartesian3()) {
+export function wrapOrigin(position, fine = FINE_M, result = new Cartesian3()) {
   // One period that both scales divide into, so a single wrap serves both.
-  const period = fine * coarse;
+  // That is a claim about the three numbers and it is checked in
+  // test-detail.mjs, rather than being true because it is written here.
+  const period = fine * WRAP_CELLS;
   const wrap = (value) => {
     const rest = value % period;
     return rest < 0 ? rest + period : rest;
@@ -169,23 +202,60 @@ export function createDetail(viewer, amount = 0.3) {
   let strength = Math.min(1, Math.max(0, amount));
   let enabled = strength > 0;
   const origin = new Cartesian3();
+  // The depth this stage reads does not always exist.
+  //
+  // GlobeDepth.update sets uniformState.globeDepthTexture to undefined at the
+  // start of every frame, and the only thing that puts it back is
+  // executeCopyDepth, which runs once per frustum. A frame whose frustum
+  // command list is empty — the first frames of a flight, a jump to another
+  // field, a title screen with the earth seen from space — therefore reaches
+  // the post-processing stage with nothing there, and UniformSampler.set
+  // does gl.bindTexture(v._target, …) on undefined without checking. That is
+  // a TypeError inside Cesium's render, and after it the renderer stops for
+  // good.
+  //
+  // Reported by randomlander, who hits it on frame six of a flight; it does
+  // not happen here because this simulator's globe has tiles before the
+  // stage is ever switched on. Which is a reason to fix it here rather than
+  // to leave it: a bug that only the other project can see is still this
+  // module's bug, and vendor-sync carries this file to them.
+  //
+  // The first attempt gated the stage from a preRender listener, and review
+  // showed that it only closes half the hole: preRender runs before
+  // GlobeDepth.update clears the texture, so the gate reads *last* frame's
+  // answer. On the way in that is merely a frame late; on the way out — the
+  // frame before a jump has tiles, the frame after has nothing — it enables
+  // the stage for exactly the frame that crashes.
+  //
+  // So the automatic uniform is not used at all. The stage declares its own
+  // sampler and is handed the texture by a function, and Cesium keeps a
+  // function uniform as the uniform-map entry and calls it at draw time
+  // (PostProcessStage's createUniformMap: `if (typeof uniforms[name] !==
+  // 'function')` … `else uniformMap[name] = uniforms[name]`). That is after
+  // executeCopyDepth in the same frame, so the answer is never late, and
+  // when there is nothing the 1x1 default goes in and haveDepth says so.
+  const context = scene.context;
 
   const stage = scene.postProcessStages.add(
     new PostProcessStage({
       name: 'opengeo_detail',
       fragmentShader: FS,
       uniforms: {
+        groundDepth: () => context.uniformState.globeDepthTexture ?? context.defaultTexture,
+        haveDepth: () => (context.uniformState.globeDepthTexture ? 1 : 0),
         amount: () => (enabled ? strength * 0.5 : 0),
         reach: () => REACH_M,
         fine: () => FINE_M,
         coarse: () => COARSE_M,
         // Into the same Cartesian3 every frame. Safe because Cesium's uniform
         // clones what it is handed before comparing it with last frame's.
-        origin: () => wrapOrigin(scene.camera.positionWC ?? Cartesian3.ZERO, FINE_M, COARSE_M, origin),
+        origin: () => wrapOrigin(scene.camera.positionWC ?? Cartesian3.ZERO, FINE_M, origin),
       },
     }),
   );
   stage.enabled = enabled;
+
+  const depthReady = () => context?.uniformState?.globeDepthTexture != null;
 
   return {
     get enabled() {
@@ -194,6 +264,27 @@ export function createDetail(viewer, amount = 0.3) {
     /** How much grain is being added, for the checks in scripts/. */
     get amount() {
       return enabled ? Math.round(strength * 100) / 100 : 0;
+    },
+
+    /**
+     * Whether the stage could add grain to the frame just rendered.
+     *
+     * Not the same question as `amount`, which is what was asked for: the
+     * stage can be on at full strength and paint nothing, because the
+     * globe's depth was not there. scripts/shot.mjs prints both.
+     *
+     * It is deliberately the weaker claim. The shader has three more exits
+     * of its own — the sky, ground beyond the reach, and a surface too
+     * nearly face-on to be stretched — and nothing out here can see those.
+     * A camera looking straight down at a roof reports true and adds
+     * nothing, correctly: the grain is for stretched ground, and that is
+     * not stretched ground. What this rules out is the one case that would
+     * make a measurement a lie, which is the stage having had nothing to
+     * read. And it is read between frames, so it is about the last frame
+     * rendered rather than about a frame yet to come.
+     */
+    get drawing() {
+      return stage.enabled && enabled && strength > 0 && depthReady();
     },
 
     set(value) {

@@ -27,6 +27,30 @@ const settle = flag('wait', 18); // seconds of tile loading before the shutter
 const width = flag('width', 1280);
 const height = flag('height', 800);
 
+// --lock is read here rather than where it is used, because the only thing
+// worse than a bad argument is a bad argument found after the browser has
+// been started and the shutter has waited eighteen seconds. A missing
+// heading becomes NaN, the direction and up vectors are written as NaN on
+// every frame — direct writes to camera.direction do not go through
+// setView's own check — the culling volume degenerates, and the script
+// saves a PNG and prints a brightness figure as if it were a photograph of
+// somewhere. Found by review.
+const lockAt = process.argv.indexOf('--lock');
+const lockParts = lockAt > 0 ? (process.argv[lockAt + 1] ?? '').split(',') : null;
+// Each piece has to be there as well as be a number, because Number('') is
+// 0 and not NaN: "52.3,4.76,,180,-3" would otherwise pass the check with
+// five finite values, pin the camera at zero metres inside the terrain, and
+// save a black frame while printing "camera vast op 52.3, 4.76, 0 m".
+const lock = lockParts
+  && lockParts.length === 5
+  && lockParts.every((piece) => piece.trim() !== '' && Number.isFinite(Number(piece)))
+  ? lockParts.map(Number)
+  : null;
+if (lockParts && !lock) {
+  console.error('--lock wil vijf getallen: lat,lon,hoogte,koers,pitch');
+  process.exit(1);
+}
+
 const PORT = 4479;
 const CDP = 9829;
 
@@ -46,6 +70,19 @@ const stop = () => {
   http.kill();
   chrome.kill();
 };
+// A deadline that fires rejects somewhere deep in the script, and without
+// this the process would print an unhandled rejection and leave a browser
+// and a web server running behind it.
+const bail = (error) => {
+  console.error(String(error?.message ?? error));
+  stop();
+  process.exit(1);
+};
+// Both, because a rejection awaited at the top level of a module is an
+// uncaught exception rather than an unhandled rejection, and only one of
+// the two handlers would then run.
+process.on('unhandledRejection', bail);
+process.on('uncaughtException', bail);
 process.on('exit', stop);
 
 // Chrome has to come up before anything can be asked of it, and on a cold CI
@@ -70,18 +107,56 @@ await once(ws, 'open');
 ws.addEventListener('message', (event) => {
   const msg = JSON.parse(event.data);
   if (msg.id && pending.has(msg.id)) {
-    pending.get(msg.id)(msg);
+    // A reply whose deadline has already passed has no one waiting for it.
+    const waiting = pending.get(msg.id);
+    if (!waiting) return;
     pending.delete(msg.id);
+    waiting(msg);
   }
 });
+// Every request to the browser is given a deadline.
+//
+// Without one, a browser that has gone away takes the script with it: the
+// reply never arrives, the promise never settles, and node sits there with
+// no photograph and no reason given. Measured here once, with a run that
+// waited eighteen minutes while no Chrome process existed at all — which is
+// also what would happen to anyone pointing --lock at a build whose render
+// loop has stopped, which is the very failure this flag was added to
+// photograph.
+// Generous, because one of these calls is the --lock block, which may spend
+// twenty seconds waiting for frames, a minute waiting for the aeroplane to
+// come to rest and twenty-five more for the tiles. The deadline is here to
+// catch a browser that has gone away, not to hurry one that is working.
+const DEADLINE_MS = 300000;
 const send = (method, params = {}) =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const n = ++id;
-    pending.set(n, resolve);
+    const timer = setTimeout(() => {
+      pending.delete(n);
+      reject(new Error(`${method} gaf geen antwoord binnen ${DEADLINE_MS / 1000} s`
+        + ' — de browser is waarschijnlijk weg of hangt'));
+    }, DEADLINE_MS);
+    pending.set(n, (value) => {
+      clearTimeout(timer);
+      resolve(value);
+    });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
-const evaluate = async (expression) => {
+const evaluate = async (expression, { strict = false } = {}) => {
   const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  // An expression that throws inside the page comes back with a value of
+  // undefined and no complaint, which for a question is a shrug and for an
+  // instruction is a lie. --lock is an instruction: if it throws, the camera
+  // is not locked, and the script would otherwise carry on and save a
+  // photograph whose whole purpose was that it could be compared with
+  // another one. Found by review.
+  if (strict && r?.exceptionDetails) {
+    const what = r.exceptionDetails.exception?.description
+      ?? r.exceptionDetails.text ?? 'onbekende fout';
+    console.error(`mislukt in de pagina: ${what}`);
+    stop();
+    process.exit(1);
+  }
   return r.result?.result?.value;
 };
 
@@ -119,6 +194,139 @@ for (let i = 0; i < 60; i += 1) {
 // And one more pass, so the frame taken is not the first one with lamps on it.
 await new Promise((r) => setTimeout(r, 1500));
 
+// `--lock lat,lon,alt,hdg,pitch` pins the camera to an absolute place.
+//
+// Without it two photographs of "the same" view are not comparable, and that
+// is not a small effect: measured at Schiphol, two frames taken from the
+// same URL with nothing switched on differed in 94% of the ground pixels,
+// because the aeroplane settles onto the terrain differently every run. Any
+// before-and-after measured on top of that noise says nothing at all.
+//
+// The position is worked out here from latitude, longitude and height rather
+// than snapshotted from wherever the aeroplane happened to be, so that two
+// runs of two different builds put the eye in the same place to the metre.
+// It is written into the camera on every preRender, which is after the
+// simulator's own camera work, so the flight model can go on running
+// underneath it.
+//
+// Idea from randomlander, who built the same thing to photograph runway
+// numbers. Their version waits on a frame count; this one waits on a clock,
+// because software rendering manages about a frame a second and six hundred
+// frames is ten minutes.
+if (lock) {
+  const [lat, lon, alt, hdg, pitch] = lock;
+  const answer = await evaluate(`(async () => JSON.stringify(await (async () => {
+    const d2r = Math.PI / 180;
+    const a = 6378137, f = 1 / 298.257223563, e2 = f * (2 - f);
+    const la = ${lat} * d2r, lo = ${lon} * d2r;
+    const N = a / Math.sqrt(1 - e2 * Math.sin(la) ** 2);
+    const P = {
+      x: (N + ${alt}) * Math.cos(la) * Math.cos(lo),
+      y: (N + ${alt}) * Math.cos(la) * Math.sin(lo),
+      z: (N * (1 - e2) + ${alt}) * Math.sin(la),
+    };
+    const east = { x: -Math.sin(lo), y: Math.cos(lo), z: 0 };
+    const north = { x: -Math.sin(la) * Math.cos(lo), y: -Math.sin(la) * Math.sin(lo), z: Math.cos(la) };
+    const up = { x: Math.cos(la) * Math.cos(lo), y: Math.cos(la) * Math.sin(lo), z: Math.sin(la) };
+    const mix = (ke, kn, ku) => ({
+      x: ke * east.x + kn * north.x + ku * up.x,
+      y: ke * east.y + kn * north.y + ku * up.y,
+      z: ke * east.z + kn * north.z + ku * up.z,
+    });
+    const ch = Math.cos(${hdg} * d2r), sh = Math.sin(${hdg} * d2r);
+    const cp = Math.cos(${pitch} * d2r), sp = Math.sin(${pitch} * d2r);
+    const D = mix(sh * cp, ch * cp, sp);
+    const U = mix(-sh * sp, -ch * sp, cp);
+    const put = (v, w) => { v.x = w.x; v.y = w.y; v.z = w.z; };
+    const scene = window.__fly.viewer.scene;
+    const cam = scene.camera;
+    let frames = 0;
+    scene.preRender.addEventListener(() => {
+      frames += 1;
+      put(cam.position, P);
+      put(cam.direction, D);
+      put(cam.up, U);
+      put(cam.right, {
+        x: D.y * U.z - D.z * U.y, y: D.z * U.x - D.x * U.z, z: D.x * U.y - D.y * U.x,
+      });
+    });
+    // The camera has to have actually moved before tilesLoaded means
+    // anything. Asked straight away it answers about the view the aeroplane
+    // was giving a moment ago, which is usually settled — so the loop breaks
+    // on the first poll, the photograph is taken over half-loaded terrain,
+    // and the line printed says the tiles were ready. Found by review.
+    // Bounded, like every other wait in this script. If the render loop has
+    // stopped — which is exactly what the bug this flag was used to measure
+    // does to Cesium — an unbounded wait here never returns, the page
+    // promise never settles, and Runtime.evaluate with awaitPromise has no
+    // timeout: the harness hangs with no photograph and no reason given,
+    // instead of reporting the thing it was pointed at. Found by review.
+    const movedBy = Date.now() + 20000;
+    while (frames < 3 && Date.now() < movedBy) await new Promise((r) => setTimeout(r, 100));
+    if (frames < 3) return { tegels: 'geen beelden', beelden: frames, gestopt: true };
+
+    // And wait for the aeroplane to stop moving, which is not the same thing
+    // as locking the camera and is the harder half.
+    //
+    // The lock writes the camera on every preRender, so the picture is of a
+    // fixed place — two frames with nothing switched on differ in 0.06% of
+    // the ground pixels, which is as still as this gets. But the simulator
+    // sets the camera again from the aeroplane in its own animation frame,
+    // and an aeroplane parked in mid air is falling: measured here at about
+    // a metre every four hundred milliseconds. Anything in the frame that
+    // is computed from the camera *between* renders, or from a frustum whose
+    // near and far planes are fitted to the scene each frame, therefore
+    // still moves while the picture does not. That was enough to make the
+    // same measurement come out at 8% one afternoon and 70% the next, which
+    // is to say it was not a measurement.
+    //
+    // So: hold until the aeroplane's own camera has stopped, to the
+    // centimetre, three samples running.
+    const still = (a, b) => Math.abs(a.x - b.x) < 0.01
+      && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.z - b.z) < 0.01;
+    const restBy = Date.now() + 60000;
+    let was = { x: 0, y: 0, z: 0 };
+    let calm = 0;
+    while (calm < 3 && Date.now() < restBy) {
+      await new Promise((r) => setTimeout(r, 400));
+      const now = cam.positionWC;
+      const here = { x: now.x, y: now.y, z: now.z };
+      calm = still(here, was) ? calm + 1 : 0;
+      was = here;
+    }
+    const settled = calm >= 3;
+
+    // Then wait for the globe to stop fetching. Twice in a row, and the two
+    // have to be two different frames: tilesLoaded is recomputed per render,
+    // software rendering manages about a frame a second, and polling every
+    // 250 ms would otherwise read the same frame twice and call that
+    // agreement.
+    const until = Date.now() + 25000;
+    let steady = 0;
+    let seenAt = -1;
+    while (Date.now() < until && steady < 2) {
+      if (frames !== seenAt) {
+        seenAt = frames;
+        steady = scene.globe.tilesLoaded ? steady + 1 : 0;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+    return {
+      tegels: steady >= 2 ? 'klaar' : 'nog bezig',
+      vliegtuig: settled ? 'stil' : 'BEWEEGT NOG',
+      beelden: frames,
+      x: Math.round(cam.position.x),
+    };
+  })()))()`, { strict: true });
+  if (answer === undefined || String(answer).includes('gestopt')) {
+    console.error(`--lock kreeg de camera niet vast: ${answer}`);
+    stop();
+    process.exit(1);
+  }
+  console.log(`  camera vast op ${lat}, ${lon}, ${alt} m, koers ${hdg}°  ·  ${answer}`);
+}
+
 // `--eval "<expression>"` asks the page a question and prints the answer, for
 // the times when the photograph shows nothing and you need to know why.
 const askAt = process.argv.indexOf('--eval');
@@ -141,8 +349,19 @@ const runway = await evaluate(`JSON.stringify({
   exposure: window.__fly.optics?.exposure ?? 0,
   film: window.__fly.optics?.film ?? 0,
   grain: window.__fly.detail?.amount ?? 0,
+  // Asked for, and actually painting. They differ when the globe's depth is
+  // not there, and a measurement of a frame with no grain in it that says
+  // "korrel 0.3" is worse than no measurement.
+  grainDrawing: window.__fly.detail?.drawing ?? false,
 })`);
 const shot = await send('Page.captureScreenshot', { format: 'png' });
+// Asked again, after the shutter. captureScreenshot renders a fresh frame,
+// so the reading taken before it is about a different picture than the one
+// on disk — and this flag exists precisely so that a measurement cannot be
+// of a frame with no grain in it. Found by review. Both answers are kept:
+// if they disagree, the photograph was taken across a change and neither
+// is worth quoting.
+const drawingAfter = await evaluate('window.__fly.detail?.drawing ?? false');
 const png = Buffer.from(shot.result.data, 'base64');
 await mkdir(dirname(out), { recursive: true });
 await writeFile(out, png);
@@ -189,6 +408,13 @@ const tone = JSON.parse(lit || '{}');
 console.log(`  helderheid ${tone.lit} van 255  ·  rood/blauw ${tone.warm}`
   + (state.sunDeg === undefined ? '' : `  ·  zon ${state.sunDeg}°, nacht ${state.night?.toFixed?.(2)}`)
   + (state.warmth === undefined ? '' : `  ·  warmte ${state.warmth}, vocht ${state.damp}`));
+/** What to say about grain that was asked for but may not have been drawn. */
+const grainNote = (before, after) => {
+  if (before && after) return '';
+  if (!before && !after) return ' (TEKENT NIET)';
+  return ' (TEKENDE MAAR HALF, opname over een wisseling heen)';
+};
+
 const lamps = JSON.parse(runway || '{}');
 if (lamps.runway) {
   console.log(`  baan ${lamps.runway}: ${lamps.lamps} lampen op ${lamps.burn} kracht, `
@@ -198,7 +424,9 @@ if (lamps.runway) {
 }
 console.log(`  stadsgloed ${lamps.glow}  ·  belichting ${lamps.exposure}`
   + (lamps.film ? `, film ${lamps.film}` : '')
-  + (lamps.grain ? `, korrel ${lamps.grain}` : ''));
+  + (lamps.grain
+    ? `, korrel ${lamps.grain}${grainNote(lamps.grainDrawing, drawingAfter)}`
+    : ''));
 const laid = JSON.parse(paving || '{}');
 if (laid.icao) {
   console.log(`  verharding ${laid.icao}: ${laid.surfaces} vlakken, ${laid.paint} strepen`);
