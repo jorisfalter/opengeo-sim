@@ -52,6 +52,51 @@ export const AIMING_LENGTH_M = 45;
 export const AIMING_WIDTH_M = 6;
 export const AIMING_OFFSET_M = 11;
 export const AIMING_MIN_RUNWAY_M = 1500;
+// Touchdown zone (Annex 14, pattern A): pairs of bar groups every 150 m from
+// the threshold, three bars, three, two, two, one, one, each 22.5 m long and
+// 3 m wide with 1.5 m between (5.2.6.7; 1.8 m is the threshold bar, not
+// this). How many pairs a runway gets depends on its length, and the aiming
+// point takes the place of the third pair (a two) — so a 2,400 m runway has
+// six in all: 3, 3, aiming point, 2, 1, 1. Corrected by review.
+export const TDZ_BAR_LENGTH_M = 22.5;
+export const TDZ_BAR_M = 3;
+export const TDZ_BAR_GAP_M = 1.5;
+// How close to the centreline the innermost bar of a group may stand.
+//
+// Without a floor the group is pushed inwards on a narrow runway until it
+// crosses the centreline: at 18 m the two innermost bars are both centred on
+// offset zero, which is two identical polygons in the same GroundPrimitive —
+// the exact stencil fight the white-and-yellow split in pavement.js was made
+// to stop — and at 15 m the pair comes out inside out. Found by review,
+// measured at 2,000 m by 18 and by 15. Below that width the group is cut
+// short from the outside instead, by the pavement test in the loop.
+export const TDZ_INNER_MIN_M = 1.5;
+// No touchdown zone on a runway too short to have one. Annex 14's table
+// starts at a pair for anything under 900 m, which is about a landing
+// distance and not about a stub: OpenStreetMap splits a runway into pieces
+// and tags each piece aeroway=runway, so without this the 579 m and 451 m
+// fragments of Schiphol's 18R each collected twelve bars in the middle of
+// pavement that is nowhere near anybody's touchdown zone. 24 spurious bars
+// on the one baked field, found by review.
+export const TDZ_MIN_RUNWAY_M = 900;
+export const TDZ_GROUPS = [
+  { at: 150, bars: 3 },
+  { at: 300, bars: 3 },
+  { at: 600, bars: 2 },
+  { at: 750, bars: 1 },
+  { at: 900, bars: 1 },
+];
+export const tdzPairs = (lengthM) => (lengthM < 900 ? 1 : lengthM < 1200 ? 2 : lengthM < 1500 ? 3 : lengthM < 2400 ? 4 : 6);
+// The designator: the number twelve metres past the threshold bars, nine
+// metres tall, with the L, C or R nearer the threshold so that an approaching
+// pilot reads the number over the letter. Drawn in strokes, which from the
+// cockpit is what painted figures look like anyway.
+export const DESIGNATOR_GAP_M = 12;
+export const GLYPH_HEIGHT_M = 9;
+export const GLYPH_WIDTH_M = 4;
+export const GLYPH_STROKE_M = 0.9;
+export const GLYPH_SPACING_M = 2;
+export const GLYPH_LINE_GAP_M = 6;
 // Taxiway centrelines are a continuous yellow line, and narrower than a
 // runway's. Painted at 15 cm in life, which at any useful distance is less
 // than a pixel, so it is drawn wider — the one deliberate lie in this file.
@@ -189,6 +234,118 @@ export function dashes(xy, { stripeM, gapM, widthM, fromM = 0, toM = null }) {
   return out;
 }
 
+// Strokes of each figure in a 4 x 9 box: u across from the pilot's left, v
+// up the runway away from the threshold. A seven-segment set for the digits;
+// letters from the same strokes, the R with a diagonal leg.
+const W = GLYPH_WIDTH_M;
+const H = GLYPH_HEIGHT_M;
+const MID = H / 2;
+const SEG = {
+  a: [[0, H], [W, H]],
+  b: [[W, H], [W, MID]],
+  c: [[W, MID], [W, 0]],
+  d: [[0, 0], [W, 0]],
+  e: [[0, MID], [0, 0]],
+  f: [[0, H], [0, MID]],
+  g: [[0, MID], [W, MID]],
+};
+const DIGIT = {
+  0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc',
+  5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg',
+};
+export const GLYPHS = {
+  ...Object.fromEntries(Object.entries(DIGIT).map(([k, segs]) => [k, [...segs].map((c) => SEG[c])])),
+  // A one is a single stroke down the middle of its box, not the right edge
+  // of a seven-segment display: painted, '16' reads as one-six, not ' 16'.
+  1: [[[W / 2, H], [W / 2, 0]]],
+  L: [SEG.f, SEG.e, SEG.d],
+  C: [SEG.a, SEG.f, SEG.e, SEG.d],
+  R: [SEG.f, SEG.e, SEG.a, SEG.b, SEG.g, [[W * 0.35, MID], [W, 0]]],
+};
+
+/** A stroke between two points as a ring, in the frame of `at`. */
+function stroke(at, [u0, v0], [u1, v1], widthM) {
+  // u to starboard of the direction of travel, v along it.
+  const rx = at.dy;
+  const ry = -at.dx;
+  const p = (u, v) => [at.x + rx * u + at.dx * v, at.y + ry * u + at.dy * v];
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const len = Math.hypot(du, dv) || 1;
+  // Lengthened by half a stroke at each end so the corners close.
+  const eu = (du / len) * (widthM / 2);
+  const ev = (dv / len) * (widthM / 2);
+  const nu = (-dv / len) * (widthM / 2);
+  const nv = (du / len) * (widthM / 2);
+  return [
+    p(u0 - eu + nu, v0 - ev + nv),
+    p(u1 + eu + nu, v1 + ev + nv),
+    p(u1 + eu - nu, v1 + ev - nv),
+    p(u0 - eu - nu, v0 - ev - nv),
+  ];
+}
+
+/**
+ * A line of text painted across the runway, centred on the centreline,
+ * its baseline `fromM` along the line `at` points.
+ */
+export function paintText(text, at, widthM = GLYPH_STROKE_M) {
+  const chars = [...text].filter((c) => GLYPHS[c]);
+  const total = chars.length * GLYPH_WIDTH_M + (chars.length - 1) * GLYPH_SPACING_M;
+  const out = [];
+  chars.forEach((c, i) => {
+    const left = -total / 2 + i * (GLYPH_WIDTH_M + GLYPH_SPACING_M);
+    for (const [a, b] of GLYPHS[c]) {
+      out.push(stroke(at, [left + a[0], a[1]], [left + b[0], b[1]], widthM));
+    }
+  });
+  return out;
+}
+
+/** Bearing of a line in the metric frame, degrees true. */
+const bearingOf = (xy) => {
+  const a = xy[0];
+  const b = xy[xy.length - 1];
+  return ((Math.atan2(b[0] - a[0], b[1] - a[1]) / DEG) + 360) % 360;
+};
+
+/**
+ * Which designator belongs at the start of the line (landing in its
+ * direction) and which at the end, from an OSM ref like '09R/27L'.
+ *
+ * Matched on the number against the line's true bearing, so the order the
+ * ref is written in does not matter; magnetic variation is under 20 degrees
+ * almost everywhere airliners land, and the two candidates are 180 apart.
+ *
+ * @returns {[string, string]|null}  [at the start, at the end]
+ */
+export function designators(ref, bearingDeg) {
+  const parts = String(ref ?? '').toUpperCase().split('/').map((p) => p.trim());
+  if (parts.length !== 2 || !parts.every((p) => /^\d{1,2}[LCR]?$/.test(p))) return null;
+  const heading = (p) => (Number.parseInt(p, 10) * 10) % 360;
+  const off = (p) => Math.abs(((heading(p) - bearingDeg + 540) % 360) - 180);
+  const [a, b] = parts;
+  return off(a) <= off(b) ? [a, b] : [b, a];
+}
+
+/**
+ * How far up the runway the designator reaches, from the threshold.
+ *
+ * The centreline has to start past it. It did not: the first dash runs from
+ * 48 m to 78 m at 45 cm either side of the centre, and the two digits sit at
+ * 62.5 to 72.4 m with a 1.1 m gap between them — so every runway with a ref
+ * got a white bar painted down the middle of its own number, and through the
+ * middle of the L or the R below it. Seven of Schiphol's eleven painted
+ * runway ways. Found by review and measured before it was believed.
+ */
+export function designatorRun(name) {
+  if (!name) return 0;
+  const letter = /[LCR]$/.test(name);
+  const base = THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + DESIGNATOR_GAP_M;
+  const top = base + (letter ? GLYPH_HEIGHT_M + GLYPH_LINE_GAP_M : 0);
+  return top + GLYPH_HEIGHT_M + GLYPH_STROKE_M / 2;
+}
+
 /**
  * Everything painted on one runway.
  *
@@ -197,20 +354,29 @@ export function dashes(xy, { stripeM, gapM, widthM, fromM = 0, toM = null }) {
  *
  * @param {Array<[number, number]>} xy  the runway centreline, in metres
  * @param {number} widthM
+ * @param {string|null} ref  the OSM ref, '09R/27L'; numbers only with one
  * @returns {Array<Array<[number, number]>>} rings of white paint
  */
-export function runwayPaint(xy, widthM) {
+export function runwayPaint(xy, widthM, ref = null) {
   const out = [];
   const total = lengthOf(xy);
   if (total < 100) return out;
 
-  // The centreline, which starts and ends well inside the thresholds.
+  const names = designators(ref, bearingOf(xy));
+
+  // The centreline, which starts and ends well inside the thresholds — and,
+  // where there is a designator, past the far end of it. Both ends of the
+  // runway are measured and the longer wins, because one line serves both.
+  const clear = names
+    ? Math.max(designatorRun(names[0]), designatorRun(names[1])) + CENTRELINE_GAP_M / 2
+    : 0;
+  const lineFrom = Math.max(THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + 12, clear);
   out.push(...dashes(xy, {
     stripeM: CENTRELINE_STRIPE_M,
     gapM: CENTRELINE_GAP_M,
     widthM: CENTRELINE_WIDTH_M,
-    fromM: THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + 12,
-    toM: total - (THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + 12),
+    fromM: lineFrom,
+    toM: total - lineFrom,
   }));
 
   // The threshold bars. How many is the published code for the width, and
@@ -218,7 +384,14 @@ export function runwayPaint(xy, widthM) {
   // middle, which is why the count is even and the centre is skipped.
   const bars = Math.max(4, Math.round(widthM / 3.75 / 2) * 2);
   const reversed = [...xy].reverse();
-  for (const line of [xy, reversed]) {
+  const pairs = tdzPairs(total);
+  // The bars stand outside the aiming point's inner edge, as far from the
+  // centreline as the runway allows.
+  const tdzInner = Math.max(
+    TDZ_INNER_MIN_M,
+    Math.min(AIMING_OFFSET_M - AIMING_WIDTH_M / 2, widthM / 2 - 3 * (TDZ_BAR_M + TDZ_BAR_GAP_M)),
+  );
+  for (const [end, line] of [xy, reversed].entries()) {
     const at = alongLine(line, THRESHOLD_FROM_M + THRESHOLD_LENGTH_M / 2);
     if (!at) continue;
     const pitch = THRESHOLD_BAR_M + THRESHOLD_GAP_M;
@@ -228,12 +401,47 @@ export function runwayPaint(xy, widthM) {
       const rank = i < bars / 2 ? i - bars / 2 : i - bars / 2 + 1;
       out.push(patch(at, THRESHOLD_LENGTH_M, THRESHOLD_BAR_M, rank * pitch));
     }
-    if (total >= AIMING_MIN_RUNWAY_M) {
+    const aiming = total >= AIMING_MIN_RUNWAY_M;
+    if (aiming) {
       const aim = alongLine(line, AIMING_FROM_M + AIMING_LENGTH_M / 2);
       if (aim) {
         out.push(patch(aim, AIMING_LENGTH_M, AIMING_WIDTH_M, AIMING_OFFSET_M));
         out.push(patch(aim, AIMING_LENGTH_M, AIMING_WIDTH_M, -AIMING_OFFSET_M));
       }
+    }
+
+    // Touchdown zone. Only in the first half of the runway, since the other
+    // half is the other end's, and the aiming point counts as one pair.
+    const groups = total < TDZ_MIN_RUNWAY_M ? []
+      : TDZ_GROUPS.slice(0, Math.max(0, pairs - (aiming ? 1 : 0)))
+        .filter((g) => g.at + TDZ_BAR_LENGTH_M < total / 2);
+    for (const g of groups) {
+      const at = alongLine(line, g.at + TDZ_BAR_LENGTH_M / 2);
+      if (!at) continue;
+      for (let k = 0; k < g.bars; k += 1) {
+        const off = tdzInner + TDZ_BAR_M / 2 + k * (TDZ_BAR_M + TDZ_BAR_GAP_M);
+        // A bar that would hang over the edge is not drawn. On a 45 m runway
+        // nothing is cut; on an 18 m one the outermost of the three is, which
+        // is the honest answer to a group that does not fit.
+        if (off + TDZ_BAR_M / 2 > widthM / 2 - 1) break;
+        out.push(patch(at, TDZ_BAR_LENGTH_M, TDZ_BAR_M, off));
+        out.push(patch(at, TDZ_BAR_LENGTH_M, TDZ_BAR_M, -off));
+      }
+    }
+
+    // The designator: letter, then number further up the runway.
+    if (names && total >= 400) {
+      const name = names[end];
+      const number = name.replace(/[LCR]$/, '').padStart(2, '0');
+      const letter = (name.match(/[LCR]$/) ?? [''])[0];
+      let from = THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + DESIGNATOR_GAP_M;
+      if (letter) {
+        const at = alongLine(line, from);
+        if (at) out.push(...paintText(letter, at));
+        from += GLYPH_HEIGHT_M + GLYPH_LINE_GAP_M;
+      }
+      const at = alongLine(line, from);
+      if (at) out.push(...paintText(number, at));
     }
   }
   return out;

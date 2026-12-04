@@ -2,6 +2,11 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Verharding (2026-12-04)
+
+- [ ] **Verf die over de rand van een smalle baan hangt**
+  Ouder dan de touchdownzone en bij die review gevonden, dus apart gezet in plaats van stilletjes meegefixt. Het richtpunt staat op elf meter van de hartlijn en de drempelbalken reiken tot vijftien; op een baan van achttien meter breed liggen die allebei in het gras. `runwayPaint` zou net als de touchdownzone moeten weten hoe breed de baan onder de verf is. Gemeten op 2.000 m bij 18 en bij 15 m.
+
 ## Nacht (2026-12-03)
 
 - [x] **Er was geen nacht** (gevraagd 2026-12-03, gedaan 2026-12-03)
