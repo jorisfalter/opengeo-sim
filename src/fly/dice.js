@@ -90,10 +90,15 @@ const COVERED = [
 //
 // How long the runway has to be is the aeroplane's business, not this file's:
 // a thousand metres for the PC-24, three thousand for the A380, both in
-// fleet.js. Counted over the index: 8,835 hard fields in the world are long
-// enough for the PC-24 and 1,033 for the A380, 311 and 41 of them inside the
+// fleet.js. Counted over the index on 2026-12-04, after the censored fields
+// and the air bases are taken out: 8,425 hard fields in the world are long
+// enough for the PC-24 and 899 for the A380, 412 and 59 of them inside the
 // sharp photography. Roll the dice with the big one selected and the pool
-// shrinks by a factor of eight, which is exactly what should happen.
+// shrinks by a factor of nine, which is exactly what should happen.
+//
+// Those counts are a rebuild of the index away from being wrong, which is
+// what they were before this comment was corrected. They are here to give a
+// reader the shape of the thing, not to be relied on.
 const HARD = 'hard';
 
 // Some countries do not photograph their air bases. France pixelates them —
@@ -180,8 +185,8 @@ function usable(airport, covered, minLengthFt) {
   if (CENSORED.has(airport.ident)) return false;
   // And no air bases. The reasons are in military.js; the short one is that
   // an air base has no terminal, no stands and no traffic, so there is
-  // nothing at the end of the flight. 422 of the 8,857 fields in this pool
-  // are one, which is why it kept happening.
+  // nothing at the end of the flight. 425 of the 8,857 fields with a
+  // kilometre of hard runway are one, which is why it kept happening.
   if (isMilitary(airport.ident, airport.name)) return false;
   if (covered && !isCovered(airport)) return false;
   // Only offer what the simulator can actually line up on.
