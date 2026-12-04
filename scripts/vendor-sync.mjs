@@ -58,6 +58,8 @@ const PUBLISHED = [
   ['src/fly/optics.js', 'src/vendor/opengeo/optics.js'],
   // And the aeroplane around the picture.
   ['src/fly/windows.js', 'src/vendor/opengeo/windows.js'],
+  // Grain back into ground the viewing angle has stretched flat.
+  ['src/fly/detail.js', 'src/vendor/opengeo/detail.js'],
   ['src/fly/volcloud.js', 'src/vendor/opengeo/volcloud.js'],
   // The concrete, drawn rather than photographed, and the arithmetic of it.
   ['src/fly/paving.js', 'src/vendor/opengeo/paving.js'],

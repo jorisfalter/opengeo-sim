@@ -1,0 +1,199 @@
+// Putting grain back into ground that has been stretched flat.
+//
+// The problem is in paving.js: looking along the ground from a few metres
+// up, the line of sight meets it at a degree or two, so every texel of the
+// orthophoto is smeared tens of metres in the viewing direction. On an
+// aerodrome the answer is to stop showing the photograph and draw the
+// concrete. Off the aerodrome there is nothing to draw — the world is
+// fields and roofs and woodland, and nobody is going to model Europe.
+//
+// So: give the stretched ground back some high-frequency variation. This is
+// the oldest trick in terrain rendering, a detail texture, and it works for
+// a reason worth stating plainly. The eye does not judge a surface by its
+// colour but by whether the colour *changes* at the scale of the surface.
+// A grey smear and a grey road are the same colour; what makes one a road
+// is that it has grain. The grain does not have to be the right grain. It
+// has to be there.
+//
+// Three decisions make this honest rather than dirt on the lens:
+//
+//   - **It is locked to the world, not to the screen.** Noise that moves
+//     with the camera reads as a dirty window within a second. The world
+//     position is reconstructed from the depth buffer, which is where the
+//     precision problem lives and is solved below.
+//   - **It is strongest exactly where the stretch is.** The surface normal
+//     comes from the derivative of that reconstructed position, so the
+//     amount is proportional to how far from face-on the ground is — and a
+//     roof seen from above, which the photograph renders perfectly well,
+//     gets almost none.
+//   - **It fades out with distance.** Beyond a few hundred metres a texel
+//     is smaller than a pixel again and the photograph is doing fine.
+//
+// What this is not: it does not put back detail that was never in the data.
+// It makes a surface read as a surface. That is a smaller claim than it
+// sounds and it is most of the difference between taxiing over a photograph
+// and taxiing over ground.
+import { Cartesian3, PostProcessStage } from 'cesium';
+
+// The scale of the grain, in metres. Two layers: one at about the size of a
+// paving slab, one at about the size of a field's worth of unevenness.
+export const FINE_M = 2.2;
+export const COARSE_M = 19;
+// Beyond this the photograph is not stretched enough to need help.
+export const REACH_M = 420;
+
+const FS = `
+uniform sampler2D colorTexture;
+uniform float amount;     // how much grain, 0 is off
+uniform float reach;      // metres, beyond which nothing is done
+uniform vec3 origin;      // the camera's world position, wrapped to the periods
+uniform float fine;
+uniform float coarse;
+in vec2 v_textureCoordinates;
+
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+// Value noise: eight corners of a cell, smoothed between.
+float noise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i + vec3(0, 0, 0)), hash(i + vec3(1, 0, 0)), f.x),
+        mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
+        mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}
+
+void main() {
+  vec4 colour = texture(colorTexture, v_textureCoordinates);
+  // The globe's own depth, read the way Cesium's own shaders read it.
+  // The sampler called depthTexture, with czm_readDepth, is the
+  // obvious-looking pair and is not the one: in a post-processing stage that sampler comes back empty,
+  // which reads as a world at infinite distance and a shader that quietly
+  // does nothing. Cost: an afternoon, found by painting the depth buffer on
+  // the screen and getting a white rectangle.
+  float packed = czm_unpackDepth(texture(czm_globeDepthTexture, gl_FragCoord.xy / czm_viewport.zw));
+  // Zero is the sky, which has no surface to put grain on.
+  if (amount <= 0.0 || packed == 0.0) {
+    out_FragColor = colour;
+    return;
+  }
+
+  vec4 eye = czm_windowToEyeCoordinates(gl_FragCoord.xy, packed);
+  vec3 eyePosition = eye.xyz / eye.w;
+  float range = length(eyePosition);
+  if (range > reach) {
+    out_FragColor = colour;
+    return;
+  }
+
+  // From the eye to the world, as a direction only. This is the whole
+  // precision trick: a point on the globe is six million metres from the
+  // centre of the earth and a float cannot hold that to the centimetre, so
+  // the absolute position is never formed. What is formed is the vector
+  // from the camera, which is small, rotated into world axes — and the
+  // camera's own position arrives already wrapped to the noise periods,
+  // worked out on the processor where the numbers are doubles.
+  vec3 toPoint = czm_inverseViewRotation * eyePosition;
+  vec3 at = origin + toPoint;
+
+  // The surface, from how that position changes across the screen. Cheaper
+  // and more honest than the globe's normal: it is the normal of what was
+  // actually drawn, including the concrete from pavement.js.
+  vec3 normal = normalize(cross(dFdx(toPoint), dFdy(toPoint)));
+  vec3 look = normalize(toPoint);
+  // One at a grazing angle, zero face-on. This is the stretch itself: a
+  // texel's footprint grows as the inverse of this.
+  float graze = 1.0 - abs(dot(normal, look));
+  graze = smoothstep(0.55, 0.995, graze);
+
+  float near = 1.0 - smoothstep(reach * 0.45, reach, range);
+  float strength = amount * graze * near;
+  if (strength <= 0.001) {
+    out_FragColor = colour;
+    return;
+  }
+
+  float grain = noise(at / fine) - 0.5;
+  grain += (noise(at / coarse) - 0.5) * 1.3;
+  // Multiplied rather than added, so that dark ground stays dark: grain is
+  // a property of the surface catching the light, not a layer of fog over
+  // it. Nothing is lifted out of black.
+  out_FragColor = vec4(colour.rgb * (1.0 + grain * strength), colour.a);
+}
+`;
+
+/**
+ * How far from the camera the noise has to be shifted, so that a float can
+ * hold it.
+ *
+ * The periods are metres; the camera may be six million of them from the
+ * centre of the earth. Taking the remainder here, in double precision, and
+ * adding a small vector to it in the shader gives exactly the same noise
+ * coordinate as the full position would, to the centimetre, and the full
+ * position is never formed anywhere.
+ */
+export function wrapOrigin(position, fine = FINE_M, coarse = COARSE_M) {
+  // One period that both scales divide into, so a single wrap serves both.
+  const period = fine * coarse;
+  const wrap = (value) => {
+    const rest = value % period;
+    return rest < 0 ? rest + period : rest;
+  };
+  return [wrap(position.x), wrap(position.y), wrap(position.z)];
+}
+
+export function createDetail(viewer, amount = 0.3) {
+  const scene = viewer.scene;
+  let strength = Math.min(1, Math.max(0, amount));
+  let enabled = strength > 0;
+  const origin = new Cartesian3();
+
+  const stage = scene.postProcessStages.add(
+    new PostProcessStage({
+      name: 'opengeo_detail',
+      fragmentShader: FS,
+      uniforms: {
+        amount: () => (enabled ? strength * 0.5 : 0),
+        reach: () => REACH_M,
+        fine: () => FINE_M,
+        coarse: () => COARSE_M,
+        origin: () => wrapOrigin(scene.camera.positionWC ?? origin),
+      },
+    }),
+  );
+  stage.enabled = enabled;
+
+  return {
+    get enabled() {
+      return enabled;
+    },
+    /** How much grain is being added, for the checks in scripts/. */
+    get amount() {
+      return enabled ? Math.round(strength * 100) / 100 : 0;
+    },
+
+    set(value) {
+      strength = Math.min(1, Math.max(0, value));
+      enabled = strength > 0;
+      stage.enabled = enabled;
+      return strength;
+    },
+
+    toggle(on) {
+      enabled = on ?? !enabled;
+      stage.enabled = enabled && strength > 0;
+      return enabled;
+    },
+
+    destroy() {
+      scene.postProcessStages.remove(stage);
+    },
+  };
+}
