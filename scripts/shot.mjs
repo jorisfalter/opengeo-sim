@@ -27,6 +27,21 @@ const settle = flag('wait', 18); // seconds of tile loading before the shutter
 const width = flag('width', 1280);
 const height = flag('height', 800);
 
+// --lock is read here rather than where it is used, because the only thing
+// worse than a bad argument is a bad argument found after the browser has
+// been started and the shutter has waited eighteen seconds. A missing
+// heading becomes NaN, the direction and up vectors are written as NaN on
+// every frame — direct writes to camera.direction do not go through
+// setView's own check — the culling volume degenerates, and the script
+// saves a PNG and prints a brightness figure as if it were a photograph of
+// somewhere. Found by review.
+const lockAt = process.argv.indexOf('--lock');
+const lock = lockAt > 0 ? (process.argv[lockAt + 1] ?? '').split(',').map(Number) : null;
+if (lock && (lock.length !== 5 || !lock.every(Number.isFinite))) {
+  console.error('--lock wil vijf getallen: lat,lon,hoogte,koers,pitch');
+  process.exit(1);
+}
+
 const PORT = 4479;
 const CDP = 9829;
 
@@ -138,9 +153,8 @@ await new Promise((r) => setTimeout(r, 1500));
 // numbers. Their version waits on a frame count; this one waits on a clock,
 // because software rendering manages about a frame a second and six hundred
 // frames is ten minutes.
-const lockAt = process.argv.indexOf('--lock');
-if (lockAt > 0) {
-  const [lat, lon, alt, hdg, pitch] = process.argv[lockAt + 1].split(',').map(Number);
+if (lock) {
+  const [lat, lon, alt, hdg, pitch] = lock;
   const answer = await evaluate(`(async () => JSON.stringify(await (async () => {
     const d2r = Math.PI / 180;
     const a = 6378137, f = 1 / 298.257223563, e2 = f * (2 - f);
@@ -166,7 +180,9 @@ if (lockAt > 0) {
     const put = (v, w) => { v.x = w.x; v.y = w.y; v.z = w.z; };
     const scene = window.__fly.viewer.scene;
     const cam = scene.camera;
+    let frames = 0;
     scene.preRender.addEventListener(() => {
+      frames += 1;
       put(cam.position, P);
       put(cam.direction, D);
       put(cam.up, U);
@@ -174,15 +190,26 @@ if (lockAt > 0) {
         x: D.y * U.z - D.z * U.y, y: D.z * U.x - D.x * U.z, z: D.x * U.y - D.y * U.x,
       });
     });
-    // Then wait for the globe to stop fetching, on a clock.
+    // The camera has to have actually moved before tilesLoaded means
+    // anything. Asked straight away it answers about the view the aeroplane
+    // was giving a moment ago, which is usually settled — so the loop breaks
+    // on the first poll, the photograph is taken over half-loaded terrain,
+    // and the line printed says the tiles were ready. Found by review.
+    while (frames < 3) await new Promise((r) => setTimeout(r, 100));
+    // Then wait for the globe to stop fetching, on a clock rather than a
+    // frame count, and twice in a row so that a lull does not count as done.
     const until = Date.now() + 25000;
-    let loaded = false;
-    while (Date.now() < until) {
-      if (scene.globe.tilesLoaded) { loaded = true; break; }
+    let still = 0;
+    while (Date.now() < until && still < 2) {
+      still = scene.globe.tilesLoaded ? still + 1 : 0;
       await new Promise((r) => setTimeout(r, 250));
     }
     await new Promise((r) => setTimeout(r, 3000));
-    return { tegels: loaded ? 'klaar' : 'nog bezig', x: Math.round(cam.position.x) };
+    return {
+      tegels: still >= 2 ? 'klaar' : 'nog bezig',
+      beelden: frames,
+      x: Math.round(cam.position.x),
+    };
   })()))()`);
   console.log(`  camera vast op ${lat}, ${lon}, ${alt} m, koers ${hdg}°  ·  ${answer}`);
 }
@@ -209,6 +236,10 @@ const runway = await evaluate(`JSON.stringify({
   exposure: window.__fly.optics?.exposure ?? 0,
   film: window.__fly.optics?.film ?? 0,
   grain: window.__fly.detail?.amount ?? 0,
+  // Asked for, and actually painting. They differ when the globe's depth is
+  // not there, and a measurement of a frame with no grain in it that says
+  // "korrel 0.3" is worse than no measurement.
+  grainDrawing: window.__fly.detail?.drawing ?? false,
 })`);
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 const png = Buffer.from(shot.result.data, 'base64');
@@ -266,7 +297,7 @@ if (lamps.runway) {
 }
 console.log(`  stadsgloed ${lamps.glow}  ·  belichting ${lamps.exposure}`
   + (lamps.film ? `, film ${lamps.film}` : '')
-  + (lamps.grain ? `, korrel ${lamps.grain}` : ''));
+  + (lamps.grain ? `, korrel ${lamps.grain}${lamps.grainDrawing ? '' : ' (TEKENT NIET)'}` : ''));
 const laid = JSON.parse(paving || '{}');
 if (laid.icao) {
   console.log(`  verharding ${laid.icao}: ${laid.surfaces} vlakken, ${laid.paint} strepen`);

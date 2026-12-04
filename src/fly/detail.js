@@ -44,6 +44,8 @@ export const REACH_M = 420;
 
 const FS = `
 uniform sampler2D colorTexture;
+uniform sampler2D groundDepth;  // the globe's depth, or a 1x1 stand-in
+uniform float haveDepth;        // 1 when groundDepth is the real thing
 uniform float amount;     // how much grain, 0 is off
 uniform float reach;      // metres, beyond which nothing is done
 uniform vec3 origin;      // the camera's world position, wrapped to the periods
@@ -72,15 +74,22 @@ float noise(vec3 p) {
 
 void main() {
   vec4 colour = texture(colorTexture, v_textureCoordinates);
-  // The globe's own depth, read the way Cesium's own shaders read it.
+  // The globe's own depth, handed in rather than taken from
+  // czm_globeDepthTexture — see the uniform below for why that automatic
+  // one is a crash waiting for a frame with no globe in it.
+  //
   // The sampler called depthTexture, with czm_readDepth, is the
   // obvious-looking pair and is not the one: in a post-processing stage that sampler comes back empty,
   // which reads as a world at infinite distance and a shader that quietly
   // does nothing. Cost: an afternoon, found by painting the depth buffer on
   // the screen and getting a white rectangle.
-  float packed = czm_unpackDepth(texture(czm_globeDepthTexture, gl_FragCoord.xy / czm_viewport.zw));
+  if (amount <= 0.0 || haveDepth < 0.5) {
+    out_FragColor = colour;
+    return;
+  }
+  float packed = czm_unpackDepth(texture(groundDepth, gl_FragCoord.xy / czm_viewport.zw));
   // Zero is the sky, which has no surface to put grain on.
-  if (amount <= 0.0 || packed == 0.0) {
+  if (packed == 0.0) {
     out_FragColor = colour;
     return;
   }
@@ -173,13 +182,13 @@ export function createDetail(viewer, amount = 0.3) {
   //
   // GlobeDepth.update sets uniformState.globeDepthTexture to undefined at the
   // start of every frame, and the only thing that puts it back is
-  // executeCopyDepth, which runs inside the loop over frustums that have
-  // globe commands in them. A frame with no globe tiles drawn — the first
-  // few of a flight, a title screen with the earth seen from space, a view
-  // with the globe off — therefore reaches the post-processing stage with
-  // nothing there, and UniformSampler.set does gl.bindTexture(v._target, …)
-  // on undefined without checking. That is a TypeError inside Cesium's
-  // render, which stops the render loop for good.
+  // executeCopyDepth, which runs once per frustum. A frame whose frustum
+  // command list is empty — the first frames of a flight, a jump to another
+  // field, a title screen with the earth seen from space — therefore reaches
+  // the post-processing stage with nothing there, and UniformSampler.set
+  // does gl.bindTexture(v._target, …) on undefined without checking. That is
+  // a TypeError inside Cesium's render, and after it the renderer stops for
+  // good.
   //
   // Reported by randomlander, who hits it on frame six of a flight; it does
   // not happen here because this simulator's globe has tiles before the
@@ -187,10 +196,20 @@ export function createDetail(viewer, amount = 0.3) {
   // to leave it: a bug that only the other project can see is still this
   // module's bug, and vendor-sync carries this file to them.
   //
-  // So the stage runs only when the texture was there last frame. preRender
-  // is before GlobeDepth.update clears it, so what is read here is the
-  // previous frame's answer; the cost of being one frame behind is one frame
-  // without grain after the globe appears, which nobody can see.
+  // The first attempt gated the stage from a preRender listener, and review
+  // showed that it only closes half the hole: preRender runs before
+  // GlobeDepth.update clears the texture, so the gate reads *last* frame's
+  // answer. On the way in that is merely a frame late; on the way out — the
+  // frame before a jump has tiles, the frame after has nothing — it enables
+  // the stage for exactly the frame that crashes.
+  //
+  // So the automatic uniform is not used at all. The stage declares its own
+  // sampler and is handed the texture by a function, and Cesium keeps a
+  // function uniform as the uniform-map entry and calls it at draw time
+  // (PostProcessStage's createUniformMap: `if (typeof uniforms[name] !==
+  // 'function')` … `else uniformMap[name] = uniforms[name]`). That is after
+  // executeCopyDepth in the same frame, so the answer is never late, and
+  // when there is nothing the 1x1 default goes in and haveDepth says so.
   const context = scene.context;
 
   const stage = scene.postProcessStages.add(
@@ -198,6 +217,8 @@ export function createDetail(viewer, amount = 0.3) {
       name: 'opengeo_detail',
       fragmentShader: FS,
       uniforms: {
+        groundDepth: () => context.uniformState.globeDepthTexture ?? context.defaultTexture,
+        haveDepth: () => (context.uniformState.globeDepthTexture ? 1 : 0),
         amount: () => (enabled ? strength * 0.5 : 0),
         reach: () => REACH_M,
         fine: () => FINE_M,
@@ -208,13 +229,9 @@ export function createDetail(viewer, amount = 0.3) {
       },
     }),
   );
-  stage.enabled = false;
+  stage.enabled = enabled;
 
   const depthReady = () => context?.uniformState?.globeDepthTexture != null;
-  const gate = () => {
-    stage.enabled = enabled && strength > 0 && depthReady();
-  };
-  scene.preRender.addEventListener(gate);
 
   return {
     get enabled() {
@@ -225,26 +242,31 @@ export function createDetail(viewer, amount = 0.3) {
       return enabled ? Math.round(strength * 100) / 100 : 0;
     },
 
-    /** Whether the stage is actually running this frame, for scripts/. */
+    /**
+     * Whether grain is actually being added right now, as opposed to asked
+     * for. Not the same question as `amount`: the stage can be on at full
+     * strength and still paint nothing, because the globe's depth is not
+     * there this frame. scripts/shot.mjs prints both, so that a measurement
+     * cannot quietly be of a frame with no grain in it.
+     */
     get drawing() {
-      return stage.enabled;
+      return stage.enabled && enabled && strength > 0 && depthReady();
     },
 
     set(value) {
       strength = Math.min(1, Math.max(0, value));
       enabled = strength > 0;
-      gate();
+      stage.enabled = enabled;
       return strength;
     },
 
     toggle(on) {
       enabled = on ?? !enabled;
-      gate();
+      stage.enabled = enabled && strength > 0;
       return enabled;
     },
 
     destroy() {
-      scene.preRender.removeEventListener(gate);
       scene.postProcessStages.remove(stage);
     },
   };
