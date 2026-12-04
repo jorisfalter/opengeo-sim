@@ -32,7 +32,8 @@
     "build:paving": "node scripts/build-paving.mjs",
     "test:paving": "node scripts/test-paving.mjs",
     "test:airtint": "node scripts/test-airtint.mjs",
-    "test:detail": "node scripts/test-detail.mjs"
+    "test:detail": "node scripts/test-detail.mjs",
+    "test:military": "node scripts/test-military.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",

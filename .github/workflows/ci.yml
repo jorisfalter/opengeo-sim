@@ -44,6 +44,9 @@ jobs:
       - run: npm run test:airtint
       # The grain: that the wrap leaves the noise where the world is.
       - run: npm run test:detail
+      # Which fields the dice may offer: no air bases, and no civil field
+      # thrown out because an accent made a word boundary in a surname.
+      - run: npm run test:military
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 
