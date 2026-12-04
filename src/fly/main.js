@@ -42,6 +42,7 @@ import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
+import { createWindows } from './windows.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
@@ -992,6 +993,12 @@ async function main() {
   // orthophoto, which at eye height is the smear this exists to replace.
   const pavement = createPavement(viewer);
   if (params.get('paving') === '0') pavement.toggle(false);
+  // The aeroplane around the picture, which comes with ?film= because
+  // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
+  const windows = createWindows(document.querySelector('#hud'), {
+    on: params.get('frame') === '1'
+      || (params.get('frame') !== '0' && Number(params.get('film')) > 0),
+  });
   if (params.get('optics') === '0') optics.toggle(false);
   // `?vis=1500` for a runway in mist. The halo round a lamp and the range it
   // carries both come off this figure, and waiting for a real aerodrome to
@@ -2622,6 +2629,7 @@ async function main() {
     // and before the glass: the exposure follows the weather, and the water
     // on the windscreen is in front of the eye, not behind it.
     optics.update(sky.state ?? null);
+    windows.update(view === 'cockpit', controls.state.look);
     // And the glass. Inside cloud there is no rain and the windscreen is wet
     // anyway, which is why `inCloud` goes in as well as the rate.
     rain.set(
@@ -3008,6 +3016,7 @@ async function main() {
     rain,
     optics,
     pavement,
+    windows,
     /**
      * Put water on the glass by hand: `__fly.setRain(6)` for six millimetres
      * an hour, `__fly.setRain(null)` to give it back to the observation. The

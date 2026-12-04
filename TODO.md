@@ -71,6 +71,13 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Geen enkele hue-rotatie op de grond: dat is hoe je paars gras krijgt. De knoppen zijn verzadiging, gamma, en de kleur van de atmosfeer zelf — en daar zit het effect ook echt. Gemeten boven Fiumicino, dezelfde plek en dezelfde minuut: rood/blauw 0,66 bij 1 °C met twaalf graden spreiding tegen 0,96 bij 24 °C met drie. De eerste afstelling was twee keer te sterk en liet de grond van olijf naar donkergroen gaan, wat niet leest als een andere dag maar als een ander land. `?tint=0`, `?temp=`, `?dew=`.
   Eén ding kwam boven water en is níet van mij: er staat een donkere navyband op de horizon, ook met de tint uit. Zie het punt hieronder.
 
+- [x] **Er zat geen vliegtuig om het beeld heen** (2026-12-04)
+  De goedkoopste realisme-vermenigvuldiger die er is, en die hadden we niet: de camera zat op het oog van de piloot en keek naar niets dan wereld. Een kijker leest dat in de eerste seconde zonder te kunnen zeggen waarom — er zit geen vliegtuig omheen, dus het is geen beeld uit een vliegtuig.
+  `src/fly/windows.js`, een SVG over het beeld. Het dekt juist het deel van het scherm af waar een gedrapeerde foto er het slechtst uitziet (de nabije grond in de onderhoeken), het geeft het oog iets op vaste afstand om de rest tegen af te meten, en het beweegt mee als je je hoofd draait — wat geen hoeveelheid terreindetail kan nadoen.
+  **Uit tenzij `?film=`**, met opzet. `hud.js` zegt in zijn eerste regel dat dit bewust geen PC-24-paneel is en dat het de bedoeling is om de vallei te vliegen en uit het raam te kijken. Dat is een beslissing die iemand expres genomen heeft; filmen is het geval waarin hij niet opgaat, dus daar verschijnt het frame.
+  Het getal dat het meest uitmaakte is waar de middenstijl staat: **niet** in het midden van het beeld. De linkerstoel zit een halve meter links van de hartlijn van het vliegtuig, dus vanuit die stoel staat de stijl rechts van recht vooruit. In het midden getekend liep hij dwars door de kunstmatige horizon, wat geen cockpit doet, en las hij als een balk over de instrumenten in plaats van als een deel van het vliegtuig.
+  Getekend en niet gefotografeerd, om dezelfde reden als al het andere hier: een foto van een cockpit is van wie hem gemaakt heeft.
+
 - [ ] **Een donkere band op de horizon**
   Zichtbaar op elke heldere dagfoto, ook met `?tint=0`, dus ouder dan de kleurtemperatuur: tussen de lucht en de grond staat een smalle donkerblauwe strook. Vermoedelijk dezelfde `groundAtmosphereColor` die in `sky.js` al een keer een navy-out veroorzaakte — de Rayleigh- en Mie-verstrooiing uitgerekend voor waar de camera is, die vlak boven de horizon niet aansluit op de hemel erboven. Het valt pas op sinds de hemel bij vochtige lucht oplicht.
 
