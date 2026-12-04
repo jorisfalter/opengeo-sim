@@ -185,7 +185,11 @@ export function createPavement(viewer) {
       const [lat0, lon0] = surfaces[0].points[0];
       const { to, from } = frameAt(lat0, lon0);
 
+      // White and yellow paint in separate primitives. In one, where the two
+      // overlap (a taxiway line run onto the runway) the shadow volumes mixed
+      // and half a threshold came out yellow, seen at LIRF 16L.
       const paint = [];
+      const taxiPaint = [];
       for (const kind of LAYERS) {
         const batch = [];
         for (const surface of surfaces) {
@@ -211,11 +215,11 @@ export function createPavement(viewer) {
             if (kind === 'taxiway' || kind === 'taxilane') {
               const line = ribbon(xy, TAXI_LINE_M);
               if (line.length >= 3) {
-                paint.push(instance(ringToPositions(line, from), TAXI_PAINT));
+                taxiPaint.push(instance(ringToPositions(line, from), TAXI_PAINT));
               }
             }
             if (kind === 'runway') {
-              for (const mark of runwayPaint(xy, widthOf(surface))) {
+              for (const mark of runwayPaint(xy, widthOf(surface), surface.ref)) {
                 paint.push(instance(ringToPositions(mark, from), PAINT));
               }
             }
@@ -224,9 +228,10 @@ export function createPavement(viewer) {
         }
         layer(batch);
       }
-      counts.paint = paint.length;
+      counts.paint = paint.length + taxiPaint.length;
       // The paint goes on last, over everything, which is also the order a
-      // painter uses.
+      // painter uses; the runway's white over the taxiway's yellow.
+      layer(taxiPaint);
       layer(paint);
       return this.state;
     },

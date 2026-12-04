@@ -11,8 +11,13 @@ import {
   CENTRELINE_STRIPE_M,
   LAYERS,
   THRESHOLD_FROM_M,
+  GLYPHS,
+  TDZ_GROUPS,
   alongLine,
   dashes,
+  designators,
+  paintText,
+  tdzPairs,
   frameAt,
   lengthOf,
   patch,
@@ -160,6 +165,31 @@ console.log('Wat er getekend wordt');
   check(sorted[0].kind === 'apron' && sorted[1].kind === 'runway',
     'en het platform gaat onder de baan, zoals het gebouwd is');
   check(LAYERS[LAYERS.length - 1] === 'runway', 'de baan ligt bovenop');
+}
+
+console.log('Baannummers en touchdownzone');
+{
+  const [a, b] = designators('18R/36L', 2);
+  check(a === '36L' && b === '18R', 'het nummer hoort bij de richting waarin je landt', `${a} aan het begin van een noordwaartse lijn`);
+  check(designators('27/09', 268)?.[0] === '27', 'de volgorde in de ref maakt niet uit');
+  check(designators(null, 0) === null && designators('north', 0) === null, 'zonder bruikbare ref geen nummers');
+  check(Object.keys(GLYPHS).length === 13, 'tien cijfers en L, C, R');
+  const strokes = paintText('36', { x: 0, y: 100, dx: 0, dy: 1 });
+  check(strokes.length === GLYPHS[3].length + GLYPHS[6].length, 'een streep per segment', `${strokes.length}`);
+  const xs = strokes.flat().map((p) => p[0]);
+  check(Math.abs(Math.min(...xs) + Math.max(...xs)) < 0.01, 'en het getal staat midden op de baan');
+  const first = paintText('3', { x: 0, y: 0, dx: 0, dy: 1 });
+  const left = Math.min(...paintText('36', { x: 0, y: 0, dx: 0, dy: 1 }).slice(0, first.length).flat().map((p) => p[0]));
+  check(left < 0, 'de 3 staat links, gezien vanuit wie landt');
+  check(tdzPairs(3000) === 6 && tdzPairs(2000) === 4 && tdzPairs(800) === 1, 'het aantal paren volgt de lengte (Annex 14)');
+  const long = runwayPaint([[0, 0], [0, 3000]], 45);
+  const named = runwayPaint([[0, 0], [0, 3000]], 45, '36L/18R');
+  const glyphStrokes = ['3', '6', 'L', '1', '8', 'R'].reduce((n, c) => n + GLYPHS[c].length, 0);
+  check(named.length - long.length === glyphStrokes, 'met ref komen precies de cijfers erbij', `${named.length - long.length}`);
+  const tdzBars = TDZ_GROUPS.reduce((n, g) => n + g.bars, 0) * 2 * 2;
+  const short = runwayPaint([[0, 0], [0, 1000]], 30);
+  check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);
+  check(tdzBars === 44, 'vijf groepen 3-3-2-2-1, beide kanten, beide einden');
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
