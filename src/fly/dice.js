@@ -33,6 +33,7 @@
 // In the steady state that is the same one query per flight the simulator
 // already made — asked early instead of late.
 import { loadAirports, startFrom } from './airports.js';
+import { isMilitary } from './military.js';
 import { groundAt, groundKnown } from './ground.js';
 
 // Where the aerial photography is centimetres a pixel instead of Sentinel-2's
@@ -177,6 +178,11 @@ function usable(airport, covered, minLengthFt) {
   // Both dice, not just the sharp one: the world die lands in France often
   // enough, and a blurred field is no better for being a surprise.
   if (CENSORED.has(airport.ident)) return false;
+  // And no air bases. The reasons are in military.js; the short one is that
+  // an air base has no terminal, no stands and no traffic, so there is
+  // nothing at the end of the flight. 422 of the 8,857 fields in this pool
+  // are one, which is why it kept happening.
+  if (isMilitary(airport.ident, airport.name)) return false;
   if (covered && !isCovered(airport)) return false;
   // Only offer what the simulator can actually line up on.
   return Boolean(startFrom(airport));

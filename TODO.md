@@ -6,6 +6,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [ ] **Verf die over de rand van een smalle baan hangt**
   Ouder dan de touchdownzone en bij die review gevonden, dus apart gezet in plaats van stilletjes meegefixt. Het richtpunt staat op elf meter van de hartlijn en de drempelbalken reiken tot vijftien; op een baan van achttien meter breed liggen die allebei in het gras. `runwayPaint` zou net als de touchdownzone moeten weten hoe breed de baan onder de verf is. Gemeten op 2.000 m bij 18 en bij 15 m.
+## Velden (2026-12-04)
+
+- [x] **De dobbelsteen zette je op een militaire basis** (gemeld 2026-12-04, gedaan 2026-12-04)
+  Gemeld door Joris, voor de tweede keer, vanaf de stand op Cervia. Geteld over de pool waar de dobbelsteen uit trekt: 401 van de 8.857 velden zijn een luchtmachtbasis, dus een worp op de tweeentwintig. `src/fly/military.js` leest het aan de naam en `dice.js` slaat ze over; `?start=LIPC`, de zoekfunctie en de kaart blijven werken, de dobbelsteen kiest er alleen zelf geen meer. De woorden zijn hoofdletterongevoelig, de afkortingen niet — JavaScript's `\b` is ASCII, dus een accent is een woordgrens en een hoofdletterongevoelige `\bNAS\b` gooide In Aménas en S. Girėnas eruit. Twintig velden met echte lijndienst (Karup, Nagoya, Komatsu, Misawa, Subic Bay) staan bij naam op een uitzonderingslijst. `npm run test:military`, 163 controles over de echte index.
 
 ## Nacht (2026-12-03)
 
