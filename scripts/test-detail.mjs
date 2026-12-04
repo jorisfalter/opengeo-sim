@@ -9,6 +9,8 @@
 // the part that cannot be seen going wrong — it would show as noise that
 // swims very slowly as the aeroplane crosses the world, which reads as a
 // dirty lens and not as a bug.
+import { Cartesian3 } from 'cesium';
+
 import { wrapOrigin, COARSE_M, FINE_M, REACH_M } from '../src/fly/detail.js';
 
 let bad = 0;
@@ -29,18 +31,36 @@ console.log('De omwikkeling');
   // forms that number.
   const schiphol = { x: 3899225.2, y: 316566.4, z: 5033447.1 };
   const wrapped = wrapOrigin(schiphol);
-  check(wrapped.every((v) => v >= 0 && v < period),
+  // What Cesium will do with it, before anything about the arithmetic.
+  // UniformFloatVec3.set reads .red and then .x and writes nothing at all
+  // when it finds neither; in the shipped bundle that else branch is
+  // stripped by the minifier, so an array left the uniform at (0, 0, 0) and
+  // the grain rode along with the camera instead of staying on the ground.
+  // Found by randomlander in a dev build, where the same thing throws.
+  check(wrapped instanceof Cartesian3, 'het is een Cartesian3 en geen array');
+  check(typeof wrapped.x === 'number' && typeof wrapped.y === 'number'
+    && typeof wrapped.z === 'number', 'en Cesium vindt er x, y en z op');
+  check(!Array.isArray(wrapped), 'nadrukkelijk geen array');
+  const axes = (c) => [c.x, c.y, c.z];
+  check(axes(wrapped).every((v) => v >= 0 && v < period),
     'alles valt binnen een periode', `0 tot ${period} m`);
-  check(wrapped.every((v) => Number.isFinite(v)), 'en het zijn getallen');
+  check(axes(wrapped).every((v) => Number.isFinite(v)), 'en het zijn getallen');
+
+  // And into a Cartesian3 handed in, which is what the per-frame uniform
+  // does so that it does not allocate sixty times a second.
+  const reused = new Cartesian3();
+  const back = wrapOrigin(schiphol, FINE_M, COARSE_M, reused);
+  check(back === reused, 'een meegegeven Cartesian3 wordt hergebruikt');
+  check(back.x === wrapped.x, 'en geeft hetzelfde antwoord');
 
   // The whole point: the wrap must leave the noise coordinate unchanged.
   // A step of exactly one period has to come back to the same place.
   const same = wrapOrigin({ x: schiphol.x + period, y: schiphol.y, z: schiphol.z });
-  check(Math.abs(same[0] - wrapped[0]) < 1e-6,
+  check(Math.abs(same.x - wrapped.x) < 1e-6,
     'een stap van precies een periode verandert niets',
-    `${wrapped[0].toFixed(4)} tegen ${same[0].toFixed(4)}`);
+    `${wrapped.x.toFixed(4)} tegen ${same.x.toFixed(4)}`);
   const moved = wrapOrigin({ x: schiphol.x + 1, y: schiphol.y, z: schiphol.z });
-  check(Math.abs(moved[0] - wrapped[0] - 1) < 1e-6 || Math.abs(moved[0] - wrapped[0] + period - 1) < 1e-6,
+  check(Math.abs(moved.x - wrapped.x - 1) < 1e-6 || Math.abs(moved.x - wrapped.x + period - 1) < 1e-6,
     'en een meter opzij is een meter opzij');
 }
 
@@ -50,12 +70,13 @@ console.log('Aan de verkeerde kant van nul');
   // keeps the sign of what went in. Left alone, everything west of
   // Greenwich would get a negative noise coordinate.
   const negative = wrapOrigin({ x: -1234567.8, y: -9876543.2, z: -55.5 });
-  check(negative.every((v) => v >= 0), 'niets komt er negatief uit', `${negative.map((v) => v.toFixed(1)).join(', ')}`);
-  check(negative.every((v) => v < period), 'en niets valt buiten de periode');
+  const neg = [negative.x, negative.y, negative.z];
+  check(neg.every((v) => v >= 0), 'niets komt er negatief uit', `${neg.map((v) => v.toFixed(1)).join(', ')}`);
+  check(neg.every((v) => v < period), 'en niets valt buiten de periode');
   // A metre either side of the origin must be a metre apart, not a period
   // apart: that is the seam the sign bug would leave at the meridian.
-  const left = wrapOrigin({ x: -0.5, y: 0, z: 0 })[0];
-  const right = wrapOrigin({ x: 0.5, y: 0, z: 0 })[0];
+  const left = wrapOrigin({ x: -0.5, y: 0, z: 0 }).x;
+  const right = wrapOrigin({ x: 0.5, y: 0, z: 0 }).x;
   const gap = Math.min(Math.abs(left - right), period - Math.abs(left - right));
   check(Math.abs(gap - 1) < 1e-9, 'en over nul heen zit er geen naad', `${gap.toFixed(6)} m`);
 }

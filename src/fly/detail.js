@@ -138,15 +138,30 @@ void main() {
  * adding a small vector to it in the shader gives exactly the same noise
  * coordinate as the full position would, to the centimetre, and the full
  * position is never formed anywhere.
+ *
+ * It returns a Cartesian3 and not an array, and that is not a style
+ * preference. Cesium sets a vec3 uniform by looking for `.red` and then for
+ * `.x` on whatever it is given, and an array has neither. In a debug build
+ * that throws and the screen stops; in the shipped build the else branch is
+ * stripped out by the minifier, so **nothing happens at all** — the uniform
+ * is never written, it keeps WebGL's default of (0, 0, 0), and the shader
+ * silently evaluates its noise at `toPoint` alone. toPoint is the vector
+ * from the camera, so the pattern then rides along with the camera: the
+ * dirty window this module's third paragraph promises not to be.
+ *
+ * Reported by randomlander, who hit the throw in a dev build, and confirmed
+ * here in the deployed bundle: `d(t.red)?…:d(t.x)&&(…)`, with no else.
  */
-export function wrapOrigin(position, fine = FINE_M, coarse = COARSE_M) {
+export function wrapOrigin(position, fine = FINE_M, coarse = COARSE_M, result = new Cartesian3()) {
   // One period that both scales divide into, so a single wrap serves both.
   const period = fine * coarse;
   const wrap = (value) => {
     const rest = value % period;
     return rest < 0 ? rest + period : rest;
   };
-  return [wrap(position.x), wrap(position.y), wrap(position.z)];
+  return Cartesian3.fromElements(
+    wrap(position.x), wrap(position.y), wrap(position.z), result,
+  );
 }
 
 export function createDetail(viewer, amount = 0.3) {
@@ -164,7 +179,9 @@ export function createDetail(viewer, amount = 0.3) {
         reach: () => REACH_M,
         fine: () => FINE_M,
         coarse: () => COARSE_M,
-        origin: () => wrapOrigin(scene.camera.positionWC ?? origin),
+        // Into the same Cartesian3 every frame. Safe because Cesium's uniform
+        // clones what it is handed before comparing it with last frame's.
+        origin: () => wrapOrigin(scene.camera.positionWC ?? Cartesian3.ZERO, FINE_M, COARSE_M, origin),
       },
     }),
   );
