@@ -2558,7 +2558,17 @@ async function main() {
     // lighting is worth seeing from the circuit as well as from the approach.
     const atField = airportsReady()
       ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
-    nightscape.update(atField?.ident ?? null, aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
+    nightscape.update(
+      atField?.ident ?? null,
+      aircraft.lat,
+      aircraft.lon,
+      sky.state?.night ?? 0,
+      // sky.update() returns at once while the sky is switched off, so its
+      // state keeps whatever weather was last drawn. The scene is clear air
+      // by then, and the lamps have to be told the same thing, or `?sky=0`
+      // in fog leaves the field murked away under a perfectly clear sky.
+      sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
+    );
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.

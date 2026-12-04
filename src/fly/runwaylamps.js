@@ -39,11 +39,43 @@ export const FLASH_PERIOD_MS = 500;
 export const FLASH_SWEEP_MS = 190;
 export const FLASH_ON_MS = 60;
 
+// How much of itself a lamp shows by day.
+//
+// Reported from randomlander after a morning's flying at Fiumicino and
+// Zürich in sunshine: "our runway is lit like hell, but nothing else is".
+// Both halves of that are right. The rest of the aerodrome (nightscape.js)
+// switches off at dawn, and the runway did not — it was drawn at full
+// opacity at noon, which no runway is. A lamp in sunlight is competing with
+// sunlit concrete and loses: from the air a lit runway by day looks exactly
+// like an unlit one, which is why a daylight approach is flown on the
+// markings and the PAPI and not on the edge lights at all.
+//
+// Two exceptions, and they are what these numbers are for. Approach lights
+// run at a day setting that *is* meant to be seen, faintly, at the top of
+// the glide. And in murk the whole system comes back no matter what the hour
+// is, because that is the weather it exists for: a CAT II approach at noon
+// in 400 m is landed on these lamps.
+export const DAY_SHOW_VIS_M = 9000;
+export const DAY_RUNWAY_ALPHA = 0;
+export const DAY_APPROACH_ALPHA = 0.16;
+export const DAY_SIZE = 0.55;
+// Below this there is not enough dusk or murk for a strobe to add anything,
+// and a flashing lamp in bright sun reads as a fault.
+export const FLASH_SHOW_MIN = 0.12;
+// Dusk is not half as dark as night at night factor 0.5 — the lamps are
+// already doing most of the work by the time the sun is on the horizon, so
+// the ramp is bent towards the light rather than straight.
+export const DUSK_BEND = 0.65;
+
 // The halo: how many pixels across at its widest, and the visibility above
 // which there is nothing to see at all, because the air is clear and a lamp
 // is a lamp.
 export const HALO_PIXELS = 17;
 export const HALO_CLEAR_M = 10000;
+// How far the runway's own lamps are drawn in clear air. Beyond this they
+// are a row of pixels on the horizon and not a runway, and the terrain under
+// them is a guess.
+export const LAMP_RANGE_M = 28000;
 export const HALO_MAX_ALPHA = 0.34;
 // Beyond this there is no point having put them there, and installing them
 // costs a terrain probe.
@@ -52,7 +84,7 @@ export const RANGE_M = 45000;
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 
 /**
- * Every lamp for one runway, as `{ along, across, colour, flash? }`.
+ * Every lamp for one runway, as `{ along, across, colour, approach?, flash? }`.
  *
  * `colour` is a name and not a colour, so that this file need not know what
  * a Color is. `flash` is present only on the strobes, and is the order in
@@ -82,17 +114,24 @@ export function runwayLamps(approach) {
     out.push({ along: finish, across, colour: 'red' });
   }
   // In front of the threshold.
+  // These say so about themselves rather than being recognised by having a
+  // negative `along`, because the pavement also starts at a negative `along`
+  // when the threshold is displaced: on a runway with four hundred metres of
+  // displacement that test called fourteen edge lights approach lights, and
+  // they would have kept an approach light's day setting in bright sunshine.
   for (let along = -APPROACH_STEP; along >= -APPROACH_RUN; along -= APPROACH_STEP) {
-    out.push({ along, across: 0, colour: 'white' });
+    out.push({ along, across: 0, colour: 'white', approach: true });
   }
   for (let i = -2; i <= 2; i += 1) {
     if (i === 0) continue;
-    out.push({ along: -CROSSBAR_AT, across: (i * CROSSBAR_HALF) / 2, colour: 'white' });
+    out.push({
+      along: -CROSSBAR_AT, across: (i * CROSSBAR_HALF) / 2, colour: 'white', approach: true,
+    });
   }
   // The rabbit.
   let order = 0;
   for (let along = -FLASH_RUN; along <= -FLASH_FROM + 1; along += FLASH_STEP) {
-    out.push({ along, across: 0, colour: 'flash', flash: order });
+    out.push({ along, across: 0, colour: 'flash', flash: order, approach: true });
     order += 1;
   }
   return out;
@@ -131,5 +170,80 @@ export function murkOf(visibilityM, night) {
     // what a METAR reports is the range at which a dark object is lost, and a
     // light is not a dark object.
     reach: Math.min(RANGE_M, Math.max(900, visibilityM * 1.45)),
+  };
+}
+
+/**
+ * How far a lamp of a given design range actually carries, in this air.
+ *
+ * Every kind of lamp has a distance beyond which drawing it is wrong for its
+ * own reasons — a taxiway edge light is a few watts behind a blue filter and
+ * ten thousand of them at twenty kilometres are a blue stripe along the
+ * horizon, while a floodlight mast is genuinely the first thing you see.
+ * Those are properties of the lamp. This is the property of the weather, and
+ * it applies to both: nothing is visible further than the murk allows.
+ *
+ * Reported from randomlander, on final at Schiphol in 2.4 km of mist: the
+ * runway lamps were correctly murked away and the apron, five kilometres
+ * further on, was still at full blaze. You could see the apron and not the
+ * runway, which is upside down.
+ *
+ * There is deliberately no threshold in here. The first version had one, at
+ * the 9999 a METAR uses for "ten kilometres or more", on the reasoning that
+ * such a report must not be read as a literal ten kilometres. The reasoning
+ * was about a number this simulator never sees: weather.js already turns
+ * "10+" into forty kilometres (CLEAR_M) before anything else looks at it.
+ * What the threshold did do was put a step in the middle of ordinary haze —
+ * a fifty-metre climb could take the visibility from 9,500 to 10,028 and
+ * jump the apron masts from fourteen kilometres of reach to twenty-six in
+ * one frame.
+ *
+ * @param {number} designM      how far this kind of lamp carries in clear air
+ * @param {number} visibilityM  what sky.js has, which is the report corrected
+ *                              for being above a shallow fog layer
+ */
+export function murkRange(designM, visibilityM) {
+  if (!Number.isFinite(visibilityM)) return designM;
+  return Math.min(designM, murkOf(visibilityM, 1).reach);
+}
+
+/**
+ * How brightly the runway's own lamps burn, between daylight and night.
+ *
+ * One number drives it — `show`, from zero in clear sunshine to one at night
+ * or in thick murk — and everything else here is that number applied to the
+ * things a point primitive has: opacity for the steady lamps, a smaller
+ * opacity floor for the approach lights (which have a day setting in life),
+ * a size factor so that a lamp in daylight is not just transparent but
+ * small, and the strobes' opacity, which is zero until there is something
+ * for a strobe to show against.
+ *
+ * @param {number} visibilityM
+ * @param {number} night  0 by day, 1 after the end of civil twilight
+ */
+/**
+ * What the lamps do in a world that has no weather in it.
+ *
+ * lights.js can be handed no sky at all — it is published for other projects
+ * to use, and one of them may not have a sky.js. The documented behaviour
+ * there is "steady and clear": every lamp alight, nothing flashing. Without
+ * this the no-sky path ran `lampGlow(60000, 0)`, which is a clear noon, and
+ * a consumer on the documented path would have lost its runway lighting
+ * altogether.
+ */
+export const STEADY = Object.freeze({
+  show: 1, runway: 1, approach: 1, size: 1, flash: 0,
+});
+
+export function lampGlow(visibilityM, night) {
+  const dark = clamp01(night) ** DUSK_BEND;
+  const murky = clamp01((DAY_SHOW_VIS_M - visibilityM) / (DAY_SHOW_VIS_M - 800));
+  const show = Math.max(dark, murky);
+  return {
+    show,
+    runway: DAY_RUNWAY_ALPHA + (1 - DAY_RUNWAY_ALPHA) * show,
+    approach: DAY_APPROACH_ALPHA + (1 - DAY_APPROACH_ALPHA) * show,
+    size: DAY_SIZE + (1 - DAY_SIZE) * show,
+    flash: show > FLASH_SHOW_MIN ? 0.45 + 0.55 * show : 0,
   };
 }

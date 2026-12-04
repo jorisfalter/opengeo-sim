@@ -42,6 +42,8 @@ import {
   Primitive,
 } from 'cesium';
 
+import { applyCesiumFixes } from './cesiumfix.js';
+
 const M = 111320;
 const FT = 0.3048;
 
@@ -287,6 +289,10 @@ function scatter(seed, count, spread) {
 
 export function createSky(viewer) {
   const scene = viewer.scene;
+  // Before the first cloud exists, because the thing being fixed is the
+  // class and not the collection. See cesiumfix.js: without this there is no
+  // weather on an iPhone, there is a black screen.
+  applyCesiumFixes();
   const clouds = scene.primitives.add(new CloudCollection({ noiseDetail: 16 }));
   // What the scene looked like before the weather touched it, so that
   // switching the sky off puts back exactly that and not an approximation

@@ -135,6 +135,7 @@ const runway = await evaluate(`JSON.stringify({
   runway: window.__fly.lights?.runway ?? null,
   flashing: window.__fly.lights?.flashing ?? 0,
   halo: window.__fly.lights?.halo ?? 0,
+  burn: window.__fly.lights?.glow ?? 0,
   glow: window.__fly.nightglow?.alpha ?? 0,
 })`);
 const shot = await send('Page.captureScreenshot', { format: 'png' });
@@ -168,7 +169,7 @@ console.log(`  helderheid ${lit} van 255`
   + (state.sunDeg === undefined ? '' : `  ·  zon ${state.sunDeg}°, nacht ${state.night?.toFixed?.(2)}`));
 const lamps = JSON.parse(runway || '{}');
 if (lamps.runway) {
-  console.log(`  baan ${lamps.runway}: ${lamps.lamps} lampen, `
+  console.log(`  baan ${lamps.runway}: ${lamps.lamps} lampen op ${lamps.burn} kracht, `
     + `${lamps.flashing} flitsers aan, halo ${lamps.halo}`);
 } else {
   console.log('  baan: geen aanvlieglichten in beeld');
@@ -176,6 +177,7 @@ if (lamps.runway) {
 console.log(`  stadsgloed ${lamps.glow}`);
 const ground = JSON.parse(field || '{}');
 if (ground.icao) {
+  console.log(`  veldzicht ${ground.visibility} m, lampen tot ${ground.reach} m`);
   console.log(`  veld ${ground.icao} op ${Math.round(ground.ground)} m: `
     + `${ground.edge} rand, ${ground.centre} hart, ${ground.stop} stopbalk, `
     + `${ground.flood} mast, ${ground.terminal} terminal, `
