@@ -30,7 +30,8 @@
     "shot": "node scripts/shot.mjs",
     "test:optics": "node scripts/test-optics.mjs",
     "build:paving": "node scripts/build-paving.mjs",
-    "test:paving": "node scripts/test-paving.mjs"
+    "test:paving": "node scripts/test-paving.mjs",
+    "test:airtint": "node scripts/test-airtint.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",

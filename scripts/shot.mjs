@@ -160,16 +160,34 @@ const lit = await evaluate(`(async () => {
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
   let sum = 0;
+  let r = 0;
+  let g = 0;
+  let b = 0;
   for (let i = 0; i < data.length; i += 4) {
     sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    r += data[i];
+    g += data[i + 1];
+    b += data[i + 2];
   }
-  return Math.round((sum / (data.length / 4)) * 10) / 10;
+  const n = data.length / 4;
+  const round = (v) => Math.round(v * 10) / 10;
+  // Red against blue is the one number that says whether a picture is warm
+  // or cold, and it is what the colour temperature below has to move.
+  return JSON.stringify({
+    lit: round(sum / n),
+    r: round(r / n),
+    g: round(g / n),
+    b: round(b / n),
+    warm: Math.round((r / b) * 1000) / 1000,
+  });
 })()`);
 
 const state = JSON.parse(sky || '{}');
 console.log(`${out}  ${Math.round(png.length / 1024)} kB`);
-console.log(`  helderheid ${lit} van 255`
-  + (state.sunDeg === undefined ? '' : `  ·  zon ${state.sunDeg}°, nacht ${state.night?.toFixed?.(2)}`));
+const tone = JSON.parse(lit || '{}');
+console.log(`  helderheid ${tone.lit} van 255  ·  rood/blauw ${tone.warm}`
+  + (state.sunDeg === undefined ? '' : `  ·  zon ${state.sunDeg}°, nacht ${state.night?.toFixed?.(2)}`)
+  + (state.warmth === undefined ? '' : `  ·  warmte ${state.warmth}, vocht ${state.damp}`));
 const lamps = JSON.parse(runway || '{}');
 if (lamps.runway) {
   console.log(`  baan ${lamps.runway}: ${lamps.lamps} lampen op ${lamps.burn} kracht, `
