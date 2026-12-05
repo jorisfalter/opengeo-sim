@@ -68,6 +68,18 @@ const MAST_HEIGHT_M = 28;
 const POOL_RADIUS_M = 95;
 const TERMINAL_STEP_M = 22;
 const LAMP_HEIGHT_M = 0.35;
+// The ground surface the lamps stand on (see surfaceFor): probes this far
+// apart at the least, no more than this many cells a side, and this much
+// margin round the outermost lamp.
+const SURFACE_CELL_M = 250;
+const SURFACE_MAX_CELLS = 48;
+const SURFACE_PAD_M = 300;
+// The terrain that is drawn is not the terrain that was probed: it is a
+// coarser tile, and the elevation model has a metre of noise either way.
+// Measured at Barajas, a fifth of the lamps within 2.5 km stood just under
+// the drawn ground and vanished. A metre up, they are a metre up, which
+// from a cockpit five metres off the ground is nothing you can see.
+const SURFACE_SLACK_M = 1;
 
 // How far each kind of lamp carries.
 //
@@ -238,34 +250,94 @@ export function createNightscape(viewer, terrain) {
   };
 
   /**
-   * One height for the whole airfield.
+   * The height of the ground under the field, as a gently curved surface.
    *
-   * An aerodrome is flat — that is very nearly the definition of one — so a
-   * handful of probes and their median is better than a probe per lamp: it is
-   * four hundred fewer terrain requests, and it cannot produce the thing a
-   * per-lamp height produces, which is a taxiway that undulates because the
-   * 30 m elevation model does.
+   * Not one height for the whole field. That was the first idea — an
+   * aerodrome is flat, very nearly by definition — and it holds for
+   * Schiphol, but not for Madrid: Barajas runs from 1876 ft at the 32R
+   * threshold to 1998 ft at the top of 18R, thirty-seven metres, and with
+   * one median height the taxiway lamps at the low end stood twenty metres
+   * up in the air, a blue and green galaxy above the runway you had just
+   * rolled out on. Nor one probe per lamp, which is the other way to get it
+   * wrong: four thousand terrain requests, and a taxiway that undulates
+   * because the 30 m elevation model does. In between: a grid of probes a
+   * few hundred metres apart over everything this file draws, and every lamp
+   * read off it by bilinear interpolation. That follows a slope of a few
+   * metres per kilometre, and it is too coarse to follow the noise.
    */
-  async function groundAt(lat, lon) {
-    const spread = 1200 / M_PER_DEG;
-    const probes = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dy, dx]) =>
-      Cartographic.fromDegrees(lon + dx * spread * 1.4, lat + dy * spread));
+  async function surfaceFor(data, lat, lon) {
+    let south = lat;
+    let north = lat;
+    let west = lon;
+    let east = lon;
+    const take = ([y, x]) => {
+      if (y < south) south = y;
+      if (y > north) north = y;
+      if (x < west) west = x;
+      if (x > east) east = x;
+    };
+    for (const line of data.taxiways ?? []) line.forEach(take);
+    for (const ring of data.terminals ?? []) ring.forEach(take);
+    for (const road of data.roads ?? []) road.line.forEach(take);
+    (data.holds ?? []).forEach(take);
+    (data.floods ?? []).forEach(take);
+    (data.lamps ?? []).forEach(take);
+    (data.obstructions ?? []).forEach(take);
+    const pad = SURFACE_PAD_M / M_PER_DEG;
+    south -= pad;
+    north += pad;
+    west -= pad / Math.cos(lat * DEG);
+    east += pad / Math.cos(lat * DEG);
+    const spanN = (north - south) * M_PER_DEG;
+    const spanE = (east - west) * metresPerLon(lat);
+    const cell = Math.max(SURFACE_CELL_M, spanN / SURFACE_MAX_CELLS, spanE / SURFACE_MAX_CELLS);
+    const rows = Math.max(1, Math.ceil(spanN / cell));
+    const cols = Math.max(1, Math.ceil(spanE / cell));
+    const probes = [];
+    for (let r = 0; r <= rows; r += 1) {
+      for (let c = 0; c <= cols; c += 1) {
+        probes.push(Cartographic.fromDegrees(
+          west + ((east - west) * c) / cols,
+          south + ((north - south) * r) / rows));
+      }
+    }
     try {
       await sampleTerrainMostDetailed(terrain, probes);
     } catch {
       return null;
     }
-    const heights = probes.map((p) => p.height).filter(Number.isFinite).sort((a, b) => a - b);
-    return heights.length ? heights[Math.floor(heights.length / 2)] : null;
+    const found = probes.map((p) => p.height).filter(Number.isFinite).sort((a, b) => a - b);
+    if (found.length < probes.length / 2) return null;
+    const median = found[Math.floor(found.length / 2)];
+    const h = probes.map((p) => (Number.isFinite(p.height) ? p.height : median));
+    const at = (y, x) => {
+      const fr = Math.min(rows, Math.max(0, ((y - south) / (north - south)) * rows));
+      const fc = Math.min(cols, Math.max(0, ((x - west) / (east - west)) * cols));
+      const r0 = Math.min(rows - 1, Math.floor(fr));
+      const c0 = Math.min(cols - 1, Math.floor(fc));
+      const ty = rows ? fr - r0 : 0;
+      const tx = cols ? fc - c0 : 0;
+      const r1 = Math.min(rows, r0 + 1);
+      const c1 = Math.min(cols, c0 + 1);
+      const k = (r, c) => h[Math.max(0, r) * (cols + 1) + Math.max(0, c)];
+      const lower = k(r0, c0) + (k(r0, c1) - k(r0, c0)) * tx;
+      const upper = k(r1, c0) + (k(r1, c1) - k(r1, c0)) * tx;
+      return lower + (upper - lower) * ty + SURFACE_SLACK_M;
+    };
+    at.centre = at(lat, lon);
+    at.probes = probes.length;
+    at.range = found[found.length - 1] - found[0];
+    return at;
   }
 
   function lay(data, base) {
+    // `base(lat, lon)` is the ground there, metres above the ellipsoid.
     const lat0 = data.lat;
     const add = (lat, lon, colour, size, height = LAMP_HEIGHT_M, range = EDGE_RANGE_M) => {
       shades.push(colour);
       reaches.push(range);
       points.add({
-        position: Cartesian3.fromDegrees(lon, lat, base + height),
+        position: Cartesian3.fromDegrees(lon, lat, base(lat, lon) + height),
         color: colour,
         pixelSize: size,
         outlineWidth: 0,
@@ -339,7 +411,7 @@ export function createNightscape(viewer, terrain) {
       reaches.push(OBSTACLE_RANGE_M);
       const index = points.length;
       points.add({
-        position: Cartesian3.fromDegrees(lon, lat, base + height),
+        position: Cartesian3.fromDegrees(lon, lat, base(lat, lon) + height),
         color: OBSTACLE,
         pixelSize: 5,
         outlineWidth: 0,
@@ -356,8 +428,8 @@ export function createNightscape(viewer, terrain) {
         geometryInstances: new GeometryInstance({
           geometry: new PolylineGeometry({
             positions: [
-              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base),
-              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base + beacon.topM),
+              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base(beacon.lat, beacon.lon)),
+              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base(beacon.lat, beacon.lon) + beacon.topM),
             ],
             width: beacon.width,
             vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT,
@@ -410,7 +482,7 @@ export function createNightscape(viewer, terrain) {
           index: movers.length,
         });
         movers.add({
-          position: Cartesian3.fromDegrees(line[0][1], line[0][0], base + CAR_HEIGHT_M),
+          position: Cartesian3.fromDegrees(line[0][1], line[0][0], base(line[0][0], line[0][1]) + CAR_HEIGHT_M),
           color: HEADLIGHT,
           pixelSize: 3,
           outlineWidth: 0,
@@ -426,7 +498,7 @@ export function createNightscape(viewer, terrain) {
     if (data.floods.length) {
       const instances = data.floods.map(([lat, lon]) => new GeometryInstance({
         geometry: new EllipseGeometry({
-          center: Cartesian3.fromDegrees(lon, lat, base + 0.2),
+          center: Cartesian3.fromDegrees(lon, lat, base(lat, lon) + 0.2),
           semiMajorAxis: POOL_RADIUS_M,
           semiMinorAxis: POOL_RADIUS_M,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
@@ -457,7 +529,7 @@ export function createNightscape(viewer, terrain) {
       return;
     }
     if (icao !== wanted) return;
-    const base = await groundAt(data.lat ?? lat, data.lon ?? lon);
+    const base = await surfaceFor(data, data.lat ?? lat, data.lon ?? lon);
     if (icao !== wanted) return;
     if (base === null) {
       // No terrain under the field yet. Try again, but not on the next frame:
@@ -531,7 +603,7 @@ export function createNightscape(viewer, terrain) {
       const lat = a[0] + (b[0] - a[0]) * t;
       const lon = a[1] + (b[1] - a[1]) * t;
       const point = movers.get(car.index);
-      point.position = Cartesian3.fromDegrees(lon, lat, ground + CAR_HEIGHT_M);
+      point.position = Cartesian3.fromDegrees(lon, lat, ground(lat, lon) + CAR_HEIGHT_M);
       const mx = metresPerLon(lat);
       const headNorth = (b[0] - a[0]) * car.dir;
       const headEast = (b[1] - a[1]) * mx * car.dir;
@@ -649,7 +721,8 @@ export function createNightscape(viewer, terrain) {
   return {
     get state() {
       return {
-        icao, ground, night: lit, tries,
+        icao, ground: ground?.centre ?? null, slope: ground?.range ?? null, probes: ground?.probes ?? 0,
+        night: lit, tries,
         // What the weather is doing to the ranges, for the checks in
         // scripts/ — the apron blazing through fog was invisible to every
         // number this module reported until it reported this one.
