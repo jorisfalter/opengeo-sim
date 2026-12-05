@@ -4048,8 +4048,17 @@ of this scene differ by 30 % between runs of the same build:
 The quarter is a first setting and not a measurement. What is measured is
 the direction, the shape of the rule, and one bound: `scripts/sky-check.mjs`
 checks in Node, before it starts Chrome, that a daylit deck stays brighter
-than the ground it shades — 0.800 against 0.776. Turn the quarter up far
-enough and the build fails rather than the picture quietly going wrong.
+than the ground it shades — 161 against 99 of 255, using the two figures
+from the table above as what a frame of each actually comes out at. In
+multipliers it would say nothing, because the ground's multiplies an
+orthophoto averaging 127 and the ceiling's a near-white sheet; done that way
+the window for the quarter was a sixth of its real size while claiming to be
+about silhouettes. Found by review.
+
+Turn the quarter past about 0.64 and the build fails rather than the picture
+quietly going wrong. The other checks bite too — raising it to 0.7 fails
+three of them, making `aboveOf` count the layers underneath fails two, and
+flattening the ramp back to a step fails one.
 
 ### Checked
 

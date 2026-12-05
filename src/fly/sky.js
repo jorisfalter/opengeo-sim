@@ -120,18 +120,47 @@ export function sheetLight(night, shading, darken = UNDERSIDE_DARKEN) {
   return nightLight(night) * (1 - darken * clamp01(shading));
 }
 
+/** How much light a layer stops: its cover, weighted by what its etage is. */
+export function opacityOf(layer, density = DENSITY, bands = BANDS) {
+  return (density[layer.cover] ?? 0) * (bands[layer.band]?.gloom ?? 1);
+}
+
+/**
+ * How much cloud is above a layer, and so between it and the sun.
+ *
+ * A property of the sky and not of where the aeroplane is: a cirrus deck
+ * takes the edge off the sunlight falling on the stratus below it however
+ * low you are. Only layers *above* count, which is the whole point — one
+ * number for the whole sky dimmed a cirrus veil by the cumulus beneath it.
+ * Found by review, and checked in scripts/sky-check.mjs rather than left to
+ * read correctly.
+ */
+export function aboveOf(layers, layer, density = DENSITY, bands = BANDS) {
+  return layers
+    .filter((other) => other !== layer && other.height > layer.height)
+    .reduce((sum, other) => sum + opacityOf(other, density, bands), 0);
+}
+
 /**
  * How much of a layer stands between a point and the sun.
  *
  * `own` is the layer's own opacity, `below` how far under it you are: 1 at
- * its base and 0 at its top, so crossing it is a ramp and not a step. The
- * step is why this is a function: a cirrus deck has no white-out to hide it
- * behind, and at FL290 the sheet is still eight hundred metres above you
- * when `alt` passes the base. Found by review.
+ * its base and 0 at the sheet itself, so crossing it is a ramp and not a
+ * step. The step is why this is a function: a cirrus deck has no white-out
+ * to hide it behind, and at FL290 the sheet is still eight hundred metres
+ * above you when `alt` passes the base. `sheetM` is where the rectangle is
+ * actually drawn — a third of the way up the layer — and not the layer's
+ * nominal top, or the deck would still count as being over you for the
+ * whole climb after you had broken out through it. Both found by review.
+ *
+ * An altitude that is not a number means the deck is overhead, which is
+ * what every other reader of a missing altitude in this file assumes. The
+ * alternative is a NaN that reaches `Color` and paints the ceiling black.
  */
-export function shadingOf(above, own, alt, baseM, topM) {
-  const span = Math.max(1, topM - baseM);
-  const below = clamp01((topM - alt) / span);
+export function shadingOf(above, own, alt, baseM, sheetM) {
+  if (!Number.isFinite(alt)) return clamp01(above + own);
+  const span = Math.max(1, sheetM - baseM);
+  const below = clamp01((sheetM - alt) / span);
   return clamp01(above + own * below);
 }
 // How many billboards a layer gets at full density, over the band's circle.
@@ -468,9 +497,6 @@ export function createSky(viewer) {
       }),
       asynchronous: false,
     });
-    // Kept so that night can turn the deck down. The colour it was built with
-    // goes with it: reading the current one back would read the dimmed one,
-    // and the deck would get darker every frame until it was black.
     // Kept so that night and the deck's own shadow can turn it down. The
     // colour it was built with goes with it: reading the current one back
     // would read the dimmed one, and the deck would get darker every frame
@@ -493,7 +519,6 @@ export function createSky(viewer) {
   function layDecks(centre, layers) {
     dropDecks();
     laidAt = centre;
-    const opacity = (layer) => (DENSITY[layer.cover] ?? 0) * (BANDS[layer.band]?.gloom ?? 1);
     for (const layer of layers) {
       const band = BANDS[layer.band];
       const density = DENSITY[layer.cover] ?? 0.2;
@@ -502,19 +527,20 @@ export function createSky(viewer) {
       // would be three lumps of cotton wool. Water cloud gets one only once
       // it is broken or overcast.
       if (density >= SHEET_FROM || band.puffs === 0) {
-        // What is above *this* sheet, which is a property of the sky and not
-        // of where the aeroplane is: a cirrus deck takes the edge off the
-        // sunlight falling on the stratus below it however low you are.
-        const above = layers
-          .filter((other) => other !== layer && other.height > layer.height)
-          .reduce((sum, other) => sum + opacity(other), 0);
         decks.push(
           sheet(
             centre,
             layer.height + thickFor(layer) * 0.35,
             clamp(density + (band.puffs === 0 ? 0.3 : 0), 0.18, 1) * band.alpha,
             band,
-            { above, own: opacity(layer), baseM: layer.height, topM: layer.height + thickFor(layer) },
+            {
+              above: aboveOf(layers, layer),
+              own: opacityOf(layer),
+              baseM: layer.height,
+              // Where the rectangle really is, which is the surface you are
+              // above or below: see sheet()'s own `height` argument.
+              sheetM: layer.height + thickFor(layer) * 0.35,
+            },
           ),
         );
       }
@@ -892,7 +918,7 @@ export function createSky(viewer) {
         sheetLit = lit;
         sheetAt = aircraft.alt;
         for (const deck of sheets) {
-          const shading = shadingOf(deck.above, deck.own, aircraft.alt, deck.baseM, deck.topM);
+          const shading = shadingOf(deck.above, deck.own, aircraft.alt, deck.baseM, deck.sheetM);
           const on = sheetLight(night, shading);
           const base = deck.base;
           deck.material.uniforms.color = new Color(
