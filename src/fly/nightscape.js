@@ -266,28 +266,40 @@ export function createNightscape(viewer, terrain) {
    * metres per kilometre, and it is too coarse to follow the noise.
    */
   async function surfaceFor(data, lat, lon) {
-    let south = lat;
-    let north = lat;
-    let west = lon;
-    let east = lon;
-    const take = ([y, x]) => {
-      if (y < south) south = y;
-      if (y > north) north = y;
-      if (x < west) west = x;
-      if (x > east) east = x;
+    // The grid has to cover everything this file draws, town and all. The
+    // one number reported afterwards is about the aerodrome alone, and it is
+    // measured at the aerodrome's own points rather than over a box round
+    // them: a box round Madrid's two crossing pairs is nine kilometres
+    // across and its corners fall in the Jarama valley, which reads 152 m
+    // for a field that moves 37; a box round Chambéry or Annecy reaches into
+    // a massif and reads five hundred. Found by review.
+    const all = { south: lat, north: lat, west: lon, east: lon };
+    const widen = ([y, x]) => {
+      if (y < all.south) all.south = y;
+      if (y > all.north) all.north = y;
+      if (x < all.west) all.west = x;
+      if (x > all.east) all.east = x;
     };
-    for (const line of data.taxiways ?? []) line.forEach(take);
-    for (const ring of data.terminals ?? []) ring.forEach(take);
-    for (const road of data.roads ?? []) road.line.forEach(take);
-    (data.holds ?? []).forEach(take);
-    (data.floods ?? []).forEach(take);
-    (data.lamps ?? []).forEach(take);
-    (data.obstructions ?? []).forEach(take);
+    const onField = [];
+    const aerodrome = (point) => { widen(point); onField.push(point); };
+    for (const line of data.taxiways ?? []) line.forEach(aerodrome);
+    for (const ring of data.terminals ?? []) ring.forEach(aerodrome);
+    (data.holds ?? []).forEach(aerodrome);
+    (data.floods ?? []).forEach(aerodrome);
+    for (const road of data.roads ?? []) road.line.forEach(widen);
+    (data.lamps ?? []).forEach(widen);
+    (data.obstructions ?? []).forEach(widen);
+    // The beacons as well. There is one today and it happens to stand inside
+    // Las Vegas' box, but a landmark is placed by hand and the next one may
+    // be a few hundred metres beyond the mapped ground; it would then be
+    // given the height of the edge of the box, and the foot of a four
+    // kilometre beam would float or bury. Found by review.
+    for (const beacon of BEACONS[data.icao] ?? []) widen([beacon.lat, beacon.lon]);
     const pad = SURFACE_PAD_M / M_PER_DEG;
-    south -= pad;
-    north += pad;
-    west -= pad / Math.cos(lat * DEG);
-    east += pad / Math.cos(lat * DEG);
+    const south = all.south - pad;
+    const north = all.north + pad;
+    const west = all.west - pad / Math.cos(lat * DEG);
+    const east = all.east + pad / Math.cos(lat * DEG);
     const spanN = (north - south) * M_PER_DEG;
     const spanE = (east - west) * metresPerLon(lat);
     const cell = Math.max(SURFACE_CELL_M, spanN / SURFACE_MAX_CELLS, spanE / SURFACE_MAX_CELLS);
@@ -310,23 +322,40 @@ export function createNightscape(viewer, terrain) {
     if (found.length < probes.length / 2) return null;
     const median = found[Math.floor(found.length / 2)];
     const h = probes.map((p) => (Number.isFinite(p.height) ? p.height : median));
-    const at = (y, x) => {
+    // `rows` and `cols` are at least one and `r0`, `c0` are clamped into
+    // [0, rows-1] and [0, cols-1], so `r0 + 1` and `c0 + 1` are always inside
+    // the grid: the second clamp and the Math.max in the lookup were dead.
+    // `k` is lifted out because `drive` asks for a height per car per frame,
+    // which at Las Vegas is 1,395 closures sixty times a second for nothing.
+    const k = (r, c) => h[r * (cols + 1) + c];
+    const raw = (y, x) => {
       const fr = Math.min(rows, Math.max(0, ((y - south) / (north - south)) * rows));
       const fc = Math.min(cols, Math.max(0, ((x - west) / (east - west)) * cols));
       const r0 = Math.min(rows - 1, Math.floor(fr));
       const c0 = Math.min(cols - 1, Math.floor(fc));
-      const ty = rows ? fr - r0 : 0;
-      const tx = cols ? fc - c0 : 0;
-      const r1 = Math.min(rows, r0 + 1);
-      const c1 = Math.min(cols, c0 + 1);
-      const k = (r, c) => h[Math.max(0, r) * (cols + 1) + Math.max(0, c)];
-      const lower = k(r0, c0) + (k(r0, c1) - k(r0, c0)) * tx;
-      const upper = k(r1, c0) + (k(r1, c1) - k(r1, c0)) * tx;
-      return lower + (upper - lower) * ty + SURFACE_SLACK_M;
+      const ty = fr - r0;
+      const tx = fc - c0;
+      const lower = k(r0, c0) + (k(r0, c0 + 1) - k(r0, c0)) * tx;
+      const upper = k(r0 + 1, c0) + (k(r0 + 1, c0 + 1) - k(r0 + 1, c0)) * tx;
+      return lower + (upper - lower) * ty;
     };
-    at.centre = at(lat, lon);
+    // How much the ground moves under the aerodrome: the surface read at
+    // every taxiway vertex, hold, flood and terminal corner, once.
+    let low = Infinity;
+    let high = -Infinity;
+    for (const [y, x] of onField) {
+      const v = raw(y, x);
+      if (v < low) low = v;
+      if (v > high) high = v;
+    }
+    const at = (y, x) => raw(y, x) + SURFACE_SLACK_M;
+    // The slack is for the drawn position, not for the telemetry: reported
+    // with it, the field's height reads a metre above what the terrain
+    // actually said, and that number is what the checks in scripts/ print.
+    // Found by review.
+    at.centre = raw(lat, lon);
     at.probes = probes.length;
-    at.range = found[found.length - 1] - found[0];
+    at.range = onField.length ? high - low : 0;
     return at;
   }
 
@@ -424,12 +453,13 @@ export function createNightscape(viewer, terrain) {
 
     // And the one or two things worth recognising, where there are any.
     for (const beacon of BEACONS[data.icao] ?? []) {
+      const foot = base(beacon.lat, beacon.lon);
       const beam = viewer.scene.primitives.add(new Primitive({
         geometryInstances: new GeometryInstance({
           geometry: new PolylineGeometry({
             positions: [
-              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base(beacon.lat, beacon.lon)),
-              Cartesian3.fromDegrees(beacon.lon, beacon.lat, base(beacon.lat, beacon.lon) + beacon.topM),
+              Cartesian3.fromDegrees(beacon.lon, beacon.lat, foot),
+              Cartesian3.fromDegrees(beacon.lon, beacon.lat, foot + beacon.topM),
             ],
             width: beacon.width,
             vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT,

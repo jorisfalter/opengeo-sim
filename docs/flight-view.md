@@ -4400,6 +4400,61 @@ from the car to the eye. Fly down one side of a motorway and it is a white
 river; cross it and the far carriageway turns red. It is one multiply per car
 per frame and it is the whole of why a road reads as a road.
 
+**And the ground under them is not flat.** The first version gave the whole
+field one height, the median of five probes, on the reasoning that an
+aerodrome is flat — which is very nearly the definition of one, and is true of
+Schiphol to three and a half metres. Barajas is not: 1876 ft at the threshold
+of 32R, 1998 ft at the top of 18R. Rolling out on 32R at night the taxiway,
+stop-bar and street lamps all hung in a band in the sky above the runway, a
+blue and green galaxy fourteen metres up. A probe per lamp is the other way to
+get it wrong — four thousand terrain requests, and a taxiway that undulates
+because the 30 m elevation model does — so what there is instead is a grid of
+probes at most 250 m apart over everything the file draws, read per lamp by
+bilinear interpolation. Madrid is 1,482 probes in one request.
+
+How well that holds is measured by `scripts/surface-check.mjs`, which asks
+the terrain service for the height at the position of every street lamp and
+every stop bar, asks the surface for the same point, and prints the
+difference. It needs the network and takes a minute a field, so it is a ruler
+rather than a test and is not in CI. On 5 December 2026, with a metre of
+slack added to every drawn lamp:
+
+| | street lamps | median | 5th | 95th | worst | in the ground |
+| --- | --- | --- | --- | --- | --- | --- |
+| EHAM Schiphol | 1,077 | 0.9 m | −1.8 m | 2.0 m | −5.1 m | 14.9 % |
+| LEMD Barajas | 447 | 0.9 m | −3.6 m | 5.2 m | 8.9 m | 34.0 % |
+| LSGG Genève | 532 | 1.2 m | −2.6 m | 3.2 m | −8.5 m | 16.5 % |
+| LFLB Chambéry | 135 | 0.8 m | −2.3 m | 2.6 m | 3.9 m | 41.5 % |
+| LFLP Annecy | 2,031 | 1.0 m | −0.0 m | 4.3 m | 14.4 m | 5.0 % |
+| LFLI Annemasse | 2,103 | 1.1 m | −4.8 m | 7.9 m | −32.4 m | 24.2 % |
+
+The median lamp stands a metre above the ground, which is exactly the slack
+and is the thing that was broken: before this, at Madrid, it stood fourteen.
+The slack is there because the tile that is drawn is coarser than the probe
+that was taken, and a metre, seen from a cockpit five metres up, is nothing.
+
+What remains is the town's street lamps on relief shorter than a cell. The
+last column is the one that matters — `scene.globe.depthTestAgainstTerrain`
+is on, so a lamp under the drawn tile is not dim, it is gone — and a quarter
+of Annemasse's are, on a hillside the grid cannot see. The aerodrome itself
+is not affected: of its stop bars, between none and one in ten are in the
+ground, the worst of them 2.6 m out at Madrid, and at Schiphol nine in ten
+stand between half a metre and 1.2 m above it, because a field is laid on
+ground that has been levelled and a hillside is not.
+
+That last column is the pessimistic reading. It compares against the finest
+terrain the service has, and what the depth test actually compares against is
+the tile that got drawn, which is coarser and smoother; measured that way at
+Madrid it is 7 %, not 34. Both are worth knowing: the drawn tile is what you
+see today, the fine one is what you will see when the tile refines.
+
+`state.slope` reports how much the surface moves under the aerodrome, read at
+every taxiway vertex, hold, flood and terminal corner. Not over a box around
+them: a box around Madrid's two crossing pairs is nine kilometres across, its
+corners fall in the Jarama valley, and it reads 152 m for a field that moves
+60. Around Chambéry or Annecy the box reaches into a massif and reads five
+hundred metres for an apron that is flat to four.
+
 ### Lit windows, and what is tall enough to hit
 
 A town from a cockpit at a thousand feet is not buildings; it is a carpet of

@@ -2,6 +2,26 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Nacht op een helling (2026-12-05)
+
+- [x] **De lampen van Barajas hingen twintig meter in de lucht** (gemeld 2026-12-05 door Joris vanaf zijn tablet, PR #20 van randomlander, gedaan 2026-12-05)
+  `nightscape.js` legde alle lampen op één hoogte, de mediaan van vijf probes. Dat klopt voor Schiphol — die is vlak tot drieëneenhalve meter — maar Barajas loopt van 1876 ft bij de drempel van 32R naar 1998 ft bovenaan 18R, dus aan het lage eind stond de hele taxibaanverlichting veertien meter boven de grond. Nu een raster van probes van hoogstens 250 m over alles wat het bestand tekent, bilineair gelezen per lamp; Madrid is 1.482 probes in één aanvraag. Voor en na gefotografeerd vanaf de drempel van 32R met `--lock`: de band in de lucht is weg en de lampen lopen met het perspectief mee de diepte in. Gemeten met de nieuwe `node scripts/surface-check.mjs`; de tabel staat in `docs/flight-view.md`.
+
+- [ ] **Straatlantaarns in heuvelland zakken nog steeds in de grond**
+  Gevonden bij de review van #20 als een synthetische bovengrens van 28,5 m, daarna echt gemeten tegen de terreindienst op de plek van elke lantaarn. Het is waar, maar niet overal even erg: de mediaanlantaarn staat overal precies de meter speling boven de grond, en wat eronder zakt is de stad op reliëf dat korter is dan een cel van 250 m. Annemasse 24,2 % van 2.103 lantaarns, ergste 32,4 m; Chambéry 41,5 % maar van slechts 135; Schiphol 14,9 %. Het veld zelf heeft er geen last van — de slechtste stopbalk is 2,6 m mis in Madrid. `depthTestAgainstTerrain` staat aan, dus zo'n lamp is niet zwak maar weg. Mogelijke richtingen: meer speling voor straatlantaarns dan voor baanverlichting (een lantaarn drie meter te hoog zie je niet, een stopbalk wel), of de lantaarns als enige puntgegeven apart laten probe'n. Eerst meten wat het kost: `scripts/surface-check.mjs` is er nu voor.
+
+- [ ] **Twee rasters over dezelfde grond** (bij de review van #20, 2026-12-05)
+  `field.js` maakt bij elk veld al een geëffend hoogteraster van 25 m over de verharding plus een rand van 55 m, met een budget van 1.600 probes. `nightscape.js` legt daar nu een eigen raster van ongeveer 1.500 probes overheen, en het eerste verlichte beeld wacht op allebei. De lampen op het veld zelf zouden het raster van `field.js` kunnen lezen — dat is fijner én al betaald — en dit raster alleen voor de stad eromheen kunnen gebruiken. Niet gemeten hoeveel het scheelt.
+
+- [ ] **Drie nieuwe velden voor randomlander bakken** (gevraagd 2026-12-05 door randomlander)
+  OMDB Dubai, VTBS Suvarnabhumi en VTBD Don Mueang staan bij hen live en hebben nog geen `public/fly/nightscape/<icao>.json`, dus om 23:17 lokaal in Dubai was het zwart rond het veld en brandden alleen de baanlichten. `scripts/build-nightscape.mjs` draaien voor die drie.
+
+- [ ] **Watermasker op zee kost 64 KiB per tegel** (bij de review van #21, 2026-12-05)
+  `requestWaterMask: true` is gratis op het land — een binnenlandtegel gaat van 60.045 naar 60.051 byte — maar Re:Earth stuurt voor elke tegel die zee raakt het volledige masker van 256×256 byte mee, ook als de tegel hélemaal zee is en één byte had gekund: kust bij Kansai 17.029 → 82.294, open zee 5.733 → 71.342. Een zeezicht wordt dus een paar megabyte zwaarder waar nu een paar honderd kilobyte staat. Op wifi niets, op mobiel merkbaar. Open: of dat een schakelaar waard is, en hoe het 's nachts oogt.
+
+- [ ] **Het verkeer kan met zijn neus in de grond zakken** (ter info gemeld 2026-12-05 door randomlander)
+  `airliner.glb` heeft zijn oorsprong 3,85 m boven de wielen en Cesium schaalt rond de oorsprong, dus een toestel dat door `minimumPixelSize` vergroot wordt zakt. Bij hen gebeurde het; hier waarschijnlijk niet, omdat `traffic.js` een vlucht pas toont nadat hij is opgetrokken en hem voor de nadering weer weghaalt, en omdat de schaal pas groot wordt op afstand: op 20 km is hij ongeveer 12, op de volle 130 km ongeveer 75, en een toestel dat op 130 km lager dan 289 m vliegt staat al meer dan een kilometer onder de horizon. Niet gemeten, alleen uitgerekend. Als er ooit verkeer op de grond komt, is dit het eerste dat stukgaat.
+
 ## Verharding (2026-12-04)
 
 - [ ] **Verf die over de rand van een smalle baan hangt**
