@@ -78,6 +78,35 @@ const FOG_K = 1.7320508;
 // and said out loud here rather than hidden in the drawing code.
 const THICKNESS = { FEW: 250, SCT: 300, BKN: 500, OVC: 600 };
 const DENSITY = { FEW: 0.10, SCT: 0.28, BKN: 0.55, OVC: 0.80 };
+// How dark the underside of a solid deck gets.
+//
+// A cloud is white because the sun is on it, and the sun is on the *top*.
+// Six hundred metres of stratus later there is not much left, which is why
+// an overcast seen from a field is grey and an overcast seen from FL300 is
+// a snowfield. This file drew both of them at 0.94 white, and measured at
+// Paris under OVC013 the ceiling came out brighter than the clear sky it
+// replaced — 201 against 182 of 255 looking up. That is backwards, and it
+// is most of why a grey December morning read as artificial: the one thing
+// in the frame that should say "low, close and heavy" was a luminous dome.
+//
+// Half, at the worst a layer can be. The factor is the same `under` the
+// ground is already dimmed by — cover density times the band's gloom, so a
+// cirrus veil hardly counts and a low overcast counts fully — which means
+// the ceiling and the light on the field now move together instead of
+// separately.
+export const UNDERSIDE_DARKEN = 0.5;
+
+/**
+ * How bright cloud is, from below and after dark. Pure, so it can be checked.
+ *
+ * `under` is what is between this point and the sun: 0 above everything,
+ * up to 1 beneath a solid low deck. Above all of it nothing is dimmed,
+ * which is what makes a deck you are flying over still a snowfield.
+ */
+export function cloudLight(night, under, darken = UNDERSIDE_DARKEN) {
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  return (1 - 0.86 * clamp01(night)) * (1 - darken * clamp01(under));
+}
 // How many billboards a layer gets at full density, over the band's circle.
 const CLOUDS = 150;
 // Past this the deck is drawn as a sheet instead of as individual clouds.
@@ -785,7 +814,8 @@ export function createSky(viewer) {
       // it is what a pilot actually has to look at between the lit places.
       setGloom((inCloud ? 1.15 : 1 - under * 0.28) * (1 - 0.94 * night));
 
-      // Cloud is white because the sun is on it.
+      // Cloud is white because the sun is on it — on its top, and from
+      // underneath only what got through.
       //
       // After dark nothing is on it but the towns underneath, and an overcast
       // at night is the darkest thing in the sky — darker than the sky
@@ -793,9 +823,13 @@ export function createSky(viewer) {
       // Left white it turns midnight into an overcast noon, which is exactly
       // what the first night build looked like from Schiphol: a black field
       // under a bright grey lid.
-      if (Math.abs(night - cloudLit) > 0.02) {
-        cloudLit = night;
-        const lit = 1 - 0.86 * night;
+      //
+      // And by day the same lid was too bright for the same reason: see
+      // UNDERSIDE_DARKEN. `under` is zero once you are above the deck, so
+      // climbing through one still gives you the snowfield on top.
+      const lit = cloudLight(night, under);
+      if (Math.abs(lit - cloudLit) > 0.02) {
+        cloudLit = lit;
         for (const { material, base } of sheets) {
           material.uniforms.color = new Color(
             base.red * lit, base.green * lit, base.blue * lit, base.alpha,

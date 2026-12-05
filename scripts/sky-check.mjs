@@ -14,6 +14,40 @@
 // observations, which is the one place a test may invent weather.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { cloudLight, UNDERSIDE_DARKEN } from '../src/fly/sky.js';
+
+// How bright cloud is needs no browser: it is arithmetic, and the one thing
+// a photograph of it cannot tell you is whether the rule is right or the
+// numbers happened to land well. So it is checked here first, before Chrome
+// is started, and the run stops if it is wrong.
+{
+  const pure = [];
+  const want = (what, ok, saw) => {
+    console.log(`  ${ok ? 'ok ' : 'XX '} ${what} — ${saw}`);
+    if (!ok) pure.push(what);
+  };
+  const top = cloudLight(0, 0);
+  const lid = cloudLight(0, 0.8);
+  want('boven alles is een wolk zo wit als hij gemaakt is', top === 1, top.toFixed(3));
+  want('onder een gesloten laag dek is hij grijs',
+    Math.abs(lid - (1 - UNDERSIDE_DARKEN * 0.8)) < 1e-9 && lid < 0.65, lid.toFixed(3));
+  want('onder een gesloten dek donkerder dan erboven', lid < top, `${lid.toFixed(2)} < ${top}`);
+  want('een cirrussluier telt nauwelijks', cloudLight(0, 0.144) > 0.92,
+    cloudLight(0, 0.144).toFixed(3));
+  want('dikker dek is donkerder', cloudLight(0, 0.8) < cloudLight(0, 0.28),
+    `${cloudLight(0, 0.8).toFixed(2)} < ${cloudLight(0, 0.28).toFixed(2)}`);
+  want("'s nachts is het dek het donkerste wat er is",
+    cloudLight(1, 0.8) < 0.1 && cloudLight(1, 0.8) < cloudLight(1, 0),
+    cloudLight(1, 0.8).toFixed(3));
+  want('nooit buiten 0 en 1', [-3, 0, 0.5, 1, 7].every(
+    (n) => [-3, 0, 0.5, 1, 7].every((u) => cloudLight(n, u) >= 0 && cloudLight(n, u) <= 1)),
+    'ook bij onzin erin');
+  if (pure.length) {
+    console.log(`\n${pure.length} fout in de wolkhelderheid: ${pure.join(', ')}`);
+    process.exit(1);
+  }
+  console.log('');
+}
 
 const PORT = 4471;
 const CDP = 9823;
