@@ -3991,45 +3991,65 @@ Not modelled: wipers, ice, and the way a drop crawls sideways in a crosswind.
 ### Which side of the cloud you are on
 
 A cloud is white because the sun is on it, and the sun is on the top. Six
-hundred metres of stratus later there is not much of it left, which is why an
-overcast seen from a field is grey and the same deck seen from FL300 is a
-snowfield.
+hundred metres of stratus later there is less of it, which is why a stratus
+base is a flat grey and the same deck from FL300 is a snowfield. This file
+drew both at 0.94 white — not too bright and not too dark, but the same
+number for two different things.
 
-This file drew both at 0.94 white. Reported by Joris after a December morning
-out of Brussels and Paris — the weather is still very artificial — and it was
-the clearest thing in the measurement. At Paris, camera pinned, same hour and
-the same 40 km visibility, clear sky against a solid deck at 1,300 ft:
+Reported by Joris after a December morning out of Brussels and Paris: the
+weather is still very artificial. Measured at Paris with the camera pinned,
+same hour and the same 40 km visibility, a clear sky against a solid deck at
+1,300 ft (`?cloud=OVC1300` — the parameter wants feet, not a METAR's
+hundreds, and writing `OVC013` here costs you a measurement):
 
 | | ground | looking up |
 | --- | --- | --- |
 | clear | 127.1 | 182.0 |
-| OVC013 | 100.0 | 201.0 |
+| solid deck at 1,300 ft | 100.0 | 201.0 |
 
 The ground is fine. It loses 21 % under the deck, which is `1 - under * 0.28`
-doing exactly what it says. The sky was not: the overcast came out *brighter*
-than the blue it replaced. The one thing in the frame that should say "low,
-close and heavy" was a luminous dome, and no amount of work on the ground was
-going to fix that.
+doing exactly what it says.
 
-So the sheets, the billboards and the volume are lit by `cloudLight(night,
-under)`, which is the night factor times `1 - 0.5 * under`. `under` is the
-number the ground is already dimmed by — cover density times the band's
-gloom — so three things follow without a second table. The ceiling and the
-light on the field move together instead of separately. A cirrus veil hardly
-counts, because ice is transparent. And above the deck `under` is zero, so
-the top is as white as it ever was, which is what keeps a cloudscape at
-cruise a cloudscape.
+What is *not* fine is that the two sides of a deck were the same colour. The
+first attempt at a fix read more into the table than it holds — an overcast
+base and a clear sky at 35° really are comparable in brightness, so "the
+ceiling is brighter than the blue it replaced" is not by itself an error —
+and took half the light off the ceiling, which put it at 92 of 255 against a
+ground of 100. That is wrong in a way the table cannot show: by day a cloud
+base is always brighter than the field under it, because the field is lit
+*through* that base and gives back a fraction of what it gets, so a mast or
+a ridge then reads pale against the cloud instead of black.
 
-Measured through the page rather than photographed. The low deck's material
-goes from `0.940, 0.950, 0.970` to `0.564, 0.570, 0.582` under OVC013, and
-back to `0.940, 0.950, 0.970` with the aeroplane at 8,000 ft above the same
-deck. Two photographs of this scene differ by 30 % between runs of the same
-build, so a photograph cannot carry a claim of this size on its own; the
-frame looking up does fall from 174 to 92 of 255, which agrees.
+So: a quarter, and only the sheets.
 
-The half is a first setting and not a measurement. What is measured is the
-direction and the shape of the rule; how grey a December ceiling should be is
-a judgement, and it is one number in one place.
+- **Only the sheets.** A billboard is a whole cloud seen from the side, with
+  its sunlit flank and its top in the same sprite, and in broken cumulus
+  those flanks are the brightest thing in the frame. Dimming them for being
+  under a deck made the field brighter than the clouds over it. A sheet is a
+  deck's underside; a billboard is not.
+- **Each sheet by its own sky.** `shadingOf(above, own, alt, base, top)`:
+  what stands between *this* sheet and the sun, plus its own thickness once
+  you are under it. One number for the whole sky dimmed a cirrus veil by the
+  cumulus beneath it, which is backwards.
+- **A ramp, not a step.** `below` goes from 1 at the base to 0 at the top, so
+  crossing a layer is gradual. The low and middle etages have a white-out to
+  hide a step behind; cirrus does not, and at FL290 the sheet is still eight
+  hundred metres above you when the altitude passes the base.
+
+Measured through the page rather than photographed, because two photographs
+of this scene differ by 30 % between runs of the same build:
+
+| | low deck | cirrus sheet |
+| --- | --- | --- |
+| under a solid deck at 1,300 ft | 0.752, 0.760, 0.776 | — |
+| the same, with cirrus over it | 0.718, 0.726, 0.741 | 0.964 |
+| at 8,000 ft over the same deck | 0.940, 0.950, 0.970 | — |
+
+The quarter is a first setting and not a measurement. What is measured is
+the direction, the shape of the rule, and one bound: `scripts/sky-check.mjs`
+checks in Node, before it starts Chrome, that a daylit deck stays brighter
+than the ground it shades — 0.800 against 0.776. Turn the quarter up far
+enough and the build fails rather than the picture quietly going wrong.
 
 ### Checked
 

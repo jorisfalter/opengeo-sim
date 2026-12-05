@@ -78,34 +78,61 @@ const FOG_K = 1.7320508;
 // and said out loud here rather than hidden in the drawing code.
 const THICKNESS = { FEW: 250, SCT: 300, BKN: 500, OVC: 600 };
 const DENSITY = { FEW: 0.10, SCT: 0.28, BKN: 0.55, OVC: 0.80 };
-// How dark the underside of a solid deck gets.
+// How much darker the underside of a deck is than its top.
 //
 // A cloud is white because the sun is on it, and the sun is on the *top*.
-// Six hundred metres of stratus later there is not much left, which is why
-// an overcast seen from a field is grey and an overcast seen from FL300 is
-// a snowfield. This file drew both of them at 0.94 white, and measured at
-// Paris under OVC013 the ceiling came out brighter than the clear sky it
-// replaced — 201 against 182 of 255 looking up. That is backwards, and it
-// is most of why a grey December morning read as artificial: the one thing
-// in the frame that should say "low, close and heavy" was a luminous dome.
+// Six hundred metres of stratus later there is less of it, which is why a
+// stratus base is a flat grey and the same deck from FL300 is a snowfield.
+// This file drew both at 0.94 white — not too bright or too dark, but the
+// same number for two different things.
 //
-// Half, at the worst a layer can be. The factor is the same `under` the
-// ground is already dimmed by — cover density times the band's gloom, so a
-// cirrus veil hardly counts and a low overcast counts fully — which means
-// the ceiling and the light on the field now move together instead of
-// separately.
-export const UNDERSIDE_DARKEN = 0.5;
+// A quarter, at the worst a layer can be, and the ceiling of an overcast
+// stays well clear of the ground it shades. That bound is the one worth
+// holding on to: by day a cloud base is always brighter than the field
+// under it, because the field is lit *through* that base and gives back a
+// fraction of what it gets. A first attempt used a half, which put the
+// ceiling at 92 of 255 against a ground of 100 — and a mast or a ridge then
+// reads pale against the cloud instead of black, which is the silhouette
+// the wrong way round. Found by review.
+//
+// What this is not: the answer to "the sky looks artificial". Most of that
+// is in TODO.md — a deck is one flat rectangle with no shape to it, and the
+// ground still carries the sunlight of the day it was photographed. This is
+// one number that was doing the work of two.
+export const UNDERSIDE_DARKEN = 0.25;
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+/** What is left of the daylight after dark, for anything the sun lights. */
+export function nightLight(night) {
+  return 1 - 0.86 * clamp01(night);
+}
 
 /**
- * How bright cloud is, from below and after dark. Pure, so it can be checked.
+ * How bright one cloud sheet is. Pure, so it can be checked without a browser.
  *
- * `under` is what is between this point and the sun: 0 above everything,
- * up to 1 beneath a solid low deck. Above all of it nothing is dimmed,
- * which is what makes a deck you are flying over still a snowfield.
+ * `shading` is what stands between this sheet and the sun, plus — only when
+ * you are underneath it — the sheet's own thickness. So a deck you are
+ * flying over is as white as it was made, a cirrus veil is barely touched
+ * because ice is transparent, and a low deck seen from a field is grey.
  */
-export function cloudLight(night, under, darken = UNDERSIDE_DARKEN) {
-  const clamp01 = (v) => Math.min(1, Math.max(0, v));
-  return (1 - 0.86 * clamp01(night)) * (1 - darken * clamp01(under));
+export function sheetLight(night, shading, darken = UNDERSIDE_DARKEN) {
+  return nightLight(night) * (1 - darken * clamp01(shading));
+}
+
+/**
+ * How much of a layer stands between a point and the sun.
+ *
+ * `own` is the layer's own opacity, `below` how far under it you are: 1 at
+ * its base and 0 at its top, so crossing it is a ramp and not a step. The
+ * step is why this is a function: a cirrus deck has no white-out to hide it
+ * behind, and at FL290 the sheet is still eight hundred metres above you
+ * when `alt` passes the base. Found by review.
+ */
+export function shadingOf(above, own, alt, baseM, topM) {
+  const span = Math.max(1, topM - baseM);
+  const below = clamp01((topM - alt) / span);
+  return clamp01(above + own * below);
 }
 // How many billboards a layer gets at full density, over the band's circle.
 const CLOUDS = 150;
@@ -376,6 +403,10 @@ export function createSky(viewer) {
   let sheets = [];
   // What the clouds were last dimmed to, so the pass is not run every frame.
   let cloudLit = -1;
+  // And the same for the sheets, which follow the aeroplane as well: the
+  // height it was last done at, in metres.
+  let sheetLit = -1;
+  let sheetAt = -1e9;
   let laidAt = null;
   let puffsAt = null;
   let shape = '';
@@ -389,6 +420,8 @@ export function createSky(viewer) {
     decks = [];
     sheets = [];
     cloudLit = -1;
+    sheetLit = -1;
+    sheetAt = -1e9;
   };
 
   /**
@@ -400,7 +433,7 @@ export function createSky(viewer) {
    * — and a pattern is how you tell at a glance how high the thing above you
    * is.
    */
-  function sheet(centre, height, alpha, band) {
+  function sheet(centre, height, alpha, band, shade) {
     const halfLat = (band.deckKm * 1000) / 2 / M;
     const halfLon = halfLat / Math.cos(centre.lat * (Math.PI / 180));
     const geometry = new RectangleGeometry({
@@ -438,7 +471,14 @@ export function createSky(viewer) {
     // Kept so that night can turn the deck down. The colour it was built with
     // goes with it: reading the current one back would read the dimmed one,
     // and the deck would get darker every frame until it was black.
-    sheets.push({ material, base: Color.clone(material.uniforms.color) });
+    // Kept so that night and the deck's own shadow can turn it down. The
+    // colour it was built with goes with it: reading the current one back
+    // would read the dimmed one, and the deck would get darker every frame
+    // until it was black. `shade` is what stands between this sheet and the
+    // sun — the layers above it, and its own thickness once you are under
+    // it — and is per sheet rather than per scene, because one number for
+    // the whole sky dims a cirrus veil by the cumulus underneath it.
+    sheets.push({ material, base: Color.clone(material.uniforms.color), ...shade });
     return scene.primitives.add(primitive);
   }
 
@@ -453,6 +493,7 @@ export function createSky(viewer) {
   function layDecks(centre, layers) {
     dropDecks();
     laidAt = centre;
+    const opacity = (layer) => (DENSITY[layer.cover] ?? 0) * (BANDS[layer.band]?.gloom ?? 1);
     for (const layer of layers) {
       const band = BANDS[layer.band];
       const density = DENSITY[layer.cover] ?? 0.2;
@@ -461,12 +502,19 @@ export function createSky(viewer) {
       // would be three lumps of cotton wool. Water cloud gets one only once
       // it is broken or overcast.
       if (density >= SHEET_FROM || band.puffs === 0) {
+        // What is above *this* sheet, which is a property of the sky and not
+        // of where the aeroplane is: a cirrus deck takes the edge off the
+        // sunlight falling on the stratus below it however low you are.
+        const above = layers
+          .filter((other) => other !== layer && other.height > layer.height)
+          .reduce((sum, other) => sum + opacity(other), 0);
         decks.push(
           sheet(
             centre,
             layer.height + thickFor(layer) * 0.35,
             clamp(density + (band.puffs === 0 ? 0.3 : 0), 0.18, 1) * band.alpha,
             band,
+            { above, own: opacity(layer), baseM: layer.height, topM: layer.height + thickFor(layer) },
           ),
         );
       }
@@ -814,8 +862,7 @@ export function createSky(viewer) {
       // it is what a pilot actually has to look at between the lit places.
       setGloom((inCloud ? 1.15 : 1 - under * 0.28) * (1 - 0.94 * night));
 
-      // Cloud is white because the sun is on it — on its top, and from
-      // underneath only what got through.
+      // Cloud is white because the sun is on it.
       //
       // After dark nothing is on it but the towns underneath, and an overcast
       // at night is the darkest thing in the sky — darker than the sky
@@ -824,21 +871,34 @@ export function createSky(viewer) {
       // what the first night build looked like from Schiphol: a black field
       // under a bright grey lid.
       //
-      // And by day the same lid was too bright for the same reason: see
-      // UNDERSIDE_DARKEN. `under` is zero once you are above the deck, so
-      // climbing through one still gives you the snowfield on top.
-      const lit = cloudLight(night, under);
+      // That is all the billboards and the volume get. A billboard is a
+      // whole cloud seen from the side, with its sunlit flank and its top in
+      // the same sprite, and in broken cumulus those flanks are the
+      // brightest thing in the frame; dimming them for being under a deck
+      // made a field brighter than the clouds over it. Only a sheet is a
+      // deck's underside, so only a sheet gets the underside term, and it
+      // gets its own rather than the sky's. Both found by review.
+      const lit = nightLight(night);
       if (Math.abs(lit - cloudLit) > 0.02) {
         cloudLit = lit;
-        for (const { material, base } of sheets) {
-          material.uniforms.color = new Color(
-            base.red * lit, base.green * lit, base.blue * lit, base.alpha,
-          );
-        }
         for (let i = 0; i < clouds.length; i += 1) {
           clouds.get(i).color = new Color(lit, lit, lit, 1);
         }
         volume.light(lit);
+      }
+      // The sheets, each by what stands between it and the sun. This follows
+      // the aeroplane as well as the clock, so it is gated on both.
+      if (Math.abs(lit - sheetLit) > 0.02 || Math.abs(aircraft.alt - sheetAt) > 15) {
+        sheetLit = lit;
+        sheetAt = aircraft.alt;
+        for (const deck of sheets) {
+          const shading = shadingOf(deck.above, deck.own, aircraft.alt, deck.baseM, deck.topM);
+          const on = sheetLight(night, shading);
+          const base = deck.base;
+          deck.material.uniforms.color = new Color(
+            base.red * on, base.green * on, base.blue * on, base.alpha,
+          );
+        }
       }
 
       state = {

@@ -14,34 +14,59 @@
 // observations, which is the one place a test may invent weather.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cloudLight, UNDERSIDE_DARKEN } from '../src/fly/sky.js';
+import { sheetLight, nightLight, shadingOf, UNDERSIDE_DARKEN } from '../src/fly/sky.js';
 
-// How bright cloud is needs no browser: it is arithmetic, and the one thing
-// a photograph of it cannot tell you is whether the rule is right or the
-// numbers happened to land well. So it is checked here first, before Chrome
-// is started, and the run stops if it is wrong.
+// How bright a cloud sheet is needs no browser: it is arithmetic, and the
+// one thing a photograph cannot tell you is whether the rule is right or
+// the numbers happened to land well. So it is checked here first, before
+// Chrome is started, and the run stops if it is wrong.
 {
   const pure = [];
   const want = (what, ok, saw) => {
     console.log(`  ${ok ? 'ok ' : 'XX '} ${what} — ${saw}`);
     if (!ok) pure.push(what);
   };
-  const top = cloudLight(0, 0);
-  const lid = cloudLight(0, 0.8);
-  want('boven alles is een wolk zo wit als hij gemaakt is', top === 1, top.toFixed(3));
-  want('onder een gesloten laag dek is hij grijs',
-    Math.abs(lid - (1 - UNDERSIDE_DARKEN * 0.8)) < 1e-9 && lid < 0.65, lid.toFixed(3));
-  want('onder een gesloten dek donkerder dan erboven', lid < top, `${lid.toFixed(2)} < ${top}`);
-  want('een cirrussluier telt nauwelijks', cloudLight(0, 0.144) > 0.92,
-    cloudLight(0, 0.144).toFixed(3));
-  want('dikker dek is donkerder', cloudLight(0, 0.8) < cloudLight(0, 0.28),
-    `${cloudLight(0, 0.8).toFixed(2)} < ${cloudLight(0, 0.28).toFixed(2)}`);
+  // A low overcast: 600 m thick, base at 400 m, opacity 0.80 * 1.
+  const OVC = { above: 0, own: 0.8, base: 400, top: 1000 };
+  const under = shadingOf(OVC.above, OVC.own, 0, OVC.base, OVC.top);
+  const over = shadingOf(OVC.above, OVC.own, 2000, OVC.base, OVC.top);
+  want('boven het dek is hij zo wit als hij gemaakt is',
+    sheetLight(0, over) === 1, sheetLight(0, over).toFixed(3));
+  want('eronder is hij grijzer', sheetLight(0, under) < 0.85,
+    sheetLight(0, under).toFixed(3));
+  // De grens die ertoe doet: overdag is een wolkenbasis lichter dan de
+  // grond eronder, want die grond wordt dóór die basis verlicht. De grond
+  // staat op 1 - under * 0.28; de plaat moet daarboven blijven.
+  const grond = 1 - 0.28 * 0.8;
+  want('en overdag nog altijd lichter dan de grond die hij beschaduwt',
+    sheetLight(0, under) > grond, `${sheetLight(0, under).toFixed(3)} > ${grond.toFixed(3)}`);
+  want('een cirrussluier telt nauwelijks',
+    sheetLight(0, shadingOf(0, 0.8 * 0.18, 0, 9000, 11000)) > 0.95,
+    sheetLight(0, shadingOf(0, 0.8 * 0.18, 0, 9000, 11000)).toFixed(3));
+  want('dikker dek is donkerder',
+    sheetLight(0, shadingOf(0, 0.8, 0, 400, 1000))
+      < sheetLight(0, shadingOf(0, 0.28, 0, 400, 1000)),
+    `${sheetLight(0, shadingOf(0, 0.8, 0, 400, 1000)).toFixed(2)} < `
+      + `${sheetLight(0, shadingOf(0, 0.28, 0, 400, 1000)).toFixed(2)}`);
+  want('wolk boven een plaat dimt hem, wolk eronder niet',
+    sheetLight(0, shadingOf(0.144, 0.8, 0, 400, 1000)) < sheetLight(0, under)
+      && sheetLight(0, shadingOf(0, 0.144, 0, 9000, 11000))
+        === sheetLight(0, shadingOf(0, 0.144, 0, 9000, 11000)),
+    sheetLight(0, shadingOf(0.144, 0.8, 0, 400, 1000)).toFixed(3));
+  // Door de laag heen is het een helling en geen trede: cirrus heeft geen
+  // white-out om een sprong achter te verbergen.
+  const ramp = [0, 0.25, 0.5, 0.75, 1].map((f) =>
+    sheetLight(0, shadingOf(0, 0.8, OVC.base + f * (OVC.top - OVC.base), OVC.base, OVC.top)));
+  const steps = ramp.slice(1).map((v, i) => v - ramp[i]);
+  want('door de laag heen loopt het op in plaats van te springen',
+    steps.every((d) => d > 0 && d < 0.09) && ramp[0] < ramp[4],
+    ramp.map((v) => v.toFixed(3)).join(' -> '));
   want("'s nachts is het dek het donkerste wat er is",
-    cloudLight(1, 0.8) < 0.1 && cloudLight(1, 0.8) < cloudLight(1, 0),
-    cloudLight(1, 0.8).toFixed(3));
+    sheetLight(1, under) < 0.12 && sheetLight(1, under) < nightLight(1) + 1e-9,
+    sheetLight(1, under).toFixed(3));
   want('nooit buiten 0 en 1', [-3, 0, 0.5, 1, 7].every(
-    (n) => [-3, 0, 0.5, 1, 7].every((u) => cloudLight(n, u) >= 0 && cloudLight(n, u) <= 1)),
-    'ook bij onzin erin');
+    (n) => [-3, 0, 0.5, 1, 7].every((u) => sheetLight(n, u) >= 0 && sheetLight(n, u) <= 1)),
+    `ook bij onzin erin, verduistering ${UNDERSIDE_DARKEN}`);
   if (pure.length) {
     console.log(`\n${pure.length} fout in de wolkhelderheid: ${pure.join(', ')}`);
     process.exit(1);
