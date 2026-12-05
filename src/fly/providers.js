@@ -312,8 +312,31 @@ function blankBelow(provider, floor) {
   return provider;
 }
 
+// The water mask too: Re:Earth's layer.json lists the `watermask` extension,
+// and with it Cesium's globe lays waves and sun glint over the sea.
+//
+// Over, not instead of. The last line of `computeWaterColor` in GlobeFS is
+// `imageryColor.rgb + diffuseHighlight + nonDiffuseHighlight + specular`, so
+// the photograph stays underneath and what the mask buys is the light on the
+// water, not its colour. That matters for what this does and does not fix.
+// What it fixes is the sea as a flat sheet: Sentinel-2 cloudless is nearly
+// black over water, and off Nice the Mediterranean was one dark plane to the
+// horizon. With the mask it is a sea with waves in it, and the brightness of
+// a frame looking out to sea goes from 82 to 130 of 255. What it does not
+// fix is two imagery sources disagreeing at a coastline: the same highlights
+// are added to both sides of the seam, so the seam is still there, only
+// harder to see under the glint. The comment this replaces claimed
+// otherwise. Measured 5 December 2026 at Kansai and Nice.
+//
+// Two things it costs. The mask is not ocean-only — Lake Annecy under 20 cm
+// orthophotography gets the chop of the open sea, which is wrong for an
+// alpine lake on a still morning and still less wrong than the flat sheet it
+// was. And Re:Earth sends the full 256x256 mask for any tile that touches
+// water, even one that is all water and could have been a byte: a sea tile
+// goes from 5.7 kB to 71 kB. Inland it is free. See TODO.md; whether that
+// wants a switch is open.
 export const terrainProvider = () =>
-  CesiumTerrainProvider.fromUrl(TERRAIN, { requestVertexNormals: true });
+  CesiumTerrainProvider.fromUrl(TERRAIN, { requestVertexNormals: true, requestWaterMask: true });
 
 /** Global 10 m base so the horizon keeps going past the French border. */
 export function baseLayer() {
