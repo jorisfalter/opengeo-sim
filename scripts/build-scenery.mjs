@@ -54,6 +54,14 @@ const AREAS = {
   heathrow: { name: 'Heathrow en omgeving', bbox: [51.44, -0.51, 51.50, -0.40] },
   londoncity: { name: 'City of London en Westminster', bbox: [51.49, -0.16, 51.53, -0.06] },
   docklands: { name: 'Canary Wharf en de Docklands', bbox: [51.48, -0.05, 51.52, 0.03] },
+  // New York. Gevraagd omdat een landing op JFK uitkwam in een vlak land
+  // zonder skyline: buiten deze vakken staat er niets, en de skyline van
+  // Manhattan is nu juist het eerste wat iemand van een stad verwacht.
+  // Twee vakken over Manhattan om dezelfde reden als drie over Londen, en
+  // een derde om JFK, want een veld zonder gebouwen is een veld in een veld.
+  jfk: { name: 'JFK en Jamaica', bbox: [40.62, -73.83, 40.68, -73.74] },
+  lowermanhattan: { name: 'Lower Manhattan', bbox: [40.695, -74.025, 40.735, -73.97] },
+  midtown: { name: 'Midtown Manhattan', bbox: [40.735, -74.01, 40.79, -73.955] },
 };
 
 const args = process.argv.slice(2);
@@ -101,20 +109,54 @@ const BY_TYPE = {
 
 function heightOf(tags) {
   const direct = Number.parseFloat(tags.height ?? '');
-  if (Number.isFinite(direct) && direct > 1 && direct < 400) return direct;
+  // The ceiling is against nonsense tags, not against tall buildings. At 400
+  // it threw away exactly the ones a skyline is made of: One World Trade is
+  // tagged 541, the Empire State 443, and both then fell back to a guess from
+  // the storey count, which is a hundred metres short. One building on earth
+  // stands above 900 m and it is not finished.
+  if (Number.isFinite(direct) && direct > 1 && direct < 900) return direct;
   const levels = Number.parseFloat(tags['building:levels'] ?? '');
   if (Number.isFinite(levels) && levels > 0) return levels * 3 + 1.5;
   return BY_TYPE[tags.building] ?? BY_TYPE[tags['building:part']] ?? 8;
 }
 
 /**
- * Ground elevations. IGN's "wld" resource is not in fact worldwide — over
- * Belgium and the Netherlands it answers -99999 — so anything it will not
- * answer for falls back to the Terrarium tiles, which cover the globe and are
- * what the rail builder already uses.
+ * Does IGN's "wld" resource actually answer here? It is not in fact
+ * worldwide: over Belgium, the Netherlands and anywhere outside Europe it
+ * answers -99999. One probe at the centre of the box saves a round trip per
+ * fifty points for a city it has never heard of.
  */
-async function elevations(points) {
+async function ignCovers(lat, lon) {
+  const url =
+    `${IGN_ELEVATION}?resource=ign_rge_alti_wld&zonly=true` +
+    `&lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return false;
+    const json = await res.json();
+    const first = json.elevations?.[0];
+    const z = typeof first === 'number' ? first : first?.z;
+    return Number.isFinite(z) && z > -1000;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ground elevations. IGN where it answers, the Terrarium tiles where it does
+ * not — they cover the globe and are what the rail builder already uses.
+ * Outside IGN's coverage the tiles are asked straight away.
+ */
+async function elevations(points, { ign = true } = {}) {
   const out = [];
+  if (!ign) {
+    for (const [i, point] of points.entries()) {
+      out.push(await elevationAt(point.lat, point.lon, { zoom: 12 }));
+      if (i % 500 === 0) process.stdout.write(`    hoogtes ${i}/${points.length}\r`);
+    }
+    process.stdout.write('\n');
+    return out;
+  }
   for (let i = 0; i < points.length; i += ELEVATION_BATCH) {
     const batch = points.slice(i, i + ELEVATION_BATCH);
     const url =
@@ -190,8 +232,9 @@ out geom tags;`;
   console.log(`    ${kept.length} gehouden (minimaal ${MIN_FOOTPRINT} m²)`);
   if (!kept.length) throw new Error('geen gebouwen in dit vak');
 
-  console.log('3/4 Grondhoogtes bij IGN');
-  const grounds = await elevations(kept.map((b) => centroid(b.points)));
+  const ign = await ignCovers((south + north) / 2, (west + east) / 2);
+  console.log(ign ? '3/4 Grondhoogtes bij IGN' : '3/4 Grondhoogtes uit Terrarium-tegels');
+  const grounds = await elevations(kept.map((b) => centroid(b.points)), { ign });
 
   console.log('4/4 Schrijven');
   const round = (value, places) => Number(value.toFixed(places));

@@ -867,7 +867,9 @@ async function main() {
 
   // Buildings and villages, loaded as the aeroplane comes near them. The
   // boxes match scripts/build-scenery.mjs; anything not built yet simply
-  // never loads and nothing breaks.
+  // never loads and nothing breaks. A box may name its own loading radius:
+  // the default sixteen kilometres is what you see of a village, and a
+  // skyline is seen from the runway it is twenty kilometres away from.
   const SCENERY = {
     courchevel: [45.38, 6.58, 45.44, 6.69],
     meribel: [45.38, 6.54, 45.44, 6.60],
@@ -887,10 +889,16 @@ async function main() {
     heathrow: [51.44, -0.51, 51.50, -0.40],
     londoncity: [51.49, -0.16, 51.53, -0.06],
     docklands: [51.48, -0.05, 51.52, 0.03],
+    jfk: [40.62, -73.83, 40.68, -73.74],
+    lowermanhattan: { bbox: [40.695, -74.025, 40.735, -73.97], near: 34000 },
+    midtown: { bbox: [40.735, -74.01, 40.79, -73.955], near: 34000 },
   };
   const scenery = createScenery(viewer, { datum });
   const sound = createSound({ onNotice: (message) => panel.notice(message), voice: type.voice });
-  for (const [id, bbox] of Object.entries(SCENERY)) scenery.register(id, bbox);
+  for (const [id, entry] of Object.entries(SCENERY)) {
+    if (Array.isArray(entry)) scenery.register(id, entry);
+    else scenery.register(id, entry.bbox, entry);
+  }
 
   const mapRoot = document.createElement('div');
   mapRoot.className = 'fly-map';

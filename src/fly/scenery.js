@@ -222,9 +222,28 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
   };
 
   return {
-    /** Registers an area without loading it; loading waits until you fly near. */
-    register(id, bbox) {
-      if (!areas.has(id)) areas.set(id, { id, bbox, primitive: null, loading: false, failed: false });
+    /**
+     * Registers an area without loading it; loading waits until you fly near.
+     *
+     * Sixteen kilometres is the radius for a village, which is all you can
+     * see of one. A skyline is visible from much further: Manhattan stands
+     * twenty-one kilometres from the runway at JFK, so a box may ask for its
+     * own radius and keep its buildings while you taxi.
+     *
+     * @param {{near?: number, far?: number}} [range]
+     */
+    register(id, bbox, range = {}) {
+      if (areas.has(id)) return;
+      const near = range.near ?? NEAR;
+      areas.set(id, {
+        id,
+        bbox,
+        near,
+        far: range.far ?? Math.max(near + 10000, FAR),
+        primitive: null,
+        loading: false,
+        failed: false,
+      });
     },
 
     /**
@@ -241,7 +260,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       updateDutch(lat, lon);
       for (const area of areas.values()) {
         const distance = distanceTo(area.bbox, lat, lon);
-        if (distance < NEAR && !area.primitive && !area.loading && !area.failed) {
+        if (distance < area.near && !area.primitive && !area.loading && !area.failed) {
           area.loading = true;
           onStatus?.(`Loading buildings for ${area.id}…`);
           fetch(asset(`scenery/${area.id}.json`))
@@ -268,7 +287,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
             .finally(() => {
               area.loading = false;
             });
-        } else if (distance > FAR && area.primitive) {
+        } else if (distance > area.far && area.primitive) {
           viewer.scene.primitives.remove(area.primitive);
           area.primitive = null;
           if (area.windows) {
