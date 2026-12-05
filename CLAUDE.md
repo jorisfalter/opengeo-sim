@@ -59,3 +59,19 @@ who owns it" in the README). Two rules follow:
 The build is static. `docs/` has the details; the short version is build,
 rsync into the served directory, then `npm run check:deploy <url>` — a deploy
 is not finished until that passes.
+
+The rsync carries `--delete`, which is what keeps the served directory equal
+to `dist/` and not to the union of every build ever made. One file has to
+survive it: `keys.json`, which holds the browser keys for paid services and
+is placed on the server by hand because it must never be in this repository.
+So the deploy is
+
+```sh
+npm run build && sudo rsync -a --delete --exclude keys.json dist/ /opt/apps/opengeo-sim/public/
+```
+
+and the app fetches `keys.json` at startup and carries on without it, which
+is what a fork, a Pages build and a developer's laptop all do. A key that
+reaches the browser is readable by anyone who opens the page; what protects
+it is the referrer restriction and the daily quota on the key itself, not
+secrecy. Never put one in the repository, in a build, or in a message.
