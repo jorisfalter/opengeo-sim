@@ -10,6 +10,9 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **De lijst van randomlander afwerken, in blokken van drie of vier**
   Gevraagd op 2026-12-05, in deze volgorde (de skyline die je vanaf de nadering ziet eerst): KLAX, KSFO, KSEA, KMIA, KORD, KLAS, KATL, KDFW, KDEN, VHHH, WSSS, RJTT, RJBB, RKSI, RCTP, VIDP, RPLL, YSSY, OMDB, VTBS/VTBD, LFPG/LFPO, LEMD, LEBL, LIRF, LPPT, EDDF, EDDM, EDDL, LOWW, LSZH, EBBR, LEPA, LFMN, RJAA, RJCC, RJFF. KJFK staat er. Per stad: een Overpass-vraag, zesduizend grondvlakken op volume gesorteerd, 1 à 2 MB in de repo. Voor OMDB en VTBS/VTBD ook de nightscape bakken; die stonden al op de lijst.
 
+- [ ] **Gebouwen houden 's nachts hun dagkleur**
+  Gezien op de nachtfoto van Manhattan (2026-12-05, zon op -70°, nacht 1,00): de ramen gaan netjes aan en liggen nu over de hele stad verdeeld, maar de muren eromheen staan er nog bij in hetzelfde lichtgrijs als om twaalf uur 's middags. Een stad van bleke dozen met warme stippen erop. `shine()` raakt alleen de ramen; de kleur van het gebouw wordt één keer bij het bouwen uit het palet gezet en daarna nooit meer, en `releaseGeometryInstances: true` gooit de instanties weg waarmee je ze achteraf zou kunnen verven. Richtingen: het palet bij het bouwen vermenigvuldigen met de nacht en het vak opnieuw bouwen bij de overgang dag/nacht (een vak wordt toch al gebouwd en weggegooid als je er langs vliegt), of de gebouwen door Cesium laten belichten in plaats van vlak te kleuren. Dit is in de Alpen nauwelijks te zien en in New York het eerste wat opvalt.
+
 - [ ] **Tussen de vakken staat er nog steeds niets**
   Brooklyn en Queens tussen JFK en Manhattan zijn leeg, en dat geldt voor elk veld buiten een vak. Een vak is zesduizend gebouwen op volume gesorteerd, dus de torens staan er en de rijtjeshuizen niet. Dat is een keuze, geen fout, maar het is wel wat "vlak" betekent zodra je tussen twee steden vliegt.
 
