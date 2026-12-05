@@ -71,10 +71,13 @@ build and publishes it to Pages: enable Pages in your fork's settings, then run
 **Actions → Publish to GitHub Pages**. It is manual on purpose, so a fork never
 has a failing build it did not ask for.
 
-The reference deployment runs behind nginx on loopback and a Cloudflare tunnel
-at `opengeo.ai-tigers.com`, with `rsync -a --delete dist/` into the served
-directory. Two MIME traps are worth knowing before you serve this yourself, because both
-got past a green `curl`:
+The reference deployment runs behind nginx on loopback and a Cloudflare
+tunnel at `opengeo.ai-tigers.com`, with
+`rsync -a --delete --exclude keys.json dist/` into the served directory. The
+exclusion is for a file of browser keys that is placed there by hand and is
+not in this repository; without it the app runs exactly as it does here,
+minus the services that charge. Two MIME traps are worth knowing before you
+serve this yourself, because both got past a green `curl`:
 
 - A `types { application/wasm wasm; }` block in the nginx server **replaces**
   the entire inherited MIME map rather than adding to it, so every file —
