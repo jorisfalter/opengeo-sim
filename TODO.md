@@ -2,6 +2,25 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Weer dat er nog niet uitziet als weer (2026-12-05)
+
+- [x] **De boven- en onderkant van een wolkendek hadden dezelfde kleur** (gemeld 2026-12-05 door Joris vanuit Brussel en Parijs, gedaan 2026-12-05)
+  `sheet()` tekende beide kanten op 0,94 wit. Een wolk is wit omdat de zon erop staat, en die staat op de bóvenkant. Nu krijgt elke plaat zijn eigen `shadingOf(boven, eigen, hoogte, basis, top)`: wat er tussen díé plaat en de zon staat, plus zijn eigen dikte zodra je eronder zit. Gemeten door de pagina uit te lezen in plaats van te fotograferen: onder een gesloten dek op 1.300 voet 0,752/0,760/0,776, met cirrus erboven 0,718, en op 8.000 voet erboven weer 0,940/0,950/0,970.
+  **Wat ik hierbij heb moeten terugnemen.** Mijn eerste versie nam de helft van het licht weg en onderbouwde dat met "het dek was lichter dan de heldere hemel die het verving, 201 tegen 182". Die redenering houdt geen stand: een wolkenbasis en een heldere hemel op 35° liggen in werkelijkheid dicht bij elkaar, dus dat is op zichzelf geen fout. Met die helft kwam het plafond op 92 van 255 tegen een grond van 100 — en dán klopt het silhouet niet meer, want overdag is een wolkenbasis altijd lichter dan het veld eronder, dat immers dóór die basis verlicht wordt. Nu een kwart, met die grens als controle in CI (0,800 tegen 0,776), zodat te ver draaien de build omgooit in plaats van stilletjes het beeld.
+  Twee echte fouten uit dezelfde review: ik dimde élke wolk in de collectie in plaats van alleen de dekken — bij gebroken cumulus zijn de bezonde flanken juist het helderste in beeld — en ik gebruikte één getal voor de hele hemel, waardoor cumulus de cirrus erbóven afzwakte.
+
+- [ ] **De grond heeft nog steeds het weer van zijn eigen opnamedag**
+  De orthofoto's zijn op heldere dagen gevlogen, met hun eigen zon en hun eigen schaduwen erin gebakken. Onder een gesloten dek wordt de foto 21% gedimd, maar de schaduwen blijven staan en de kleuren blijven die van een zomermiddag. Dat is de bodem onder "het weer ziet er artificieel uit" en er is geen helderheidsregelaar die het oplost. Richtingen: het contrast omlaag onder bewolking (schaduwen vullen zich met diffuus licht, dus een lager contrast is fysisch juister dan alleen donkerder), en de verzadiging mee laten lopen. `imageryLayer` heeft `contrast` naast `brightness` en `saturation`, dus de hendel is er al; wat er niet is, is een gemeten instelling.
+
+- [ ] **Er is geen plafond te zien**
+  Bij een gesloten dek op 1.300 voet hoort iets dat laag en dichtbij voelt en naar de horizon toe wegbuigt. Wat er staat is een gelijkmatige plaat zonder structuur: één rechthoek van 90 km met één kleur. De textuur die de midden- en hoge etage wel hebben ontbreekt bij de lage, bewust ("onder een laag dek is er niets te zien dan grijs") — maar dat klopt alleen voor de kleur, niet voor de vorm. Een stratusbasis heeft ribbels en gaten, en dat is precies waaraan je ziet hoe hoog hij hangt.
+
+- [ ] **De billboards laten hun eigen stippelpatroon zien**
+  Op 1.500 voet boven Parijs staan de wolken van de middenetage als regelmatig verdeelde stippen in beeld. Dat is de `mackerel`-textuur die als motief leest in plaats van als wolk, waarschijnlijk omdat er te weinig billboards op te grote schaal staan.
+
+- [ ] **`?cloud=` wil voeten, niet honderdtallen**
+  Het commentaar bij de parameter zegt "exactly as a METAR writes them: feet above the field", maar een METAR schrijft `OVC013` voor dertienhonderd voet terwijl de parser er dertien van maakt. Ik ben er zelf in gelopen en heb er een meting mee weggegooid. Of de parser moet METAR-honderdtallen lezen, of het commentaar moet zeggen dat het voeten zijn; `docs/flight-view.md` gebruikt `?cloud=SCT2500,OVC28000` en heeft het dus goed.
+
 ## Nacht op een helling (2026-12-05)
 
 - [x] **De lampen van Barajas hingen twintig meter in de lucht** (gemeld 2026-12-05 door Joris vanaf zijn tablet, PR #20 van randomlander, gedaan 2026-12-05)
