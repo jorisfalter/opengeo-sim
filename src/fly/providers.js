@@ -312,8 +312,14 @@ function blankBelow(provider, floor) {
   return provider;
 }
 
+// The water mask too: Re:Earth's layer.json lists the `watermask` extension,
+// and with it Cesium's globe draws the sea as water (normal-mapped waves,
+// sun glint, the sky in it) instead of as the photograph. Sentinel-2
+// cloudless has a near-black sea and every aerial service stops at the
+// coast with its own blue, black or white, so off Kansai, Barcelona or Nice
+// the sea was a patchwork with hard edges; over the mask it is one sea.
 export const terrainProvider = () =>
-  CesiumTerrainProvider.fromUrl(TERRAIN, { requestVertexNormals: true });
+  CesiumTerrainProvider.fromUrl(TERRAIN, { requestVertexNormals: true, requestWaterMask: true });
 
 /** Global 10 m base so the horizon keeps going past the French border. */
 export function baseLayer() {
