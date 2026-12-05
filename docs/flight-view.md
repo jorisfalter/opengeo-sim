@@ -94,13 +94,21 @@ the simulation.
 
 ## What stands on the ground
 
-Eleven boxes of scenery, one around each place the aeroplane gets close to the
-ground, built by `scripts/build-scenery.mjs` and loaded only when you fly
-within sixteen kilometres of them:
+Twenty-one boxes of scenery, one around each place the aeroplane gets close to
+the ground, built by `scripts/build-scenery.mjs` and loaded only when you fly
+near them — sixteen kilometres by default, which is as far as you can see a
+village:
 
 ```bash
 npm run build:scenery -- --area courchevel
 ```
+
+The same run writes `public/scenery/boxes.json`, which is the list the viewer
+reads: every box there is, with its corners and its loading radius. It used to
+be typed a second time in `main.js`, and that is the kind of duplicate nothing
+ever reports — a box that is baked but not listed is never near, so it is
+never missed. Baking a city is now all it takes to be able to fly over it, in
+this viewer and in the ones that vendor `scenery.js`.
 
 **Buildings** are OpenStreetMap footprints, each with a real height where OSM
 knows one — a `height` tag, else storeys times three, else a guess from what
@@ -118,6 +126,77 @@ six thousand draw calls.
 | Moûtiers en Bozel | 4454 | 28 |
 | Alpe d'Huez | 818 | 26 |
 | Chambéry, Aix, Albertville, Annecy, Annemasse, Genève | 6000 each (capped) | 115–470 |
+| JFK and Jamaica, Lower Manhattan, Midtown | 6000 each (capped) | 24–106 |
+
+### What New York cost to add, and what it found
+
+A landing at JFK came out in flat country, which was correct: all eighteen
+boxes were in the Alps, the Benelux and London, and outside a box there is
+nothing. Three boxes fixed that. Baking them found two bugs that would have
+spoiled them anyway, and both had been there since the first alpine village.
+
+**The height ceiling threw away the skyline.** A tagged height was accepted
+only below 400 m, as a guard against nonsense, and above that the building
+fell down the ladder to its storey count or to a guess from its type. That is
+exactly backwards in a city: the tags are most reliable on the towers, and the
+towers are what you see. The ceiling now sits at 900 m — one building on
+earth stands above that and it is not finished.
+
+| building | tagged | what it was drawn as |
+| --- | --- | --- |
+| One World Trade Center | 417 m | 9 m — no storey count, so a guess by type |
+| Central Park Tower | 472 m | 296 m |
+| Empire State Building | 443 m | 308 m |
+| 111 West 57th | 435 m | 254 m |
+| 432 Park Avenue | 426 m | 266 m |
+| 270 Park Avenue | 423 m | 182 m |
+
+The first row is the one worth keeping: the tallest building in the western
+hemisphere was a nine-metre shed. It is tagged `building=commercial` with no
+storey count, so once the height was refused there was nothing left but the
+table of guesses, and the table's guess for a commercial building is nine
+metres. A ladder of fallbacks is only as good as its top rung.
+
+**And the box loaded too late to be seen.** Sixteen kilometres is the radius
+for a village. Manhattan stands twenty-one kilometres from the runway at JFK,
+so it was never loaded while you were looking straight at it. A box may now
+name its own radius; the two Manhattan boxes ask for thirty-four kilometres,
+and `register(id, bbox)` keeps working for the ones that do not care.
+
+**And the lit windows were all in the towers.** A baked file is sorted by
+volume, and `lightWindows` walked it from the front until its sixty-thousand
+budget ran out. In a village that lights everything; in Midtown it lit 260
+buildings and left the other 5740 black. The stride is now set from a sample
+of the file, so the budget is spread over the whole box, and a phone gets a
+quarter of the budget rather than every fourth building — which at this
+density was no reduction at all, because a stride of four still met the same
+cap.
+
+| box | screen, before | screen, after | phone, before | phone, after |
+| --- | --- | --- | --- | --- |
+| Midtown | 260 lit of 6000 | 1500 | 1500 (52 954 points) | 400 (14 710) |
+| Lower Manhattan | 955 of 6000 | 2000 | 1500 | 667 |
+| JFK and Jamaica | all 6000 | all 6000 | 1500 | 3000 |
+| Courchevel | all 2059 | all 2059 | 515 | all 2059 |
+
+The last row is the trade: a phone now draws all of Courchevel's 3466 window
+points instead of a quarter of them, because the rule is a budget and the
+village never reaches it. That is the right way round — the fill rate was
+never spent on villages.
+
+Two smaller things the same review found. Overpass returns every way that
+*touches* a box, so the 35 buildings on the line between Lower Manhattan and
+Midtown were baked into both files, drawn as two coplanar extrusions and lit
+twice; the centroid now decides which box a building belongs to, with the
+north and east edges belonging to the neighbour, so adjacent boxes tile
+without a seam or an overlap. And `registerAll()` returning nought in silence
+would have been the same invisible failure the index was written to end —
+no box registered means every city on earth is flat — so it says so now.
+
+One more thing came out of the bake: `elevations()` asked IGN for every point
+and fell back to the Terrarium tiles whenever IGN answered ‑99999, which is
+its way of saying "not my country". For New York that is a refused request per
+fifty points, all of them. One probe at the centre of the box now decides.
 
 **The Netherlands is different, and better.** PDOK streams the whole country
 as LoD 2.2 3D Tiles — real roof shapes from BAG footprints and AHN heights,

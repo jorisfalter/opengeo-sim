@@ -865,32 +865,13 @@ async function main() {
     }
   };
 
-  // Buildings and villages, loaded as the aeroplane comes near them. The
-  // boxes match scripts/build-scenery.mjs; anything not built yet simply
-  // never loads and nothing breaks.
-  const SCENERY = {
-    courchevel: [45.38, 6.58, 45.44, 6.69],
-    meribel: [45.38, 6.54, 45.44, 6.60],
-    megeve: [45.80, 6.59, 45.88, 6.69],
-    moutiers: [45.43, 6.50, 45.51, 6.60],
-    albertville: [45.63, 6.35, 45.70, 6.43],
-    chambery: [45.54, 5.87, 45.60, 6.00],
-    bourget: [45.61, 5.85, 45.70, 5.94],
-    annecy: [45.89, 6.08, 45.94, 6.16],
-    geneve: [46.20, 6.08, 46.26, 6.18],
-    annemasse: [46.17, 6.21, 46.22, 6.28],
-    alpedhuez: [45.07, 6.05, 45.11, 6.10],
-    kiewit: [50.92, 5.33, 50.99, 5.43],
-    genk: [50.94, 5.46, 51.00, 5.56],
-    lommel: [51.19, 5.25, 51.27, 5.38],
-    seudurgell: [42.31, 1.36, 42.40, 1.52],
-    heathrow: [51.44, -0.51, 51.50, -0.40],
-    londoncity: [51.49, -0.16, 51.53, -0.06],
-    docklands: [51.48, -0.05, 51.52, 0.03],
-  };
   const scenery = createScenery(viewer, { datum });
   const sound = createSound({ onNotice: (message) => panel.notice(message), voice: type.voice });
-  for (const [id, bbox] of Object.entries(SCENERY)) scenery.register(id, bbox);
+  // Buildings and villages, loaded as the aeroplane comes near them. The
+  // boxes are whatever scripts/build-scenery.mjs has published in
+  // scenery/boxes.json, so baking a city is all it takes to fly over it;
+  // a box without a file simply never loads and nothing breaks.
+  scenery.registerAll();
 
   const mapRoot = document.createElement('div');
   mapRoot.className = 'fly-map';
