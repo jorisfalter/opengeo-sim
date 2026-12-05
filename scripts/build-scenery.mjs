@@ -12,6 +12,7 @@
 // Output is one compact JSON per area: a few thousand footprints at six
 // decimal places, which is about a metre — finer than the data deserves.
 import { writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { cachedOverpass } from './overpass.mjs';
 import { elevationAt } from './dem.mjs';
@@ -133,16 +134,29 @@ async function ignCovers(lat, lon) {
   const url =
     `${IGN_ELEVATION}?resource=ign_rge_alti_wld&zonly=true` +
     `&lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return false;
-    const json = await res.json();
-    const first = json.elevations?.[0];
-    const z = typeof first === 'number' ? first : first?.z;
-    return Number.isFinite(z) && z > -1000;
-  } catch {
-    return false;
+  // The probe retries the way the batch below does, and a probe that never
+  // gets an answer assumes IGN *does* cover the box. Those are the two
+  // halves of the same rule: a rate-limited probe must not quietly rebake an
+  // alpine village off 27 m tiles when it has been using RGE ALTI, and if
+  // IGN is really down the batch says so out loud instead. Found by review.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const json = await res.json();
+        const first = json.elevations?.[0];
+        const z = typeof first === 'number' ? first : first?.z;
+        // An answer, and it is "not my country".
+        if (!Number.isFinite(z)) return true;
+        return z > -1000;
+      }
+      if (res.status !== 429 && res.status < 500) return true;
+    } catch {
+      /* network: try again */
+    }
+    await sleep(1000 * 2 ** attempt);
   }
+  return true;
 }
 
 /**
@@ -201,10 +215,25 @@ async function elevations(points, { ign = true } = {}) {
  * that is never missed. One file, written from AREAS, ends that.
  */
 async function writeIndex(path) {
+  const dir = dirname(path);
   const boxes = Object.fromEntries(
-    Object.entries(AREAS).map(([id, a]) => [id, a.near ? { bbox: a.bbox, near: a.near } : { bbox: a.bbox }]),
+    Object.entries(AREAS)
+      // Only what is actually baked. A box in the index without a file is a
+      // fetch that 404s as you fly near it, after which the area is marked
+      // failed and never tried again, and in a viewer that reports progress
+      // a "Loading buildings for klax…" that never clears. With the list of
+      // cities still to bake sitting in TODO.md, that is not hypothetical.
+      // Found by review.
+      .filter(([id]) => existsSync(resolve(dir, `${id}.json`)))
+      .map(([id, a]) => [id, {
+        bbox: a.bbox,
+        // Both halves of the range travel, or the viewer quietly uses its
+        // own far distance for a box that asked for another.
+        ...(a.near ? { near: a.near } : {}),
+        ...(a.far ? { far: a.far } : {}),
+      }]),
   );
-  await mkdir(dirname(path), { recursive: true });
+  await mkdir(dir, { recursive: true });
   await writeFile(path, `${JSON.stringify(boxes, null, 1)}\n`);
   console.log(`    ${path} — ${Object.keys(boxes).length} vakken`);
 }
@@ -249,6 +278,16 @@ out geom tags;`;
       return { points, area: footprintArea(points), tags: way.tags };
     })
     .filter((b) => b.area >= MIN_FOOTPRINT)
+    // Overpass returns every way that *touches* the box, so a building on
+    // the line between two boxes is baked into both, drawn twice as two
+    // coplanar extrusions and lit twice. Lower Manhattan and Midtown share
+    // an edge and shared 35 buildings. The centroid decides, and the north
+    // and east edges belong to the box above and to the right, so adjacent
+    // boxes tile without a gap and without an overlap. Found by review.
+    .filter((b) => {
+      const c = centroid(b.points);
+      return c.lat >= south && c.lat < north && c.lon >= west && c.lon < east;
+    })
     // By volume rather than by footprint. Six thousand is a ceiling you only
     // meet in a city, and in a city the largest footprints are the stations
     // and the shopping centres — flat things you fly over without noticing —

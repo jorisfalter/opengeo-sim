@@ -163,6 +163,36 @@ so it was never loaded while you were looking straight at it. A box may now
 name its own radius; the two Manhattan boxes ask for thirty-four kilometres,
 and `register(id, bbox)` keeps working for the ones that do not care.
 
+**And the lit windows were all in the towers.** A baked file is sorted by
+volume, and `lightWindows` walked it from the front until its sixty-thousand
+budget ran out. In a village that lights everything; in Midtown it lit 260
+buildings and left the other 5740 black. The stride is now set from a sample
+of the file, so the budget is spread over the whole box, and a phone gets a
+quarter of the budget rather than every fourth building — which at this
+density was no reduction at all, because a stride of four still met the same
+cap.
+
+| box | screen, before | screen, after | phone, before | phone, after |
+| --- | --- | --- | --- | --- |
+| Midtown | 260 lit of 6000 | 1500 | 1500 (52 954 points) | 400 (14 710) |
+| Lower Manhattan | 955 of 6000 | 2000 | 1500 | 667 |
+| JFK and Jamaica | all 6000 | all 6000 | 1500 | 3000 |
+| Courchevel | all 2059 | all 2059 | 515 | all 2059 |
+
+The last row is the trade: a phone now draws all of Courchevel's 3466 window
+points instead of a quarter of them, because the rule is a budget and the
+village never reaches it. That is the right way round — the fill rate was
+never spent on villages.
+
+Two smaller things the same review found. Overpass returns every way that
+*touches* a box, so the 35 buildings on the line between Lower Manhattan and
+Midtown were baked into both files, drawn as two coplanar extrusions and lit
+twice; the centroid now decides which box a building belongs to, with the
+north and east edges belonging to the neighbour, so adjacent boxes tile
+without a seam or an overlap. And `registerAll()` returning nought in silence
+would have been the same invisible failure the index was written to end —
+no box registered means every city on earth is flat — so it says so now.
+
 One more thing came out of the bake: `elevations()` asked IGN for every point
 and fell back to the Terrarium tiles whenever IGN answered ‑99999, which is
 its way of saying "not my country". For New York that is a refused request per
