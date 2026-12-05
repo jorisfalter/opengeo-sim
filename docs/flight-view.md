@@ -3988,6 +3988,49 @@ console.
 
 Not modelled: wipers, ice, and the way a drop crawls sideways in a crosswind.
 
+### Which side of the cloud you are on
+
+A cloud is white because the sun is on it, and the sun is on the top. Six
+hundred metres of stratus later there is not much of it left, which is why an
+overcast seen from a field is grey and the same deck seen from FL300 is a
+snowfield.
+
+This file drew both at 0.94 white. Reported by Joris after a December morning
+out of Brussels and Paris — the weather is still very artificial — and it was
+the clearest thing in the measurement. At Paris, camera pinned, same hour and
+the same 40 km visibility, clear sky against a solid deck at 1,300 ft:
+
+| | ground | looking up |
+| --- | --- | --- |
+| clear | 127.1 | 182.0 |
+| OVC013 | 100.0 | 201.0 |
+
+The ground is fine. It loses 21 % under the deck, which is `1 - under * 0.28`
+doing exactly what it says. The sky was not: the overcast came out *brighter*
+than the blue it replaced. The one thing in the frame that should say "low,
+close and heavy" was a luminous dome, and no amount of work on the ground was
+going to fix that.
+
+So the sheets, the billboards and the volume are lit by `cloudLight(night,
+under)`, which is the night factor times `1 - 0.5 * under`. `under` is the
+number the ground is already dimmed by — cover density times the band's
+gloom — so three things follow without a second table. The ceiling and the
+light on the field move together instead of separately. A cirrus veil hardly
+counts, because ice is transparent. And above the deck `under` is zero, so
+the top is as white as it ever was, which is what keeps a cloudscape at
+cruise a cloudscape.
+
+Measured through the page rather than photographed. The low deck's material
+goes from `0.940, 0.950, 0.970` to `0.564, 0.570, 0.582` under OVC013, and
+back to `0.940, 0.950, 0.970` with the aeroplane at 8,000 ft above the same
+deck. Two photographs of this scene differ by 30 % between runs of the same
+build, so a photograph cannot carry a claim of this size on its own; the
+frame looking up does fall from 174 to 92 of 255, which agrees.
+
+The half is a first setting and not a measurement. What is measured is the
+direction and the shape of the rule; how grey a December ceiling should be is
+a judgement, and it is one number in one place.
+
 ### Checked
 
 `node scripts/sky-check.mjs` loads the built page in headless Chrome and hands

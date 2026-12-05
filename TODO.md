@@ -2,6 +2,23 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Weer dat er nog niet uitziet als weer (2026-12-05)
+
+- [x] **De onderkant van een wolkendek was lichter dan de lucht die hij verving** (gemeld 2026-12-05 door Joris vanuit Brussel en Parijs, gedaan 2026-12-05)
+  Gemeten in Parijs met vaste camera, zelfde uur, zelfde zicht, helder tegen een gesloten dek op 1.300 voet: de grond verliest 21% helderheid onder het dek (dat werkte dus), maar omhoog kijkend kwam het dek uit op 201 van 255 tegen 182 voor de heldere hemel. Een wolk is wit omdat de zon erop staat, en die staat op de bóvenkant; `sheet()` tekende beide kanten op 0,94 wit. Nu worden de platen, de billboards en het volume verlicht door `cloudLight(night, under)` = nachtfactor maal `1 - 0,5 * under`, met dezelfde `under` waarmee de grond al gedimd werd. Gemeten door de pagina uit te lezen in plaats van te fotograferen: de plaat gaat van 0,940/0,950/0,970 naar 0,564/0,570/0,582, en boven het dek weer terug naar 0,940. De helft is een eerste instelling, geen meting — hoe grijs een decemberplafond hoort te zijn is een oordeel.
+
+- [ ] **De grond heeft nog steeds het weer van zijn eigen opnamedag**
+  De orthofoto's zijn op heldere dagen gevlogen, met hun eigen zon en hun eigen schaduwen erin gebakken. Onder een gesloten dek wordt de foto 21% gedimd, maar de schaduwen blijven staan en de kleuren blijven die van een zomermiddag. Dat is de bodem onder "het weer ziet er artificieel uit" en er is geen helderheidsregelaar die het oplost. Richtingen: het contrast omlaag onder bewolking (schaduwen vullen zich met diffuus licht, dus een lager contrast is fysisch juister dan alleen donkerder), en de verzadiging mee laten lopen. `imageryLayer` heeft `contrast` naast `brightness` en `saturation`, dus de hendel is er al; wat er niet is, is een gemeten instelling.
+
+- [ ] **Er is geen plafond te zien**
+  Bij een gesloten dek op 1.300 voet hoort iets dat laag en dichtbij voelt en naar de horizon toe wegbuigt. Wat er staat is een gelijkmatige plaat zonder structuur: één rechthoek van 90 km met één kleur. De textuur die de midden- en hoge etage wel hebben ontbreekt bij de lage, bewust ("onder een laag dek is er niets te zien dan grijs") — maar dat klopt alleen voor de kleur, niet voor de vorm. Een stratusbasis heeft ribbels en gaten, en dat is precies waaraan je ziet hoe hoog hij hangt.
+
+- [ ] **De billboards laten hun eigen stippelpatroon zien**
+  Op 1.500 voet boven Parijs staan de wolken van de middenetage als regelmatig verdeelde stippen in beeld. Dat is de `mackerel`-textuur die als motief leest in plaats van als wolk, waarschijnlijk omdat er te weinig billboards op te grote schaal staan.
+
+- [ ] **`?cloud=` wil voeten, niet honderdtallen**
+  Het commentaar bij de parameter zegt "exactly as a METAR writes them: feet above the field", maar een METAR schrijft `OVC013` voor dertienhonderd voet terwijl de parser er dertien van maakt. Ik ben er zelf in gelopen en heb er een meting mee weggegooid. Of de parser moet METAR-honderdtallen lezen, of het commentaar moet zeggen dat het voeten zijn; `docs/flight-view.md` gebruikt `?cloud=SCT2500,OVC28000` en heeft het dus goed.
+
 ## Nacht op een helling (2026-12-05)
 
 - [x] **De lampen van Barajas hingen twintig meter in de lucht** (gemeld 2026-12-05 door Joris vanaf zijn tablet, PR #20 van randomlander, gedaan 2026-12-05)
