@@ -221,29 +221,54 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     return Math.hypot(dLat, dLon);
   };
 
+  /**
+   * Registers an area without loading it; loading waits until you fly near.
+   *
+   * Sixteen kilometres is the radius for a village, which is all you can see
+   * of one. A skyline is visible from much further: Manhattan stands
+   * twenty-one kilometres from the runway at JFK, so a box may ask for its
+   * own radius and keep its buildings while you taxi.
+   *
+   * @param {{near?: number, far?: number}} [range]
+   */
+  function registerBox(id, bbox, range = {}) {
+    if (areas.has(id)) return;
+    const near = range.near ?? NEAR;
+    areas.set(id, {
+      id,
+      bbox,
+      near,
+      far: range.far ?? Math.max(near + 10000, FAR),
+      primitive: null,
+      loading: false,
+      failed: false,
+    });
+  }
+
   return {
+    register: registerBox,
+
     /**
-     * Registers an area without loading it; loading waits until you fly near.
+     * Registers every box there is, from the list the bake publishes.
      *
-     * Sixteen kilometres is the radius for a village, which is all you can
-     * see of one. A skyline is visible from much further: Manhattan stands
-     * twenty-one kilometres from the runway at JFK, so a box may ask for its
-     * own radius and keep its buildings while you taxi.
-     *
-     * @param {{near?: number, far?: number}} [range]
+     * The alternative is a copy of that list in each viewer, and then a box
+     * can be baked and never loaded because the other copy was not touched —
+     * which nothing reports, because an area that is never near is an area
+     * that is never missed. Resolves to how many were registered; a missing
+     * or unreadable list is nought and no scenery, not a broken page.
      */
-    register(id, bbox, range = {}) {
-      if (areas.has(id)) return;
-      const near = range.near ?? NEAR;
-      areas.set(id, {
-        id,
-        bbox,
-        near,
-        far: range.far ?? Math.max(near + 10000, FAR),
-        primitive: null,
-        loading: false,
-        failed: false,
-      });
+    async registerAll(url = asset('scenery/boxes.json')) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return 0;
+        const boxes = await res.json();
+        for (const [id, box] of Object.entries(boxes)) {
+          if (Array.isArray(box?.bbox) && box.bbox.length === 4) registerBox(id, box.bbox, box);
+        }
+        return areas.size;
+      } catch {
+        return 0;
+      }
     },
 
     /**

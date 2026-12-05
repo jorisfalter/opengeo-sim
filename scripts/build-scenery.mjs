@@ -59,9 +59,12 @@ const AREAS = {
   // Manhattan is nu juist het eerste wat iemand van een stad verwacht.
   // Twee vakken over Manhattan om dezelfde reden als drie over Londen, en
   // een derde om JFK, want een veld zonder gebouwen is een veld in een veld.
+  // `near` overrules the viewer's default loading radius of sixteen
+  // kilometres, which is as far as you can see a village. Manhattan stands
+  // twenty-one kilometres from the runway at JFK.
   jfk: { name: 'JFK en Jamaica', bbox: [40.62, -73.83, 40.68, -73.74] },
-  lowermanhattan: { name: 'Lower Manhattan', bbox: [40.695, -74.025, 40.735, -73.97] },
-  midtown: { name: 'Midtown Manhattan', bbox: [40.735, -74.01, 40.79, -73.955] },
+  lowermanhattan: { name: 'Lower Manhattan', bbox: [40.695, -74.025, 40.735, -73.97], near: 34000 },
+  midtown: { name: 'Midtown Manhattan', bbox: [40.735, -74.01, 40.79, -73.955], near: 34000 },
 };
 
 const args = process.argv.slice(2);
@@ -188,8 +191,32 @@ async function elevations(points, { ign = true } = {}) {
   return out;
 }
 
+/**
+ * The index the viewer reads, written on every bake.
+ *
+ * The browser needs the boxes before it has any of them, to know when to ask
+ * for one. That list used to be typed a second time in the viewer, which
+ * means a box can be baked and never loaded because somebody forgot the
+ * other copy — and nothing says so: an area that is never near is an area
+ * that is never missed. One file, written from AREAS, ends that.
+ */
+async function writeIndex(path) {
+  const boxes = Object.fromEntries(
+    Object.entries(AREAS).map(([id, a]) => [id, a.near ? { bbox: a.bbox, near: a.near } : { bbox: a.bbox }]),
+  );
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify(boxes, null, 1)}\n`);
+  console.log(`    ${path} — ${Object.keys(boxes).length} vakken`);
+}
+
 async function main() {
   const id = arg('area', 'courchevel');
+  // `--index` rewrites that list and nothing else, for when a box moves or
+  // changes its radius without its buildings changing.
+  if (flag('index')) {
+    await writeIndex(resolve(arg('index-out', 'public/scenery/boxes.json')));
+    return;
+  }
   const area = AREAS[id];
   if (!area) {
     console.error(`Onbekend gebied: ${id}. Kies uit: ${Object.keys(AREAS).join(', ')}`);
@@ -256,6 +283,7 @@ out geom tags;`;
   await writeFile(out, JSON.stringify(payload));
   const kb = Math.round(JSON.stringify(payload).length / 1024);
   console.log(`    ${out} — ${kb} kB, ${buildings.length} gebouwen, ${forest.length} bospercelen`);
+  await writeIndex(resolve(dirname(out), 'boxes.json'));
 }
 
 main().catch((error) => {

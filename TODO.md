@@ -2,6 +2,20 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Steden om te landen (2026-12-05)
+
+- [x] **New York stond er niet** (gemeld 2026-12-05 door Joris via randomlander na een landing op JFK: "helemaal geen skyline, gewoon vlak", gedaan 2026-12-05)
+  Drie vakken gebakken — JFK en Jamaica, Lower Manhattan, Midtown — en twee fouten gevonden die er al sinds het eerste alpendorp in zaten: de hoogtegrens gooide alles boven 400 m weg (One World Trade werd daardoor een gebouw van negen meter) en een vak laadde pas binnen 16 km, terwijl Manhattan 21 km van de baan op JFK staat. De vakkenlijst stond bovendien twee keer geschreven; nu schrijft de bakker `public/scenery/boxes.json` en leest de viewer dat.
+
+- [ ] **De lijst van randomlander afwerken, in blokken van drie of vier**
+  Gevraagd op 2026-12-05, in deze volgorde (de skyline die je vanaf de nadering ziet eerst): KLAX, KSFO, KSEA, KMIA, KORD, KLAS, KATL, KDFW, KDEN, VHHH, WSSS, RJTT, RJBB, RKSI, RCTP, VIDP, RPLL, YSSY, OMDB, VTBS/VTBD, LFPG/LFPO, LEMD, LEBL, LIRF, LPPT, EDDF, EDDM, EDDL, LOWW, LSZH, EBBR, LEPA, LFMN, RJAA, RJCC, RJFF. KJFK staat er. Per stad: een Overpass-vraag, zesduizend grondvlakken op volume gesorteerd, 1 à 2 MB in de repo. Voor OMDB en VTBS/VTBD ook de nightscape bakken; die stonden al op de lijst.
+
+- [ ] **Tussen de vakken staat er nog steeds niets**
+  Brooklyn en Queens tussen JFK en Manhattan zijn leeg, en dat geldt voor elk veld buiten een vak. Een vak is zesduizend gebouwen op volume gesorteerd, dus de torens staan er en de rijtjeshuizen niet. Dat is een keuze, geen fout, maar het is wel wat "vlak" betekent zodra je tussen twee steden vliegt.
+
+- [ ] **Het dagplafond van Google wordt per project gezet, niet per sleutel**
+  randomlander heeft een eigen sleutel met een eigen referrer, maar het plafond van 50 root-verzoeken per dag geldt voor het hele GCP-project en wordt dus gedeeld. De eerste die een lus bouwt maakt het op voor de ander. Een tweede project is een vraag voor Joris, want het hangt aan zijn facturering. Zolang dat zo is: de 3D-Tiles-laag moet zich bij een geweigerd verzoek stil afsluiten en terugvallen op de OSM-vakken, niet de vlucht breken.
+
 ## Weer dat er nog niet uitziet als weer (2026-12-05)
 
 - [x] **De boven- en onderkant van een wolkendek hadden dezelfde kleur** (gemeld 2026-12-05 door Joris vanuit Brussel en Parijs, gedaan 2026-12-05)
