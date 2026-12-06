@@ -255,14 +255,17 @@ async function main() {
     process.exit(1);
   }
   const out = resolve(arg('out', `public/scenery/${id}.json`));
-  // The floor is in the cache name for a ring, because since it moved into
-  // the Overpass query it is part of what was asked for. The cache is keyed
-  // on the path alone and never compares the query it holds with the one
-  // being made, so without this, lowering a ring's floor and re-baking reads
-  // back the answer to the *old* floor, filters it against the new one,
-  // writes a byte-identical file and reports success. That is exactly the
-  // loop Delhi's floor went through — 20 down to 14 after measuring — and it
-  // would have silently stopped working. Found by review.
+  // The floor is in the cache name for a ring because, since it moved into
+  // the Overpass query, it is part of what was asked for. This was once the
+  // only thing standing between a changed question and a confidently wrong
+  // file: lowering a ring's floor and re-baking read back the answer to the
+  // *old* floor, filtered it against the new one, wrote a plausible file and
+  // reported success — the loop Delhi's floor went through, 20 down to 14
+  // after measuring. `cachedOverpass` now compares the whole question with
+  // the one it is holding, for every builder, so this name no longer carries
+  // that weight on its own. It is kept because the existing ring caches are
+  // under these names and renaming them would fetch 1.4 million ways again
+  // for nothing. Belt and braces, not belt.
   const cacheName = area.ring
     ? `data/scenery/${id}.v${area.floor ?? 14}.overpass.json`
     : `data/scenery/${id}.overpass.json`;

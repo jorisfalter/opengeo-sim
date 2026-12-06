@@ -5165,7 +5165,13 @@ nothing. The survey:
 | `oakland` (29 km²) | 24,754 | 1,289 | 5.2 % | 338 |
 | `sanmateo` (70 km²) | 42,433 | 3,328 | 7.8 % | 73 |
 | `ksfo` (78 km²) | 23,462 | 359 | 1.5 % | 84 |
-| the whole Bay Area (2,692 km²) | 822,397 | 157,194 | 19.1 % | 1,253 above 25 m |
+| the whole Bay Area (2,692 km²)¹ | 822,397 | 157,194 | 19.1 % | 1,253 above 25 m |
+
+¹ The only row here that cannot be reproduced from a box in `AREAS`, because
+the answer was that it should not be one. It was surveyed as a ring over
+`[37.40, -122.55, 37.95, -122.05]` with a floor of 25; put that back in
+`AREAS` and `--survey bayarea` reproduces it. The counts it returned are in
+`data/scenery/bayarea.count-*.json`.
 
 The sharpest split measured anywhere: downtown is better tagged than Delhi by
 a factor of twenty-five, and the field it is seen from is worse than Delhi.
@@ -5195,11 +5201,20 @@ surface a suburb is recognised by. Raising `MAX_BUILDINGS` buys a different
 thing at each field, which is worth knowing before anyone pays for it.
 
 Review found two of those boxes overlapping — `ksfo` and `sanmateo` shared
-2.2 by 2.6 km of Burlingame, the only overlapping pair in the file. `owns()`
-meant it was never double-baked, so the cost was silent: `sanmateo` fetched
-44,682 buildings and threw that strip away. The edges meet at 37.58 now, and
-the baked content is the same to within a hundred buildings, which is the
-proof that `owns()` was doing its job.
+2.2 by 2.6 km of Burlingame. `owns()` meant it was never double-baked, so the
+cost was silent: `sanmateo` fetched 44,682 buildings and threw that strip
+away. The edges meet at 37.58 now, and the baked content is the same to
+within a hundred buildings, which is the proof that `owns()` was doing its
+job — fixing it bought a smaller fetch, not a different file.
+
+It is worth saying plainly that this did not make the file overlap-free, and
+nothing requires it to be. Three rings deliberately cover their cores
+(`vidp`/`delhi`, `klax`/`losangeles`, `laxfinal`/`losangeles`), the three
+Alpine boxes round Courchevel overlap each other, and `queens` and `brooklyn`
+share a corner. All of them are safe for the same reason: `owns()` gives a
+centroid to the smallest box that contains it, so every building is baked
+once. The only thing an accidental overlap costs is the fetch, and the
+Burlingame one was worth straightening because of its size.
 
 Behind that was something larger. The Overpass cache was keyed on the file
 name alone and never compared the question it was holding with the one being

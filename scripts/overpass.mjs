@@ -68,11 +68,22 @@ export async function fetchOverpass(query, { allowEmpty = false } = {}) {
  * Francisco boxes turned out to overlap and the fix was to move an edge.
  *
  * So the question is written down next to the answer and compared. A cache
- * from before this change has no `.query` beside it; it is trusted once and
- * the file is written, which is the only sensible migration — the alternative
- * is re-fetching every box in the project, including a ring over Los Angeles
- * that is 1.4 million ways.
+ * from before this change has no `.query` beside it, and the first version of
+ * this stamped it with the *current* question — which does not trust it once,
+ * it certifies it for ever. The case that breaks is the one the feature is
+ * for: if the first build after this change is also the build whose question
+ * changed, the old answer is used, the new strip is silently missing, and the
+ * stamp makes every later re-bake a legitimate-looking cache hit that
+ * reproduces the same wrong file. Only `--refresh` escapes, and
+ * `build-nightscape.mjs` never passes one. Found by review.
+ *
+ * It is stamped with a sentinel instead, which no query can equal, so an
+ * unverified cache is re-fetched exactly once — and only for a box somebody
+ * actually re-bakes. That is the honest price: a cached answer whose question
+ * was never written down cannot be known to match, and the alternative is a
+ * builder that lies cheaply.
  */
+const UNVERIFIED = '<cache van voor 2026-12-06, vraag onbekend>';
 export async function cachedOverpass(query, cachePath, refresh = false, options = {}) {
   const askPath = `${cachePath}.query`;
   if (!refresh) {
@@ -82,12 +93,19 @@ export async function cachedOverpass(query, cachePath, refresh = false, options 
       try {
         asked = await readFile(askPath, 'utf8');
       } catch {
-        // An older cache, from before the question was written down.
+        // An older cache, from before the question was written down. Stamp it
+        // as unverified so that this branch is taken once and once only, and
+        // fall through to the mismatch below.
+        await writeFile(askPath, UNVERIFIED);
+        asked = UNVERIFIED;
       }
-      if (asked !== null && asked !== query) {
-        console.log(`    cache ${cachePath} is het antwoord op een andere vraag — opnieuw ophalen`);
+      if (asked !== query) {
+        console.log(
+          asked === UNVERIFIED
+            ? `    cache ${cachePath} is van voor de vraagcontrole — eenmalig opnieuw ophalen`
+            : `    cache ${cachePath} is het antwoord op een andere vraag — opnieuw ophalen`,
+        );
       } else {
-        if (asked === null) await writeFile(askPath, query);
         console.log(`    cache ${cachePath} (${cached.elements.length} elements)`);
         return cached;
       }

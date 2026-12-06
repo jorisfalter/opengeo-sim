@@ -156,7 +156,7 @@ const AREAS = {
   // The survey is the sharpest split we have measured, and it decided the
   // shape. Downtown San Francisco is 74.4 % tagged with 2,676 buildings
   // above 14 m in 23 km². The field, the Peninsula under the approach and
-  // Oakland are 1.5 %, 7.6 % and 5.2 %: their heights are almost all guessed
+  // Oakland are 1.5 %, 7.8 % and 5.2 %: their heights are almost all guessed
   // from the type of building. That is not fatal — a suburb really is two
   // storeys, so the guess lands near the truth — but it does mean the sort
   // in those three is working on estimates, as in Delhi.
