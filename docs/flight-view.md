@@ -4909,8 +4909,12 @@ volumes, over forty kilometres instead of ten, on the grounds that a flat
 horizon is more noticeable than missing terraced houses.
 
 **The first half of that is right and it is measurable.** Two Overpass counts
-over a forty-kilometre box around each field, which is one cheap query each
-and now `build-scenery.mjs --survey`:
+over a box of roughly forty kilometres centred on each field — `out count`,
+so one cheap query each. Four of the six fields below are not in `AREAS` and
+the table was made with a scratch script; `build-scenery.mjs --survey` runs
+the same two counts over whatever box an area actually defines, which is how
+you ask the question for a field you are about to add. The numbers will
+differ from these if the box does.
 
 | | buildings | with a height | share | above 25 m |
 | --- | --- | --- | --- | --- |

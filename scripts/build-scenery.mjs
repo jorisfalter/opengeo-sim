@@ -88,10 +88,16 @@ const AREAS = {
   midtown: { name: 'Midtown Manhattan', bbox: [40.735, -74.01, 40.79, -73.955], near: 34000 },
   // Delhi. The first field to get the pair: a core over Indira Gandhi and
   // the approach to 11/29, and a ring over the whole of the National Capital
-  // Territory for the horizon. The ring's floor is 20 m — below that a
-  // building is under a pixel from the far side of a box this wide, and
-  // Delhi has 4,926 tagged buildings under 15 m that would be weight without
-  // a picture.
+  // Territory.
+  //
+  // The floor is 14 m, which keeps 3,745 of the 8,855 tagged buildings. It
+  // was 20 first, for 798, and that was measurably too few: one building
+  // per two square kilometres is a scatter of towers and not a city. Note
+  // what the floor is *not* for — it cannot buy a horizon. At 20 km a 50 m
+  // building is three pixels tall and a 15 m one is under one, so nothing
+  // in this box reaches the far side of it. The floor decides how much of a
+  // city you get at five to ten kilometres, where the same buildings are
+  // 6 and 3 pixels. See docs/flight-view.md for the arithmetic.
   vidp: { name: 'Indira Gandhi en Dwarka', bbox: [28.52, 77.03, 28.62, 77.16], near: 30000 },
   delhi: {
     name: 'Delhi op de horizon',
@@ -290,14 +296,23 @@ async function writeIndex(path) {
 async function survey(id, area) {
   const [south, west, north, east] = area.bbox;
   const box = `${south},${west},${north},${east}`;
-  const count = async (q) => {
-    const d = await cachedOverpass(q, resolve(`data/scenery/${id}.count.json`), true);
+  // One cache file per query. Both counts used to write the same path, so
+  // the second overwrote the first and the file on disk held the tagged
+  // count under the name of the total. It happened to be harmless because
+  // the refresh is hardcoded — and it would stop being harmless the day
+  // somebody makes that conditional, at which point `all` reads back
+  // `tagged`, the share computes as 100 % and the script says "ring kan
+  // alles nemen" about the two-per-cent city this was written to catch.
+  // Found by review.
+  const count = async (q, what) => {
+    const d = await cachedOverpass(q, resolve(`data/scenery/${id}.${what}.json`), true);
     const t = d.elements?.[0]?.tags ?? {};
     return Number(t.ways ?? t.total ?? 0);
   };
-  const all = await count(`[out:json][timeout:300];way["building"](${box});out count;`);
+  const all = await count(`[out:json][timeout:300];way["building"](${box});out count;`, 'count-all');
   const tagged = await count(`[out:json][timeout:300];`
-    + `(way["building"]["height"](${box});way["building"]["building:levels"](${box}););out count;`);
+    + `(way["building"]["height"](${box});way["building"]["building:levels"](${box}););out count;`,
+  'count-tagged');
   const km2 = (north - south) * 111 * (east - west) * 111 * Math.cos((south * Math.PI) / 180);
   const share = (tagged / Math.max(1, all)) * 100;
   console.log(`${id.padEnd(16)} ${Math.round(km2).toString().padStart(5)} km²`
@@ -307,6 +322,37 @@ async function survey(id, area) {
   return { all, tagged, share };
 }
 
+/** Area of a bbox in square degrees, which is all that is needed to rank. */
+const span = ([south, west, north, east]) => (north - south) * (east - west);
+
+/**
+ * Whether this box is the one that should bake the building at `point`.
+ *
+ * Overpass returns every way that *touches* a box, so a building on the line
+ * between two boxes arrives in both and is drawn twice as two coplanar
+ * extrusions, lit twice. A centroid test with half-open north and east edges
+ * fixed that for boxes that merely touch — Lower Manhattan and Midtown
+ * shared 35 — but it does nothing for a box *inside* another one, which is
+ * exactly what a ring and the core it surrounds are: 172 buildings were
+ * baked into both Delhi files, byte for byte, and both load at once over the
+ * airport. Found by review.
+ *
+ * So the rule is the smallest box that contains the centroid, which settles
+ * touching and nesting with one test. Boxes baked before this (the alpine
+ * ones, which overlap in pairs) keep what they have until they are baked
+ * again; nothing about them changes until then.
+ */
+function owns(id, point) {
+  const inside = ([south, west, north, east]) =>
+    point.lat >= south && point.lat < north && point.lon >= west && point.lon < east;
+  if (!inside(AREAS[id].bbox)) return false;
+  for (const [other, area] of Object.entries(AREAS)) {
+    if (other === id || !inside(area.bbox)) continue;
+    if (span(area.bbox) < span(AREAS[id].bbox)) return false;
+  }
+  return true;
+}
+
 async function main() {
   const id = arg('area', 'courchevel');
   // `--survey` counts and bakes nothing, for deciding what kind of box a
@@ -314,7 +360,13 @@ async function main() {
   if (flag('survey')) {
     const chosen = args.includes('--area') ? [id] : Object.keys(AREAS);
     for (const each of chosen) {
-      if (AREAS[each]) await survey(each, AREAS[each]);
+      // Silence here read as "surveyed, nothing to say", which is the one
+      // answer a survey must never give. Found by review.
+      if (!AREAS[each]) {
+        console.error(`Onbekend gebied: ${each}. Kies uit: ${Object.keys(AREAS).join(', ')}`);
+        process.exit(1);
+      }
+      await survey(each, AREAS[each]);
     }
     return;
   }
@@ -372,16 +424,13 @@ out geom tags;`;
     // an edge and shared 35 buildings. The centroid decides, and the north
     // and east edges belong to the box above and to the right, so adjacent
     // boxes tile without a gap and without an overlap. Found by review.
-    .filter((b) => {
-      const c = centroid(b.points);
-      return c.lat >= south && c.lat < north && c.lon >= west && c.lon < east;
-    })
+    .filter((b) => owns(id, centroid(b.points)))
     // A ring is forty kilometres across and exists to put something on the
     // horizon, so the two-storey houses in it are weight without a picture:
     // at that distance a twelve-metre building is under a pixel. The floor
     // is only applied to a ring — a core keeps everything, because a core is
     // what you fly low over.
-    .filter((b) => !area.ring || heightOf(b.tags) >= (area.floor ?? 20))
+    .filter((b) => !area.ring || heightOf(b.tags) >= (area.floor ?? 14))
     // By volume rather than by footprint. Six thousand is a ceiling you only
     // meet in a city, and in a city the largest footprints are the stations
     // and the shopping centres — flat things you fly over without noticing —
