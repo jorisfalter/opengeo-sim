@@ -107,6 +107,23 @@ const AREAS = {
   // city you get at five to ten kilometres, where the same buildings are
   // 6 and 3 pixels. See docs/flight-view.md for the arithmetic.
   vidp: { name: 'Indira Gandhi en Dwarka', bbox: [28.52, 77.03, 28.62, 77.16], near: 30000 },
+  // Los Angeles. Two cores rather than one, which is the lesson Delhi
+  // taught: what makes a horizon is density between five and fifteen
+  // kilometres, so the second box sits under the final approach to 24/25
+  // where an aeroplane actually is at that distance. The ring is the whole
+  // basin, and at 95.2 % tagged — 1,442,056 of 1,515,376 in this box — it is
+  // the first one where the floor has to be applied by Overpass rather than
+  // here.
+  klax: { name: 'LAX, El Segundo en Inglewood', bbox: [33.91, -118.45, 33.98, -118.36], near: 30000 },
+  laxfinal: { name: 'Eindnadering 24/25', bbox: [33.91, -118.36, 33.97, -118.27], near: 30000 },
+  losangeles: {
+    name: 'Los Angeles op de horizon',
+    bbox: [33.75, -118.55, 34.15, -118.10],
+    ring: true,
+    floor: 25,
+    near: 55000,
+    far: 75000,
+  },
   delhi: {
     name: 'Delhi op de horizon',
     bbox: [28.39, 76.90, 28.75, 77.35],
@@ -296,8 +313,10 @@ async function writeIndex(path) {
  * building's type — so where the tagging is thin, sorting by volume is
  * sorting by footprint with a constant in front of it, and the six thousand
  * kept are warehouses and shopping centres rather than towers. Measured
- * 2026-12-06 over a forty-kilometre box: Los Angeles 96.8 %, Miami 87.3 %,
- * Manhattan 82.2 %, San Francisco 30.6 %, Delhi 2.1 %, Seattle 1.7 %. The
+ * 2026-12-06 over a scratch box of about forty kilometres centred on each
+ * field — not the AREAS entries, which are smaller and give their own
+ * numbers: Los Angeles 96.8 %, Miami 87.3 %, Manhattan 82.2 %, San
+ * Francisco 30.6 %, Delhi 2.1 %, Seattle 1.7 %. The
  * same script would have produced six different kinds of result, and no
  * amount of reading the code would have said so.
  */
@@ -321,13 +340,20 @@ async function survey(id, area) {
   const tagged = await count(`[out:json][timeout:300];`
     + `(way["building"]["height"](${box});way["building"]["building:levels"](${box}););out count;`,
   'count-tagged');
+  // And the number that actually decides whether a ring is worth baking and
+  // what it will weigh: how many of them are tall enough to be seen.
+  const floor = area.floor ?? 14;
+  const above = await count(`[out:json][timeout:300];`
+    + `(way["building"]["height"](if: number(t["height"]) >= ${floor})(${box});`
+    + `way["building"]["building:levels"](if: number(t["building:levels"]) * 3 + 1.5 >= ${floor})(${box}););`
+    + 'out count;', 'count-floor');
   const km2 = (north - south) * 111 * (east - west) * 111 * Math.cos((south * Math.PI) / 180);
   const share = (tagged / Math.max(1, all)) * 100;
   console.log(`${id.padEnd(16)} ${Math.round(km2).toString().padStart(5)} km²`
     + ` ${all.toString().padStart(8)} gebouwen`
     + ` ${tagged.toString().padStart(8)} met hoogte  ${share.toFixed(1).padStart(5)} %`
-    + `  ${share < 40 ? 'ring op hoogte' : 'ring kan alles nemen'}`);
-  return { all, tagged, share };
+    + `  ${above.toString().padStart(7)} boven ${floor} m`);
+  return { all, tagged, share, above };
 }
 
 /** Area of a bbox in square degrees, which is all that is needed to rank. */
@@ -390,7 +416,18 @@ async function main() {
     process.exit(1);
   }
   const out = resolve(arg('out', `public/scenery/${id}.json`));
-  const cachePath = resolve(arg('cache', `data/scenery/${id}.overpass.json`));
+  // The floor is in the cache name for a ring, because since it moved into
+  // the Overpass query it is part of what was asked for. The cache is keyed
+  // on the path alone and never compares the query it holds with the one
+  // being made, so without this, lowering a ring's floor and re-baking reads
+  // back the answer to the *old* floor, filters it against the new one,
+  // writes a byte-identical file and reports success. That is exactly the
+  // loop Delhi's floor went through — 20 down to 14 after measuring — and it
+  // would have silently stopped working. Found by review.
+  const cacheName = area.ring
+    ? `data/scenery/${id}.v${area.floor ?? 14}.overpass.json`
+    : `data/scenery/${id}.overpass.json`;
+  const cachePath = resolve(arg('cache', cacheName));
   const [south, west, north, east] = area.bbox;
 
   console.log(`Gebied ${area.name}${area.ring ? ' — ring' : ''}`);
@@ -398,11 +435,18 @@ async function main() {
   // A ring asks only for the buildings OSM gives a height or a storey count,
   // and a core asks for everything. Which is right depends on the city and
   // cannot be guessed — see the comment on AREAS and `--survey`.
+  // The floor goes to Overpass and not only to the filter below, because at
+  // Delhi the tagged subset was 8,855 ways and at Los Angeles it is
+  // 1,442,056 — the same query, two orders of magnitude apart, and the
+  // second one is not a query anybody should send. `(if:)` is evaluated on
+  // the server, so what comes back is already the skyline. The arithmetic
+  // mirrors heightOf(): a storey is three metres plus a metre and a half.
+  const floor = area.floor ?? 14;
   const query = area.ring
     ? `[out:json][timeout:300];
 (
-  way["building"]["height"](${south},${west},${north},${east});
-  way["building"]["building:levels"](${south},${west},${north},${east});
+  way["building"]["height"](if: number(t["height"]) >= ${floor})(${south},${west},${north},${east});
+  way["building"]["building:levels"](if: number(t["building:levels"]) * 3 + 1.5 >= ${floor})(${south},${west},${north},${east});
 );
 out geom tags;`
     : `[out:json][timeout:180];
@@ -438,7 +482,18 @@ out geom tags;`;
     // at that distance a twelve-metre building is under a pixel. The floor
     // is only applied to a ring — a core keeps everything, because a core is
     // what you fly low over.
-    .filter((b) => !area.ring || heightOf(b.tags) >= (area.floor ?? 14))
+    // Overpass has already applied this for a ring, and it runs again
+    // because the two do not agree — but not for the reason first written
+    // here. That said Overpass's `number()` chokes on a unit suffix; checked
+    // against the live API, `number("12 m")` is 12 and `number("100'")` is
+    // 100, so the server is not looser. Found by review.
+    //
+    // The real reason is that the query is a union. A building that matches
+    // the `building:levels` branch comes back even when heightOf prefers a
+    // shorter `height` tag on the same building: seven of Los Angeles's
+    // 2,244 have heightOf under 25, one of them `height=7.6` with
+    // `building:levels=22`. This filter is what keeps those out.
+    .filter((b) => !area.ring || heightOf(b.tags) >= floor)
     // By volume rather than by footprint. Six thousand is a ceiling you only
     // meet in a city, and in a city the largest footprints are the stations
     // and the shopping centres — flat things you fly over without noticing —

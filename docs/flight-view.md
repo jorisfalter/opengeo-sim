@@ -4962,6 +4962,42 @@ which means more cores along the approach rather than one wider ring. The
 ring is cheap enough to have as well: it costs half a megabyte and one
 Overpass query of eight thousand ways instead of four hundred thousand.
 
+**And then Los Angeles broke the ring's query.** Delhi's tagged subset is
+8,855 ways; Los Angeles's, over the same forty kilometres, is 1,442,056 —
+95.2 % of a million and a half buildings. The same query, two orders of
+magnitude apart, and the second one is not a query anybody should send to a
+public server. So the floor moved into the query: Overpass's `(if:)` is
+evaluated server-side, and `number(t["height"]) >= 25` turns those 1.4
+million into 2,244 before anything is transmitted. The storey arithmetic
+goes with it, three metres a floor plus one and a half, so both halves match
+what `heightOf` does here. The local filter stays as well, and not for the
+reason first written here. That claimed Overpass's `number()` chokes on a unit
+suffix; checked against the live API it does not — `number("12 m")` is 12 and
+`number("100'")` is 100, so the server is no looser than we are. The real
+reason is that the query is a union: a building matching the `building:levels`
+branch comes back even when `heightOf` prefers a shorter `height` tag on the
+same building, and seven of Los Angeles's 2,244 have `heightOf` under 25 — one
+of them `height=7.6` beside `building:levels=22`. The server filter is also
+slightly stricter the other way: `building:levels="0"` fails `0 * 3 + 1.5 >=
+floor` where `heightOf` would fall through to the type guess.
+
+`--survey` prints that third count now, because it is the one that decides
+what a ring will weigh:
+
+| | buildings | with a height | share | above the floor |
+| --- | --- | --- | --- | --- |
+| `klax` (64 km²) | 40,455 | 38,474 | 95.1 % | 358 above 14 m |
+| `laxfinal` (55 km²) | 87,182 | 83,501 | 95.8 % | 114 above 14 m |
+| `losangeles` (1,844 km²) | 1,515,376 | 1,442,056 | 95.2 % | 2,244 above 25 m |
+
+Los Angeles also gets what Delhi's measurement asked for: two cores rather
+than one, the second under the final approach to 24/25, where an aeroplane
+is at the five to fifteen kilometres that matter. The approach itself is
+low-rise sprawl with the Pacific ahead, which is what it looks like from a
+real cockpit; the towers are behind your right shoulder. Photographed from
+1,100 m eleven kilometres west of downtown, the ring's cluster stands
+against the San Gabriels at about the thirty pixels the table predicts.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of
