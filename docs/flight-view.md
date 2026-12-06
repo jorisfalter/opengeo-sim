@@ -5151,6 +5151,71 @@ about half of what was asked, indistinguishable from an answer about all of
 it. A repeated `--area` is now read in full, and baking — which takes one box
 — says so instead of quietly baking the first.
 
+**San Francisco is the other end of the same lesson, and it decided the shape
+of the boxes rather than just their contents.** 28L/28R is 284 degrees
+magnetic, a final track of about 298 true, so the aeroplane comes in from
+east-southeast — over open water, with the Peninsula on its left and the bay
+on its right. The band that makes a horizon, five to fifteen kilometres out,
+is therefore mostly bay. A box off the threshold would have been a box of
+nothing. The survey:
+
+| | buildings | with a height | share | above 14 m |
+| --- | --- | --- | --- | --- |
+| `sanfrancisco` (23 km²) | 14,420 | 10,730 | 74.4 % | 2,676 |
+| `oakland` (29 km²) | 24,754 | 1,289 | 5.2 % | 338 |
+| `sanmateo` (70 km²) | 42,433 | 3,328 | 7.8 % | 73 |
+| `ksfo` (78 km²) | 23,462 | 359 | 1.5 % | 84 |
+| the whole Bay Area (2,692 km²) | 822,397 | 157,194 | 19.1 % | 1,253 above 25 m |
+
+The sharpest split measured anywhere: downtown is better tagged than Delhi by
+a factor of twenty-five, and the field it is seen from is worse than Delhi.
+Two things follow. The three thin boxes rank almost entirely on guessed
+heights, as Delhi does — blinder, but by the silhouette measurement above,
+not worse. And **there is no ring**, because the last line of that table is
+the Delhi arithmetic again: 1,253 buildings above twenty-five metres over
+2,692 km² is one per two square kilometres, which is the density Delhi's
+floor was raised to escape. Nearly all of the region's height is inside the
+downtown box, which stands on its own with `near` at 40 km so it loads from
+the field.
+
+What the cap costs is also quite different here, and it is worth putting next
+to Brooklyn's 7,512:
+
+| buildings above 14 m the cap leaves out | silhouette kept |
+| --- | --- |
+| `sanfrancisco` 239 | 79 % |
+| `oakland` 6 | 54 % |
+| `sanmateo` 8 | 28 % |
+| `ksfo` 2 | 46 % |
+
+So at JFK the cap is cutting skyline and at SFO it is cutting ground: the
+thirty-three thousand one- and two-storey houses of the Peninsula, none of
+which is a pixel tall at eight kilometres but which together are the built
+surface a suburb is recognised by. Raising `MAX_BUILDINGS` buys a different
+thing at each field, which is worth knowing before anyone pays for it.
+
+Review found two of those boxes overlapping — `ksfo` and `sanmateo` shared
+2.2 by 2.6 km of Burlingame, the only overlapping pair in the file. `owns()`
+meant it was never double-baked, so the cost was silent: `sanmateo` fetched
+44,682 buildings and threw that strip away. The edges meet at 37.58 now, and
+the baked content is the same to within a hundred buildings, which is the
+proof that `owns()` was doing its job.
+
+Behind that was something larger. The Overpass cache was keyed on the file
+name alone and never compared the question it was holding with the one being
+asked — so moving a box's corner and re-baking reads back the answer to the
+old corner, filters it against the new one, writes a plausible file and
+reports success. `build-scenery.mjs` had already been bitten by this when
+Delhi's ring floor went from 20 to 14, and had fixed it by putting the floor
+in the file name: a fix for one query and no other. The query is now written
+down beside the answer and compared, for every builder that uses the cache —
+scenery, paving, nightscape, airports. A cache from before the change has no
+question beside it; it is trusted once and the file written, because the
+alternative is re-fetching every box in the project including a Los Angeles
+ring of 1.4 million ways. Checked with two real queries against one path:
+the same question returned 105 buildings from cache, a different question
+re-fetched and returned 17.
+
 The first fix for that put the silence somewhere smaller. It collected a
 repeated `--area` only when a value followed it, so `--survey --area` with
 nothing after would have fallen through to "survey everything" and fired three

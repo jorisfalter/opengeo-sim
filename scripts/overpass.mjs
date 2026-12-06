@@ -54,12 +54,43 @@ export async function fetchOverpass(query, { allowEmpty = false } = {}) {
   throw lastError;
 }
 
+/**
+ * The same answer again, unless a different question is being asked.
+ *
+ * The cache used to be keyed on the path alone and never looked at the query
+ * it was holding. That is fine while the question never changes and silently
+ * wrong the moment it does: move a box's corner, or raise a floor, and the
+ * builder reads back the answer to the *old* question, filters it against the
+ * new one, writes a plausible file and reports success. `build-scenery.mjs`
+ * had already been bitten by it once — Delhi's floor went from 20 to 14 after
+ * a measurement — and patched it by putting the floor in the file name, which
+ * fixes that one query and no other. Found again by review when two San
+ * Francisco boxes turned out to overlap and the fix was to move an edge.
+ *
+ * So the question is written down next to the answer and compared. A cache
+ * from before this change has no `.query` beside it; it is trusted once and
+ * the file is written, which is the only sensible migration — the alternative
+ * is re-fetching every box in the project, including a ring over Los Angeles
+ * that is 1.4 million ways.
+ */
 export async function cachedOverpass(query, cachePath, refresh = false, options = {}) {
+  const askPath = `${cachePath}.query`;
   if (!refresh) {
     try {
       const cached = JSON.parse(await readFile(cachePath, 'utf8'));
-      console.log(`    cache ${cachePath} (${cached.elements.length} elements)`);
-      return cached;
+      let asked = null;
+      try {
+        asked = await readFile(askPath, 'utf8');
+      } catch {
+        // An older cache, from before the question was written down.
+      }
+      if (asked !== null && asked !== query) {
+        console.log(`    cache ${cachePath} is het antwoord op een andere vraag — opnieuw ophalen`);
+      } else {
+        if (asked === null) await writeFile(askPath, query);
+        console.log(`    cache ${cachePath} (${cached.elements.length} elements)`);
+        return cached;
+      }
     } catch {
       // no usable cache, fetch below
     }
@@ -67,6 +98,7 @@ export async function cachedOverpass(query, cachePath, refresh = false, options 
   const data = await fetchOverpass(query, options);
   await mkdir(dirname(cachePath), { recursive: true });
   await writeFile(cachePath, JSON.stringify(data));
+  await writeFile(askPath, query);
   console.log(`    fetched and cached in ${cachePath}`);
   return data;
 }
