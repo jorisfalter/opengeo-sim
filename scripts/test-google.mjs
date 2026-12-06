@@ -202,6 +202,27 @@ console.log(`  scenery: ${scenery.registered} geregistreerd, ${scenery.built} ge
 console.log(`  melding in de console: ${said ?? '(geen)'}`);
 console.log(`  meldingen op het scherm: ${seen.map((l) => `"${l}"`).join(' -> ') || '(geen)'}`);
 
+// Does `is-shown` actually show anything?
+//
+// This runs without a key and therefore without a Google credit to look at,
+// which is the whole difficulty: the first version of that CSS showed the
+// container and left Cesium's `.cesium-widget-credits` inside it at
+// `display: none`, so the box rendered 768 x 6 px with nothing in it, and a
+// check that looked for the class passed. So the test sets the class itself
+// and measures what comes out.
+const credits = await evaluate(`(() => {
+  const c = window.__fly.viewer.cesiumWidget.creditContainer;
+  const had = c.classList.contains('is-shown');
+  c.classList.add('is-shown');
+  const inner = c.querySelector('.cesium-widget-credits');
+  const box = inner ? inner.getBoundingClientRect() : null;
+  const shown = inner ? getComputedStyle(inner).display : 'geen';
+  if (!had) c.classList.remove('is-shown');
+  return JSON.stringify({ display: shown, h: box ? Math.round(box.height) : 0 });
+})()`);
+const inner = JSON.parse(credits);
+console.log(`  creditvak met is-shown: ${inner.display}, ${inner.h} px hoog`);
+
 const problems = [];
 if (globe !== true) problems.push('de globe staat uit terwijl er geen tegels zijn: lege wereld');
 if (!(scenery.registered > 0)) problems.push('geen enkel scenery-vak geregistreerd');
@@ -209,6 +230,9 @@ if (!(scenery.built > 0)) problems.push('geen enkel scenery-vak gebouwd boven Ma
 if (!said) problems.push('niets in de console over de ontbrekende sleutel');
 if (!loadingGone) problems.push('het laadscherm stond er nog toen __fly bestond');
 if (credited) problems.push('Google krijgt een naamsvermelding terwijl hun tegels er niet zijn');
+if (inner.display === 'none' || inner.display === 'geen') {
+  problems.push(`is-shown toont het creditvak niet: display ${inner.display}`);
+}
 if (!/IGN/.test(shortCredit)) {
   problems.push(`de korte credit noemt onze eigen bronnen niet (stond er: "${shortCredit.trim()}")`);
 }
