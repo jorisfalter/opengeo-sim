@@ -4721,8 +4721,9 @@ box nobody could see, and the only way to know was to photograph the deployed
 site and read the line along the bottom: over a city drawn entirely by
 Google, it still said IGN, swisstopo and PDOK. Nothing in the code was
 wrong-looking; the two halves were each correct and had never been put
-together. The container is shown in Google mode now — and showing it was two fixes,
-not one, because the first was checked by looking for the class rather than
+together. The container is shown in Google mode now — and showing it was
+two fixes, not one, because the first was checked by looking for the class
+rather than
 at the pixels. Cesium nests `.cesium-widget-credits` inside that container
 and the hiding rule names both, so the parent came on and the child stayed
 at `display: none`: a box 768 × 6 px holding nothing but a "Data
@@ -4754,8 +4755,9 @@ the row now has to prove what it is: a measurement wider than 420 px, or one
 where the pointer is fine, is reported as a failure rather than printed as a
 phone. The same run found that a CDP refusal was being resolved as an answer,
 so a viewport override that failed would have gone unnoticed and the test
-would have asserted 1280 twice while reporting two widths. The short credit on the button says
-`© Google · © EOX Sentinel-2 cloudless CC BY 4.0` instead of naming twelve
+would have asserted 1280 twice while reporting two widths. The short credit
+on the button says `© Google · © EOX Sentinel-2 cloudless CC BY 4.0` instead
+of naming twelve
 orthophotos that are not on the screen — EOX stays because the
 moving map in the corner is still drawing it, and dropping that would be the
 same loss pointing the other way.
@@ -4897,6 +4899,68 @@ and the local refusal is the thing being tested above, so there is no honest
 way to have both from one place. The photograph of a Manhattan approach on
 Google's photogrammetry against the same approach on ours is the next
 measurement, and it belongs here when it exists rather than now.
+
+## Rings, cores, and what a horizon is actually made of
+
+Joris landed at Delhi on randomlander's build and said the horizon was flat —
+that it looked like landing in the middle of nowhere. Their proposal was a
+wider box with fewer buildings per square kilometre: the towers and the large
+volumes, over forty kilometres instead of ten, on the grounds that a flat
+horizon is more noticeable than missing terraced houses.
+
+**The first half of that is right and it is measurable.** Two Overpass counts
+over a box of roughly forty kilometres centred on each field — `out count`,
+so one cheap query each. Four of the six fields below are not in `AREAS` and
+the table was made with a scratch script; `build-scenery.mjs --survey` runs
+the same two counts over whatever box an area actually defines, which is how
+you ask the question for a field you are about to add. The numbers will
+differ from these if the box does.
+
+| | buildings | with a height | share | above 25 m |
+| --- | --- | --- | --- | --- |
+| Los Angeles | 1,050,866 | 1,016,981 | 96.8 % | 1,998 |
+| Miami | 473,952 | 413,805 | 87.3 % | 1,439 |
+| Manhattan | 41,481 | 34,102 | 82.2 % | — |
+| San Francisco | 473,138 | 144,725 | 30.6 % | 1,027 |
+| Delhi | 413,231 | 8,855 | 2.1 % | 663 |
+| Seattle | 394,588 | 6,826 | 1.7 % | 332 |
+
+That spread is the finding. The bake sorts by volume, and a height OSM does
+not know falls back to a guess from the building's type — so at two per cent
+tagged, sorting by volume is sorting by footprint with a constant in front of
+it, and the six thousand kept are warehouses and shopping centres. At eighty
+per cent it is towers. The same script, the same arguments, six different
+kinds of result, and nothing in the code says so. Hence the survey, and hence
+two kinds of box: a **core** that takes everything over a few kilometres, and
+a **ring** that asks Overpass only for the tagged subset over forty and keeps
+what is above a floor. Delhi's ring is 3,745 buildings in 971 kB over 1,756
+km²; its core is 6,000 in 1,847 kB over 141.
+
+**The second half is wrong, and the arithmetic says why.** A sparse ring
+cannot make a horizon. Cesium's default field of view over a 1280 × 657 frame
+is 33° vertically, which is 0.88 milliradians per pixel:
+
+| height | at 5 km | at 10 km | at 20 km | at 35 km |
+| --- | --- | --- | --- | --- |
+| 15 m | 3.4 px | 1.7 px | 0.9 px | 0.5 px |
+| 50 m | 11.4 px | 5.7 px | 2.9 px | 1.6 px |
+| 100 m | 22.8 px | 11.4 px | 5.7 px | 3.3 px |
+| 300 m | 68.4 px | 34.2 px | 17.1 px | 9.8 px |
+
+Delhi has 86 buildings above 50 m in that whole 1,756 km². At twenty
+kilometres each is three pixels, and in any one direction you are looking at
+a handful of them: pinpricks, not a city. Photographed from the east at 1,100
+m, the ring changes the horizon not at all. What makes a real city read at
+that distance is mass — a continuous built surface and the haze over it — and
+mass is exactly what a box of the largest six thousand does not have.
+
+So the ring earns its place differently from how it was asked for. It is
+worth having because at five to ten kilometres its landmarks are six to
+twenty-three pixels tall and they are the things you recognise a city by. The
+answer to a flat horizon is density between five and fifteen kilometres,
+which means more cores along the approach rather than one wider ring. The
+ring is cheap enough to have as well: it costs half a megabyte and one
+Overpass query of eight thousand ways instead of four hundred thousand.
 
 ## Next
 
