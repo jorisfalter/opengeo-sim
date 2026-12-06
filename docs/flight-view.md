@@ -4728,7 +4728,21 @@ and the hiding rule names both, so the parent came on and the child stayed
 at `display: none`: a box 768 × 6 px holding nothing but a "Data
 attribution" link. The test sets the class itself and measures what comes
 out, which it can do without a key and therefore without a credit to look
-at: 18 px with the rule, 0 without it. The short credit on the button says
+at: 18 px with the rule, 0 without it.
+
+Then it had to be put somewhere. Cesium writes `left: 5px; bottom: 3px;
+right: 0` onto that element's style attribute from JavaScript, and an inline
+declaration beats any selector that does not say `!important` — so the first
+rule's `left` and `bottom` were in the stylesheet doing nothing, and the two
+credit lines overlapped by twelve pixels. With `!important` and a fixed 52 px
+they stopped overlapping at 1280 and overlapped by eight at 390, because at
+phone width our own credit wraps to two lines. With the box placed from the
+foot's *height* they overlapped by six at both, because the foot does not sit
+against the bottom of the window. It is placed from the foot's top edge now,
+written into a CSS variable by a `ResizeObserver` so it follows the foot when
+the text wraps and when the legend opens: 55 px above the bottom at 1280,
+68 px at 390, an eight-pixel gap at both. The test measures at both widths,
+which is how two of those three versions were caught. The short credit on the button says
 `© Google · © EOX Sentinel-2 cloudless CC BY 4.0` instead of naming twelve
 orthophotos that are not on the screen — EOX stays because the
 moving map in the corner is still drawing it, and dropping that would be the

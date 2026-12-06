@@ -210,18 +210,45 @@ console.log(`  meldingen op het scherm: ${seen.map((l) => `"${l}"`).join(' -> ')
 // `display: none`, so the box rendered 768 x 6 px with nothing in it, and a
 // check that looked for the class passed. So the test sets the class itself
 // and measures what comes out.
-const credits = await evaluate(`(() => {
+const measureCredits = `(() => {
   const c = window.__fly.viewer.cesiumWidget.creditContainer;
   const had = c.classList.contains('is-shown');
   c.classList.add('is-shown');
   const inner = c.querySelector('.cesium-widget-credits');
   const box = inner ? inner.getBoundingClientRect() : null;
   const shown = inner ? getComputedStyle(inner).display : 'geen';
+  // Where it lands, as well as whether it is there. Cesium writes its own
+  // position onto the style attribute from JavaScript, so a stylesheet rule
+  // without !important is a rule that does nothing — which is what the first
+  // version was, and the two credit lines overlapped by twelve pixels.
+  const ours = document.querySelector('.fly-hud__foot');
+  const o = ours ? ours.getBoundingClientRect() : null;
+  const r = c.getBoundingClientRect();
   if (!had) c.classList.remove('is-shown');
-  return JSON.stringify({ display: shown, h: box ? Math.round(box.height) : 0 });
-})()`);
-const inner = JSON.parse(credits);
-console.log(`  creditvak met is-shown: ${inner.display}, ${inner.h} px hoog`);
+  return JSON.stringify({
+    display: shown,
+    h: box ? Math.round(box.height) : 0,
+    overlap: o ? Math.round(Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top)) : null,
+    onder: Math.round(window.innerHeight - r.bottom),
+    breed: window.innerWidth,
+  });
+})()`;
+const inner = JSON.parse(await evaluate(measureCredits));
+// And again at phone width, because the credit sits a fixed distance from
+// the bottom and the foot it has to clear is not a fixed height: narrow
+// enough and our own credit line wraps. A rule measured only at 1280 would
+// be a rule that holds only at 1280.
+await send('Emulation.setDeviceMetricsOverride', {
+  width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+});
+await new Promise((r) => setTimeout(r, 600));
+const phone = JSON.parse(await evaluate(measureCredits));
+await send('Emulation.clearDeviceMetricsOverride');
+
+const place = (m) => `${m.breed} px breed: ${m.h} px hoog, ${m.onder} px boven de onderrand,`
+  + ` overlap ${m.overlap} px`;
+console.log(`  creditvak met is-shown: ${inner.display}, ${place(inner)}`);
+console.log(`  creditvak op telefoon:  ${phone.display}, ${place(phone)}`);
 
 const problems = [];
 if (globe !== true) problems.push('de globe staat uit terwijl er geen tegels zijn: lege wereld');
@@ -232,6 +259,13 @@ if (!loadingGone) problems.push('het laadscherm stond er nog toen __fly bestond'
 if (credited) problems.push('Google krijgt een naamsvermelding terwijl hun tegels er niet zijn');
 if (inner.display === 'none' || inner.display === 'geen') {
   problems.push(`is-shown toont het creditvak niet: display ${inner.display}`);
+}
+for (const m of [inner, phone]) {
+  if (m.overlap === null) problems.push(`onze eigen creditregel ontbreekt op ${m.breed} px`);
+  else if (m.overlap > 0) {
+    problems.push(`de twee creditregels overlappen ${m.overlap} px op ${m.breed} px breed`);
+  }
+  if (m.onder < 0) problems.push(`het creditvak valt ${-m.onder} px buiten het scherm op ${m.breed} px`);
 }
 if (!/IGN/.test(shortCredit)) {
   problems.push(`de korte credit noemt onze eigen bronnen niet (stond er: "${shortCredit.trim()}")`);

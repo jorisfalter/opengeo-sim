@@ -910,6 +910,32 @@ async function main() {
     }
   };
 
+  // Keep Cesium's credit box clear of our own credit line.
+  //
+  // It is only ever visible with Google's tiles on, but the measuring runs
+  // always: the box is positioned from a CSS variable, and a variable that
+  // is only written in one mode is a variable that is wrong in the test, in
+  // the console and the first time somebody reuses the class. The foot is
+  // not a fixed height — at 390 px our own credit wraps, and it grows again
+  // when the legend opens — so this follows it rather than guessing.
+  {
+    const foot = document.querySelector('.fly-hud__foot');
+    const credits = viewer.cesiumWidget.creditContainer;
+    if (foot && credits) {
+      const place = () => {
+        // From the foot's top edge and not from its height: the foot does
+        // not sit against the bottom of the window — the panel it lives in
+        // has padding under it — so height alone left the box six pixels
+        // low and still overlapping. Measured.
+        const top = foot.getBoundingClientRect().top;
+        const clear = Math.round(window.innerHeight - top) + 8;
+        credits.style.setProperty('--fly-credits-bottom', `${clear}px`);
+      };
+      place();
+      new ResizeObserver(place).observe(foot);
+    }
+  }
+
   // Said once the loading screen is out of the way. A notice put up during
   // start-up is invisible: the panel keeps it for 2.2 s and the loading
   // screen stays up for as long as the flight model takes to come alive.
