@@ -4662,6 +4662,91 @@ next forty kilometres of itself with it, and the traffic ran off into a valley
 nobody was looking at. Ways are clipped to the box now, and a road that leaves
 and comes back is two roads, which is true enough for putting headlights on.
 
+## Google's photogrammetry, behind a flag
+
+The world this simulator draws is assembled: a 30 m DEM, twelve national
+orthophotos, footprints from OpenStreetMap extruded to a height OSM mostly
+does not know. It is free, it is ours to keep, and from two thousand metres it
+is convincing. From two hundred it is a photograph of a city laid over boxes.
+
+Google's Photorealistic 3D Tiles are the other thing entirely:
+photogrammetry of some 2500 cities, delivered as 3D Tiles straight into
+CesiumJS. `?tiles=google` switches them on. Nothing else does, and nothing
+will, for reasons that are half licence and half arithmetic.
+
+**It replaces the world, it does not join it.** The photogrammetry already
+contains the ground. Leave our terrain visible underneath and the two
+surfaces fight for every pixel; leave the baked footprints on and Manhattan
+stands inside itself. So Google mode hides the globe and never registers a
+scenery box. That is also what keeps it a stream rather than a derivative,
+which is what the terms require: nothing of theirs is combined with anything
+of ours, nothing is cached — `public/sw.js` caches a list of named hosts and
+`tile.googleapis.com` is deliberately not on it — and the credit goes on the
+picture through `showCreditsOnScreen`.
+
+**The flight model does not notice.** This was the thing most likely to
+break and it turned out to be already safe: the aeroplane's ground height
+comes from `sampleTerrainMostDetailed` on the terrain *provider*, which keeps
+answering with the globe hidden. `Globe.getHeight` is only the fallback for a
+gap in the patch, and that one does go quiet. So the aeroplane flies on our
+DEM while you look at Google's city — two surfaces that agree to within
+whatever a 30 m DEM and photogrammetry disagree by. Good enough to judge an
+approach by eye; not yet a thing to land on, and the honest fix later is
+`scene.sampleHeight` against the tileset.
+
+**What it costs.** The billed unit is the root tileset request, not the tile:
+one page load that asks for Google is one request, and a session covers three
+hours of tiles after that. The free allowance is a thousand a month, then
+$6.00 per thousand. This project's key is capped at 50 root requests a day
+and that cap is shared with the other site on the same Google project, so a
+flag that defaulted to on would spend the day's allowance on people who never
+asked for it. Hence opt-in, and hence no automated test ever loads it.
+
+**What is measured, and what is not.** Two things are checked and one is
+not, and the split is worth stating because the untested half is the half
+everybody looks at.
+
+The key itself was probed directly against
+`tile.googleapis.com/v1/3dtiles/root.json`, with a negative control, because
+a key that works and a key that is merely present look identical from the
+page:
+
+| referrer sent | answer |
+| --- | --- |
+| `https://opengeo.ai-tigers.com/fly.html` | 200, tileset 1.0, four children |
+| none | 403 `PERMISSION_DENIED` |
+| `https://example.com/` | 403 `PERMISSION_DENIED` |
+
+So the key is valid for Map Tiles and the referrer restriction does its job.
+That cost one of the fifty.
+
+The other half is `npm run test:google`, which runs in CI and asks for the
+tiles **without** a key — the state every fork, every Pages build and every
+laptop is in permanently. It insists the world is still there: globe visible,
+boxes registered, boxes built over Manhattan, and a line saying why. It
+failed the first time it ran, for a real reason: the first version of this
+switched our scenery off before knowing whether Google's tiles would arrive,
+so a missing key cost you the city as well as the photogrammetry. The globe
+now goes dark only after the tileset is in the scene.
+
+```
+  globe zichtbaar: true
+  scenery: 21 geregistreerd, 3 gebouwd, 0 mislukt
+  melding: No key for Google tiles — flying on our own world
+```
+
+That message is said twice, on screen and in the console, because the panel
+has one notice element which fades after two seconds and is then overwritten
+by whatever happens next. Somebody on a fork wondering why the flag did
+nothing is looking minutes later.
+
+**Not measured: whether it looks better.** That needs the deployed origin,
+because the key is restricted to it and a local build is refused by design —
+and the local refusal is the thing being tested above, so there is no honest
+way to have both from one place. The photograph of a Manhattan approach on
+Google's photogrammetry against the same approach on ours is the next
+measurement, and it belongs here when it exists rather than now.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

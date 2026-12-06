@@ -55,7 +55,8 @@ import {
   searchAirports,
   startFrom,
 } from './airports.js';
-import { ATTRIBUTION } from './providers.js';
+import { ATTRIBUTION, googleTiles } from './providers.js';
+import { loadKeys } from './keys.js';
 import './fly.css';
 
 const SUN_TIME = '2026-09-30T10:20:00+02:00';
@@ -125,6 +126,10 @@ if ('serviceWorker' in navigator && window.isSecureContext && params.get('sw') !
     });
   });
 }
+// Google's photogrammetry instead of our own world. Off unless asked for,
+// because it is metered: one page load is one root-tileset request, and the
+// project's daily allowance is shared with the other site on this key.
+const googleMode = params.get('tiles') === 'google';
 const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
 const loading = document.querySelector('#loading');
 // The menu goes up first and reports the loading underneath itself, so the two
@@ -871,7 +876,63 @@ async function main() {
   // boxes are whatever scripts/build-scenery.mjs has published in
   // scenery/boxes.json, so baking a city is all it takes to fly over it;
   // a box without a file simply never loads and nothing breaks.
-  scenery.registerAll();
+  //
+  // Google mode is the exception: its photogrammetry already contains every
+  // building, so ours would stand inside it. Only once the tileset is
+  // actually in the scene, though — see below.
+  if (!googleMode) scenery.registerAll();
+
+  // ---- Google's photorealistic 3D tiles, when asked for -------------------
+  //
+  // Everything our own world is made of goes dark here and Google's takes
+  // over, because the two cannot share the ground. The flight model does not
+  // notice: its height comes from `sampleTerrainMostDetailed` on the terrain
+  // *provider*, which keeps answering with the globe hidden, so the aeroplane
+  // still flies on our DEM. That means the photogrammetric ground and the
+  // ground the wheels touch are two different surfaces, agreeing to within
+  // whatever the DEM and the photogrammetry disagree by. Fine for looking at
+  // an approach; not yet a thing to land on.
+  //
+  // Every way this can fail — no key on a fork, a refused key, a spent
+  // quota, a network that is not there — ends in the same place: our own
+  // world, switched back on, with a line on screen saying why. The globe
+  // goes dark only after the tileset is in the scene, so the failure path
+  // costs you Google's photogrammetry and nothing else.
+  let googleWorld = false;
+  if (googleMode) {
+    let tileset = null;
+    const key = (await loadKeys()).googleTiles;
+    if (key) {
+      try {
+        tileset = await googleTiles(key);
+      } catch (error) {
+        // The reason belongs in the console; on screen it is one line,
+        // because to a pilot a refused key and a spent quota are the same
+        // thing.
+        console.warn('Google tiles not loaded', error);
+      }
+    }
+    if (tileset) {
+      scene.primitives.add(tileset);
+      // Hidden, not removed: see above, the terrain still has work to do.
+      scene.globe.show = false;
+      googleWorld = true;
+      panel.notice('Google photorealistic 3D tiles');
+    } else {
+      const message = key
+        ? 'Google tiles did not load — flying on our own world'
+        : 'No key for Google tiles — flying on our own world';
+      panel.notice(message);
+      // And in the console as well, because the line on screen is one shared
+      // element that fades after two seconds and is then overwritten by the
+      // next thing that happens. Somebody on a fork wondering why the flag
+      // did nothing is looking minutes later, and a console line is still
+      // there. It is also the only form of this a test can read back.
+      console.warn(message);
+      // Skipped above, so this is the first call and not a second one.
+      scenery.registerAll();
+    }
+  }
 
   const mapRoot = document.createElement('div');
   mapRoot.className = 'fly-map';
@@ -2345,7 +2406,7 @@ async function main() {
 
       lowFlying = (aircraft.agl ?? 1e9) < 150;
       updateClipping(aircraft.lat, aircraft.lon);
-      if (!params.has('bare')) scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
+      if (!params.has('bare') && !googleWorld) scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
       detailFor(aircraft);
       lookahead.update(aircraft);
       // Below five thousand feet there is a field worth having a runway at.
@@ -2991,6 +3052,7 @@ async function main() {
     viewer,
     controls,
     panel,
+    scenery,
     taxi,
     recorder,
     papi,

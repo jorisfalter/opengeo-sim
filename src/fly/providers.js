@@ -6,6 +6,7 @@
 // surveyed altitude lands where it should.
 import {
   Cesium3DTileset,
+  createGooglePhotorealistic3DTileset,
   CesiumTerrainProvider,
   Color,
   ImageryLayer,
@@ -568,6 +569,46 @@ export const dutchBuildings = () =>
     skipLevelOfDetail: true,
     preferLeaves: true,
   });
+
+/**
+ * Google's Photorealistic 3D Tiles: photogrammetry of some 2500 cities,
+ * streamed as 3D Tiles straight into CesiumJS. Everything else in this file
+ * is a free national dataset we are allowed to keep; this one is metered,
+ * must be streamed live, may not be baked or derived from, and carries its
+ * attribution as a condition. So it is a switch and not the default, and the
+ * switch has to be asked for by hand: `?tiles=google`.
+ *
+ * What it replaces is not a layer but the whole world. The photogrammetry
+ * already contains the ground, so our terrain and our twelve orthophotos and
+ * our baked footprints would all stand inside it, z-fighting. Google mode
+ * therefore hides the globe and leaves our scenery unbuilt, which makes the
+ * flag an honest A/B: the same approach, flown twice, judged by eye.
+ *
+ * The key is the one from `keys.json`, restricted to this origin. Cesium's
+ * helper is used rather than a hand-made tileset because Google's child tiles
+ * carry a session parameter that has to be threaded through every request,
+ * and the helper does that.
+ *
+ * `onlyUsingWithGoogleGeocoder` is Google's condition that these tiles not be
+ * shown alongside a competing geocoder. We have no geocoder at all — the
+ * viewer is built with `geocoder: false` — so the condition holds, and saying
+ * so here keeps Cesium from printing a warning about it on every load.
+ */
+export const googleTiles = (key) =>
+  createGooglePhotorealistic3DTileset(
+    { key, onlyUsingWithGoogleGeocoder: true },
+    {
+      // Google's own guidance for a moving camera, and the reason a flight
+      // looks worse than a flythrough if you leave the defaults: at 16 the
+      // tileset keeps refining the city behind you while the one ahead is
+      // still coarse. Leaves first, no skipping, so what arrives is the
+      // detail for where the aeroplane actually is.
+      maximumScreenSpaceError: 16,
+      // Required by Google's terms: the credit goes on the picture, not into
+      // a collapsed "data attribution" panel.
+      showCreditsOnScreen: true,
+    },
+  );
 
 /**
  * South Tyrol at 20 cm, from the province's own 2023 orthomosaic — the one

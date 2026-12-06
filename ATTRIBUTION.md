@@ -64,11 +64,21 @@ the program that reads it.
 `data/africa/corridors.json` — the concept network, its routing and its
 arguments — is this project's own work and is offered under CC BY 4.0.
 
+## Optional, metered, and not the default
+
+- **Google Photorealistic 3D Tiles**, © Google, switched on by `?tiles=google`
+  and off in every other case. Prettier at ground level than anything else
+  available, and the terms are the reason it is a flag rather than the world:
+  derivative use, offline caching and pre-rendering are all forbidden, which
+  rules out most of what the rest of this project does. So the tiles are
+  streamed live, never written to the tile cache (`public/sw.js` caches named
+  hosts only, and Google's is deliberately not among them), never baked into
+  anything under `public/`, and they carry their attribution on the picture
+  rather than in a panel. The key is placed on the server by hand and is not
+  in this repository.
+
 ## Deliberately not used
 
-- **Google Photorealistic 3D Tiles.** Prettier at ground level than anything
-  else available, but the terms forbid derivative use, offline caching and
-  pre-rendering, which rules out most of what this project does.
 - **Esri ArcGIS basemaps.** Widely used from the open tile endpoints, but Esri
   requires a licence for the content, not merely attribution. Replaced with
   self-hosted Natural Earth vectors.

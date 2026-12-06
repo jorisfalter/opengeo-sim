@@ -70,8 +70,9 @@ So the deploy is
 npm run build && sudo rsync -a --delete --exclude keys.json dist/ /opt/apps/opengeo-sim/public/
 ```
 
-and the app fetches `keys.json` at startup and carries on without it, which
-is what a fork, a Pages build and a developer's laptop all do. A key that
+and `src/fly/keys.js` fetches `keys.json` the first time something needs a
+key, and carries on without it — which is what a fork, a Pages build and a
+developer's laptop all do, and what `npm run test:google` checks. A key that
 reaches the browser is readable by anyone who opens the page; what protects
 it is the referrer restriction and the daily quota on the key itself, not
 secrecy. Never put one in the repository, in a build, or in a message.
