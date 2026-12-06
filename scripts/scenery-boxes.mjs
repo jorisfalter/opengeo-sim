@@ -36,12 +36,17 @@ const MAX_BUILDINGS = 6000; // per area, largest first
 // anything; use it before adding a field.
 //
 // The tagged-subset trick is wired to `ring` only, so a core in a thinly
-// tagged city has the same bias the ring exists to dodge. Delhi's core is
-// 2.9 % tagged, which means 97 % of its six thousand are ranked on footprint:
-// 5,246 of them are under ten metres and twelve are over forty. Nothing is
-// broken — the tall ones do survive the cut — but most of the budget goes to
-// sheds. A floor or a tagged subset for dense untagged cores is in TODO.md.
-// Found by review.
+// tagged city ranks almost entirely on guessed heights — Delhi's core is
+// 2.9 % tagged, so 97 % of its six thousand are in effect sorted by
+// footprint. That is blinder, but it is not the failure it was first
+// written up as. Measured on four boxes with `scripts/measure-sort.mjs`:
+// what an eye sees of a building is its silhouette, width × height, and
+// width is about the square root of the footprint. On that measure sorting
+// by volume lands within one per cent of sorting by silhouette, and sorting
+// by height first is ten per cent *worse*, because it throws away the wide
+// low mass that is a visible wall. The claim that a core fills up with
+// sheds was retracted after that measurement; what is actually binding is
+// `MAX_BUILDINGS`, and that is tracked in TODO.md.
 const AREAS = {
   // Flanders. The Netherlands needs none of these: PDOK streams LoD 2.2
   // buildings for the whole country straight into the viewer.
@@ -132,6 +137,39 @@ const AREAS = {
     near: 55000,
     far: 75000,
   },
+  // San Francisco. The geometry is unlike JFK and LAX and it changes what
+  // the boxes have to be. 28L/28R is 284 degrees magnetic, which with 13°E
+  // of variation is a final track of about 298 true — the runway ends in
+  // `public/airports/index.json` give 298 to the metre. So the aeroplane
+  // comes in from east-southeast, over open water, with the Peninsula on
+  // its left and the bay on its right. That is why the second core is San
+  // Mateo and Foster City, off the left shoulder from five to twelve
+  // kilometres out, rather than a box straight off the threshold where
+  // there is nothing to put in it. Downtown is twenty kilometres away and
+  // thirty to fifty degrees off the nose to the right, which is where a
+  // passenger on this approach is looking. (The first version of this
+  // comment had left and right the wrong way round and called downtown
+  // abeam. The boxes were right and the reasoning was not, which is worse,
+  // because the reasoning is what the next person moves them by. Found by
+  // review.)
+  //
+  // The survey is the sharpest split we have measured, and it decided the
+  // shape. Downtown San Francisco is 74.4 % tagged with 2,676 buildings
+  // above 14 m in 23 km². The field, the Peninsula under the approach and
+  // Oakland are 1.5 %, 7.8 % and 5.2 %: their heights are almost all guessed
+  // from the type of building. That is not fatal — a suburb really is two
+  // storeys, so the guess lands near the truth — but it does mean the sort
+  // in those three is working on estimates, as in Delhi.
+  //
+  // There is deliberately no ring. The whole Bay Area, 2,692 km², holds
+  // 1,253 buildings above 25 m: one per two square kilometres, which is the
+  // scatter Delhi already taught us does not read as a city. Nearly all of
+  // the region's real height is inside the downtown box, and that stands on
+  // its own with `near` reaching far enough to be loaded from the field.
+  ksfo: { name: 'SFO, Millbrae en South San Francisco', bbox: [37.58, -122.42, 37.66, -122.32], near: 30000 },
+  sanmateo: { name: 'San Mateo en Foster City', bbox: [37.52, -122.35, 37.58, -122.23], near: 30000 },
+  sanfrancisco: { name: 'Downtown San Francisco', bbox: [37.77, -122.43, 37.81, -122.37], near: 40000 },
+  oakland: { name: 'Downtown Oakland', bbox: [37.78, -122.30, 37.83, -122.24], near: 45000 },
 };
 
 const R = 6378137;

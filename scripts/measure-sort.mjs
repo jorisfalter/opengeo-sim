@@ -52,6 +52,9 @@ for (const id of ids) {
     continue;
   }
   // Een ringcache draagt zijn drempel in de naam; welke dat is staat in AREAS.
+  // (Sinds 2026-12-06 bewaart cachedOverpass de vraag naast het antwoord, dus
+  // de naam is niet meer het enige wat een verplaatste grens tegenhoudt. Hier
+  // wordt alleen gelezen, dus dit pad moet die naam wel blijven volgen.)
   const area = AREAS[id];
   const path = area.ring
     ? `data/scenery/${id}.v${area.floor ?? 14}.overpass.json`
