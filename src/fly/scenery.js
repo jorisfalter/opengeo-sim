@@ -283,6 +283,13 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       registered: areas.size,
       built: [...areas.values()].filter((a) => a.primitive).length,
       failed: [...areas.values()].filter((a) => a.failed).length,
+      // The count, not the names: `loaded` below is for reading, this is for
+      // a check that has to fail. A photograph of a flat horizon over
+      // Brooklyn and a photograph of a bake that never arrived are the same
+      // picture, and this is the number that tells them apart.
+      buildings: [...areas.values()]
+        .filter((a) => a.primitive)
+        .reduce((total, a) => total + (a.count ?? 0), 0),
     }),
 
     /**

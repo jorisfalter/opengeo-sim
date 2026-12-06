@@ -94,6 +94,16 @@ const AREAS = {
   jfk: { name: 'JFK en Jamaica', bbox: [40.62, -73.83, 40.68, -73.74] },
   lowermanhattan: { name: 'Lower Manhattan', bbox: [40.695, -74.025, 40.735, -73.97], near: 34000 },
   midtown: { name: 'Midtown Manhattan', bbox: [40.735, -74.01, 40.79, -73.955], near: 34000 },
+  // The two boxes under the approach, which is the lesson Delhi and Los
+  // Angeles both taught: a horizon is made between five and fifteen
+  // kilometres, and between JFK and Manhattan there was nothing at all.
+  // Queens begins where the `jfk` box ends and reaches to Flushing; the
+  // near edge is four kilometres out and the far corner seventeen, which is
+  // exactly the band where a tower is tens of pixels tall rather than one.
+  // Brooklyn is ten to twenty kilometres west and holds the only other
+  // cluster of real height in the city.
+  queens: { name: 'Queens: Jamaica tot Flushing', bbox: [40.68, -73.93, 40.76, -73.78], near: 28000 },
+  brooklyn: { name: 'Brooklyn: Downtown tot Flatbush', bbox: [40.63, -74.02, 40.695, -73.92], near: 32000 },
   // Delhi. The first field to get the pair: a core over Indira Gandhi and
   // the approach to 11/29, and a ring over the whole of the National Capital
   // Territory.
@@ -140,6 +150,13 @@ const arg = (name, fallback) => {
   return i === -1 ? fallback : args[i + 1];
 };
 const flag = (name) => args.includes(`--${name}`);
+// Every value given for a repeated flag, not just the first. `arg` reads one,
+// which is right for `--out` and wrong for `--area`: `--area queens --area
+// brooklyn` surveyed Queens, said nothing about Brooklyn and exited 0. A
+// survey that answers about half the boxes you asked for is the same failure
+// as a survey that answers about none.
+const argAll = (name) =>
+  args.reduce((all, token, i) => (token === `--${name}` && args[i + 1] ? [...all, args[i + 1]] : all), []);
 
 const R = 6378137;
 const toRad = (deg) => (deg * Math.PI) / 180;
@@ -388,11 +405,12 @@ function owns(id, point) {
 }
 
 async function main() {
-  const id = arg('area', 'courchevel');
+  const asked = argAll('area');
+  const id = asked[0] ?? 'courchevel';
   // `--survey` counts and bakes nothing, for deciding what kind of box a
   // field wants before spending an Overpass query on its geometry.
   if (flag('survey')) {
-    const chosen = args.includes('--area') ? [id] : Object.keys(AREAS);
+    const chosen = asked.length ? asked : Object.keys(AREAS);
     for (const each of chosen) {
       // Silence here read as "surveyed, nothing to say", which is the one
       // answer a survey must never give. Found by review.
@@ -409,6 +427,10 @@ async function main() {
   if (flag('index')) {
     await writeIndex(resolve(arg('index-out', 'public/scenery/boxes.json')));
     return;
+  }
+  if (asked.length > 1) {
+    console.error(`Bakken doet een gebied per keer; je gaf ${asked.length}: ${asked.join(', ')}.`);
+    process.exit(1);
   }
   const area = AREAS[id];
   if (!area) {

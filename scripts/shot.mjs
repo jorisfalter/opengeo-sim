@@ -378,6 +378,12 @@ if (askAt > 0) {
 }
 
 const sky = await evaluate('JSON.stringify(window.__fly.sky?.state ?? {})');
+// How many city boxes are actually standing in this frame. Without it, a
+// photograph of a flat horizon over Brooklyn looks exactly like a photograph
+// of a bake that never loaded, and the whole point of these boxes is the
+// difference between those two pictures. `state()` counts what registered,
+// what built, and what gave up.
+const city = await evaluate("JSON.stringify(window.__fly.scenery?.state?.() ?? null)");
 const field = await evaluate('JSON.stringify(window.__fly.nightscape?.state ?? {})');
 const paving = await evaluate('JSON.stringify(window.__fly.pavement?.state ?? {})');
 // The runway's own lamps, the strobes among them that are alight in this
@@ -476,6 +482,14 @@ console.log(`  stadsgloed ${lamps.glow}  ·  belichting ${lamps.exposure}`
 const laid = JSON.parse(paving || '{}');
 if (laid.icao) {
   console.log(`  verharding ${laid.icao}: ${laid.surfaces} vlakken, ${laid.paint} strepen`);
+}
+const standing = JSON.parse(city || 'null');
+if (standing) {
+  const trouble = standing.failed ? `, ${standing.failed} MISLUKT` : '';
+  console.log(`  stadsvakken: ${standing.built} van ${standing.registered} geladen${trouble}`
+    + `, ${standing.buildings} gebouwen`);
+} else {
+  console.log('  stadsvakken: scenery niet aangemeld');
 }
 const ground = JSON.parse(field || '{}');
 if (ground.icao) {
