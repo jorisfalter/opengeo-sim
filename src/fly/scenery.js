@@ -283,6 +283,20 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       registered: areas.size,
       built: [...areas.values()].filter((a) => a.primitive).length,
       failed: [...areas.values()].filter((a) => a.failed).length,
+      // The count, not the names: `loaded` below is for reading, this is for
+      // a check that has to fail. A photograph of a flat horizon over
+      // Brooklyn and a photograph of a bake that never arrived are the same
+      // picture, and this is the number that tells them apart.
+      buildings: [...areas.values()]
+        .filter((a) => a.primitive)
+        .reduce((total, a) => total + (a.count ?? 0), 0),
+      // The Netherlands does not come out of a baked box: it is PDOK's 3D
+      // Tiles stream, kept in its own variable, and it has no building count
+      // to add. Without this flag a frame over Rotterdam reads "0 of 28, 0
+      // buildings" with buildings plainly standing in it — the same "the bake
+      // never arrived" misreading the count above was added to rule out, one
+      // step to the side. Found by review.
+      dutch: Boolean(dutch),
     }),
 
     /**

@@ -3205,6 +3205,14 @@ async function main() {
     controls,
     panel,
     scenery,
+    // For scripts/shot.mjs. A photograph of the weather is worth nothing
+    // unless it says which weather: a local `dist/` has no `/metar` proxy on
+    // its origin, so the observation quietly fails there and the Open-Meteo
+    // model answers instead. Same spot over Paris, the same minute: live,
+    // one low layer with its base at 1,400 ft, which is LFPG's BKN014; local,
+    // two layers, no ceiling and a model visibility of 13,920 m. Nothing on
+    // the glass or in the console distinguished the two pictures.
+    weather,
     taxi,
     recorder,
     papi,

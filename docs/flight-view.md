@@ -4509,6 +4509,33 @@ both from one place. The origin is printed with the result, because a
 photograph of the deployed site and one of `dist/` are the same picture of
 two different things.
 
+**And the weather is one of them.** Asked to look at Brussels and Paris —
+"the weather is still very, very artificial" — the first photographs were of
+`dist/`, and they were not photographs of the weather at all. The METAR is
+proxied at `/metar` on our own origin because aviationweather.gov sends no
+CORS header; a locally served `dist/` has no such proxy, so the observation
+fails and `weather.js` falls back to Open-Meteo. It is supposed to fall back,
+and it is supposed to say so on the panel — but a script taking a photograph
+never read that. The same point over Brussels, the same minute:
+
+| | what the picture was of |
+| --- | --- |
+| `dist/` | model: OVC010 OVC289, wind 069/3 kt, 4.3/1.8 °C, Q1041, 50,000 m |
+| the deployed site | EBBR at 3 km: BKN007, wind 040/5 kt, 4/3 °C, Q1041, 6,003 m |
+| `EBBR 061250Z` | `04005KT 6000 BKN007 04/03 Q1041 NOSIG` |
+
+Two quite different days, and nothing in the output distinguished them.
+Every photograph now prints which weather it was taken in — the station and
+how far off it is, or "model" — so the line reads against the METAR, field by
+field, as the second and third rows do here.
+
+One trap stays, and it is in the measurement rather than the code: `--lock`
+moves the camera and leaves the aeroplane flying. Anything in `sky.state`
+derived from `aircraft.alt` — `ceilingFt`, `inCloud`, `veil` — therefore
+describes where the aeroplane is, not what is in the frame. A locked camera
+at 1,150 ft under a BKN014 reports `ceilingFt: null`, correctly, because the
+aeroplane is at 9,800 ft.
+
 ## What is lit when it is dark
 
 Night with nothing in it is a black screen. The runway lights were already
@@ -4933,8 +4960,22 @@ per cent it is towers. The same script, the same arguments, six different
 kinds of result, and nothing in the code says so. Hence the survey, and hence
 two kinds of box: a **core** that takes everything over a few kilometres, and
 a **ring** that asks Overpass only for the tagged subset over forty and keeps
-what is above a floor. Delhi's ring is 3,745 buildings in 971 kB over 1,756
-km²; its core is 6,000 in 1,847 kB over 141.
+what is above a floor. Delhi's ring is 3,506 buildings in 839 kB over 1,756
+km²; its core is 6,000 in 1,847 kB over 141. The ring's query returns 3,745 of
+them; the 239 whose centroids fall inside the core belong to the core, for the
+reason in the next paragraph.
+
+**A ring contains its own core, and the centroid rule did not know that.** The
+earlier fix made adjacent boxes tile: the centroid decides, north and east
+edges to the neighbour, so the 35 buildings on the line between Lower
+Manhattan and Midtown stopped being baked twice. That settles *adjacency* and
+does nothing for *nesting*. A ring of forty kilometres contains the core of
+four completely, so every centroid in the core is also a centroid in the ring:
+239 of Delhi's buildings were in both files, 172 of them byte-identical,
+drawn coplanar and lit twice. The rule is now the smallest box containing the
+centroid, measured by the bounding box's area in degrees, which gives the
+building to the box that was drawn to hold it. Re-baking both brought the
+overlap to nought.
 
 **The second half is wrong, and the arithmetic says why.** A sparse ring
 cannot make a horizon. Cesium's default field of view over a 1280 × 657 frame
@@ -4947,7 +4988,7 @@ is 33° vertically, which is 0.88 milliradians per pixel:
 | 100 m | 22.8 px | 11.4 px | 5.7 px | 3.3 px |
 | 300 m | 68.4 px | 34.2 px | 17.1 px | 9.8 px |
 
-Delhi has 86 buildings above 50 m in that whole 1,756 km². At twenty
+Delhi has 74 buildings above 50 m in that whole 1,756 km². At twenty
 kilometres each is three pixels, and in any one direction you are looking at
 a handful of them: pinpricks, not a city. Photographed from the east at 1,100
 m, the ring changes the horizon not at all. What makes a real city read at
@@ -4997,6 +5038,87 @@ low-rise sprawl with the Pacific ahead, which is what it looks like from a
 real cockpit; the towers are behind your right shoulder. Photographed from
 1,100 m eleven kilometres west of downtown, the ring's cluster stands
 against the San Gabriels at about the thirty pixels the table predicts.
+
+### What the cap costs, and the sort that turned out to be fine
+
+Queens and Brooklyn went in next, because between JFK and Manhattan there had
+been nothing at all: two cores in the five-to-fifteen-kilometre band that the
+Delhi arithmetic says a horizon is made of. Queens runs from Jamaica to
+Flushing, 112 km², four kilometres off the end of the runway at the near edge
+and seventeen at the far corner. Brooklyn is Downtown to Flatbush, 61 km², ten
+to twenty kilometres west.
+
+The survey put New York at the far end of the tagging spread:
+
+| | buildings | with a height | share | above 14 m |
+| --- | --- | --- | --- | --- |
+| `queens` (112 km²) | 225,032 | 222,656 | 98.9 % | 4,313 |
+| `brooklyn` (61 km²) | 116,285 | 115,393 | 99.2 % | 11,654 |
+
+So the spread now runs from 1.7 % in Seattle to 99.2 % in Brooklyn, which is
+the whole argument for counting before baking.
+
+**And it is where the obvious complaint about cores turned out to be wrong.**
+A core takes everything, sorts by volume — footprint times height — and keeps
+the first six thousand. The complaint written against that was that a core
+fills up with sheds: two-thousand-square-metre flat roofs three metres high
+that you cannot see from eight kilometres. True, and nearly free. What an eye
+sees of a building is its silhouette, width times height, and width is about
+the square root of the footprint. On that measure, with the numbers from
+`scripts/measure-sort.mjs`:
+
+| Brooklyn, 6,000 of 102,811 | ≥ 14 m | ≥ 25 m | ≥ 50 m | silhouette |
+| --- | --- | --- | --- | --- |
+| the whole box | 11,621 | 685 | 145 | 13,363,072 m² |
+| by volume (what it does) | 4,109 | 677 | 145 | 3,409,794 m² |
+| by height first | 6,000 | 685 | 145 | 3,072,685 m² |
+| by silhouette | 4,686 | 684 | 145 | 3,444,959 m² |
+
+Sorting by volume is within one per cent of sorting by silhouette, and
+sorting by height first is ten per cent *worse*, because it throws away the
+wide low buildings that are a visible wall even at three metres. Volume also
+keeps essentially every genuinely tall building: 677 of 685 above 25 m, all
+145 above 50 m. The sort is right, and changing it would be motion without
+movement.
+
+That "by volume" row is the baked file: `brooklyn.json` holds 4,109 buildings
+above fourteen metres, 677 above twenty-five and 145 above fifty, and so does
+the row. It did not at first. The script was written with its own copies of
+`heightOf`, `footprintArea` and the box list, and so it missed `owns()` and
+counted the buildings that belong to the neighbouring box — 4,250 of Queens's
+candidates, 401 of them above fourteen metres, all of them baked, only into
+`brooklyn.json`. Every one of those was charged to the cap, which is the
+number the whole argument rests on. The rules now live in
+`scripts/scenery-boxes.mjs` and both files import them, which is why the two
+agree to the building.
+
+**What actually bites is `MAX_BUILDINGS = 6000`.** Brooklyn has 11,621
+buildings above fourteen metres of its own in one box and six thousand slots
+for everything, so 7,512 of them do not get in. Those six thousand are 5.8 %
+of the box's buildings and 26 % of its silhouette; in Queens, which is bigger
+and flatter, 3.4 % of them and 18 %, with 924 above fourteen metres left out. And the band that falls off is
+fourteen to thirty metres, which at eight kilometres is 2.8 pixels against a
+shed's 1.1 — the mass a city is recognised by, not the towers. Doubling the
+cap costs about 384 bytes a building, so Brooklyn goes from 2.2 MB to roughly
+4.4 MB, and nothing at draw time: a box is one `Primitive` with N instances,
+batched into one call. That is a question for whoever pays for the bandwidth
+rather than one the arithmetic settles, so it is in `TODO.md` with the
+measurement attached.
+
+One bug came out of the survey itself. `--area` was read once, with
+`args.indexOf`, so `--survey --area queens --area brooklyn` surveyed Queens,
+said nothing whatever about Brooklyn, and exited 0. That is the same silence
+the previous review built the unknown-area error for, one layer up: an answer
+about half of what was asked, indistinguishable from an answer about all of
+it. A repeated `--area` is now read in full, and baking — which takes one box
+— says so instead of quietly baking the first.
+
+The first fix for that put the silence somewhere smaller. It collected a
+repeated `--area` only when a value followed it, so `--survey --area` with
+nothing after would have fallen through to "survey everything" and fired three
+forced Overpass counts for each of thirty boxes, and `--area` alone on the
+bake path would have resolved to the default and quietly overwritten
+`courchevel.json`. A flag given without a value is now an error.
 
 ## Next
 
