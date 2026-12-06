@@ -4742,7 +4742,19 @@ against the bottom of the window. It is placed from the foot's top edge now,
 written into a CSS variable by a `ResizeObserver` so it follows the foot when
 the text wraps and when the legend opens: 55 px above the bottom at 1280,
 68 px at 390, an eight-pixel gap at both. The test measures at both widths,
-which is how two of those three versions were caught. The short credit on the button says
+which is how two of those three versions were caught.
+
+And then the phone row had to be made into one. `mobile: true` on Chromium's
+viewport override does not switch on `pointer: coarse` — that comes from
+touch emulation — so the row was a desktop layout in a narrow window, without
+the 8 px phone padding and without the touch control panel that shares the
+column with the foot. Both numbers it printed were `16 + footHeight + 8`,
+which is the tell. With touch emulation on it reads 58 px instead of 68, and
+the row now has to prove what it is: a measurement wider than 420 px, or one
+where the pointer is fine, is reported as a failure rather than printed as a
+phone. The same run found that a CDP refusal was being resolved as an answer,
+so a viewport override that failed would have gone unnoticed and the test
+would have asserted 1280 twice while reporting two widths. The short credit on the button says
 `© Google · © EOX Sentinel-2 cloudless CC BY 4.0` instead of naming twelve
 orthophotos that are not on the screen — EOX stays because the
 moving map in the corner is still drawing it, and dropping that would be the

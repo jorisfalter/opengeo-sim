@@ -928,7 +928,17 @@ async function main() {
         // has padding under it — so height alone left the box six pixels
         // low and still overlapping. Measured.
         const top = foot.getBoundingClientRect().top;
-        const clear = Math.round(window.innerHeight - top) + 8;
+        // Clamped, because this number is applied with !important and what
+        // it positions is a licence condition. A foot that has slid below a
+        // short viewport gives a negative offset and puts the credit under
+        // the bottom edge; a foot measuring 0 x 0 — which is what a
+        // ResizeObserver reports the moment something is hidden — gives the
+        // whole window height and parks it above the top. Either way the
+        // attribution this exercise is about disappears, where the fixed
+        // value it replaced was at least always on the screen. Found by
+        // review.
+        const wanted = Math.round(window.innerHeight - top) + 8;
+        const clear = Math.min(Math.max(wanted, 8), Math.round(window.innerHeight * 0.6));
         credits.style.setProperty('--fly-credits-bottom', `${clear}px`);
       };
       place();
