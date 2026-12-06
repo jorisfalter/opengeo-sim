@@ -136,31 +136,25 @@ const googleMode = params.get('tiles') === 'google';
 // frame loop, both of which run before and after the block that sets it.
 let googleWorld = false;
 
-// The key, and then the tileset, asked for here rather than down in main().
+// The key, asked for here rather than where it is used.
 //
-// Measured on the deployed site, which is the only place this can be
-// measured: asking for keys.json where it is needed put a 59-byte file on
-// our own origin behind everything the viewer had already queued — terrain,
-// twelve orthophotos, the flight model's WebAssembly, three cities of baked
-// buildings — and it did not arrive inside three seconds. The flag fell back
-// to our own world on a site that has a perfectly good key, and the comment
-// above the deadline said three seconds was generous. It was an assumption
-// and it was wrong.
+// Measured on the deployed site, which is the only place it can be measured:
+// asking for keys.json down in main() put a 59-byte file on our own origin
+// behind everything the viewer had already queued — terrain, twelve
+// orthophotos, the flight model's WebAssembly, three cities of baked
+// buildings. The empty answer took 8997 ms against a three-second deadline,
+// so a site with a perfectly good key quietly flew on our own world. Asked
+// for here, before the viewer exists and before it has queued anything, the
+// same answer arrives at 1064 ms.
 //
-// Started at module scope, before the viewer exists and before it has
-// queued anything, both fetches are first in the queue instead of last. The
-// deadlines below stay as the backstop they were meant to be rather than
-// the thing that decides it.
-const googleReady = googleMode
-  ? loadKeys()
-    .then((keys) => (keys.googleTiles
-      ? googleTiles(keys.googleTiles).then(
-        (tileset) => ({ key: true, tileset }),
-        (error) => ({ key: true, error }),
-      )
-      : { key: false }))
-    .catch((error) => ({ key: false, error }))
-  : null;
+// Only the key. The tileset is *not* started here, although it would be
+// faster: creating it is a root tileset request, which is the unit Google
+// bills and the unit the daily cap counts. main() waits on the start menu
+// long before it reaches the Google block, so starting the tileset here
+// would spend one of the day's fifty on somebody who opened the page and
+// closed it again without choosing a flight. Found by review. The tileset
+// goes to a different host anyway, so it never had this queue's problem.
+const keysReady = googleMode ? loadKeys().catch(() => ({})) : null;
 const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
 const loading = document.querySelector('#loading');
 // The menu goes up first and reports the loading underneath itself, so the two
@@ -1059,16 +1053,16 @@ async function main() {
   // away until Google's tileset is in the scene.
   if (googleMode) {
     // A deadline, because the failure that has no answer of its own is the
-    // one that does not fail: a request to tile.googleapis.com that is
-    // accepted and then never answered — a captive portal, a half-open
-    // connection — would hold the whole of main() and leave the loading
-    // screen up for as long as Chrome's own timeout. Found by review.
+    // one that does not fail: a request that is accepted and then never
+    // answered — a captive portal, a half-open connection — would hold the
+    // whole of main() and leave the loading screen up for as long as
+    // Chrome's own timeout. Found by review.
     //
-    // Both requests have been running since the page was parsed, so this is
-    // nearly always an await on something already finished. Twenty seconds
-    // because it is a backstop and not a judgement: the cost of it being too
-    // short is a site with a good key quietly flying on our own world, which
-    // is exactly what a three-second deadline did.
+    // Two deadlines and not one, because the two failures are different
+    // things to say. A single deadline over both could time out on
+    // keys.json and still report "Google tiles did not load", which tells a
+    // fork developer the site has a good key and Google refused it when in
+    // fact there is no key at all. Also found by review.
     const withDeadline = (promise, ms, what) => Promise.race([
       promise,
       new Promise((_, reject) => {
@@ -1077,24 +1071,32 @@ async function main() {
     ]);
 
     let tileset = null;
-    let key = false;
-    // If the deadline wins and the tileset turns up afterwards, it is a
-    // tileset nobody is going to draw and it would go on fetching: it gets
-    // thrown away rather than left running.
-    let abandoned = false;
-    googleReady.then((late) => { if (abandoned) late?.tileset?.destroy?.(); }).catch(() => {});
+    let key = null;
     try {
-      const outcome = await withDeadline(googleReady, 20000, 'Google tiles');
-      key = outcome.key;
-      tileset = outcome.tileset ?? null;
-      // The reason belongs in the console; on screen it is one line, because
-      // to a pilot a refused key, a spent quota and a network that is not
-      // there are the same thing.
-      if (outcome.error) console.warn('Google tiles not loaded', outcome.error);
+      // Running since the page was parsed, so this is nearly always an await
+      // on something already finished. Ten seconds is a backstop and not a
+      // judgement: the cost of one that is too short is a working key
+      // quietly ignored, which is what three seconds did.
+      key = (await withDeadline(keysReady, 10000, 'keys.json')).googleTiles ?? null;
     } catch (error) {
-      abandoned = true;
-      key = true;
-      console.warn('Google tiles not loaded', error);
+      console.warn('keys.json not read', error);
+    }
+    if (key) {
+      // If the deadline wins and the tileset turns up afterwards, it is a
+      // tileset nobody is going to draw and it would go on fetching: it gets
+      // thrown away rather than left running.
+      let abandoned = false;
+      const creating = googleTiles(key);
+      creating.then((late) => { if (abandoned) late?.destroy?.(); }).catch(() => {});
+      try {
+        tileset = await withDeadline(creating, 20000, 'Google tiles');
+      } catch (error) {
+        abandoned = true;
+        // The reason belongs in the console; on screen it is one line,
+        // because to a pilot a refused key, a spent quota and a network that
+        // is not there are the same thing.
+        console.warn('Google tiles not loaded', error);
+      }
     }
 
     if (tileset) {
