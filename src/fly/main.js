@@ -1128,7 +1128,12 @@ async function main() {
       // drawn. The full list behind the button stays: the terrain under the
       // aeroplane is still ours, and so is everything the flag does not
       // switch off.
-      panel.credit('© Google');
+      //
+      // EOX stays on it, because the moving map in the corner is still
+      // drawing Sentinel-2 cloudless, and that is CC BY — dropping it here
+      // would be the same silent attribution loss this credit was fixed for,
+      // only pointing the other way. Found by review.
+      panel.credit('© Google · © EOX Sentinel-2 cloudless CC BY 4.0');
       startupNotice = 'Google photorealistic 3D tiles · © Google';
     } else {
       startupNotice = key

@@ -227,8 +227,15 @@ body {
 
 /* The circled-i drawn rather than typed: U+24D8 is missing from enough font
    stacks that it renders as a box, and a legend button that opens with a
-   tofu glyph is not an invitation. */
-.fly-hud__legendkey span {
+   tofu glyph is not an invitation.
+
+   Matched on the badge itself and not on every span in the button. It used
+   to be `.fly-hud__legendkey span`, which was true while there was only one;
+   the moment the credit text was given a span of its own so it could be
+   changed, the whole credit was squeezed into a fourteen-pixel circle — on
+   every load, not only with Google's tiles on. Found by review, in a change
+   whose entire subject was the credit line. */
+.fly-hud__legendkey > span[aria-hidden] {
   display: inline-grid;
   place-items: center;
   width: 14px;
