@@ -181,6 +181,13 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Wat nog niet gemeten is: of het er beter uitziet. Dat kan alleen op de gedeployde site, want de sleutel is daaraan gebonden. Staat hieronder.
   De open tegenhanger blijft de moeite waard, want die mag je houden: nationale 3D-gebouwenbestanden met echte dakvormen — 3D BAG, swissBUILDINGS3D, de LoD2-sets van de Duitse deelstaten, BD TOPO — land voor land, zoals de luchtfoto's.
 
+- [ ] **Vlak grijs beton is het zwakste punt dat er nu staat** (gemeld 2026-12-06 door Joris via randomlander: LAX leek "plain graphics van een race game uit de jaren 90")
+  randomlander haalt voor hun tien Amerikaanse velden eenmalig luchtfoto's op uit USGS NAIP Plus (publiek domein, 15 cm tot 1 m, ~27 s per verzoek dus niet live bruikbaar; zij serveren ze zelf, z18 over het veld en z17 tot 6 km) en zetten ons getekende pavement uit waar die foto er is. Terecht: echte verf en echt rubber verslaan vlak grijs. Hun script: `scripts/bake-ortho.py` in hun repo.
+  Twee vragen die zij stellen en die wij moeten beantwoorden:
+  1. Een modus voor `pavement` met **alleen de verf en niets van het grijs**, voor velden waar de ortho 25-50 cm is (de Europese luchtfoto's, GSI in Japan). Dan staat de verf scherp op een echte foto in plaats van op een getekende plaat. Dat is waarschijnlijk een kleine wijziging: de slabs weglaten en de markings houden.
+  2. **Textuur in plaats van vlak grijs** waar er geen goede foto is. De korrel uit `detail.js` zit op de globe en niet op onze eigen geometrie, dus het beton krijgt er niets van mee — dat is precies waarom het beton vlakker leest dan de grond eromheen.
+  Punt 2 is het echte werk en het raakt dezelfde waarneming als de nachtmuren: onze eigen geometrie wordt vlak gekleurd terwijl alles eromheen belicht en gekorreld is.
+
 - [ ] **Een nadering twee keer vliegen en naast elkaar leggen**
   Manhattan op onze eigen wereld en dezelfde nadering met `?tiles=google`, beide op de gedeployde site, en dan een eerlijk oordeel over wat de fotogrammetrie wel en niet oplevert op honderd meter. Kost twee van de vijftig root-verzoeken per dag. Dit is het antwoord op de vraag van Joris van 2026-12-05 of die Google-tegels helpen; de vlag is er nu, het oordeel nog niet.
 
