@@ -48,6 +48,12 @@ const empty = { ok: true, status: 204, text: async () => '', json: async () => n
 let now = Date.parse('2026-12-06T14:51:00Z');
 const realNow = Date.now;
 Date.now = () => now;
+// Put the clock back whatever happens. Restoring it only on the way out of a
+// clean run means that the first unexpected throw — a stub shape that drifts
+// away from fromModel, say — loses both the clock and the summary, and leaves
+// a bare unhandled rejection where a list of failed checks should be. Found
+// by review.
+process.on('exit', () => { Date.now = realNow; });
 
 let asked = [];
 let metarAnswer = 'fail';
@@ -104,7 +110,34 @@ asked = [];
 await quiet.refresh(AT.lat, AT.lon);
 check('en na anderhalve minuut niet opnieuw gevraagd', asked.length, 0);
 
-Date.now = realNow;
+// 5. And with *both* sources down nothing is adopted, so nothing advances the
+//    clock that the clauses above are anchored on. Without a second anchor on
+//    the attempt itself, the retry clause is then true on every tick — and the
+//    caller is a five-second tick, which is 24 requests a minute to each of
+//    two services, for ever. Measured in review on a harness with the real
+//    tick: 48 requests per two minutes of flight.
+const dark = createWeather({});
+metarAnswer = 'ok';
+await dark.refresh(AT.lat, AT.lon, { force: true });
+check('eerst een echt station', dark.report?.source, 'metar');
+metarAnswer = 'fail';
+const modelWas = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  const where = String(url).startsWith('/metar') ? 'metar' : 'model';
+  asked.push(where);
+  throw new Error('network is gone');
+};
+now += 11 * 60 * 1000; // past FRESH_MS, so it is genuinely time to ask
+asked = [];
+// Two minutes of flight at the real five-second tick.
+for (let tick = 0; tick < 24; tick += 1) {
+  await dark.refresh(AT.lat, AT.lon);
+  now += 5 * 1000;
+}
+check('twee minuten met beide bronnen plat: pogingen', asked.length, 4);
+check('en het station staat er nog', dark.report?.station, 'KJFK');
+globalThis.fetch = modelWas;
+
 if (fails.length) {
   console.error(`\n${fails.length} van de controles faalde.`);
   process.exit(1);

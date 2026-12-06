@@ -4550,8 +4550,22 @@ names which of the two it is, `weather.metarTrouble` carries the reason, and
 every photograph prints it — `model, want de waarneming kwam er niet door
 (…)` against `model, want er is geen station in de buurt`. On a local
 `dist/` the first of those is what you will always see, and it is the missing
-proxy saying so out loud. `npm run test:weather` holds all of it: without the
-fix six of its eleven checks fail.
+proxy saying so out loud. `npm run test:weather` holds all of it: against `main` seven of its
+fourteen checks fail.
+
+Review then found the hole underneath. Every clause that decides whether to
+ask again was anchored on `fetchedAt`, which moves only when a report is
+*adopted* — and there are two ways for nothing to be adopted: both sources
+failing, and a pinned station gone quiet, which deliberately refuses to put a
+model under that station's name. In both cases the clause that fired stays
+true, and the caller is a five-second tick. Measured on a harness with that
+real tick: **48 requests per two minutes of flight**, to each of two services,
+for ever, with a notice on the glass each time. The pinned half of it predates
+any of this; the `RETRY_MS` clause merely opened the other half after a minute
+instead of ten. A second anchor, `triedAt`, set in `refresh`'s `finally`, puts
+a floor under all of it: nothing is asked more often than once a minute,
+whatever the reason. The test flies those two minutes tick by tick and counts
+four requests.
 
 One trap stays, and it is in the measurement rather than the code: `--lock`
 moves the camera and leaves the aeroplane flying. Anything in `sky.state`
