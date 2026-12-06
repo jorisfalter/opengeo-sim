@@ -53,9 +53,22 @@ body {
    the rule above is one class and !important. */
 .fly-credits.is-shown {
   display: block !important;
-  position: absolute;
-  left: 12px;
-  bottom: 40px;
+  /* Every one of these carries !important, and not out of habit: Cesium
+     writes `left: 5px; bottom: 3px; right: 0` onto this element's style
+     attribute from JavaScript, and an inline declaration beats any selector
+     that does not say !important. Without them the rule below was in the
+     stylesheet doing nothing, and the two credit lines overlapped by twelve
+     pixels — our own foot ends at 642 and Cesium's box began at 630.
+     Measured on the deployed site, because the box is only there when there
+     is something to credit. */
+  position: absolute !important;
+  left: 12px !important;
+  right: auto !important;
+  /* Above the foot, and the foot is not a fixed height: at 390 px our own
+     credit wraps and a fixed 52 px overlapped it by eight pixels. The
+     variable is written from main.js, which can measure the foot; the
+     fallback is only for the moment before that runs. */
+  bottom: var(--fly-credits-bottom, 52px) !important;
   z-index: 6;
   max-width: 60%;
   padding: 3px 8px;
