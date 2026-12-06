@@ -44,6 +44,14 @@ const MAX_BUILDINGS = 6000; // per area, largest first
 // same box around Manhattan is 82 % tagged, which is why New York worked
 // first time. `--survey` prints both numbers for a box without baking
 // anything; use it before adding a field.
+//
+// The tagged-subset trick is wired to `ring` only, so a core in a thinly
+// tagged city has the same bias the ring exists to dodge. Delhi's core is
+// 2.9 % tagged, which means 97 % of its six thousand are ranked on footprint:
+// 5,246 of them are under ten metres and twelve are over forty. Nothing is
+// broken — the tall ones do survive the cut — but most of the budget goes to
+// sheds. A floor or a tagged subset for dense untagged cores is in TODO.md.
+// Found by review.
 const AREAS = {
   // Flanders. The Netherlands needs none of these: PDOK streams LoD 2.2
   // buildings for the whole country straight into the viewer.
