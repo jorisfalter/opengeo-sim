@@ -12,6 +12,7 @@
 // Output is one compact JSON per area: a few thousand footprints at six
 // decimal places, which is about a metre — finer than the data deserves.
 import { writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { cachedOverpass } from './overpass.mjs';
 import { elevationAt } from './dem.mjs';
@@ -54,6 +55,17 @@ const AREAS = {
   heathrow: { name: 'Heathrow en omgeving', bbox: [51.44, -0.51, 51.50, -0.40] },
   londoncity: { name: 'City of London en Westminster', bbox: [51.49, -0.16, 51.53, -0.06] },
   docklands: { name: 'Canary Wharf en de Docklands', bbox: [51.48, -0.05, 51.52, 0.03] },
+  // New York. Gevraagd omdat een landing op JFK uitkwam in een vlak land
+  // zonder skyline: buiten deze vakken staat er niets, en de skyline van
+  // Manhattan is nu juist het eerste wat iemand van een stad verwacht.
+  // Twee vakken over Manhattan om dezelfde reden als drie over Londen, en
+  // een derde om JFK, want een veld zonder gebouwen is een veld in een veld.
+  // `near` overrules the viewer's default loading radius of sixteen
+  // kilometres, which is as far as you can see a village. Manhattan stands
+  // twenty-one kilometres from the runway at JFK.
+  jfk: { name: 'JFK en Jamaica', bbox: [40.62, -73.83, 40.68, -73.74] },
+  lowermanhattan: { name: 'Lower Manhattan', bbox: [40.695, -74.025, 40.735, -73.97], near: 34000 },
+  midtown: { name: 'Midtown Manhattan', bbox: [40.735, -74.01, 40.79, -73.955], near: 34000 },
 };
 
 const args = process.argv.slice(2);
@@ -101,20 +113,67 @@ const BY_TYPE = {
 
 function heightOf(tags) {
   const direct = Number.parseFloat(tags.height ?? '');
-  if (Number.isFinite(direct) && direct > 1 && direct < 400) return direct;
+  // The ceiling is against nonsense tags, not against tall buildings. At 400
+  // it threw away exactly the ones a skyline is made of: One World Trade is
+  // tagged 541, the Empire State 443, and both then fell back to a guess from
+  // the storey count, which is a hundred metres short. One building on earth
+  // stands above 900 m and it is not finished.
+  if (Number.isFinite(direct) && direct > 1 && direct < 900) return direct;
   const levels = Number.parseFloat(tags['building:levels'] ?? '');
   if (Number.isFinite(levels) && levels > 0) return levels * 3 + 1.5;
   return BY_TYPE[tags.building] ?? BY_TYPE[tags['building:part']] ?? 8;
 }
 
 /**
- * Ground elevations. IGN's "wld" resource is not in fact worldwide — over
- * Belgium and the Netherlands it answers -99999 — so anything it will not
- * answer for falls back to the Terrarium tiles, which cover the globe and are
- * what the rail builder already uses.
+ * Does IGN's "wld" resource actually answer here? It is not in fact
+ * worldwide: over Belgium, the Netherlands and anywhere outside Europe it
+ * answers -99999. One probe at the centre of the box saves a round trip per
+ * fifty points for a city it has never heard of.
  */
-async function elevations(points) {
+async function ignCovers(lat, lon) {
+  const url =
+    `${IGN_ELEVATION}?resource=ign_rge_alti_wld&zonly=true` +
+    `&lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`;
+  // The probe retries the way the batch below does, and a probe that never
+  // gets an answer assumes IGN *does* cover the box. Those are the two
+  // halves of the same rule: a rate-limited probe must not quietly rebake an
+  // alpine village off 27 m tiles when it has been using RGE ALTI, and if
+  // IGN is really down the batch says so out loud instead. Found by review.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const json = await res.json();
+        const first = json.elevations?.[0];
+        const z = typeof first === 'number' ? first : first?.z;
+        // An answer, and it is "not my country".
+        if (!Number.isFinite(z)) return true;
+        return z > -1000;
+      }
+      if (res.status !== 429 && res.status < 500) return true;
+    } catch {
+      /* network: try again */
+    }
+    await sleep(1000 * 2 ** attempt);
+  }
+  return true;
+}
+
+/**
+ * Ground elevations. IGN where it answers, the Terrarium tiles where it does
+ * not — they cover the globe and are what the rail builder already uses.
+ * Outside IGN's coverage the tiles are asked straight away.
+ */
+async function elevations(points, { ign = true } = {}) {
   const out = [];
+  if (!ign) {
+    for (const [i, point] of points.entries()) {
+      out.push(await elevationAt(point.lat, point.lon, { zoom: 12 }));
+      if (i % 500 === 0) process.stdout.write(`    hoogtes ${i}/${points.length}\r`);
+    }
+    process.stdout.write('\n');
+    return out;
+  }
   for (let i = 0; i < points.length; i += ELEVATION_BATCH) {
     const batch = points.slice(i, i + ELEVATION_BATCH);
     const url =
@@ -146,8 +205,47 @@ async function elevations(points) {
   return out;
 }
 
+/**
+ * The index the viewer reads, written on every bake.
+ *
+ * The browser needs the boxes before it has any of them, to know when to ask
+ * for one. That list used to be typed a second time in the viewer, which
+ * means a box can be baked and never loaded because somebody forgot the
+ * other copy — and nothing says so: an area that is never near is an area
+ * that is never missed. One file, written from AREAS, ends that.
+ */
+async function writeIndex(path) {
+  const dir = dirname(path);
+  const boxes = Object.fromEntries(
+    Object.entries(AREAS)
+      // Only what is actually baked. A box in the index without a file is a
+      // fetch that 404s as you fly near it, after which the area is marked
+      // failed and never tried again, and in a viewer that reports progress
+      // a "Loading buildings for klax…" that never clears. With the list of
+      // cities still to bake sitting in TODO.md, that is not hypothetical.
+      // Found by review.
+      .filter(([id]) => existsSync(resolve(dir, `${id}.json`)))
+      .map(([id, a]) => [id, {
+        bbox: a.bbox,
+        // Both halves of the range travel, or the viewer quietly uses its
+        // own far distance for a box that asked for another.
+        ...(a.near ? { near: a.near } : {}),
+        ...(a.far ? { far: a.far } : {}),
+      }]),
+  );
+  await mkdir(dir, { recursive: true });
+  await writeFile(path, `${JSON.stringify(boxes, null, 1)}\n`);
+  console.log(`    ${path} — ${Object.keys(boxes).length} vakken`);
+}
+
 async function main() {
   const id = arg('area', 'courchevel');
+  // `--index` rewrites that list and nothing else, for when a box moves or
+  // changes its radius without its buildings changing.
+  if (flag('index')) {
+    await writeIndex(resolve(arg('index-out', 'public/scenery/boxes.json')));
+    return;
+  }
   const area = AREAS[id];
   if (!area) {
     console.error(`Onbekend gebied: ${id}. Kies uit: ${Object.keys(AREAS).join(', ')}`);
@@ -180,6 +278,16 @@ out geom tags;`;
       return { points, area: footprintArea(points), tags: way.tags };
     })
     .filter((b) => b.area >= MIN_FOOTPRINT)
+    // Overpass returns every way that *touches* the box, so a building on
+    // the line between two boxes is baked into both, drawn twice as two
+    // coplanar extrusions and lit twice. Lower Manhattan and Midtown share
+    // an edge and shared 35 buildings. The centroid decides, and the north
+    // and east edges belong to the box above and to the right, so adjacent
+    // boxes tile without a gap and without an overlap. Found by review.
+    .filter((b) => {
+      const c = centroid(b.points);
+      return c.lat >= south && c.lat < north && c.lon >= west && c.lon < east;
+    })
     // By volume rather than by footprint. Six thousand is a ceiling you only
     // meet in a city, and in a city the largest footprints are the stations
     // and the shopping centres — flat things you fly over without noticing —
@@ -190,8 +298,9 @@ out geom tags;`;
   console.log(`    ${kept.length} gehouden (minimaal ${MIN_FOOTPRINT} m²)`);
   if (!kept.length) throw new Error('geen gebouwen in dit vak');
 
-  console.log('3/4 Grondhoogtes bij IGN');
-  const grounds = await elevations(kept.map((b) => centroid(b.points)));
+  const ign = await ignCovers((south + north) / 2, (west + east) / 2);
+  console.log(ign ? '3/4 Grondhoogtes bij IGN' : '3/4 Grondhoogtes uit Terrarium-tegels');
+  const grounds = await elevations(kept.map((b) => centroid(b.points)), { ign });
 
   console.log('4/4 Schrijven');
   const round = (value, places) => Number(value.toFixed(places));
@@ -213,6 +322,7 @@ out geom tags;`;
   await writeFile(out, JSON.stringify(payload));
   const kb = Math.round(JSON.stringify(payload).length / 1024);
   console.log(`    ${out} — ${kb} kB, ${buildings.length} gebouwen, ${forest.length} bospercelen`);
+  await writeIndex(resolve(dirname(out), 'boxes.json'));
 }
 
 main().catch((error) => {

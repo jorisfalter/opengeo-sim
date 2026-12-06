@@ -187,15 +187,37 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
    * The same buildings, lit from inside.
    *
    * Built once with the area and then left alone; only the colours are
-   * touched as dusk comes on. A phone gets a quarter of the windows for the
-   * same reason it gets a tenth of the forest.
+   * touched as dusk comes on. A phone gets a quarter of the budget for the
+   * same reason it gets a tenth of the forest — a budget rather than a
+   * fixed share, so a village it could always afford now arrives whole and
+   * only a city is thinned.
+   *
+   * The budget is spread over the whole box rather than spent from the
+   * front. A baked file is sorted by volume, so walking it until the budget
+   * runs out lights the towers and leaves the city round them black: Midtown
+   * reached sixty thousand windows after 258 of its 6000 buildings. So a
+   * sample decides the stride first, which also gives a phone back the
+   * reduction it is supposed to have — at a stride of four it still met the
+   * same cap and drew just as many points. Found by review.
    */
   function lightWindows(data) {
     const spots = [];
-    const share = window.matchMedia?.('(pointer: coarse)').matches ? 4 : 1;
-    for (let i = 0; i < data.buildings.length; i += share) {
+    const phone = window.matchMedia?.('(pointer: coarse)').matches;
+    const budget = phone ? 15000 : 60000;
+    const count = data.buildings.length;
+    const sample = [];
+    const step = Math.max(1, Math.floor(count / 200));
+    let sampled = 0;
+    for (let i = 0; i < count; i += step) {
+      windowsOf(data.buildings[i], datum, sample);
+      sampled += 1;
+    }
+    const perBuilding = sampled ? sample.length / sampled : 0;
+    const share = perBuilding > 0 ? Math.max(1, Math.ceil((count * perBuilding) / budget)) : 1;
+    for (let i = 0; i < count; i += share) {
       windowsOf(data.buildings[i], datum, spots);
-      if (spots.length > 60000) break;
+      // The sample is an estimate, so the cap stays as the thing that holds.
+      if (spots.length > budget) break;
     }
     if (!spots.length) return null;
     const points = new PointPrimitiveCollection();
@@ -221,10 +243,64 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     return Math.hypot(dLat, dLon);
   };
 
+  /**
+   * Registers an area without loading it; loading waits until you fly near.
+   *
+   * Sixteen kilometres is the radius for a village, which is all you can see
+   * of one. A skyline is visible from much further: Manhattan stands
+   * twenty-one kilometres from the runway at JFK, so a box may ask for its
+   * own radius and keep its buildings while you taxi.
+   *
+   * @param {{near?: number, far?: number}} [range]
+   */
+  function registerBox(id, bbox, range = {}) {
+    if (areas.has(id)) return;
+    const near = range.near ?? NEAR;
+    areas.set(id, {
+      id,
+      bbox,
+      near,
+      far: range.far ?? Math.max(near + 10000, FAR),
+      primitive: null,
+      loading: false,
+      failed: false,
+    });
+  }
+
   return {
-    /** Registers an area without loading it; loading waits until you fly near. */
-    register(id, bbox) {
-      if (!areas.has(id)) areas.set(id, { id, bbox, primitive: null, loading: false, failed: false });
+    register: registerBox,
+
+    /**
+     * Registers every box there is, from the list the bake publishes.
+     *
+     * The alternative is a copy of that list in each viewer, and then a box
+     * can be baked and never loaded because the other copy was not touched —
+     * which nothing reports, because an area that is never near is an area
+     * that is never missed. Resolves to how many were registered; a missing
+     * or unreadable list is nought and no scenery, not a broken page.
+     */
+    async registerAll(url = asset('scenery/boxes.json')) {
+      let boxes = null;
+      try {
+        const res = await fetch(url);
+        if (res.ok) boxes = await res.json();
+      } catch {
+        boxes = null;
+      }
+      // Saying nothing here would be the same silence this list was written
+      // to end: no box registered means every city on earth is flat, and
+      // without a word about it that reads as "nothing was ever baked".
+      // Found by review.
+      if (!boxes || !Object.keys(boxes).length) {
+        const message = `No scenery boxes: ${url} could not be read. Nothing will be built.`;
+        onStatus?.(message);
+        console.warn(message);
+        return 0;
+      }
+      for (const [id, box] of Object.entries(boxes)) {
+        if (Array.isArray(box?.bbox) && box.bbox.length === 4) registerBox(id, box.bbox, box);
+      }
+      return areas.size;
     },
 
     /**
@@ -241,7 +317,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       updateDutch(lat, lon);
       for (const area of areas.values()) {
         const distance = distanceTo(area.bbox, lat, lon);
-        if (distance < NEAR && !area.primitive && !area.loading && !area.failed) {
+        if (distance < area.near && !area.primitive && !area.loading && !area.failed) {
           area.loading = true;
           onStatus?.(`Loading buildings for ${area.id}…`);
           fetch(asset(`scenery/${area.id}.json`))
@@ -268,7 +344,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
             .finally(() => {
               area.loading = false;
             });
-        } else if (distance > FAR && area.primitive) {
+        } else if (distance > area.far && area.primitive) {
           viewer.scene.primitives.remove(area.primitive);
           area.primitive = null;
           if (area.windows) {

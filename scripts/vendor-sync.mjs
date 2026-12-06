@@ -68,6 +68,17 @@ const PUBLISHED = [
   ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],
   // The moving map, which is the same world seen from above.
   ['src/fly/minimap.js', 'src/vendor/opengeo/minimap.js'],
+  // What stands on the ground. scenery.js imports trees.js, same rule as
+  // sun.js under sky.js. The boxes travel as a directory for the reason the
+  // baked nights do: a box that is baked here and not carried over is a city
+  // that silently stays flat. They are the heaviest thing in this list —
+  // 28 MB and growing by a megabyte or two a city — but nothing is fetched
+  // until the aeroplane is near it, so the weight is in the repository and
+  // not in the page. scenery/boxes.json is in there and is what
+  // scenery.registerAll() reads.
+  ['src/fly/trees.js', 'src/vendor/opengeo/trees.js'],
+  ['src/fly/scenery.js', 'src/vendor/opengeo/scenery.js'],
+  ['public/scenery/', 'public/scenery/'],
   // The baked night, one file per aerodrome. A directory rather than a list:
   // fields are added by baking them, and a consumer whose nightscape.js finds
   // no file for the field it is at draws nothing and says nothing about it —
