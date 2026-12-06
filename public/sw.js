@@ -11,6 +11,13 @@
 // a reload, and no amount of speed is worth that. If this file is broken, the
 // simulator still loads; only the tiles go back to being fetched every time.
 const CACHE = 'opengeo-tiles-v1';
+// Named hosts and not a pattern, and that is now a licence matter as well as
+// a performance one. Every service in this list publishes data we are allowed
+// to keep a copy of. Google's Photorealistic 3D Tiles — which `?tiles=google`
+// can switch on — explicitly forbid offline caching, and tile.googleapis.com
+// is therefore not here and must never be added. An allowlist keeps that
+// decision in one visible place; "cache every tile service" would break the
+// terms silently.
 const HOSTS = new Set([
   'terrain.reearth.land',
   'data.geopf.fr',

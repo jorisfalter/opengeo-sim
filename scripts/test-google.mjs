@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+// What happens to `?tiles=google` when there is no key.
+//
+//   node scripts/test-google.mjs
+//
+// Google's photogrammetry is the one thing in this simulator that is metered
+// and the one thing that cannot be tested where it matters: the key is
+// restricted to the deployed origin, so a local build asking for the tiles is
+// refused — which is exactly the case this checks. Every fork, every Pages
+// build and every laptop is in it permanently, and the rule the whole
+// keys.json design rests on is that a missing key costs you a feature and
+// never the simulator.
+//
+// So: load the page with the flag on and no keys.json in the build, and
+// insist that the world is still there. The globe visible, our scenery
+// registered, a line on screen that says why. A photograph could not tell
+// "the city failed to load" from "the city was never registered"; these
+// numbers can.
+//
+// The half this cannot reach is the tiles themselves rendering, which only
+// the deployed site can answer. That one is flown by hand and written down
+// in docs/flight-view.md.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+
+const PORT = 4521;
+const CDP = 9831;
+
+// The test is only meaningful if the build really has no key in it. It never
+// should — the deploy excludes the file and the repository must not contain
+// one — so finding it here is a finding and not a reason to carry on.
+if (existsSync('dist/keys.json')) {
+  console.error('dist/keys.json bestaat: deze test meet dan niets. Weghalen.');
+  process.exit(1);
+}
+
+const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
+  stdio: 'ignore',
+});
+const chrome = spawn(
+  process.env.CHROME ?? 'google-chrome',
+  [
+    '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
+    '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
+    '--window-size=1280,800', 'about:blank',
+  ],
+  { stdio: 'ignore' },
+);
+const stop = () => {
+  http.kill();
+  chrome.kill();
+};
+const bail = (error) => {
+  console.error(String(error?.message ?? error));
+  stop();
+  process.exit(1);
+};
+process.on('unhandledRejection', bail);
+process.on('uncaughtException', bail);
+process.on('exit', stop);
+
+async function waitFor(url, tries = 120) {
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      return await (await fetch(url)).json();
+    } catch {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  throw new Error(`niets op ${url}`);
+}
+
+const targets = await waitFor(`http://127.0.0.1:${CDP}/json/list`);
+const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
+let id = 0;
+const pending = new Map();
+await once(ws, 'open');
+// Everything the page says to the console, kept from the first frame.
+//
+// Both halves of the message are checked, because they fail separately. The
+// console copy is the one a fork developer finds minutes later; the panel
+// copy is the one a person actually reads, and it went missing twice before
+// it worked. This collector is for the first; the watcher further down is
+// for the second.
+const logged = [];
+ws.addEventListener('message', (event) => {
+  const msg = JSON.parse(event.data);
+  if (msg.method === 'Runtime.consoleAPICalled') {
+    logged.push((msg.params.args ?? []).map((a) => a.value ?? a.description ?? '').join(' '));
+    return;
+  }
+  if (msg.id && pending.has(msg.id)) {
+    const waiting = pending.get(msg.id);
+    pending.delete(msg.id);
+    waiting(msg);
+  }
+});
+const send = (method, params = {}) =>
+  new Promise((resolve, reject) => {
+    const n = ++id;
+    const timer = setTimeout(() => {
+      pending.delete(n);
+      reject(new Error(`${method} gaf geen antwoord binnen 120 s`));
+    }, 120000);
+    pending.set(n, (msg) => {
+      clearTimeout(timer);
+      resolve(msg);
+    });
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+const evaluate = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) {
+    throw new Error(r.result.exceptionDetails.exception?.description ?? 'fout in de pagina');
+  }
+  return r.result?.result?.value;
+};
+
+// Over Manhattan, where there is something to miss: three baked boxes and the
+// highest buildings in the simulator. Start in the air so no runway, taxi or
+// flight model has to come up first.
+const url = `http://127.0.0.1:${PORT}/fly.html`
+  + '?tiles=google&lat=40.75&lon=-73.98&alt=1800&fdm=simple';
+await send('Page.enable');
+await send('Runtime.enable');
+await send('Page.navigate', { url });
+
+for (let i = 0; i < 120; i += 1) {
+  if (await evaluate('!!window.__fly')) break;
+  await new Promise((r) => setTimeout(r, 500));
+}
+if (!(await evaluate('!!window.__fly'))) {
+  console.error('niet geladen:', await evaluate("document.querySelector('#loading')?.textContent"));
+  stop();
+  process.exit(1);
+}
+
+// The line on screen, watched for rather than sampled once.
+//
+// The panel has a single notice element which fades after 2.2 s and is
+// overwritten by whatever happens next, and start-up has two things to say:
+// "you are flying" and then the state of Google's tiles. Both earlier
+// versions of this feature failed here and neither failure was visible from
+// the console — the first put the line up behind the loading screen, the
+// second had it overwritten by the flying line a moment later. So this
+// watches the element for ten seconds and keeps every distinct thing it
+// said.
+const loadingGone = await evaluate(
+  "!!document.querySelector('#loading')?.classList.contains('is-hidden')",
+);
+const seen = [];
+for (let i = 0; i < 40; i += 1) {
+  const now = (await evaluate(
+    "document.querySelector('.fly-hud__notice')?.textContent ?? ''",
+  )).trim();
+  if (now && now !== seen[seen.length - 1]) seen.push(now);
+  if (seen.some((line) => /key for google tiles/i.test(line))) break;
+  await new Promise((r) => setTimeout(r, 250));
+}
+const onScreen = seen.find((line) => /key for google tiles/i.test(line)) ?? '';
+
+// The boxes are fetched and built as the aeroplane comes near them, which is
+// a network call and a batch of geometry, so give it time.
+let state = null;
+for (let i = 0; i < 60; i += 1) {
+  state = await evaluate('JSON.stringify(window.__fly.scenery.state())');
+  if (JSON.parse(state).built > 0) break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+
+const globe = await evaluate('window.__fly.viewer.scene.globe.show');
+const said = logged.find((line) => /key for google tiles|google tiles did not load/i.test(line));
+const scenery = JSON.parse(state ?? '{}');
+
+console.log(`  globe zichtbaar: ${globe}`);
+console.log(`  laadscherm weg: ${loadingGone}`);
+console.log(`  scenery: ${scenery.registered} geregistreerd, ${scenery.built} gebouwd, ${scenery.failed} mislukt`);
+console.log(`  melding in de console: ${said ?? '(geen)'}`);
+console.log(`  meldingen op het scherm: ${seen.map((l) => `"${l}"`).join(' -> ') || '(geen)'}`);
+
+const problems = [];
+if (globe !== true) problems.push('de globe staat uit terwijl er geen tegels zijn: lege wereld');
+if (!(scenery.registered > 0)) problems.push('geen enkel scenery-vak geregistreerd');
+if (!(scenery.built > 0)) problems.push('geen enkel scenery-vak gebouwd boven Manhattan');
+if (!said) problems.push('niets in de console over de ontbrekende sleutel');
+if (!loadingGone) problems.push('het laadscherm stond er nog toen __fly bestond');
+if (!onScreen) {
+  problems.push('de melding over de ontbrekende sleutel is nooit op het scherm gekomen');
+}
+
+if (problems.length) {
+  console.error('\nFOUT:');
+  for (const p of problems) console.error(`  - ${p}`);
+  stop();
+  process.exit(1);
+}
+console.log('\nZonder sleutel blijft de eigen wereld staan.');
+stop();
+process.exit(0);

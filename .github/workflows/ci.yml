@@ -7,6 +7,7 @@
 #   test:fdm       fly the aeroplane without a browser: take-off, climb, stall
 #   test:lights    where every lamp of a runway goes, and when it flashes
 #   test:sky       load the page in a real browser and look at the weather
+#   test:google    ask for Google's tiles with no key, and still have a world
 #
 # The first two are Node and take seconds. The third needs WebGL, so it runs
 # in its own job: it is the slow one, and when it breaks it should be obvious
@@ -65,3 +66,7 @@ jobs:
       # which the script asks for itself.
       - run: google-chrome --version
       - run: npm run test:sky
+      # Google's photogrammetry asked for without a key, which is the state
+      # every fork and every build but the deployed one is in. The world has
+      # to still be there.
+      - run: npm run test:google

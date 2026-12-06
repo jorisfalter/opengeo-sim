@@ -527,7 +527,37 @@ export function createPanel(root, { title, attribution, limits = {} }) {
   const speedTicks = ticks(nodes.speedTape);
   const altTicks = ticks(nodes.altTape);
   const hdgTicks = ticks(nodes.hdgTape);
+  // The notice line, and a queue in front of it.
+  //
+  // It used to be one element written straight over: a second notice inside
+  // 2.2 s replaced the first, which was then never read by anybody. That is
+  // not a rare case — start-up alone says three things (you are flying, the
+  // weather, and what happened to Google's tiles), and two of them were
+  // being thrown away silently every single time. Found by review, by way of
+  // a test that insisted its own message reach the screen.
+  //
+  // So they are shown in turn. The queue is short and drops its *oldest*
+  // waiting line when it is full, because in an aeroplane a stale message is
+  // worse than a missing one, and a repeat of what is already showing is not
+  // put in at all — a notice called from the frame loop would otherwise
+  // build a backlog of its own.
+  const WAITING = 4;
+  const SHOWN_MS = 2200;
   let noticeTimer = null;
+  let showing = null;
+  const waiting = [];
+
+  function showNotice() {
+    showing = waiting.shift() ?? null;
+    if (showing === null) {
+      nodes.notice.classList.remove('is-on');
+      return;
+    }
+    nodes.notice.textContent = showing;
+    nodes.notice.classList.add('is-on');
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(showNotice, SHOWN_MS);
+  }
 
   return {
     update(a, extra = {}) {
@@ -860,10 +890,12 @@ export function createPanel(root, { title, attribution, limits = {} }) {
     },
 
     notice(message) {
-      nodes.notice.textContent = message;
-      nodes.notice.classList.add('is-on');
-      clearTimeout(noticeTimer);
-      noticeTimer = setTimeout(() => nodes.notice.classList.remove('is-on'), 2200);
+      if (!message) return;
+      const last = waiting.length ? waiting[waiting.length - 1] : showing;
+      if (message === last) return;
+      waiting.push(message);
+      while (waiting.length > WAITING) waiting.shift();
+      if (!showing) showNotice();
     },
 
     setView(mode) {

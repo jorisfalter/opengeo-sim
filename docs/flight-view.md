@@ -4662,6 +4662,147 @@ next forty kilometres of itself with it, and the traffic ran off into a valley
 nobody was looking at. Ways are clipped to the box now, and a road that leaves
 and comes back is two roads, which is true enough for putting headlights on.
 
+## Google's photogrammetry, behind a flag
+
+The world this simulator draws is assembled: a 30 m DEM, twelve national
+orthophotos, footprints from OpenStreetMap extruded to a height OSM mostly
+does not know. It is free, it is ours to keep, and from two thousand metres it
+is convincing. From two hundred it is a photograph of a city laid over boxes.
+
+Google's Photorealistic 3D Tiles are the other thing entirely:
+photogrammetry of some 2500 cities, delivered as 3D Tiles straight into
+CesiumJS. `?tiles=google` switches them on. Nothing else does, and nothing
+will, for reasons that are half licence and half arithmetic.
+
+**It replaces the world, it does not join it** — and that turned out to be
+more than one switch. The photogrammetry already contains the ground, so our
+terrain underneath it fights for every pixel and our baked footprints leave
+Manhattan standing inside itself. The first version hid the globe and
+stopped there, which still left the surveyed runway, its threshold bars, its
+PAPI, the night lighting of the field, the drawn concrete and the paper
+runway laid under whatever field is below, all at DEM height on top of
+Google's photogrammetric airport: z-fighting by day, floating lamps by
+night. Review found it, and the list is the answer to "what is our world
+actually made of":
+
+| switched off in Google mode | what it draws |
+| --- | --- |
+| `scene.globe.show` | terrain and twelve orthophotos |
+| `scenery.registerAll` | the baked footprints and their windows |
+| each field's `pavement`, `paint` | surveyed runway, markings, bars |
+| `pavement.toggle(false)` | drawn concrete elsewhere |
+| `nightscape.toggle(false)` | taxiway, stop-bar, apron and terminal lighting |
+| `lights`, `papi` | runway lamps and the four glide-path lamps |
+| `wantStrip` | the paper runway for whichever field is below |
+
+Which is also what keeps it a stream rather than a derivative, as the terms
+require: no imagery, terrain, building or runway of ours is drawn with it,
+nothing is cached — `public/sw.js` caches a list of named hosts and
+`tile.googleapis.com` is deliberately not on it — and the credit goes on the
+picture through `showCreditsOnScreen`. The lamps' `toggle()` flips rather
+than sets and hands back the state it arrived at, so the code insists on off
+instead of assuming they started on.
+
+**A deadline, for the failure that does not fail.** A refused key is easy:
+it rejects and the fallback runs. A request that is *accepted and never
+answered* — a captive portal, a half-open connection — held the whole of
+`main()`, with the loading screen up, for as long as Chrome's own timeout
+and with no fallback at the end of it. Also review. Three seconds for
+`keys.json`, twelve for the tileset, and a tileset that arrives after its
+deadline is destroyed rather than left fetching for a scene it will never be
+drawn in.
+
+**The flight model does not notice.** This was the thing most likely to
+break and it turned out to be already safe: the aeroplane's ground height
+comes from `sampleTerrainMostDetailed` on the terrain *provider*, which keeps
+answering with the globe hidden. So the aeroplane flies on our DEM while you
+look at Google's city — two surfaces that agree to within whatever a 30 m DEM
+and photogrammetry disagree by. Good enough to judge an approach by eye; not
+yet a thing to land on, and the honest fix later is `scene.sampleHeight`
+against the tileset.
+
+One thing does go quiet, and it needed saying rather than only noting.
+`Globe.getHeight` is the last resort when the terrain patch has a gap, and
+its comment is explicit about why it exists: "repeating the last height would
+fly the aeroplane onto a surface that is not there." A hidden globe stops
+updating its surface tiles, so that last resort returns nothing and the stale
+height is repeated after all — exactly the failure the line was written
+against, now reachable in normal use. It cannot be fixed from here, so it
+says so: once, in the console and on the panel, rather than silently flying
+on a height from kilometres back.
+
+**What it costs.** The billed unit is the root tileset request, not the tile:
+one page load that asks for Google is one request, and a session covers three
+hours of tiles after that. The free allowance is a thousand a month, then
+$6.00 per thousand. This project's key is capped at 50 root requests a day
+and that cap is shared with the other site on the same Google project, so a
+flag that defaulted to on would spend the day's allowance on people who never
+asked for it. Hence opt-in, and hence no automated test ever loads it.
+
+**What is measured, and what is not.** Two things are checked and one is
+not, and the split is worth stating because the untested half is the half
+everybody looks at.
+
+The key itself was probed directly against
+`tile.googleapis.com/v1/3dtiles/root.json`, with a negative control, because
+a key that works and a key that is merely present look identical from the
+page:
+
+| referrer sent | answer |
+| --- | --- |
+| `https://opengeo.ai-tigers.com/fly.html` | 200, tileset 1.0, four children |
+| none | 403 `PERMISSION_DENIED` |
+| `https://example.com/` | 403 `PERMISSION_DENIED` |
+
+So the key is valid for Map Tiles and the referrer restriction does its job.
+That cost one of the fifty.
+
+The other half is `npm run test:google`, which runs in CI and asks for the
+tiles **without** a key — the state every fork, every Pages build and every
+laptop is in permanently. It insists the world is still there: globe visible,
+boxes registered, boxes built over Manhattan, and a line saying why. It
+failed the first time it ran, for a real reason: the first version of this
+switched our scenery off before knowing whether Google's tiles would arrive,
+so a missing key cost you the city as well as the photogrammetry. The globe
+now goes dark only after the tileset is in the scene.
+
+```
+  globe zichtbaar: true
+  laadscherm weg: true
+  scenery: 21 geregistreerd, 3 gebouwd, 0 mislukt
+  melding in de console: No key for Google tiles — flying on our own world
+  meldingen op het scherm: "Map on" -> "You are flying. Arrows steer, W and
+    S for throttle, P for the autopilot." -> "No key for Google tiles —
+    flying on our own world"
+```
+
+That last line is the interesting one, because getting it to appear took
+three tries and uncovered something older than this feature. The message is
+said twice, in the console and on the panel: the console copy is for the
+fork developer looking minutes later. The panel copy went missing twice. The
+first version put it up during start-up, where the loading screen covered it
+for its whole 2.2 seconds — guaranteed never to be read, and invisible to a
+test that only checked the console, which is why the test now watches the
+screen too. The second version waited until the loading screen was gone and
+was overwritten within the second by "You are flying".
+
+The third try fixed the panel instead of the message. `notice()` wrote
+straight over whatever was showing, so **any** notice arriving inside 2.2 s
+of another was thrown away, silently, everywhere in the simulator — and
+start-up alone says three things. It is a short queue now: shown in turn, a
+repeat of what is already up is not queued at all so a notice called from
+the frame loop cannot build a backlog, and when the queue is full the
+*oldest* waiting line is dropped, because in an aeroplane a stale message is
+worse than a missing one. The run above shows all three in sequence; "Map
+on" is one that used to vanish every time.
+
+**Not measured: whether it looks better.** That needs the deployed origin,
+because the key is restricted to it and a local build is refused by design —
+and the local refusal is the thing being tested above, so there is no honest
+way to have both from one place. The photograph of a Manhattan approach on
+Google's photogrammetry against the same approach on ours is the next
+measurement, and it belongs here when it exists rather than now.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

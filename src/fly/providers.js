@@ -6,6 +6,7 @@
 // surveyed altitude lands where it should.
 import {
   Cesium3DTileset,
+  createGooglePhotorealistic3DTileset,
   CesiumTerrainProvider,
   Color,
   ImageryLayer,
@@ -568,6 +569,49 @@ export const dutchBuildings = () =>
     skipLevelOfDetail: true,
     preferLeaves: true,
   });
+
+/**
+ * Google's Photorealistic 3D Tiles: photogrammetry of some 2500 cities,
+ * streamed as 3D Tiles straight into CesiumJS. Everything else in this file
+ * is a free national dataset we are allowed to keep; this one is metered,
+ * must be streamed live, may not be baked or derived from, and carries its
+ * attribution as a condition. So it is a switch and not the default, and the
+ * switch has to be asked for by hand: `?tiles=google`.
+ *
+ * What it replaces is not a layer but the whole world. The photogrammetry
+ * already contains the ground, so our terrain and our twelve orthophotos and
+ * our baked footprints would all stand inside it, z-fighting. Google mode
+ * therefore hides the globe and leaves our scenery unbuilt, which makes the
+ * flag an honest A/B: the same approach, flown twice, judged by eye.
+ *
+ * The key is the one from `keys.json`, restricted to this origin. Cesium's
+ * helper is used rather than a hand-made tileset because Google's child tiles
+ * carry a session parameter that has to be threaded through every request,
+ * and the helper does that.
+ *
+ * `onlyUsingWithGoogleGeocoder` is Google's condition that these tiles not be
+ * shown alongside a competing geocoder. We have no geocoder at all — the
+ * viewer is built with `geocoder: false` — so the condition holds, and saying
+ * so here keeps Cesium from printing a warning about it on every load.
+ */
+export const googleTiles = (key) =>
+  createGooglePhotorealistic3DTileset(
+    { key, onlyUsingWithGoogleGeocoder: true },
+    {
+      // One option, and it is the one the terms require: the credit goes on
+      // the picture rather than into a collapsed "data attribution" panel.
+      //
+      // Refinement is left at Cesium's defaults on purpose. An earlier
+      // version of this passed `maximumScreenSpaceError: 16` with a comment
+      // about tuning it for a moving camera — 16 *is* the default, and the
+      // `preferLeaves` the comment also claimed was never set, so the whole
+      // block did nothing while telling the next reader it had been thought
+      // about. Found by review. Whether a flight wants different numbers
+      // from a flythrough is a real question and an unmeasured one; it will
+      // be answered here when somebody has flown it both ways.
+      showCreditsOnScreen: true,
+    },
+  );
 
 /**
  * South Tyrol at 20 cm, from the province's own 2023 orthomosaic — the one

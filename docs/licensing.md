@@ -128,11 +128,30 @@ now draws its base from Natural Earth vectors that the repository ships itself
 own kind of warning: a basemap you do not host is a dependency you do not
 control.
 
-**Google's Photorealistic 3D Tiles were never used**, which in hindsight was
-the single most useful licensing decision in the project. Their terms forbid
-derivative use, offline caching and pre-rendering. Every alternative chosen
-instead — PDOK, IGN, swisstopo, Natural Earth — turned out to be both freer and,
-for the Netherlands and France, higher resolution.
+**Google's Photorealistic 3D Tiles were not used for the first year**, which
+was the single most useful licensing decision in the project. Their terms
+forbid derivative use, offline caching and pre-rendering. Every alternative
+chosen instead — PDOK, IGN, swisstopo, Natural Earth — turned out to be both
+freer and, for the Netherlands and France, higher resolution.
+
+Since 2026-12-06 they can be switched on with `?tiles=google`, and the shape
+of that switch is the licence written into code. The tiles replace the world
+rather than joining it: the globe is hidden, our terrain and orthophotos and
+baked footprints stay unbuilt, and so do the surveyed runways, their
+markings, the runway and field lighting and the PAPI — nothing of Google's is
+combined with anything of ours, which is what keeps it streaming rather than
+deriving. Getting that list complete took a review; the first version hid the
+globe and left our airport standing in their photogrammetry. The
+tile cache in `public/sw.js` works from a list of named hosts and Google's is
+not on it, so nothing of theirs is stored. The credit goes on the picture.
+The key lives on the server, outside this repository, restricted to the
+deployed origin and capped. And it is off unless asked for, because every
+page load that asks is a billed request.
+
+What that leaves is a comparison rather than a dependency: the same approach
+can be flown twice, once on free national data and once on Google's
+photogrammetry, and the difference judged by eye. Nothing in the simulator
+needs the second one to work.
 
 ## FlightGear, and why none of it is here
 

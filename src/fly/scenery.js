@@ -271,6 +271,21 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     register: registerBox,
 
     /**
+     * What is registered and what is standing, for a test to read.
+     *
+     * Needed because "the buildings are there" is otherwise only answerable
+     * by looking at a photograph, and a photograph cannot tell a city that
+     * failed to load from a city that was never registered. `scripts/
+     * test-google.mjs` uses it to check that switching Google's tiles on
+     * without a key leaves our own world intact.
+     */
+    state: () => ({
+      registered: areas.size,
+      built: [...areas.values()].filter((a) => a.primitive).length,
+      failed: [...areas.values()].filter((a) => a.failed).length,
+    }),
+
+    /**
      * Registers every box there is, from the list the bake publishes.
      *
      * The alternative is a copy of that list in each viewer, and then a box
