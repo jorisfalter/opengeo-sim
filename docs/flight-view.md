@@ -4509,6 +4509,33 @@ both from one place. The origin is printed with the result, because a
 photograph of the deployed site and one of `dist/` are the same picture of
 two different things.
 
+**And the weather is one of them.** Asked to look at Brussels and Paris —
+"the weather is still very, very artificial" — the first photographs were of
+`dist/`, and they were not photographs of the weather at all. The METAR is
+proxied at `/metar` on our own origin because aviationweather.gov sends no
+CORS header; a locally served `dist/` has no such proxy, so the observation
+fails and `weather.js` falls back to Open-Meteo. It is supposed to fall back,
+and it is supposed to say so on the panel — but a script taking a photograph
+never read that. The same point over Brussels, the same minute:
+
+| | what the picture was of |
+| --- | --- |
+| `dist/` | model: OVC010 OVC289, wind 069/3 kt, 4.3/1.8 °C, Q1041, 50,000 m |
+| the deployed site | EBBR at 3 km: BKN007, wind 040/5 kt, 4/3 °C, Q1041, 6,003 m |
+| `EBBR 061250Z` | `04005KT 6000 BKN007 04/03 Q1041 NOSIG` |
+
+Two quite different days, and nothing in the output distinguished them.
+Every photograph now prints which weather it was taken in — the station and
+how far off it is, or "model" — so the line reads against the METAR, field by
+field, as the second and third rows do here.
+
+One trap stays, and it is in the measurement rather than the code: `--lock`
+moves the camera and leaves the aeroplane flying. Anything in `sky.state`
+derived from `aircraft.alt` — `ceilingFt`, `inCloud`, `veil` — therefore
+describes where the aeroplane is, not what is in the frame. A locked camera
+at 1,150 ft under a BKN014 reports `ceilingFt: null`, correctly, because the
+aeroplane is at 9,800 ft.
+
 ## What is lit when it is dark
 
 Night with nothing in it is a black screen. The runway lights were already

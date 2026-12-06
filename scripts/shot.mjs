@@ -378,6 +378,18 @@ if (askAt > 0) {
 }
 
 const sky = await evaluate('JSON.stringify(window.__fly.sky?.state ?? {})');
+// Which weather this is a photograph of: a station's observation, or a model.
+const report = await evaluate(`JSON.stringify((() => {
+  const r = window.__fly.weather?.report ?? null;
+  if (!r) return null;
+  return {
+    source: r.source, station: r.station ?? null, name: r.name ?? null,
+    distanceM: r.distanceM ?? null,
+    windDeg: r.windDeg, windKt: r.windKt, qnhHpa: r.qnhHpa,
+    tempC: r.tempC, dewC: r.dewC, visM: r.visM,
+    clouds: (r.cloudsFt ?? []).map((l) => l.cover + String(Math.round(l.baseFt / 100)).padStart(3, '0')),
+  };
+})())`);
 // How many city boxes are actually standing in this frame. Without it, a
 // photograph of a flat horizon over Brooklyn looks exactly like a photograph
 // of a bake that never loaded, and the whole point of these boxes is the
@@ -482,6 +494,19 @@ console.log(`  stadsgloed ${lamps.glow}  ·  belichting ${lamps.exposure}`
 const laid = JSON.parse(paving || '{}');
 if (laid.icao) {
   console.log(`  verharding ${laid.icao}: ${laid.surfaces} vlakken, ${laid.paint} strepen`);
+}
+const observed = JSON.parse(report || 'null');
+if (observed) {
+  const where = observed.source === 'metar'
+    ? `${observed.station}${observed.distanceM === null ? '' : ` op ${Math.round(observed.distanceM / 1000)} km`}`
+    : 'model (geen station in de buurt, of /metar antwoordt niet op deze origin)';
+  const wind = observed.windDeg === null ? `VRB${observed.windKt}` : `${observed.windDeg}/${observed.windKt}`;
+  console.log(`  weer ${where}: ${observed.clouds.join(' ') || 'geen lagen'}`
+    + `, wind ${wind} kt, ${observed.tempC}/${observed.dewC} \u00b0C`
+    + `, Q${observed.qnhHpa === null ? '?' : Math.round(observed.qnhHpa)}`
+    + `, zicht ${observed.visM === null ? '?' : Math.round(observed.visM)} m`);
+} else {
+  console.log('  weer: geen rapport (uit, of nog niet binnen)');
 }
 const standing = JSON.parse(city || 'null');
 if (standing) {
