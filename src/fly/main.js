@@ -1117,6 +1117,23 @@ async function main() {
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
       }
+      // Attribution is a condition of using these tiles, and it has to be
+      // on the picture. Cesium puts it in its own credit container, which
+      // this project hides outright — so `showCreditsOnScreen: true` was
+      // writing Google's credit into a box with `display: none`. Found by
+      // photographing the deployed site and reading the bottom line, which
+      // still said IGN and swisstopo over a city drawn by neither.
+      viewer.cesiumWidget.creditContainer.classList.add('is-shown');
+      // And the short credit stops naming the orthophotos that are no longer
+      // drawn. The full list behind the button stays: the terrain under the
+      // aeroplane is still ours, and so is everything the flag does not
+      // switch off.
+      //
+      // EOX stays on it, because the moving map in the corner is still
+      // drawing Sentinel-2 cloudless, and that is CC BY — dropping it here
+      // would be the same silent attribution loss this credit was fixed for,
+      // only pointing the other way. Found by review.
+      panel.credit('© Google · © EOX Sentinel-2 cloudless CC BY 4.0');
       startupNotice = 'Google photorealistic 3D tiles · © Google';
     } else {
       startupNotice = key

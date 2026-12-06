@@ -4706,11 +4706,36 @@ actually made of":
 
 Which is also what keeps it a stream rather than a derivative, as the terms
 require: no imagery, terrain, building or runway of ours is drawn with it,
-nothing is cached — `public/sw.js` caches a list of named hosts and
-`tile.googleapis.com` is deliberately not on it — and the credit goes on the
-picture through `showCreditsOnScreen`. The lamps' `toggle()` flips rather
-than sets and hands back the state it arrived at, so the code insists on off
-instead of assuming they started on.
+and nothing is cached — `public/sw.js` caches a list of named hosts and
+`tile.googleapis.com` is deliberately not on it. The lamps' `toggle()` flips
+rather than sets and hands back the state it arrived at, so the code insists
+on off instead of assuming they started on.
+
+**The credit took a photograph to get right.** Attribution is a condition of
+drawing these tiles, and the code passed `showCreditsOnScreen: true`, and
+three documents said so. Cesium puts that credit in its own container, and
+`fly.css` has hidden that container outright since long before any of this —
+`display: none !important`, because the credits used to wrap under the moving
+map and appear to run twice. So Google's attribution was being written into a
+box nobody could see, and the only way to know was to photograph the deployed
+site and read the line along the bottom: over a city drawn entirely by
+Google, it still said IGN, swisstopo and PDOK. Nothing in the code was
+wrong-looking; the two halves were each correct and had never been put
+together. The container is shown in Google mode now, and the short credit on
+the button says `© Google · © EOX Sentinel-2 cloudless CC BY 4.0` instead of
+naming twelve orthophotos that are not on the screen — EOX stays because the
+moving map in the corner is still drawing it, and dropping that would be the
+same loss pointing the other way.
+
+The fix broke the credit line on its way in, which is the sort of thing worth
+leaving in the record. Giving the credit text a span of its own so it could be
+changed put it under a rule written for the circled-i badge beside it —
+`.fly-hud__legendkey span`, true while there was only one span — and the whole
+credit was squeezed into a fourteen-pixel circle with thirty-nine pixels of
+text spilling out of it, on every load, not only with the flag on. A test that
+reads the text passes straight through that, so `test:google` measures the box
+now: 408 × 15 px with nothing overflowing. Put the old selector back and it
+reports 14 × 14.
 
 **A deadline, for the failure that does not fail.** A refused key is easy:
 it rejects and the fallback runs. A request that is *accepted and never

@@ -44,6 +44,38 @@ body {
   display: none !important;
 }
 
+/* Except when something in the scene requires its credit on the picture.
+   Google's Photorealistic 3D Tiles do: `showCreditsOnScreen` puts their
+   attribution in this container, and this container was switched off
+   outright, so the condition was not met however confidently the
+   documentation said it was. Found by photographing the deployed site and
+   reading the line along the bottom. Two classes and !important, because
+   the rule above is one class and !important. */
+.fly-credits.is-shown {
+  display: block !important;
+  position: absolute;
+  left: 12px;
+  bottom: 40px;
+  z-index: 6;
+  max-width: 60%;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(10, 11, 13, 0.55);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 11px;
+  line-height: 1.5;
+  pointer-events: auto;
+}
+
+.fly-credits.is-shown a {
+  color: inherit;
+}
+
+.fly-credits.is-shown img {
+  vertical-align: middle;
+  max-height: 16px;
+}
+
 #loading {
   position: absolute;
   inset: 0;
@@ -195,8 +227,15 @@ body {
 
 /* The circled-i drawn rather than typed: U+24D8 is missing from enough font
    stacks that it renders as a box, and a legend button that opens with a
-   tofu glyph is not an invitation. */
-.fly-hud__legendkey span {
+   tofu glyph is not an invitation.
+
+   Matched on the badge itself and not on every span in the button. It used
+   to be `.fly-hud__legendkey span`, which was true while there was only one;
+   the moment the credit text was given a span of its own so it could be
+   changed, the whole credit was squeezed into a fourteen-pixel circle — on
+   every load, not only with Google's tiles on. Found by review, in a change
+   whose entire subject was the credit line. */
+.fly-hud__legendkey > span[aria-hidden] {
   display: inline-grid;
   place-items: center;
   width: 14px;

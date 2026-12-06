@@ -170,11 +170,34 @@ for (let i = 0; i < 60; i += 1) {
 }
 
 const globe = await evaluate('window.__fly.viewer.scene.globe.show');
+// Google's credit is a condition of drawing their tiles, and this is the
+// case where they are *not* drawn: the credit must not claim otherwise, and
+// the short credit must still name the sources that really are on screen.
+const credited = await evaluate(
+  "!!window.__fly.viewer.cesiumWidget.creditContainer.classList.contains('is-shown')",
+);
+const shortCredit = await evaluate(
+  "document.querySelector('[data-el=\"shortCredit\"]')?.textContent ?? ''",
+);
+// And that it is a line and not a badge. The credit was given a span of its
+// own so it could be changed, and a rule written for the circled-i caught it
+// too: the whole credit squeezed into a fourteen-pixel circle, on every load.
+// A text check passes right through that, so this measures the box.
+const creditBox = await evaluate(`(() => {
+  const el = document.querySelector('[data-el="shortCredit"]');
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { w: Math.round(r.width), h: Math.round(r.height),
+    radius: getComputedStyle(el).borderRadius, overflow: el.scrollWidth - Math.round(r.width) };
+})()`);
 const said = logged.find((line) => /key for google tiles|google tiles did not load/i.test(line));
 const scenery = JSON.parse(state ?? '{}');
 
 console.log(`  globe zichtbaar: ${globe}`);
 console.log(`  laadscherm weg: ${loadingGone}`);
+console.log(`  Google-credit zichtbaar: ${credited}`);
+console.log(`  korte credit: ${shortCredit.trim()}`);
+console.log(`  credit als vakje: ${creditBox ? `${creditBox.w}x${creditBox.h} px, radius ${creditBox.radius}, ${creditBox.overflow} px eroverheen` : '(niet gevonden)'}`);
 console.log(`  scenery: ${scenery.registered} geregistreerd, ${scenery.built} gebouwd, ${scenery.failed} mislukt`);
 console.log(`  melding in de console: ${said ?? '(geen)'}`);
 console.log(`  meldingen op het scherm: ${seen.map((l) => `"${l}"`).join(' -> ') || '(geen)'}`);
@@ -185,6 +208,15 @@ if (!(scenery.registered > 0)) problems.push('geen enkel scenery-vak geregistree
 if (!(scenery.built > 0)) problems.push('geen enkel scenery-vak gebouwd boven Manhattan');
 if (!said) problems.push('niets in de console over de ontbrekende sleutel');
 if (!loadingGone) problems.push('het laadscherm stond er nog toen __fly bestond');
+if (credited) problems.push('Google krijgt een naamsvermelding terwijl hun tegels er niet zijn');
+if (!/IGN/.test(shortCredit)) {
+  problems.push(`de korte credit noemt onze eigen bronnen niet (stond er: "${shortCredit.trim()}")`);
+}
+if (!creditBox) problems.push('de korte credit staat niet in het scherm');
+else if (creditBox.w < 100 || creditBox.overflow > 2) {
+  problems.push(`de korte credit is geen regel maar een vakje van ${creditBox.w}x${creditBox.h} px`
+    + ` met ${creditBox.overflow} px tekst eroverheen`);
+}
 if (!onScreen) {
   problems.push('de melding over de ontbrekende sleutel is nooit op het scherm gekomen');
 }
