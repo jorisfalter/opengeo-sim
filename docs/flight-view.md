@@ -4500,6 +4500,15 @@ numbers, and light is not a number — whether a field at dusk reads as dusk is
 answered by looking. It photographs the simulator through a headless browser
 and prints the frame's mean luminance, which is how the table above exists.
 
+By default it photographs `dist/`, served locally, because that is the copy a
+session has just built. `--site https://opengeo.ai-tigers.com` photographs
+the deployed copy instead, and some things cannot be photographed any other
+way: Google's tiles need a key restricted to the deployed origin, and the
+local refusal of that key is itself a test, so there is no honest way to have
+both from one place. The origin is printed with the result, because a
+photograph of the deployed site and one of `dist/` are the same picture of
+two different things.
+
 ## What is lit when it is dark
 
 Night with nothing in it is a black screen. The runway lights were already
@@ -4707,10 +4716,38 @@ instead of assuming they started on.
 it rejects and the fallback runs. A request that is *accepted and never
 answered* — a captive portal, a half-open connection — held the whole of
 `main()`, with the loading screen up, for as long as Chrome's own timeout
-and with no fallback at the end of it. Also review. Three seconds for
-`keys.json`, twelve for the tileset, and a tileset that arrives after its
-deadline is destroyed rather than left fetching for a scene it will never be
-drawn in.
+and with no fallback at the end of it. Also review. Ten seconds for
+`keys.json`, twenty for the tileset, two deadlines rather than one so that a
+slow key is not reported as a refused tileset, and a tileset that arrives
+after its deadline is destroyed rather than left fetching for a scene it
+will never be drawn in.
+
+**And the key is asked for before the viewer exists**, which is the one bug
+in all of this that only the deployed site could show. The first version
+asked for `keys.json` where it is used, down in `main()`. By then the viewer
+has queued the terrain, twelve orthophotos, the flight model's WebAssembly
+and three cities of baked buildings on our own origin, and a 59-byte file
+goes to the back of that queue. Measured on the local build, same page, the
+empty 404:
+
+| | request sent | answered |
+| --- | --- | --- |
+| asked for in `main()` | 2707 ms | 8997 ms |
+| asked for at module scope | 1052 ms | 1064 ms |
+
+Six and a third seconds against a three-second deadline. The deployed site
+has the same queue with a real file at the end of it, so the flag reported
+"No key for Google tiles" on a site whose key works — which is exactly what
+the first photograph showed, and the reason the comment that called three
+seconds generous was an assumption and not a measurement.
+
+The *tileset* is deliberately not started that early, though it would be
+faster still. Creating it is a root tileset request, which is the unit
+Google bills and the unit the daily cap counts, and `main()` waits on the
+start menu long before it reaches the Google block: starting it at module
+scope spends one of the day's fifty on somebody who opened the page and
+closed it again without choosing a flight. It also never had the queue's
+problem, being a different host.
 
 **The flight model does not notice.** This was the thing most likely to
 break and it turned out to be already safe: the aeroplane's ground height

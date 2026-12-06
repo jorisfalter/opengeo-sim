@@ -5,6 +5,13 @@
 //   node scripts/shot.mjs "fly.html?start=lflb&time=22:30" /tmp/shots/night.png
 //   node scripts/shot.mjs "fly.html?start=lflb&time=now" /tmp/shots/now.png --wait 25
 //
+// By default it photographs dist/, served here. `--site <origin>` photographs
+// a deployed copy instead, which is the only way to see anything that needs a
+// key the deployed origin owns:
+//
+//   node scripts/shot.mjs "fly.html?tiles=google&lat=40.75&lon=-73.98" \
+//     /tmp/shots/google.png --site https://opengeo.ai-tigers.com
+//
 // The tests in this directory check numbers: a glide path, a climb rate, a
 // visibility in metres. Light is not a number. Whether a field at dusk looks
 // like dusk, whether the ground has gone black or merely dark, whether a
@@ -54,9 +61,45 @@ if (lockParts && !lock) {
 const PORT = 4479;
 const CDP = 9829;
 
-const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
-  stdio: 'ignore',
-});
+// Which copy of the site to photograph.
+//
+// Normally the one in dist/, served here, because that is the copy a session
+// has just built and wants to look at. But one thing cannot be photographed
+// that way at all: Google's 3D tiles. Their key is restricted to the deployed
+// origin, by design, so a local build is refused — and that refusal is itself
+// a test (scripts/test-google.mjs), which means there is no honest way to
+// have both from one place. `--site https://opengeo.ai-tigers.com` points the
+// camera at the deployed copy instead, and then nothing local is served.
+//
+// It is the deployed copy, so what comes back is whatever was last rsynced
+// there, not what is in dist/. That is the point, and it is also the trap:
+// a photograph taken this way is evidence about the site, not about the
+// working tree.
+// The equals form is refused rather than ignored. `--site=https://...` left
+// siteAt at -1, served dist/ and photographed the local build — which for
+// ?tiles=google is guaranteed to be "No key for Google tiles", and the PNG
+// and its brightness line look exactly like a photograph of the deployed
+// site. A silent wrong answer, in the one flag whose whole purpose is to
+// say which copy you are looking at. Found by review, which is also why the
+// origin is printed with the result.
+const equalsForm = process.argv.find((a) => a.startsWith('--site='));
+if (equalsForm) {
+  console.error(`--site wil de waarde los: --site ${equalsForm.slice(7)}`);
+  process.exit(1);
+}
+const siteAt = process.argv.indexOf('--site');
+const site = siteAt > 0 ? (process.argv[siteAt + 1] ?? '') : null;
+if (siteAt > 0 && !/^https?:\/\/[^/]+$/.test(site)) {
+  console.error('--site wil een origin zonder pad, bijvoorbeeld https://opengeo.ai-tigers.com');
+  process.exit(1);
+}
+const origin = site ?? `http://127.0.0.1:${PORT}`;
+
+const http = site
+  ? null
+  : spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
+    stdio: 'ignore',
+  });
 const chrome = spawn(
   process.env.CHROME ?? 'google-chrome',
   [
@@ -67,7 +110,7 @@ const chrome = spawn(
   { stdio: 'ignore' },
 );
 const stop = () => {
-  http.kill();
+  http?.kill();
   chrome.kill();
 };
 // A deadline that fires rejects somewhere deep in the script, and without
@@ -162,7 +205,7 @@ const evaluate = async (expression, { strict = false } = {}) => {
 
 await send('Runtime.enable');
 await send('Page.enable');
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/${where}` });
+await send('Page.navigate', { url: `${origin}/${where}` });
 
 for (let i = 0; i < 120; i += 1) {
   if (await evaluate('!!window.__fly')) break;
@@ -403,7 +446,10 @@ const lit = await evaluate(`(async () => {
 })()`);
 
 const state = JSON.parse(sky || '{}');
-console.log(`${out}  ${Math.round(png.length / 1024)} kB`);
+// The origin is part of the result and not a detail: a photograph of the
+// deployed site and one of dist/ are the same picture of two different
+// things, and only this line tells them apart.
+console.log(`${out}  ${Math.round(png.length / 1024)} kB  ·  ${origin}`);
 const tone = JSON.parse(lit || '{}');
 console.log(`  helderheid ${tone.lit} van 255  ·  rood/blauw ${tone.warm}`
   + (state.sunDeg === undefined ? '' : `  ·  zon ${state.sunDeg}°, nacht ${state.night?.toFixed?.(2)}`)
