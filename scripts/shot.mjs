@@ -487,7 +487,8 @@ const standing = JSON.parse(city || 'null');
 if (standing) {
   const trouble = standing.failed ? `, ${standing.failed} MISLUKT` : '';
   console.log(`  stadsvakken: ${standing.built} van ${standing.registered} geladen${trouble}`
-    + `, ${standing.buildings} gebouwen`);
+    + `, ${standing.buildings} gebouwen`
+    + (standing.dutch ? ' + PDOK 3D-gebouwen (heel NL)' : ''));
 } else {
   console.log('  stadsvakken: scenery niet aangemeld');
 }

@@ -290,6 +290,13 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       buildings: [...areas.values()]
         .filter((a) => a.primitive)
         .reduce((total, a) => total + (a.count ?? 0), 0),
+      // The Netherlands does not come out of a baked box: it is PDOK's 3D
+      // Tiles stream, kept in its own variable, and it has no building count
+      // to add. Without this flag a frame over Rotterdam reads "0 of 28, 0
+      // buildings" with buildings plainly standing in it — the same "the bake
+      // never arrived" misreading the count above was added to rule out, one
+      // step to the side. Found by review.
+      dutch: Boolean(dutch),
     }),
 
     /**

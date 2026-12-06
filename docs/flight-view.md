@@ -5040,25 +5040,36 @@ sees of a building is its silhouette, width times height, and width is about
 the square root of the footprint. On that measure, with the numbers from
 `scripts/measure-sort.mjs`:
 
-| Brooklyn, 6,000 of 103,163 | ≥ 14 m | ≥ 25 m | ≥ 50 m | silhouette |
+| Brooklyn, 6,000 of 102,811 | ≥ 14 m | ≥ 25 m | ≥ 50 m | silhouette |
 | --- | --- | --- | --- | --- |
-| the whole box | 11,674 | 693 | 147 | 13,441,991 m² |
-| by volume (what it does) | 4,121 | 684 | 147 | 3,443,486 m² |
-| by height first | 6,000 | 693 | 147 | 3,103,742 m² |
-| by silhouette | 4,701 | 692 | 147 | 3,478,410 m² |
+| the whole box | 11,621 | 685 | 145 | 13,363,072 m² |
+| by volume (what it does) | 4,109 | 677 | 145 | 3,409,794 m² |
+| by height first | 6,000 | 685 | 145 | 3,072,685 m² |
+| by silhouette | 4,686 | 684 | 145 | 3,444,959 m² |
 
 Sorting by volume is within one per cent of sorting by silhouette, and
-sorting by height first is nine per cent *worse*, because it throws away the
+sorting by height first is ten per cent *worse*, because it throws away the
 wide low buildings that are a visible wall even at three metres. Volume also
-keeps essentially every genuinely tall building: 684 of 693 above 25 m, all
-147 above 50 m. The sort is right, and changing it would be motion without
+keeps essentially every genuinely tall building: 677 of 685 above 25 m, all
+145 above 50 m. The sort is right, and changing it would be motion without
 movement.
 
-**What actually bites is `MAX_BUILDINGS = 6000`.** Brooklyn has 11,674
-buildings above fourteen metres in one box and six thousand slots for
-everything, so 7,553 of them do not get in. Those six thousand are 5.8 % of
-the box's buildings and 26 % of its silhouette; in Queens, which is bigger and
-flatter, 3.3 % of them and 18 %. And the band that falls off is
+That "by volume" row is the baked file: `brooklyn.json` holds 4,109 buildings
+above fourteen metres, 677 above twenty-five and 145 above fifty, and so does
+the row. It did not at first. The script was written with its own copies of
+`heightOf`, `footprintArea` and the box list, and so it missed `owns()` and
+counted the buildings that belong to the neighbouring box — 4,250 of Queens's
+candidates, 401 of them above fourteen metres, all of them baked, only into
+`brooklyn.json`. Every one of those was charged to the cap, which is the
+number the whole argument rests on. The rules now live in
+`scripts/scenery-boxes.mjs` and both files import them, which is why the two
+agree to the building.
+
+**What actually bites is `MAX_BUILDINGS = 6000`.** Brooklyn has 11,621
+buildings above fourteen metres of its own in one box and six thousand slots
+for everything, so 7,512 of them do not get in. Those six thousand are 5.8 %
+of the box's buildings and 26 % of its silhouette; in Queens, which is bigger
+and flatter, 3.4 % of them and 18 %, with 924 above fourteen metres left out. And the band that falls off is
 fourteen to thirty metres, which at eight kilometres is 2.8 pixels against a
 shed's 1.1 — the mass a city is recognised by, not the towers. Doubling the
 cap costs about 384 bytes a building, so Brooklyn goes from 2.2 MB to roughly
@@ -5074,6 +5085,13 @@ the previous review built the unknown-area error for, one layer up: an answer
 about half of what was asked, indistinguishable from an answer about all of
 it. A repeated `--area` is now read in full, and baking — which takes one box
 — says so instead of quietly baking the first.
+
+The first fix for that put the silence somewhere smaller. It collected a
+repeated `--area` only when a value followed it, so `--survey --area` with
+nothing after would have fallen through to "survey everything" and fired three
+forced Overpass counts for each of thirty boxes, and `--area` alone on the
+bake path would have resolved to the default and quietly overwritten
+`courchevel.json`. A flag given without a value is now an error.
 
 ## Next
 
