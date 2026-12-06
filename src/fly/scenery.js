@@ -114,6 +114,13 @@ function windowsOf(building, datum, out) {
 export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
   const areas = new Map();
   let lit = 0;
+  // Where the aeroplane was at the last `update`. A fetch that was started
+  // because a box was near can arrive long after the box stopped being near,
+  // and the `.then` has no other way to know that. See `update`.
+  let at = null;
+  // Whether this viewer has been thrown away. A stream that lands, discards
+  // the instance and starts the next flight leaves fetches in the air.
+  let gone = false;
 
   /** Fade one area's windows to the hour. */
   const shine = (area) => {
@@ -145,6 +152,14 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       dutchPending = true;
       dutchBuildings()
         .then((tileset) => {
+          // Same race as the boxes in `update`: this arrives from the network
+          // and the aeroplane may have left the country, or the viewer may be
+          // gone, in between.
+          if (gone || viewer.isDestroyed?.()) return;
+          const [s2, w2, n2, e2] = NETHERLANDS;
+          const stillOver = at
+            && at.lat > s2 - 0.4 && at.lat < n2 + 0.4 && at.lon > w2 - 0.4 && at.lon < e2 + 0.4;
+          if (at && !stillOver) return;
           dutch = tileset;
           viewer.scene.primitives.add(tileset);
         })
@@ -271,6 +286,32 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     register: registerBox,
 
     /**
+     * Throw this viewer's world away.
+     *
+     * Our own page has one viewer for its whole life, so nothing here ever
+     * needed taking down. randomlander's stream is the other shape: it lands,
+     * discards the instance and starts the next flight, and anything still in
+     * the air at that moment has nowhere to be put down. This removes what is
+     * standing and makes every fetch still on its way a no-op.
+     */
+    destroy() {
+      gone = true;
+      const scene = viewer.isDestroyed?.() ? null : viewer.scene;
+      for (const area of areas.values()) {
+        if (scene) {
+          if (area.primitive) scene.primitives.remove(area.primitive);
+          if (area.windows) scene.primitives.remove(area.windows.points);
+          if (area.trees) scene.primitives.remove(area.trees);
+        }
+        area.primitive = null;
+        area.windows = null;
+        area.trees = null;
+      }
+      if (dutch && scene) scene.primitives.remove(dutch);
+      dutch = null;
+    },
+
+    /**
      * What is registered and what is standing, for a test to read.
      *
      * Needed because "the buildings are there" is otherwise only answerable
@@ -343,6 +384,8 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         lit = night;
         for (const area of areas.values()) shine(area);
       }
+      if (gone) return;
+      at = { lat, lon };
       updateDutch(lat, lon);
       for (const area of areas.values()) {
         const distance = distanceTo(area.bbox, lat, lon);
@@ -352,6 +395,19 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
           fetch(asset(`scenery/${area.id}.json`))
             .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
             .then((data) => {
+              // A box is fetched because it was near. Two megabytes later the
+              // aeroplane may be somewhere else entirely, and until this
+              // `.then` has run there is no `area.primitive` for the unload
+              // branch below to find — so the box is added wherever you now
+              // are, and only the *next* `update` takes it away again. If
+              // there is no next update, because the flight ended and the
+              // viewer was thrown away, it stays for ever. randomlander found
+              // this on a tablet that kept crashing: a stream of landings
+              // leaks a city per flight. So the distance is asked again here,
+              // before anything is built — building six thousand instances to
+              // throw them away would be the same waste one step later.
+              if (gone || viewer.isDestroyed?.()) return;
+              if (at && distanceTo(area.bbox, at.lat, at.lon) > area.far) return;
               area.primitive = build(data);
               area.count = data.buildings.length;
               viewer.scene.primitives.add(area.primitive);

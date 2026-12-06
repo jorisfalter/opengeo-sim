@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+// A city that arrives after the aeroplane has left.
+//
+//   npm run build && node scripts/test-scenery-race.mjs
+//
+// `scenery.update` fetches a box when the aeroplane comes within `near`, and
+// removes it again when it passes `far`. The removal branch can only find a
+// box that has a primitive, and a box that is still being fetched has none —
+// so for the two megabytes and the second or two that the fetch takes, there
+// is nothing to remove and nothing watching. When it lands it is added
+// wherever the aeroplane now is, and only the *next* `update` takes it away.
+//
+// If there is no next update there is no taking away. randomlander found this
+// on a tablet that kept crashing: their stream lands, throws the viewer
+// instance away and starts the next flight, so every landing left a city
+// behind. Ours never showed it because our page has one viewer for its whole
+// life and keeps calling update.
+//
+// Both directions are checked, because a test that only proves nothing was
+// built would pass just as well on a viewer that cannot build anything:
+//
+//   1. over JFK, the boxes load — the positive control;
+//   2. a fetch is started near a box, the aeroplane leaves, and then the
+//      updates stop while the fetch is still in the air. Nothing may be
+//      standing when it lands.
+//
+// The second one has to stop the updates, and the first version of this test
+// did not. It started the fetch, let the page's own loop carry on, and
+// checked eight seconds later — which passed on the unfixed code too, because
+// the next update dutifully removed the box again. It was a check that could
+// not fail, measuring the one case that was never broken. The flight ending
+// is the whole of the bug, so the test has to end the flight: `update` is
+// replaced with a no-op the moment the aeroplane has flown away.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+
+const PORT = 4523;
+const CDP = 9833;
+
+const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
+  stdio: 'ignore',
+});
+const chrome = spawn(
+  process.env.CHROME ?? 'google-chrome',
+  [
+    '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
+    '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
+    '--window-size=1280,800', 'about:blank',
+  ],
+  { stdio: 'ignore' },
+);
+const stop = () => { http.kill(); chrome.kill(); };
+const bail = (error) => { console.error(String(error?.message ?? error)); stop(); process.exit(1); };
+process.on('unhandledRejection', bail);
+process.on('uncaughtException', bail);
+process.on('exit', stop);
+
+async function waitFor(url, tries = 120) {
+  for (let i = 0; i < tries; i += 1) {
+    try { return await (await fetch(url)).json(); } catch { await new Promise((r) => setTimeout(r, 500)); }
+  }
+  throw new Error(`niets op ${url}`);
+}
+
+const targets = await waitFor(`http://127.0.0.1:${CDP}/json/list`);
+const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
+let id = 0;
+const pending = new Map();
+await once(ws, 'open');
+ws.addEventListener('message', (event) => {
+  const msg = JSON.parse(event.data);
+  if (msg.id && pending.has(msg.id)) {
+    const waiting = pending.get(msg.id);
+    pending.delete(msg.id);
+    waiting(msg);
+  }
+});
+const send = (method, params = {}) =>
+  new Promise((resolve, reject) => {
+    const n = ++id;
+    const timer = setTimeout(() => { pending.delete(n); reject(new Error(`${method} zweeg 120 s`)); }, 120000);
+    pending.set(n, (msg) => {
+      clearTimeout(timer);
+      if (msg.error) reject(new Error(`${method}: ${msg.error.message ?? 'geweigerd'}`));
+      else resolve(msg);
+    });
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+const evaluate = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) {
+    throw new Error(r.result.exceptionDetails.exception?.description ?? 'fout in de pagina');
+  }
+  return r.result?.result?.value;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function open(query) {
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?${query}` });
+  for (let i = 0; i < 120; i += 1) {
+    if (await evaluate('!!window.__fly?.scenery')) return;
+    await sleep(500);
+  }
+  throw new Error('de pagina kwam niet op');
+}
+const state = async () => JSON.parse(await evaluate('JSON.stringify(window.__fly.scenery.state())'));
+
+const fails = [];
+const check = (what, got, want) => {
+  const good = typeof want === 'function' ? want(got) : got === want;
+  console.log(`${good ? 'ok  ' : 'FOUT'}  ${what}: ${got}`);
+  if (!good) fails.push(what);
+};
+
+await send('Page.enable');
+await send('Runtime.enable');
+
+// 1. The positive control. Over JFK the boxes must actually arrive, or every
+//    "nothing was built" below means nothing.
+await open('lat=40.65&lon=-73.78&alt=1500&fdm=simple');
+let over = await state();
+for (let i = 0; i < 60 && over.built === 0; i += 1) {
+  await sleep(1000);
+  over = await state();
+}
+check('boven JFK gebouwd', over.built, (n) => n > 0);
+check('en er staan gebouwen', over.buildings, (n) => n > 0);
+
+// 2. The race, as it actually happens: near a box, then away from it, then
+//    the flight ends with the fetch still in the air.
+await open('lat=25.0&lon=10.0&alt=3000&fdm=simple');
+const desert = await state();
+check('boven de Sahara niets gebouwd', desert.built, 0);
+await evaluate(`(() => {
+  const sc = window.__fly.scenery;
+  sc.update(40.65, -73.78, 0);   // near JFK: the fetch starts
+  sc.update(25.0, 10.0, 0);      // and the aeroplane has gone again
+  sc.update = () => {};          // flight over, viewer thrown away
+  return true;
+})()`);
+// Long enough for a two-megabyte fetch to land and be built twice over.
+await sleep(8000);
+const after = await state();
+check('en na de gestaakte vlucht nog steeds niets', after.built, 0);
+check('en nog steeds geen gebouwen', after.buildings, 0);
+check('en niets gaf een fout', after.failed, 0);
+
+stop();
+if (fails.length) {
+  console.error(`\n${fails.length} van de controles faalde.`);
+  process.exit(1);
+}
+console.log('\nAlles goed.');
+process.exit(0);
