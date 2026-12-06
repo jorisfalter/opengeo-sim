@@ -1117,6 +1117,18 @@ async function main() {
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
       }
+      // Attribution is a condition of using these tiles, and it has to be
+      // on the picture. Cesium puts it in its own credit container, which
+      // this project hides outright — so `showCreditsOnScreen: true` was
+      // writing Google's credit into a box with `display: none`. Found by
+      // photographing the deployed site and reading the bottom line, which
+      // still said IGN and swisstopo over a city drawn by neither.
+      viewer.cesiumWidget.creditContainer.classList.add('is-shown');
+      // And the short credit stops naming the orthophotos that are no longer
+      // drawn. The full list behind the button stays: the terrain under the
+      // aeroplane is still ours, and so is everything the flag does not
+      // switch off.
+      panel.credit('© Google');
       startupNotice = 'Google photorealistic 3D tiles · © Google';
     } else {
       startupNotice = key

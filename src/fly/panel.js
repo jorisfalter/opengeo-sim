@@ -358,7 +358,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       -->
       <div class="fly-hud__foot">
         <button class="fly-hud__legendkey" data-action="legend" aria-expanded="false" data-el="legendButton">
-          <span aria-hidden="true">i</span> © IGN, GeoBasis-DE, swisstopo, PDOK, basemap.at and others · keys
+          <span aria-hidden="true">i</span> <span data-el="shortCredit">© IGN, GeoBasis-DE, swisstopo, PDOK, basemap.at and others</span> · keys
         </button>
         <div class="fly-hud__legend" data-el="legend" hidden>
           <h3>Keys</h3>
@@ -887,6 +887,17 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       hit.addEventListener('click', () => {
         if (el('warn').textContent.includes('BRAKE ON')) release();
       });
+    },
+
+    /**
+     * The short credit on the button, for when the scene stops being made of
+     * what it usually is. In Google mode none of the orthophotos above are
+     * drawn and Google's tiles are, and a credit line that names the sources
+     * on screen is the whole point of having one.
+     */
+    credit(line) {
+      const slot = el('shortCredit');
+      if (slot) slot.textContent = line;
     },
 
     notice(message) {
