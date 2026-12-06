@@ -24,6 +24,26 @@ const MAX_BUILDINGS = 6000; // per area, largest first
 
 // Each area is a box around somewhere the aeroplane actually gets close to the
 // ground. Four kilometres across is about what you see on an approach.
+//
+// Two kinds of box, since 2026-12-06. A **core** is the old one: a few
+// kilometres across, every building OSM has, sorted by volume, and it is the
+// fabric you fly low over. A **ring** (`ring: true`) is forty kilometres
+// across, asks Overpass only for the buildings that carry a height or a
+// storey count, and keeps those above `floor` metres — it is the skyline on
+// the horizon, which is the thing somebody landing at a strange field misses
+// first. randomlander asked for it after Joris landed at Delhi and said "the
+// horizon is flat, it looks like you are landing in the middle of nowhere".
+//
+// A ring has to ask for the tagged subset rather than for everything, and
+// that is a measurement and not a preference. Over a forty-kilometre box
+// around Delhi there are 413,231 buildings and 8,855 of them have a height:
+// two per cent. Ask for all of them and you have a very large Overpass query
+// whose top six thousand by volume are sorted, in effect, by footprint —
+// because the other ninety-eight per cent all get the same guessed height —
+// so you get warehouses and shopping centres where you wanted towers. The
+// same box around Manhattan is 82 % tagged, which is why New York worked
+// first time. `--survey` prints both numbers for a box without baking
+// anything; use it before adding a field.
 const AREAS = {
   // Flanders. The Netherlands needs none of these: PDOK streams LoD 2.2
   // buildings for the whole country straight into the viewer.
@@ -66,6 +86,21 @@ const AREAS = {
   jfk: { name: 'JFK en Jamaica', bbox: [40.62, -73.83, 40.68, -73.74] },
   lowermanhattan: { name: 'Lower Manhattan', bbox: [40.695, -74.025, 40.735, -73.97], near: 34000 },
   midtown: { name: 'Midtown Manhattan', bbox: [40.735, -74.01, 40.79, -73.955], near: 34000 },
+  // Delhi. The first field to get the pair: a core over Indira Gandhi and
+  // the approach to 11/29, and a ring over the whole of the National Capital
+  // Territory for the horizon. The ring's floor is 20 m — below that a
+  // building is under a pixel from the far side of a box this wide, and
+  // Delhi has 4,926 tagged buildings under 15 m that would be weight without
+  // a picture.
+  vidp: { name: 'Indira Gandhi en Dwarka', bbox: [28.52, 77.03, 28.62, 77.16], near: 30000 },
+  delhi: {
+    name: 'Delhi op de horizon',
+    bbox: [28.39, 76.90, 28.75, 77.35],
+    ring: true,
+    floor: 14,
+    near: 55000,
+    far: 75000,
+  },
 };
 
 const args = process.argv.slice(2);
@@ -238,8 +273,51 @@ async function writeIndex(path) {
   console.log(`    ${path} — ${Object.keys(boxes).length} vakken`);
 }
 
+/**
+ * Two counts for a box, and nothing baked: how many buildings OSM has there
+ * and how many of them it gives a height or a storey count.
+ *
+ * The ratio is what decides whether a box can be a ring. The bake sorts by
+ * volume, and a height OSM does not know falls back to a guess from the
+ * building's type — so where the tagging is thin, sorting by volume is
+ * sorting by footprint with a constant in front of it, and the six thousand
+ * kept are warehouses and shopping centres rather than towers. Measured
+ * 2026-12-06 over a forty-kilometre box: Los Angeles 96.8 %, Miami 87.3 %,
+ * Manhattan 82.2 %, San Francisco 30.6 %, Delhi 2.1 %, Seattle 1.7 %. The
+ * same script would have produced six different kinds of result, and no
+ * amount of reading the code would have said so.
+ */
+async function survey(id, area) {
+  const [south, west, north, east] = area.bbox;
+  const box = `${south},${west},${north},${east}`;
+  const count = async (q) => {
+    const d = await cachedOverpass(q, resolve(`data/scenery/${id}.count.json`), true);
+    const t = d.elements?.[0]?.tags ?? {};
+    return Number(t.ways ?? t.total ?? 0);
+  };
+  const all = await count(`[out:json][timeout:300];way["building"](${box});out count;`);
+  const tagged = await count(`[out:json][timeout:300];`
+    + `(way["building"]["height"](${box});way["building"]["building:levels"](${box}););out count;`);
+  const km2 = (north - south) * 111 * (east - west) * 111 * Math.cos((south * Math.PI) / 180);
+  const share = (tagged / Math.max(1, all)) * 100;
+  console.log(`${id.padEnd(16)} ${Math.round(km2).toString().padStart(5)} km²`
+    + ` ${all.toString().padStart(8)} gebouwen`
+    + ` ${tagged.toString().padStart(8)} met hoogte  ${share.toFixed(1).padStart(5)} %`
+    + `  ${share < 40 ? 'ring op hoogte' : 'ring kan alles nemen'}`);
+  return { all, tagged, share };
+}
+
 async function main() {
   const id = arg('area', 'courchevel');
+  // `--survey` counts and bakes nothing, for deciding what kind of box a
+  // field wants before spending an Overpass query on its geometry.
+  if (flag('survey')) {
+    const chosen = args.includes('--area') ? [id] : Object.keys(AREAS);
+    for (const each of chosen) {
+      if (AREAS[each]) await survey(each, AREAS[each]);
+    }
+    return;
+  }
   // `--index` rewrites that list and nothing else, for when a box moves or
   // changes its radius without its buildings changing.
   if (flag('index')) {
@@ -255,9 +333,19 @@ async function main() {
   const cachePath = resolve(arg('cache', `data/scenery/${id}.overpass.json`));
   const [south, west, north, east] = area.bbox;
 
-  console.log(`Gebied ${area.name}`);
-  console.log('1/4 OSM-gebouwen en bos');
-  const query = `[out:json][timeout:180];
+  console.log(`Gebied ${area.name}${area.ring ? ' — ring' : ''}`);
+  console.log(area.ring ? '1/4 OSM-gebouwen met een hoogte' : '1/4 OSM-gebouwen en bos');
+  // A ring asks only for the buildings OSM gives a height or a storey count,
+  // and a core asks for everything. Which is right depends on the city and
+  // cannot be guessed — see the comment on AREAS and `--survey`.
+  const query = area.ring
+    ? `[out:json][timeout:300];
+(
+  way["building"]["height"](${south},${west},${north},${east});
+  way["building"]["building:levels"](${south},${west},${north},${east});
+);
+out geom tags;`
+    : `[out:json][timeout:180];
 (
   way["building"](${south},${west},${north},${east});
   way["natural"="wood"](${south},${west},${north},${east});
@@ -288,6 +376,12 @@ out geom tags;`;
       const c = centroid(b.points);
       return c.lat >= south && c.lat < north && c.lon >= west && c.lon < east;
     })
+    // A ring is forty kilometres across and exists to put something on the
+    // horizon, so the two-storey houses in it are weight without a picture:
+    // at that distance a twelve-metre building is under a pixel. The floor
+    // is only applied to a ring — a core keeps everything, because a core is
+    // what you fly low over.
+    .filter((b) => !area.ring || heightOf(b.tags) >= (area.floor ?? 20))
     // By volume rather than by footprint. Six thousand is a ceiling you only
     // meet in a city, and in a city the largest footprints are the stations
     // and the shopping centres — flat things you fly over without noticing —
