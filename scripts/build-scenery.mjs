@@ -111,8 +111,9 @@ const AREAS = {
   // taught: what makes a horizon is density between five and fifteen
   // kilometres, so the second box sits under the final approach to 24/25
   // where an aeroplane actually is at that distance. The ring is the whole
-  // basin, and at 96.8 % tagged it is the first one where the floor has to
-  // be applied by Overpass rather than here.
+  // basin, and at 95.2 % tagged — 1,442,056 of 1,515,376 in this box — it is
+  // the first one where the floor has to be applied by Overpass rather than
+  // here.
   klax: { name: 'LAX, El Segundo en Inglewood', bbox: [33.91, -118.45, 33.98, -118.36], near: 30000 },
   laxfinal: { name: 'Eindnadering 24/25', bbox: [33.91, -118.36, 33.97, -118.27], near: 30000 },
   losangeles: {
@@ -312,8 +313,10 @@ async function writeIndex(path) {
  * building's type — so where the tagging is thin, sorting by volume is
  * sorting by footprint with a constant in front of it, and the six thousand
  * kept are warehouses and shopping centres rather than towers. Measured
- * 2026-12-06 over a forty-kilometre box: Los Angeles 96.8 %, Miami 87.3 %,
- * Manhattan 82.2 %, San Francisco 30.6 %, Delhi 2.1 %, Seattle 1.7 %. The
+ * 2026-12-06 over a scratch box of about forty kilometres centred on each
+ * field — not the AREAS entries, which are smaller and give their own
+ * numbers: Los Angeles 96.8 %, Miami 87.3 %, Manhattan 82.2 %, San
+ * Francisco 30.6 %, Delhi 2.1 %, Seattle 1.7 %. The
  * same script would have produced six different kinds of result, and no
  * amount of reading the code would have said so.
  */
@@ -413,7 +416,18 @@ async function main() {
     process.exit(1);
   }
   const out = resolve(arg('out', `public/scenery/${id}.json`));
-  const cachePath = resolve(arg('cache', `data/scenery/${id}.overpass.json`));
+  // The floor is in the cache name for a ring, because since it moved into
+  // the Overpass query it is part of what was asked for. The cache is keyed
+  // on the path alone and never compares the query it holds with the one
+  // being made, so without this, lowering a ring's floor and re-baking reads
+  // back the answer to the *old* floor, filters it against the new one,
+  // writes a byte-identical file and reports success. That is exactly the
+  // loop Delhi's floor went through — 20 down to 14 after measuring — and it
+  // would have silently stopped working. Found by review.
+  const cacheName = area.ring
+    ? `data/scenery/${id}.v${area.floor ?? 14}.overpass.json`
+    : `data/scenery/${id}.overpass.json`;
+  const cachePath = resolve(arg('cache', cacheName));
   const [south, west, north, east] = area.bbox;
 
   console.log(`Gebied ${area.name}${area.ring ? ' — ring' : ''}`);
@@ -423,7 +437,7 @@ async function main() {
   // cannot be guessed — see the comment on AREAS and `--survey`.
   // The floor goes to Overpass and not only to the filter below, because at
   // Delhi the tagged subset was 8,855 ways and at Los Angeles it is
-  // 1,016,981 — the same query, two orders of magnitude apart, and the
+  // 1,442,056 — the same query, two orders of magnitude apart, and the
   // second one is not a query anybody should send. `(if:)` is evaluated on
   // the server, so what comes back is already the skyline. The arithmetic
   // mirrors heightOf(): a storey is three metres plus a metre and a half.
@@ -468,10 +482,17 @@ out geom tags;`;
     // at that distance a twelve-metre building is under a pixel. The floor
     // is only applied to a ring — a core keeps everything, because a core is
     // what you fly low over.
-    // Overpass has already applied this for a ring; it runs again because
-    // the two do not agree in every corner — a `height` of "12 m" is a
-    // number to heightOf and not to Overpass's `number()`, and a building
-    // tagged both ways is matched on either.
+    // Overpass has already applied this for a ring, and it runs again
+    // because the two do not agree — but not for the reason first written
+    // here. That said Overpass's `number()` chokes on a unit suffix; checked
+    // against the live API, `number("12 m")` is 12 and `number("100'")` is
+    // 100, so the server is not looser. Found by review.
+    //
+    // The real reason is that the query is a union. A building that matches
+    // the `building:levels` branch comes back even when heightOf prefers a
+    // shorter `height` tag on the same building: seven of Los Angeles's
+    // 2,244 have heightOf under 25, one of them `height=7.6` with
+    // `building:levels=22`. This filter is what keeps those out.
     .filter((b) => !area.ring || heightOf(b.tags) >= floor)
     // By volume rather than by footprint. Six thousand is a ceiling you only
     // meet in a city, and in a city the largest footprints are the stations

@@ -4970,9 +4970,16 @@ public server. So the floor moved into the query: Overpass's `(if:)` is
 evaluated server-side, and `number(t["height"]) >= 25` turns those 1.4
 million into 2,244 before anything is transmitted. The storey arithmetic
 goes with it, three metres a floor plus one and a half, so both halves match
-what `heightOf` does here. The local filter stays as well, because the two
-do not agree in every corner — a `height` of `"12 m"` is a number to
-`heightOf` and not to Overpass's `number()`.
+what `heightOf` does here. The local filter stays as well, and not for the
+reason first written here. That claimed Overpass's `number()` chokes on a unit
+suffix; checked against the live API it does not — `number("12 m")` is 12 and
+`number("100'")` is 100, so the server is no looser than we are. The real
+reason is that the query is a union: a building matching the `building:levels`
+branch comes back even when `heightOf` prefers a shorter `height` tag on the
+same building, and seven of Los Angeles's 2,244 have `heightOf` under 25 — one
+of them `height=7.6` beside `building:levels=22`. The server filter is also
+slightly stricter the other way: `building:levels="0"` fails `0 * 3 + 1.5 >=
+floor` where `heightOf` would fall through to the type guess.
 
 `--survey` prints that third count now, because it is the one that decides
 what a ring will weigh:
