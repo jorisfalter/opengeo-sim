@@ -40,6 +40,16 @@ const BOX_DEG = 0.55;
 // minutes between asks is therefore never stale by more than one observation
 // and costs six requests an hour per flight.
 const FRESH_MS = 10 * 60 * 1000;
+// ...but a model report that is only standing in for a station that could not
+// be reached is not fresh for ten minutes, it is a gap. Found by photographing
+// the same spot over JFK twice: the first frame read the real KJFK four
+// kilometres away, the second read "model", and a curl against the same box
+// seconds later answered with fourteen stations including KJFK. One timed-out
+// request put model weather on the glass for the rest of the flight's next ten
+// minutes, and the notice blamed it on there being no station nearby. A minute
+// is long enough not to hammer a proxy that caches for two, and short enough
+// that a blip does not become the weather.
+const RETRY_MS = 60 * 1000;
 // ...unless you have gone somewhere else. Forty kilometres is about the
 // distance over which the wind can honestly be called the same.
 const MOVED_M = 40000;
@@ -424,16 +434,41 @@ export function createWeather({ onNotice } = {}) {
   // flown out of the box the aeroplane's own position would draw.
   let pinned = null;
   let fetchedAt = -Infinity;
+  // When the last attempt was made, as opposed to when one last succeeded.
+  // The difference is the whole of the bug below: `fetchedAt` only moves when
+  // a report is adopted, so with both sources down nothing moves at all.
+  let triedAt = -Infinity;
   let busy = false;
   let failed = null;
+  // Why there is no station in the report: the request failed (a string), or
+  // the service genuinely answered that the box is empty (null). The two look
+  // identical on the glass and must not be treated the same.
+  let metarTrouble = null;
 
-  const stale = (lat, lon) =>
-    !report ||
-    Date.now() - fetchedAt > FRESH_MS ||
-    // Moving matters only while the weather is following the aeroplane. With
-    // a station pinned, the aeroplane flying away from it is the point, not a
-    // reason to go and ask again every five seconds.
-    (!pinned && at && metres(at, { lat, lon }) > MOVED_M);
+  const stale = (lat, lon) => {
+    if (!report) return true;
+    // Nothing is asked more often than once a minute, whatever the reason.
+    // Every clause below is anchored on `fetchedAt`, which moves only when a
+    // report is *adopted*, and there are two ways for nothing to be adopted:
+    // both sources failing, and a pinned station that has gone quiet (a pin
+    // deliberately refuses to put a model under the station's name). In both
+    // cases the clause that fired stays true, and the caller is a five-second
+    // tick — 24 requests to each source per minute, for ever, plus a notice
+    // on the glass each time. Measured in review, on a harness with the real
+    // tick: 48 requests per two minutes of flight. The pinned half of that
+    // was there before any of this; anchoring on the attempt fixes both.
+    if (Date.now() - triedAt < RETRY_MS) return false;
+    return (
+      Date.now() - fetchedAt > FRESH_MS ||
+      // A model report that is only here because the station could not be
+      // reached gets asked again a minute later, not ten.
+      (report.source !== 'metar' && metarTrouble && Date.now() - fetchedAt > RETRY_MS) ||
+      // Moving matters only while the weather is following the aeroplane. With
+      // a station pinned, the aeroplane flying away from it is the point, not a
+      // reason to go and ask again every five seconds.
+      (!pinned && at && metres(at, { lat, lon }) > MOVED_M)
+    );
+  };
 
   /**
    * Which of the stations in the box this report should come from.
@@ -457,12 +492,21 @@ export function createWeather({ onNotice } = {}) {
       let next = null;
       try {
         const rows = await askMetar(centre, { lat, lon });
+        // An empty answer is the service saying the box holds no station,
+        // which is a fact about the place and keeps for ten minutes. A throw
+        // is a fact about the network and keeps for one.
+        metarTrouble = null;
         if (rows.length) {
           nearby = rows;
           next = choose(rows, prefer);
         }
       } catch (error) {
         failed = `METAR: ${error.message}`;
+        // Both the retry clause and the notice test this for truthiness, so a
+        // throw with an empty message would quietly restore the exact bug
+        // this commit is about: fresh for ten minutes under "no station
+        // nearby". Nothing throws blank today; this is a lock, not a patch.
+        metarTrouble = error.message || 'request failed';
       }
       // A pinned station that has gone quiet is not a reason to put a forecast
       // model on the glass under its name.
@@ -482,7 +526,9 @@ export function createWeather({ onNotice } = {}) {
         onNotice?.(
           next.source === 'metar'
             ? `Weather: ${next.station} ${windText(next)}, Q${Math.round(next.qnhHpa ?? 0)}`
-            : `Weather: no station nearby — forecast model, ${windText(next)}`,
+            : metarTrouble
+              ? `Weather: no observation through (${metarTrouble}) — forecast model for now, ${windText(next)}`
+              : `Weather: no station nearby — forecast model, ${windText(next)}`,
         );
       } else if (failed) {
         onNotice?.(`No weather: ${failed}`);
@@ -490,6 +536,7 @@ export function createWeather({ onNotice } = {}) {
       return report;
     } finally {
       busy = false;
+      triedAt = Date.now();
     }
   }
 
@@ -563,6 +610,14 @@ export function createWeather({ onNotice } = {}) {
     },
     get failure() {
       return failed;
+    },
+    /**
+     * Why this is not a station's observation: a message when the request for
+     * one failed, null when the service answered that there is no station in
+     * the box. `failure` cannot say it, because adopting the model clears it.
+     */
+    get metarTrouble() {
+      return report && report.source !== 'metar' ? metarTrouble : null;
     },
     get busy() {
       return busy;

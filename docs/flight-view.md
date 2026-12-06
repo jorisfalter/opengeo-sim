@@ -4529,6 +4529,44 @@ Every photograph now prints which weather it was taken in — the station and
 how far off it is, or "model" — so the line reads against the METAR, field by
 field, as the second and third rows do here.
 
+That line then found something the panel had been getting wrong since the
+fallback was written. Two photographs of the same point over JFK, minutes
+apart on the deployed site: the first read `KJFK op 4 km: BKN026 BKN200
+BKN250, wind 050/14 kt, Q1027`, the second read `model`. A `curl` against
+the same bounding box seconds later answered with fourteen stations, KJFK
+among them. One request that did not come back had put forecast weather on
+the glass — and then marked it fresh. `FRESH_MS` is ten minutes, which is
+right for an observation issued twice an hour and quite wrong for a gap:
+the station was not asked again for ten minutes, and the notice said "no
+station nearby", which was false and was the one sentence that would have
+sent someone looking.
+
+The two cases are now kept apart. An **empty** answer is the service saying
+this box holds no aerodrome; that is a fact about the place and keeps for the
+full ten minutes. A **failed** request is a fact about the network and keeps
+for one: `RETRY_MS`, long enough not to hammer a proxy that caches for two
+minutes, short enough that a blip does not become the weather. The notice
+names which of the two it is, `weather.metarTrouble` carries the reason, and
+every photograph prints it — `model, want de waarneming kwam er niet door
+(…)` against `model, want er is geen station in de buurt`. On a local
+`dist/` the first of those is what you will always see, and it is the missing
+proxy saying so out loud. `npm run test:weather` holds all of it: against `main` seven of its
+fourteen checks fail.
+
+Review then found the hole underneath. Every clause that decides whether to
+ask again was anchored on `fetchedAt`, which moves only when a report is
+*adopted* — and there are two ways for nothing to be adopted: both sources
+failing, and a pinned station gone quiet, which deliberately refuses to put a
+model under that station's name. In both cases the clause that fired stays
+true, and the caller is a five-second tick. Measured on a harness with that
+real tick: **48 requests per two minutes of flight**, to each of two services,
+for ever, with a notice on the glass each time. The pinned half of it predates
+any of this; the `RETRY_MS` clause merely opened the other half after a minute
+instead of ten. A second anchor, `triedAt`, set in `refresh`'s `finally`, puts
+a floor under all of it: nothing is asked more often than once a minute,
+whatever the reason. The test flies those two minutes tick by tick and counts
+four requests.
+
 One trap stays, and it is in the measurement rather than the code: `--lock`
 moves the camera and leaves the aeroplane flying. Anything in `sky.state`
 derived from `aircraft.alt` — `ceilingFt`, `inCloud`, `veil` — therefore
