@@ -74,8 +74,11 @@ arguments — is this project's own work and is offered under CC BY 4.0.
   streamed live, never written to the tile cache (`public/sw.js` caches named
   hosts only, and Google's is deliberately not among them), never baked into
   anything under `public/`, and they carry their attribution on the picture
-  rather than in a panel. The key is placed on the server by hand and is not
-  in this repository.
+  rather than in a panel. Nothing of ours is drawn with them: the globe, the
+  orthophotos, the baked buildings, the surveyed runways and their markings,
+  the runway and field lighting and the PAPI are all switched off while the
+  flag is on — see `docs/flight-view.md` for the list. The key is placed on
+  the server by hand and is not in this repository.
 
 ## Deliberately not used
 

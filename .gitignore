@@ -13,3 +13,12 @@ data/dem/
 !public/ride/*.json
 public/fdm/wasm/*
 !public/fdm/wasm/README.md
+
+# The browser keys for the one or two metered services. This file is placed on
+# the server by hand, the deploy's rsync is told to leave it alone, and it must
+# never be committed — a key in the history is a key that has to be rotated.
+# Ignored here rather than merely forbidden in CLAUDE.md, because the way it
+# gets committed is somebody dropping it in public/ to try ?tiles=google and
+# then running `git add .`.
+public/keys.json
+dist/keys.json

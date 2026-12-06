@@ -78,10 +78,11 @@ const pending = new Map();
 await once(ws, 'open');
 // Everything the page says to the console, kept from the first frame.
 //
-// The line on screen cannot be read back at the end: the panel has one
-// notice element, it fades after two seconds, and whatever happens next
-// overwrites the text. So the page says it twice and this reads the copy
-// that lasts.
+// Both halves of the message are checked, because they fail separately. The
+// console copy is the one a fork developer finds minutes later; the panel
+// copy is the one a person actually reads, and it went missing twice before
+// it worked. This collector is for the first; the watcher further down is
+// for the second.
 const logged = [];
 ws.addEventListener('message', (event) => {
   const msg = JSON.parse(event.data);
@@ -135,6 +136,30 @@ if (!(await evaluate('!!window.__fly'))) {
   process.exit(1);
 }
 
+// The line on screen, watched for rather than sampled once.
+//
+// The panel has a single notice element which fades after 2.2 s and is
+// overwritten by whatever happens next, and start-up has two things to say:
+// "you are flying" and then the state of Google's tiles. Both earlier
+// versions of this feature failed here and neither failure was visible from
+// the console — the first put the line up behind the loading screen, the
+// second had it overwritten by the flying line a moment later. So this
+// watches the element for ten seconds and keeps every distinct thing it
+// said.
+const loadingGone = await evaluate(
+  "!!document.querySelector('#loading')?.classList.contains('is-hidden')",
+);
+const seen = [];
+for (let i = 0; i < 40; i += 1) {
+  const now = (await evaluate(
+    "document.querySelector('.fly-hud__notice')?.textContent ?? ''",
+  )).trim();
+  if (now && now !== seen[seen.length - 1]) seen.push(now);
+  if (seen.some((line) => /key for google tiles/i.test(line))) break;
+  await new Promise((r) => setTimeout(r, 250));
+}
+const onScreen = seen.find((line) => /key for google tiles/i.test(line)) ?? '';
+
 // The boxes are fetched and built as the aeroplane comes near them, which is
 // a network call and a batch of geometry, so give it time.
 let state = null;
@@ -149,14 +174,20 @@ const said = logged.find((line) => /key for google tiles|google tiles did not lo
 const scenery = JSON.parse(state ?? '{}');
 
 console.log(`  globe zichtbaar: ${globe}`);
+console.log(`  laadscherm weg: ${loadingGone}`);
 console.log(`  scenery: ${scenery.registered} geregistreerd, ${scenery.built} gebouwd, ${scenery.failed} mislukt`);
-console.log(`  melding: ${said ?? '(geen)'}`);
+console.log(`  melding in de console: ${said ?? '(geen)'}`);
+console.log(`  meldingen op het scherm: ${seen.map((l) => `"${l}"`).join(' -> ') || '(geen)'}`);
 
 const problems = [];
 if (globe !== true) problems.push('de globe staat uit terwijl er geen tegels zijn: lege wereld');
 if (!(scenery.registered > 0)) problems.push('geen enkel scenery-vak geregistreerd');
 if (!(scenery.built > 0)) problems.push('geen enkel scenery-vak gebouwd boven Manhattan');
-if (!said) problems.push('niets gemeld over de ontbrekende sleutel');
+if (!said) problems.push('niets in de console over de ontbrekende sleutel');
+if (!loadingGone) problems.push('het laadscherm stond er nog toen __fly bestond');
+if (!onScreen) {
+  problems.push('de melding over de ontbrekende sleutel is nooit op het scherm gekomen');
+}
 
 if (problems.length) {
   console.error('\nFOUT:');

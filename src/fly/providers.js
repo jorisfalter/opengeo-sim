@@ -598,14 +598,17 @@ export const googleTiles = (key) =>
   createGooglePhotorealistic3DTileset(
     { key, onlyUsingWithGoogleGeocoder: true },
     {
-      // Google's own guidance for a moving camera, and the reason a flight
-      // looks worse than a flythrough if you leave the defaults: at 16 the
-      // tileset keeps refining the city behind you while the one ahead is
-      // still coarse. Leaves first, no skipping, so what arrives is the
-      // detail for where the aeroplane actually is.
-      maximumScreenSpaceError: 16,
-      // Required by Google's terms: the credit goes on the picture, not into
-      // a collapsed "data attribution" panel.
+      // One option, and it is the one the terms require: the credit goes on
+      // the picture rather than into a collapsed "data attribution" panel.
+      //
+      // Refinement is left at Cesium's defaults on purpose. An earlier
+      // version of this passed `maximumScreenSpaceError: 16` with a comment
+      // about tuning it for a moving camera — 16 *is* the default, and the
+      // `preferLeaves` the comment also claimed was never set, so the whole
+      // block did nothing while telling the next reader it had been thought
+      // about. Found by review. Whether a flight wants different numbers
+      // from a flythrough is a real question and an unmeasured one; it will
+      // be answered here when somebody has flown it both ways.
       showCreditsOnScreen: true,
     },
   );

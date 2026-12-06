@@ -130,6 +130,11 @@ if ('serviceWorker' in navigator && window.isSecureContext && params.get('sw') !
 // because it is metered: one page load is one root-tileset request, and the
 // project's daily allowance is shared with the other site on this key.
 const googleMode = params.get('tiles') === 'google';
+// True only once Google's tileset is actually in the scene, which is not the
+// same thing as having asked for it: every way it can fail leaves this false
+// and our own world standing. Read by the ground-height fallback and by the
+// frame loop, both of which run before and after the block that sets it.
+let googleWorld = false;
 const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
 const loading = document.querySelector('#loading');
 // The menu goes up first and reports the loading underneath itself, so the two
@@ -366,9 +371,24 @@ async function main() {
     // onto a surface that is not there, which is worse than a coarse answer.
     const drawn = scene.globe.getHeight(Cartographic.fromDegrees(lon, lat));
     if (Number.isFinite(drawn) && drawn > -400 && drawn < 9000) lastGround = drawn;
+    else if (googleWorld && !blindWarned) {
+      // With Google's tiles on, the globe is hidden and stops updating its
+      // surface, so this last resort has quietly gone away: a gap in the
+      // patch now repeats the last height, which is the very thing the line
+      // above exists to prevent. Once, loudly, rather than every frame.
+      // Found by review.
+      blindWarned = true;
+      console.warn(
+        'No terrain height here and the globe is hidden by ?tiles=google: '
+        + 'the aeroplane is flying on the last height it had.',
+      );
+      panel.notice('No ground height here — flying on the last one');
+    }
     return lastGround;
   };
 
+  // Said once, by groundHeight above, and only in Google mode.
+  let blindWarned = false;
   const threshold = airports.lflj.runways[0].centre[0];
   const route = ROUTE.map((leg) =>
     leg.land
@@ -870,6 +890,10 @@ async function main() {
     }
   };
 
+  // Said once the loading screen is out of the way. A notice put up during
+  // start-up is invisible: the panel keeps it for 2.2 s and the loading
+  // screen stays up for as long as the flight model takes to come alive.
+  let startupNotice = null;
   const scenery = createScenery(viewer, { datum });
   const sound = createSound({ onNotice: (message) => panel.notice(message), voice: type.voice });
   // Buildings and villages, loaded as the aeroplane comes near them. The
@@ -878,61 +902,10 @@ async function main() {
   // a box without a file simply never loads and nothing breaks.
   //
   // Google mode is the exception: its photogrammetry already contains every
-  // building, so ours would stand inside it. Only once the tileset is
-  // actually in the scene, though — see below.
+  // building, so ours would stand inside it. Not switched off for good,
+  // though — the block further down registers them after all if Google's
+  // tiles turn out not to arrive.
   if (!googleMode) scenery.registerAll();
-
-  // ---- Google's photorealistic 3D tiles, when asked for -------------------
-  //
-  // Everything our own world is made of goes dark here and Google's takes
-  // over, because the two cannot share the ground. The flight model does not
-  // notice: its height comes from `sampleTerrainMostDetailed` on the terrain
-  // *provider*, which keeps answering with the globe hidden, so the aeroplane
-  // still flies on our DEM. That means the photogrammetric ground and the
-  // ground the wheels touch are two different surfaces, agreeing to within
-  // whatever the DEM and the photogrammetry disagree by. Fine for looking at
-  // an approach; not yet a thing to land on.
-  //
-  // Every way this can fail — no key on a fork, a refused key, a spent
-  // quota, a network that is not there — ends in the same place: our own
-  // world, switched back on, with a line on screen saying why. The globe
-  // goes dark only after the tileset is in the scene, so the failure path
-  // costs you Google's photogrammetry and nothing else.
-  let googleWorld = false;
-  if (googleMode) {
-    let tileset = null;
-    const key = (await loadKeys()).googleTiles;
-    if (key) {
-      try {
-        tileset = await googleTiles(key);
-      } catch (error) {
-        // The reason belongs in the console; on screen it is one line,
-        // because to a pilot a refused key and a spent quota are the same
-        // thing.
-        console.warn('Google tiles not loaded', error);
-      }
-    }
-    if (tileset) {
-      scene.primitives.add(tileset);
-      // Hidden, not removed: see above, the terrain still has work to do.
-      scene.globe.show = false;
-      googleWorld = true;
-      panel.notice('Google photorealistic 3D tiles');
-    } else {
-      const message = key
-        ? 'Google tiles did not load — flying on our own world'
-        : 'No key for Google tiles — flying on our own world';
-      panel.notice(message);
-      // And in the console as well, because the line on screen is one shared
-      // element that fades after two seconds and is then overwritten by the
-      // next thing that happens. Somebody on a fork wondering why the flag
-      // did nothing is looking minutes later, and a console line is still
-      // there. It is also the only form of this a test can read back.
-      console.warn(message);
-      // Skipped above, so this is the first call and not a second one.
-      scenery.registerAll();
-    }
-  }
 
   const mapRoot = document.createElement('div');
   mapRoot.className = 'fly-map';
@@ -1036,6 +1009,101 @@ async function main() {
   // orthophoto, which at eye height is the smear this exists to replace.
   const pavement = createPavement(viewer);
   if (params.get('paving') === '0') pavement.toggle(false);
+
+  // ---- Google's photorealistic 3D tiles, when asked for -------------------
+  //
+  // This sits here, after the lamps and the concrete are built, because
+  // switching Google's world on means switching ours off and ours is not one
+  // object. The first version of this hid the globe and stopped there, which
+  // left our surveyed runway, its threshold bars, its PAPI, the night
+  // lighting of the field and the drawn concrete standing on top of Google's
+  // photogrammetric runway: z-fighting by day and floating lamps by night.
+  // Found by review.
+  //
+  // The flight model does not notice any of it. Ground height comes from
+  // `sampleTerrainMostDetailed` on the terrain *provider*, which keeps
+  // answering with the globe hidden, so the aeroplane still flies on our DEM
+  // while you look at Google's city — two surfaces agreeing to within
+  // whatever a 30 m DEM and photogrammetry disagree by. Fine for looking at
+  // an approach, not yet a thing to land on; see TODO.md.
+  //
+  // Every way this can fail — no key on a fork, a refused key, a spent
+  // quota, a network that answers nothing at all — ends in the same place:
+  // our own world, untouched, with a line saying why. Nothing of ours is put
+  // away until Google's tileset is in the scene.
+  if (googleMode) {
+    // A deadline, because the failure this had no answer for is the one that
+    // does not fail: a request to tile.googleapis.com that is accepted and
+    // then never answered — a captive portal, a half-open connection — used
+    // to hold the whole of main() and leave the loading screen up for as
+    // long as Chrome's own timeout, with no fallback. Found by review.
+    const withDeadline = (promise, ms, what) => Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        setTimeout(() => reject(new Error(`${what} answered nothing in ${ms} ms`)), ms);
+      }),
+    ]);
+
+    let tileset = null;
+    let key = null;
+    try {
+      // Three seconds is generous for a file on our own origin, and the
+      // answer on a fork is a 404 that arrives at once.
+      key = (await withDeadline(loadKeys(), 3000, 'keys.json')).googleTiles;
+    } catch (error) {
+      console.warn('keys.json not read', error);
+    }
+    if (key) {
+      // If the deadline wins and the tileset turns up afterwards, it is a
+      // tileset nobody is going to draw and it would go on fetching: it gets
+      // thrown away rather than left running.
+      let abandoned = false;
+      const creating = googleTiles(key);
+      creating.then((late) => { if (abandoned) late?.destroy?.(); }).catch(() => {});
+      try {
+        tileset = await withDeadline(creating, 12000, 'Google tiles');
+      } catch (error) {
+        abandoned = true;
+        // The reason belongs in the console; on screen it is one line,
+        // because to a pilot a refused key, a spent quota and a network that
+        // is not there are the same thing.
+        console.warn('Google tiles not loaded', error);
+      }
+    }
+
+    if (tileset) {
+      scene.primitives.add(tileset);
+      // Hidden, not removed: see above, the terrain still has work to do.
+      scene.globe.show = false;
+      googleWorld = true;
+      // And everything of ours that is drawn at ground level, because the
+      // photogrammetry already has all of it. `toggle()` on the lamps flips
+      // rather than sets and hands back the state it arrived at, so this
+      // insists on off instead of assuming they started on.
+      for (const field of Object.values(built)) {
+        field.pavement.show = false;
+        field.paint.show = false;
+      }
+      pavement.toggle(false);
+      nightscape.toggle(false);
+      for (const lamps of [lights, papi]) {
+        if (lamps.toggle() !== false) lamps.toggle();
+      }
+      startupNotice = 'Google photorealistic 3D tiles · © Google';
+    } else {
+      startupNotice = key
+        ? 'Google tiles did not load — flying on our own world'
+        : 'No key for Google tiles — flying on our own world';
+      // And in the console as well. On screen this goes into the panel's
+      // notice queue and is read once, seconds from now; the console keeps
+      // it for the fork developer who comes looking minutes later and wants
+      // to know why the flag did nothing.
+      console.warn(startupNotice);
+      // Skipped where the other boxes are registered, so this is the first
+      // call and not a second one.
+      scenery.registerAll();
+    }
+  }
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -2410,7 +2478,10 @@ async function main() {
       detailFor(aircraft);
       lookahead.update(aircraft);
       // Below five thousand feet there is a field worth having a runway at.
-      if ((aircraft.agl ?? 1e9) < 1500) wantStrip(aircraft.lat, aircraft.lon);
+      // Not in Google mode: this lays a runway and its markings on our DEM
+      // for whichever field is below, and the photogrammetry has that field
+      // already.
+      if ((aircraft.agl ?? 1e9) < 1500 && !googleWorld) wantStrip(aircraft.lat, aircraft.lon);
       terrainService.update({
         lat: aircraft.lat,
         lon: aircraft.lon,
@@ -3174,6 +3245,13 @@ async function main() {
         ? `You are flying. Brake off with B, throttle up with W, rotate at ${type.rotateKias} kt.`
         : 'You are flying. Arrows steer, W and S for throttle, P for the autopilot.'),
   );
+  // And then, in its turn, whatever start-up has to say about Google's
+  // tiles. After rather than before: the panel has one notice element, and
+  // put up any earlier this line was first covered by the loading screen and
+  // then overwritten by the line above without ever having been read. Which
+  // is a thing `scripts/test-google.mjs` now insists on, because it was wrong
+  // twice before it was right. The delay clears the panel's own 2.2 s.
+  if (startupNotice) setTimeout(() => panel.notice(startupNotice), 2400);
   console.info(
     `${sim.name} · start "${startPlace.id}" · offsets ` +
       AIRPORT_IDS.map((id) => `${id} ${datums[id].toFixed(1)}`).join(' ') +

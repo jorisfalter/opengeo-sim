@@ -137,8 +137,11 @@ freer and, for the Netherlands and France, higher resolution.
 Since 2026-12-06 they can be switched on with `?tiles=google`, and the shape
 of that switch is the licence written into code. The tiles replace the world
 rather than joining it: the globe is hidden, our terrain and orthophotos and
-baked footprints stay unbuilt, and nothing of Google's is combined with
-anything of ours — which is what keeps it streaming rather than deriving. The
+baked footprints stay unbuilt, and so do the surveyed runways, their
+markings, the runway and field lighting and the PAPI — nothing of Google's is
+combined with anything of ours, which is what keeps it streaming rather than
+deriving. Getting that list complete took a review; the first version hid the
+globe and left our airport standing in their photogrammetry. The
 tile cache in `public/sw.js` works from a list of named hosts and Google's is
 not on it, so nothing of theirs is stored. The credit goes on the picture.
 The key lives on the server, outside this repository, restricted to the
