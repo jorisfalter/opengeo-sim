@@ -67,6 +67,16 @@ body {
   pointer-events: auto;
 }
 
+/* The container is not the thing that was hidden — or rather, not the only
+   one. Cesium nests `.cesium-widget-credits` inside it, and the rule above
+   names both, so showing the parent left the child at `display: none` and
+   the box came out 768 x 6 px with nothing in it but the "Data attribution"
+   link. Measured on the deployed site, because the first fix was checked by
+   looking for the class and not by looking at the pixels. */
+.fly-credits.is-shown .cesium-widget-credits {
+  display: block !important;
+}
+
 .fly-credits.is-shown a {
   color: inherit;
 }

@@ -4721,9 +4721,16 @@ box nobody could see, and the only way to know was to photograph the deployed
 site and read the line along the bottom: over a city drawn entirely by
 Google, it still said IGN, swisstopo and PDOK. Nothing in the code was
 wrong-looking; the two halves were each correct and had never been put
-together. The container is shown in Google mode now, and the short credit on
-the button says `© Google · © EOX Sentinel-2 cloudless CC BY 4.0` instead of
-naming twelve orthophotos that are not on the screen — EOX stays because the
+together. The container is shown in Google mode now — and showing it was two fixes,
+not one, because the first was checked by looking for the class rather than
+at the pixels. Cesium nests `.cesium-widget-credits` inside that container
+and the hiding rule names both, so the parent came on and the child stayed
+at `display: none`: a box 768 × 6 px holding nothing but a "Data
+attribution" link. The test sets the class itself and measures what comes
+out, which it can do without a key and therefore without a credit to look
+at: 18 px with the rule, 0 without it. The short credit on the button says
+`© Google · © EOX Sentinel-2 cloudless CC BY 4.0` instead of naming twelve
+orthophotos that are not on the screen — EOX stays because the
 moving map in the corner is still drawing it, and dropping that would be the
 same loss pointing the other way.
 
