@@ -40,6 +40,16 @@ const BOX_DEG = 0.55;
 // minutes between asks is therefore never stale by more than one observation
 // and costs six requests an hour per flight.
 const FRESH_MS = 10 * 60 * 1000;
+// ...but a model report that is only standing in for a station that could not
+// be reached is not fresh for ten minutes, it is a gap. Found by photographing
+// the same spot over JFK twice: the first frame read the real KJFK four
+// kilometres away, the second read "model", and a curl against the same box
+// seconds later answered with fourteen stations including KJFK. One timed-out
+// request put model weather on the glass for the rest of the flight's next ten
+// minutes, and the notice blamed it on there being no station nearby. A minute
+// is long enough not to hammer a proxy that caches for two, and short enough
+// that a blip does not become the weather.
+const RETRY_MS = 60 * 1000;
 // ...unless you have gone somewhere else. Forty kilometres is about the
 // distance over which the wind can honestly be called the same.
 const MOVED_M = 40000;
@@ -426,10 +436,17 @@ export function createWeather({ onNotice } = {}) {
   let fetchedAt = -Infinity;
   let busy = false;
   let failed = null;
+  // Why there is no station in the report: the request failed (a string), or
+  // the service genuinely answered that the box is empty (null). The two look
+  // identical on the glass and must not be treated the same.
+  let metarTrouble = null;
 
   const stale = (lat, lon) =>
     !report ||
     Date.now() - fetchedAt > FRESH_MS ||
+    // A model report that is only here because the station could not be
+    // reached gets asked again a minute later, not ten.
+    (report.source !== 'metar' && metarTrouble && Date.now() - fetchedAt > RETRY_MS) ||
     // Moving matters only while the weather is following the aeroplane. With
     // a station pinned, the aeroplane flying away from it is the point, not a
     // reason to go and ask again every five seconds.
@@ -457,12 +474,17 @@ export function createWeather({ onNotice } = {}) {
       let next = null;
       try {
         const rows = await askMetar(centre, { lat, lon });
+        // An empty answer is the service saying the box holds no station,
+        // which is a fact about the place and keeps for ten minutes. A throw
+        // is a fact about the network and keeps for one.
+        metarTrouble = null;
         if (rows.length) {
           nearby = rows;
           next = choose(rows, prefer);
         }
       } catch (error) {
         failed = `METAR: ${error.message}`;
+        metarTrouble = error.message;
       }
       // A pinned station that has gone quiet is not a reason to put a forecast
       // model on the glass under its name.
@@ -482,7 +504,9 @@ export function createWeather({ onNotice } = {}) {
         onNotice?.(
           next.source === 'metar'
             ? `Weather: ${next.station} ${windText(next)}, Q${Math.round(next.qnhHpa ?? 0)}`
-            : `Weather: no station nearby — forecast model, ${windText(next)}`,
+            : metarTrouble
+              ? `Weather: no observation through (${metarTrouble}) — forecast model for now, ${windText(next)}`
+              : `Weather: no station nearby — forecast model, ${windText(next)}`,
         );
       } else if (failed) {
         onNotice?.(`No weather: ${failed}`);
@@ -563,6 +587,14 @@ export function createWeather({ onNotice } = {}) {
     },
     get failure() {
       return failed;
+    },
+    /**
+     * Why this is not a station's observation: a message when the request for
+     * one failed, null when the service answered that there is no station in
+     * the box. `failure` cannot say it, because adopting the model clears it.
+     */
+    get metarTrouble() {
+      return report && report.source !== 'metar' ? metarTrouble : null;
     },
     get busy() {
       return busy;

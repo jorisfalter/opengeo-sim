@@ -7,6 +7,7 @@
 #   test:fdm       fly the aeroplane without a browser: take-off, climb, stall
 #   test:lights    where every lamp of a runway goes, and when it flashes
 #   test:sky       load the page in a real browser and look at the weather
+#   test:weather   a station that did not answer is asked again, not written off
 #   test:google    ask for Google's tiles with no key, and still have a world
 #
 # The first two are Node and take seconds. The third needs WebGL, so it runs
@@ -48,6 +49,10 @@ jobs:
       # Which fields the dice may offer: no air bases, and no civil field
       # thrown out because an accent made a word boundary in a surname.
       - run: npm run test:military
+      # That a station which could not be reached is asked again a minute
+      # later, instead of the forecast model standing in for ten under a
+      # notice saying there is no station nearby.
+      - run: npm run test:weather
       # Fly the aeroplane without a browser: take-off, climb, cruise, stall.
       - run: npm run test:fdm
 

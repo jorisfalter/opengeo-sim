@@ -383,6 +383,7 @@ const report = await evaluate(`JSON.stringify((() => {
   const r = window.__fly.weather?.report ?? null;
   if (!r) return null;
   return {
+    trouble: window.__fly.weather?.metarTrouble ?? null,
     source: r.source, station: r.station ?? null, name: r.name ?? null,
     distanceM: r.distanceM ?? null,
     windDeg: r.windDeg, windKt: r.windKt, qnhHpa: r.qnhHpa,
@@ -499,7 +500,11 @@ const observed = JSON.parse(report || 'null');
 if (observed) {
   const where = observed.source === 'metar'
     ? `${observed.station}${observed.distanceM === null ? '' : ` op ${Math.round(observed.distanceM / 1000)} km`}`
-    : 'model (geen station in de buurt, of /metar antwoordt niet op deze origin)';
+    : observed.trouble
+      // The request was made and did not come back. On a deployed origin that
+      // is a blip; on a local dist/ it is the missing /metar proxy, every time.
+      ? `model, want de waarneming kwam er niet door (${observed.trouble})`
+      : 'model, want er is geen station in de buurt';
   const wind = observed.windDeg === null ? `VRB${observed.windKt}` : `${observed.windDeg}/${observed.windKt}`;
   console.log(`  weer ${where}: ${observed.clouds.join(' ') || 'geen lagen'}`
     + `, wind ${wind} kt, ${observed.tempC}/${observed.dewC} \u00b0C`

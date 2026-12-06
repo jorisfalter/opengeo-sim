@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Does a weather module that could not reach a station ask again?
+//
+// Found by photographing the same point over JFK twice. The first frame read
+// the real KJFK observation four kilometres away; the second read "model".
+// A curl against the same bounding box seconds later answered with fourteen
+// stations, KJFK among them. One request that did not come back had put
+// forecast weather on the glass, marked it fresh for ten minutes, and told
+// the pilot there was no station nearby — which was false, and was the one
+// sentence that would have sent someone looking.
+//
+// Three things are checked here, and the first two are the fix:
+//
+//   1. after a failed request, a minute later it asks again and gets the
+//      station;
+//   2. inside that minute it does not ask again, so a flaky proxy is not
+//      hammered;
+//   3. after an *empty* answer — the service saying there is genuinely no
+//      station in this box — a minute later it does NOT ask again, because
+//      that answer is a fact about the place and keeps for the full ten.
+//
+// Run: node scripts/test-weather-retry.mjs
+import { createWeather } from '../src/fly/weather.js';
+
+const AT = { lat: 40.64, lon: -73.78 };
+
+const METAR_ROW = {
+  icaoId: 'KJFK', name: 'John F Kennedy Intl, NY, US',
+  lat: 40.64, lon: -73.76, elev: 3, reportTime: '2026-12-06T14:51:00.000Z',
+  wdir: 50, wspd: 14, altim: 1027, temp: 6.7, dewp: 1.1, visib: '10+',
+  clouds: [{ cover: 'BKN', base: 2600 }],
+};
+
+const MODEL = {
+  latitude: 40.64, longitude: -73.78, elevation: 3,
+  current: {
+    time: '2026-12-06T14:50', wind_speed_10m: 8.2, wind_direction_10m: 79,
+    wind_gusts_10m: 12, pressure_msl: 1025, temperature_2m: 6.7,
+    dew_point_2m: 3.3, cloud_cover: 90, cloud_cover_low: 90,
+    cloud_cover_mid: 10, cloud_cover_high: 30, visibility: 23500,
+    precipitation: 0, snowfall: 0,
+  },
+};
+
+const ok = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body });
+const empty = { ok: true, status: 204, text: async () => '', json: async () => null };
+
+let now = Date.parse('2026-12-06T14:51:00Z');
+const realNow = Date.now;
+Date.now = () => now;
+
+let asked = [];
+let metarAnswer = 'fail';
+globalThis.fetch = async (url) => {
+  const where = String(url).startsWith('/metar') ? 'metar' : 'model';
+  asked.push(where);
+  if (where === 'model') return ok(MODEL);
+  if (metarAnswer === 'fail') throw new Error('network is gone');
+  if (metarAnswer === 'empty') return empty;
+  return ok([METAR_ROW]);
+};
+
+const fails = [];
+const check = (what, got, want) => {
+  const good = got === want;
+  console.log(`${good ? 'ok  ' : 'FOUT'}  ${what}: ${got}${good ? '' : ` (verwacht ${want})`}`);
+  if (!good) fails.push(what);
+};
+
+// 1. The station cannot be reached, so the model stands in — and says why.
+const weather = createWeather({});
+await weather.refresh(AT.lat, AT.lon, { force: true });
+check('na een mislukte waarneming is de bron', weather.report?.source, 'model');
+check('en de reden staat erbij', typeof weather.metarTrouble, 'string');
+
+// 2. Half a minute later it does not ask again.
+metarAnswer = 'ok';
+now += 30 * 1000;
+asked = [];
+await weather.refresh(AT.lat, AT.lon);
+check('binnen de minuut opnieuw gevraagd', asked.length, 0);
+check('en de bron is nog steeds', weather.report?.source, 'model');
+
+// 3. A minute and a half in, it asks again and gets the station.
+now += 60 * 1000;
+asked = [];
+await weather.refresh(AT.lat, AT.lon);
+check('na een minuut wel opnieuw gevraagd', asked.filter((a) => a === 'metar').length, 1);
+check('en de bron is nu', weather.report?.source, 'metar');
+check('het station is', weather.report?.station, 'KJFK');
+check('en de reden is weg', weather.metarTrouble, null);
+
+// 4. An empty answer is a fact about the place: it keeps for the full ten
+//    minutes, so a field with no aerodrome near it is not asked about again
+//    every minute for the whole flight.
+const quiet = createWeather({});
+metarAnswer = 'empty';
+await quiet.refresh(AT.lat, AT.lon, { force: true });
+check('een leeg antwoord geeft de bron', quiet.report?.source, 'model');
+check('zonder reden, want dit is geen storing', quiet.metarTrouble, null);
+metarAnswer = 'ok';
+now += 90 * 1000;
+asked = [];
+await quiet.refresh(AT.lat, AT.lon);
+check('en na anderhalve minuut niet opnieuw gevraagd', asked.length, 0);
+
+Date.now = realNow;
+if (fails.length) {
+  console.error(`\n${fails.length} van de controles faalde.`);
+  process.exit(1);
+}
+console.log('\nAlles goed.');
