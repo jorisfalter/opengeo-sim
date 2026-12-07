@@ -229,9 +229,10 @@ export const STEEP_PCT = 2;
  *   decisions about noise and layout, written in an AIP, and no amount of
  *   geometry recovers them. This file does not pretend otherwise.
  */
-export function departureEnd(airport, report, shortestM = 0) {
-  // No length floor, unlike an approach. `MIN_LENGTH_M` keeps a glide path
-  // off a 200 m strip, which is right for arriving and wrong for departing:
+export function departureEnd(airport, report, shortestM = 0, floorM = 0) {
+  // No length floor by default, unlike an approach. `MIN_LENGTH_M` keeps a
+  // glide path off a 200 m strip, which is right for arriving and wrong for
+  // departing:
   // `startFrom` will happily put the aeroplane on any runway there is, and
   // the fields this function most needs to get right are exactly the ones
   // under that floor — Courchevel is 537 m and Lukla 527. With the floor in
@@ -239,7 +240,13 @@ export function departureEnd(airport, report, shortestM = 0) {
   // the end the index lists first, which at Lukla is uphill into the
   // mountain. Caught by a test that was passing at Courchevel for the wrong
   // reason: there the first-listed end happens to be the downhill one.
-  const rows = windRunways(airport, report, shortestM, 0);
+  //
+  // A caller that has to hand the answer to something which *does* use the
+  // floor passes it in. `offerWindRunway` does: it writes its pick into
+  // `atcChoice`, and the glide path then looks that runway up in
+  // `approachEnds`, which would not have it. 584 fields in the index can
+  // produce such an end in a 12 kt wind.
+  const rows = windRunways(airport, report, shortestM, floorM);
   if (!rows.length) return null;
   // The field's own runway, the one the index lists first and the field is
   // named after. If it is not in `rows` this function says nothing at all.

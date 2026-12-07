@@ -284,6 +284,13 @@ try {
   // baan waar het op staat. `?wind=0` zegt dat niets aan het vliegen mag
   // veranderen zonder dat de piloot erom vroeg, en het op een andere baan
   // zetten op gezag van een waarneming is precies dat. Gevonden door review.
+  // De vorige pagina eerst onherkenbaar maken. Page.navigate keert terug
+  // zodra het navigeren begint, niet als het klaar is, dus de lus hieronder
+  // kan nog even het óude document ondervragen — en die stond op 221°, wat
+  // deze controle op de verkeerde pagina zou laten slagen of falen. De eerste
+  // navigatie had dit probleem niet omdat die van about:blank vertrok.
+  // Gevonden door review.
+  await evaluate('delete window.__fly');
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EHAM&fdm=simple&wind=0` });
   let again = false;
   for (let i = 0; i < 120 && !again; i += 1) {

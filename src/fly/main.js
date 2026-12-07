@@ -34,7 +34,8 @@ import { components, coverText, createWeather, observationNear, windText } from 
 import { createTraffic } from './traffic.js';
 import { createSound } from './sound.js';
 import {
-  approachEnds, departureEnd, deviation, pickEnd, windRunways, RANGE_M, STEEP_PCT,
+  approachEnds, departureEnd, deviation, pickEnd, windRunways,
+  MIN_LENGTH_M, RANGE_M, STEEP_PCT,
 } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
@@ -848,7 +849,21 @@ async function main() {
     // change set out to stop. Found by review.
     const shortest = (type.minRunwayFt ?? 0) * FT;
     const report = windOn ? weather.report : null;
-    const end = departureEnd(field, report, shortest);
+    // With the approach module's own floor, because this pick becomes
+    // `atcChoice` and the glide path then looks it up in `approachEnds`,
+    // which applies that floor: without it the panel could say "the PAPI aims
+    // at runway X" while the PAPI aimed somewhere else entirely. 584 fields
+    // in the index can produce such an end in a 12 kt wind. Found by review.
+    //
+    // And where the new rule abstains — a field whose main runway has no
+    // usable end coordinates — this falls back to the pick it used before,
+    // rather than falling silent. At ten fields in the index, OPSD and UTAM
+    // among them, going quiet would have taken away a working offer and left
+    // Taxi pointing at the index's first runway in a 20 kt wind. Also found
+    // by review.
+    const end =
+      departureEnd(field, report, shortest, MIN_LENGTH_M)
+      ?? atcRunways(field).find((row) => row.usable)?.end;
     if (!end) return;
     const { head, cross, side } = components(report, end.course);
     const downhill = end.slopePct !== null && end.slopePct <= -STEEP_PCT;
@@ -2038,7 +2053,13 @@ async function main() {
       // to Schiphol would pick Schiphol's runway out of Chambéry's wind, and
       // the ATC panel would contradict it a few seconds later. Found by
       // review. So the destination is asked about itself.
-      const report = windWanted ? await observationNear(found.lat, found.lon) : null;
+      // `found` first. searchAirports can come back empty, which is what the
+      // notice below is for, and reading its latitude to ask about the
+      // weather turned that notice into a TypeError in a click handler.
+      // Found by review. The switch read here is the live one and not the URL
+      // value: a pilot who turns the wind off mid-flight has turned it off
+      // for the jump as well.
+      const report = found && windOn ? await observationNear(found.lat, found.lon) : null;
       const lined =
         found && startFrom(found, departureEnd(found, report, (type.minRunwayFt ?? 0) * FT));
       if (!lined) {
