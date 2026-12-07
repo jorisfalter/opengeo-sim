@@ -41,7 +41,7 @@ import {
   PolygonGeometry,
   PolygonHierarchy,
 } from 'cesium';
-import { aimPavement, materialCount, pavedAppearance } from './concrete.js';
+import { aimPavement, dropPavementPool, materialCount, pavedAppearance } from './concrete.js';
 
 import {
   LAYERS,
@@ -211,7 +211,18 @@ export function createPavement(viewer) {
     },
     /** What is drawn, for the checks in scripts/. */
     get state() {
-      return { icao, ...counts, layers: layers.length, detail, shaders: materialCount() };
+      return {
+        icao,
+        ...counts,
+        layers: layers.length,
+        detail,
+        shaders: materialCount(scene),
+        // In the order they were handed to the scene, which is the order
+        // they are stencilled in: a check that a runway's own shading is not
+        // covered by the plain polygon over the same asphalt has to be able
+        // to see this.
+        slots: aimed.map((one) => one.slot),
+      };
     },
 
     toggle(on) {
@@ -327,7 +338,23 @@ export function createPavement(viewer) {
           }
           counts.surfaces += 1;
         }
-        for (const bucket of buckets.values()) {
+        // Runways last within their own kind, and that is not a detail.
+        //
+        // A runway that OpenStreetMap carries twice — a ref'd centreline and
+        // an `area:aeroway=runway` polygon over the same asphalt — lands in
+        // two buckets: the ribbon, which knows which way the strip runs and
+        // draws the joints, the rubber and the dirt at the edge, and the
+        // polygon, which is grouped by material and knows none of that. Both
+        // are drawn, and a ground primitive is stencilled: the last one to
+        // write a pixel owns it. In first-appearance order the plain polygon
+        // won at EHAM on five of six runways and at LIRF on all three —
+        // which is the field randomlander photographed. The patches still
+        // showed, so the picture looked like it was working. Found by
+        // review.
+        const ordered = [...buckets.values()].sort(
+          (a, b) => Number(a.runway) - Number(b.runway),
+        );
+        for (const bucket of ordered) {
           if (!bucket.batch.length) continue;
           // The slot is what decides which shader this is, so it names the
           // kind of surface and never the aerodrome: a runway is "runway 0"
@@ -372,6 +399,7 @@ export function createPavement(viewer) {
           }
           aimed.push({ slot, centre });
           layer(bucket.batch, pavedAppearance({
+            scene,
             slot,
             colour: bucket.colour,
             alongWC: along,
@@ -393,6 +421,17 @@ export function createPavement(viewer) {
     },
 
     /**
+     * Point every material at the camera. Called once a frame, before the
+     * scene is drawn, because the shader's metres are measured from there.
+     */
+    aim() {
+      if (!aimed.length) return;
+      const camera = scene.camera?.positionWC;
+      if (!camera) return;
+      for (const one of aimed) aimPavement(scene, one.slot, camera, one.centre);
+    },
+
+    /**
      * Fetch and lay the field you are at, or clear when there is none.
      *
      * For consumers with their own source — randomlander serves the same
@@ -402,17 +441,6 @@ export function createPavement(viewer) {
      *
      * @param {string|null} wanted
      */
-    /**
-     * Point every material at the camera. Called once a frame, before the
-     * scene is drawn, because the shader's metres are measured from there.
-     */
-    aim() {
-      if (!aimed.length) return;
-      const camera = scene.camera?.positionWC;
-      if (!camera) return;
-      for (const one of aimed) aimPavement(one.slot, camera, one.centre);
-    },
-
     update(wanted) {
       if (!wanted) {
         if (icao) this.clear();
@@ -442,6 +470,9 @@ export function createPavement(viewer) {
 
     destroy() {
       drop();
+      // The materials in the pool belong to this scene's context and nothing
+      // else can use them once it is gone.
+      dropPavementPool(scene);
     },
   };
 }

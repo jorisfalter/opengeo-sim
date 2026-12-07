@@ -106,16 +106,53 @@ const lay = async (icao) => {
 // sóórten oppervlak en niet door het aantal velden. Dus: een nieuw veld mag
 // een handvol kosten, en datzelfde veld nog eens, en Schiphol daarna, kosten
 // er nul. Zonder pool is elke regel hieronder een stuk of tien.
+//
+// Hoeveel die handvol is, is geteld over de veertien gebakken velden: EHAM
+// maakt er zelf zeventien, en daarna kost het duurste nieuwe veld er zeven
+// (EDDF na EBBR). Samen zijn het er dertig in plaats van de honderdveertig
+// van een materiaal per oppervlak per veld. Delhi staat hieronder omdat het
+// het geval is dat de grens haalt: beton in platen en in tegels, twee
+// soorten die geen ander gebakken veld heeft. Review wees erop dat de oude
+// grens van vier alleen Palermo beschreef.
+const BOUND = 8;
 const first = laid.shaders;
 const palermo = await lay('LICJ');
 check('Palermo heeft ook verharding', palermo.surfaces, (n) => n > 0);
 check('en het is een ander veld', palermo.icao, 'LICJ');
-check('een nieuw soort oppervlak mag een shader kosten', palermo.shaders - first, (n) => n >= 0 && n <= 4);
+check('een nieuw soort oppervlak mag een shader kosten', palermo.shaders - first, (n) => n >= 0 && n <= BOUND);
 
 const again = await lay('LICJ');
 check('hetzelfde veld nog eens kost er geen', again.shaders - palermo.shaders, 0);
+
+// Delhi: het veld met de meeste eigen soorten verharding van de veertien.
+const delhi = await lay('VIDP');
+check('Delhi heeft ook verharding', delhi.surfaces, (n) => n > 0);
+check(`en zelfs het duurste veld blijft onder de ${BOUND}`, delhi.shaders - again.shaders,
+  (n) => n >= 0 && n <= BOUND);
+const delhiWeer = await lay('VIDP');
+check('en nog eens kost er geen', delhiWeer.shaders - delhi.shaders, 0);
+
+// Fiumicino tekent zijn banen twee keer: een hartlijn met een ref, en een
+// vlak eroverheen. Grondprimitieven worden gestencild en de laatste die een
+// pixel schrijft houdt hem, dus als het kale vlak na het lint komt, verdwijnt
+// alles wat het lint wist -- de voegen, het rubber, het vuil langs de rand.
+// Dat was zo op vijf van de zes banen van Schiphol en op alle drie van
+// Fiumicino, en geen enkele controle zag het: de vlekken bleven staan.
+// Gevonden door review. Vandaar deze: binnen hetzelfde soort gaan de banen
+// als laatste.
+const rome = await lay('LIRF');
+check('Fiumicino heeft verharding', rome.surfaces, (n) => n > 0);
+const laatsteVlak = rome.slots.findLastIndex((slot) => slot.startsWith('material:runway:'));
+const eersteLint = rome.slots.findIndex((slot) => slot.startsWith('runway:'));
+check(`de baan zelf wordt na het kale vlak getekend (vlak ${laatsteVlak}, lint ${eersteLint})`,
+  eersteLint > laatsteVlak, true);
+
 const back = await lay('EHAM');
-check('en terug naar Schiphol ook niet', back.shaders - again.shaders, 0);
+check('en terug naar Schiphol ook niet', back.shaders - rome.shaders, 0);
+const schiphol = back.slots;
+check('en ook op Schiphol gaan de banen als laatste',
+  schiphol.findIndex((slot) => slot.startsWith('runway:'))
+    > schiphol.findLastIndex((slot) => slot.startsWith('material:runway:')), true);
 check('en daar ligt weer beton', back.surfaces, (n) => n > 0);
 
 check('de kwaliteitsknop gaat dicht', await evaluate('window.__fly.pavement.quality(0)'), 0);

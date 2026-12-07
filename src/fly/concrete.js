@@ -89,21 +89,33 @@ const RUBBER_FROM_M = 280;
 const RUBBER_TO_M = 950;
 
 const SOURCE = `
+const float FLY_PERIOD = ${PERIOD_M}.0;
+
 float flyHash(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
   p *= 17.0;
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
-float flyNoise(vec3 p) {
+// 'cells' is how many cells there are in one wrap of the origin, and it is
+// not decoration. The camera arrives already wrapped to FLY_PERIOD, so
+// crossing one of those planes shifts the lattice index by a whole number of
+// cells — which keeps the pattern aligned to the ground but, with a hash
+// that is not periodic, hands every cell a different number. The patches on
+// the runway ahead of you then change in one frame, once every 1800 m, which
+// on a rollout is several times. Wrapping the index makes the noise itself
+// periodic, so the shift lands on the numbers it left. Found by review.
+float flyNoise(vec3 p, float cells) {
   vec3 i = floor(p);
   vec3 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
+  vec3 a = mod(i, cells);
+  vec3 b = mod(i + 1.0, cells);
   return mix(
-    mix(mix(flyHash(i + vec3(0, 0, 0)), flyHash(i + vec3(1, 0, 0)), f.x),
-        mix(flyHash(i + vec3(0, 1, 0)), flyHash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(flyHash(i + vec3(0, 0, 1)), flyHash(i + vec3(1, 0, 1)), f.x),
-        mix(flyHash(i + vec3(0, 1, 1)), flyHash(i + vec3(1, 1, 1)), f.x), f.y),
+    mix(mix(flyHash(vec3(a.x, a.y, a.z)), flyHash(vec3(b.x, a.y, a.z)), f.x),
+        mix(flyHash(vec3(a.x, b.y, a.z)), flyHash(vec3(b.x, b.y, a.z)), f.x), f.y),
+    mix(mix(flyHash(vec3(a.x, a.y, b.z)), flyHash(vec3(b.x, a.y, b.z)), f.x),
+        mix(flyHash(vec3(a.x, b.y, b.z)), flyHash(vec3(b.x, b.y, b.z)), f.x), f.y),
     f.z);
 }
 
@@ -122,7 +134,20 @@ float flyLines(float x, float period, float width, float metresPerPixel) {
 }
 
 czm_material czm_getMaterial(czm_materialInput materialInput) {
-  czm_material material = czm_getDefaultMaterial(materialInput);
+  // Met de hand in plaats van czm_getDefaultMaterial, en dat scheelt meer
+  // dan het lijkt. ShadowVolumeAppearance leest deze bron als tekst en zet
+  // NORMAL_EC aan zodra de naam erin voorkomt; dan rekent Cesium per fragment
+  // een normaal uit de dieptebuffer -- vier extra texture-ophalingen en twee
+  // window-naar-oog-transformaties -- voor een normaal die dit vlakke
+  // materiaal nooit leest. Ook op ?paving=plain, want die kosten staan buiten
+  // dit materiaal. Gevonden door review.
+  czm_material material;
+  material.diffuse = flyBase.rgb;
+  material.specular = 0.0;
+  material.shininess = 1.0;
+  material.normal = vec3(0.0, 0.0, 1.0);
+  material.emission = vec3(0.0);
+  material.alpha = flyBase.a;
   vec3 tint = flyBase.rgb;
 
   // One dial, for a tablet. At nought this is the flat colour it used to be
@@ -159,8 +184,8 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
   //    255, which is about what the difference between two laying passes
   //    measures on a photograph.
   vec3 at = flyOrigin + toPoint;
-  float broad = flyNoise(at / flyCoarse) - 0.5;
-  float close = flyNoise(at / flyFine) - 0.5;
+  float broad = flyNoise(at / flyCoarse, FLY_PERIOD / flyCoarse) - 0.5;
+  float close = flyNoise(at / flyFine, FLY_PERIOD / flyFine) - 0.5;
   float blotch = broad * 0.17 * flyResolved(mpp, flyCoarse)
     + close * 0.09 * flyResolved(mpp, flyFine);
   tint *= 1.0 + blotch;
@@ -190,7 +215,9 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
     // Across the strip: strongest on the centreline, gone by the edges. Two
     // wheels do not land on the paint, so it is a broad smear and not a line.
     float lateral = 1.0 - smoothstep(4.0, max(flyHalfWidth, 8.0) * 0.75, abs(across));
-    float mottle = 0.75 + 0.5 * flyNoise(vec3(along * 0.09, across * 0.25, 0.5));
+    // Dit is in de assen van de baan zelf, die niet meewrappen: een ruime
+    // periode, alleen omdat flyNoise er nu een vraagt.
+    float mottle = 0.75 + 0.5 * flyNoise(vec3(along * 0.09, across * 0.25, 0.5), 65536.0);
     tint *= 1.0 - 0.38 * band * lateral * mottle;
 
     // 4. The edge of the pavement, where the dirt is.
@@ -228,7 +255,27 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
 // time may not share a slot, because they would share the uniforms. One
 // aerodrome is loaded at a time and `drop()` removes the last one before the
 // next is built, so a slot per bucket is safe.
-const slots = new Map();
+//
+// Safe *within one pavement*, that is, and the pool used to be one map for
+// the module. randomlander builds a new `createPavement` per landing, so two
+// of them are alive while the old viewer is torn down — and sharing a slot
+// across them means the second one's `pavedAppearance` rewrites the colour
+// and the runway axis under the first one's primitives, and both `aim()`
+// loops fight over `flyOrigin` every frame. The field being left behind is
+// then drawn with the new field's numbers. So the pool hangs off the scene:
+// the saving is the same, because one scene is one WebGL context and that is
+// what a program belongs to, and nothing is shared between two of them.
+// Found by review.
+const pools = new WeakMap();
+
+const poolFor = (scene) => {
+  let slots = pools.get(scene);
+  if (!slots) {
+    slots = new Map();
+    pools.set(scene, slots);
+  }
+  return slots;
+};
 
 /**
  * The appearance for one bucket of pavement, from the pool.
@@ -243,6 +290,7 @@ const slots = new Map();
  * per-frame half of these numbers is set by `aimPavement` below.
  */
 export function pavedAppearance({
+  scene,
   slot,
   colour,
   alongWC = null,
@@ -253,6 +301,7 @@ export function pavedAppearance({
   bayM = new Cartesian2(0, 0),
   detail = 1,
 }) {
+  const slots = poolFor(scene);
   let held = slots.get(slot);
   if (!held) {
     const material = new Material({
@@ -312,8 +361,8 @@ export function pavedAppearance({
  * the shader: `flyOrigin` is the camera wrapped to the noise period, and
  * `flyFromCentre` is the camera relative to this strip's middle.
  */
-export function aimPavement(slot, cameraWC, centreWC = null) {
-  const held = slots.get(slot);
+export function aimPavement(scene, slot, cameraWC, centreWC = null) {
+  const held = poolFor(scene).get(slot);
   if (!held || !cameraWC) return;
   const u = held.material.uniforms;
   const wrap = (value) => {
@@ -326,5 +375,24 @@ export function aimPavement(slot, cameraWC, centreWC = null) {
     : new Cartesian3();
 }
 
-/** How many shader programs this module has asked for, for the checks. */
-export const materialCount = () => slots.size;
+/** How many shader programs this scene has asked for, for the checks. */
+export const materialCount = (scene) => poolFor(scene).size;
+
+/**
+ * Give one scene's materials back.
+ *
+ * For a viewer that is being destroyed: the programs die with the context
+ * anyway, but the pool would otherwise hold its materials — and with them
+ * their uniforms — for as long as something holds the scene. The map itself
+ * is weak, so this is about the materials rather than about the key.
+ */
+export function dropPavementPool(scene) {
+  const slots = pools.get(scene);
+  if (!slots) return 0;
+  const n = slots.size;
+  for (const held of slots.values()) {
+    if (!held.material.isDestroyed?.()) held.material.destroy?.();
+  }
+  pools.delete(scene);
+  return n;
+}

@@ -5391,8 +5391,18 @@ surface per aerodrome would have added six to ten of those at the moment you
 arrive somewhere, which is the worst possible moment and is what Joris has
 twice reported as the page freezing. So the materials are pooled, keyed by
 the *kind* of surface rather than by the aerodrome: Schiphol's asphalt and
-Palermo's asphalt are the same program with different numbers, compiled once
-per session while the loading screen is still up.
+Palermo's asphalt are the same program with different numbers.
+
+What that buys, counted over the fourteen baked fields rather than claimed:
+thirty programs in all, where a material per surface per aerodrome would have
+been a hundred and forty. It does not mean a field after the first is free.
+Schiphol makes seventeen of the thirty on its own, and a field with a surface
+the session has not met yet still pays for it — Delhi's concrete in plates
+and in tiles costs five after thirteen other aerodromes, and the most
+expensive new field of the fourteen costs seven. The pool bounds the number
+by the kinds of surface that exist, which is a number that stops growing;
+without it, every landing pays again. (The earlier wording here said the lot
+was compiled once while the loading screen was up. Review counted.)
 
 For a light device, `?paving=plain` or `__fly.pavement.quality(0)` keeps the
 concrete and takes the grain off it. The branch is on a uniform, so it is the
