@@ -2861,6 +2861,9 @@ async function main() {
     const atField = airportsReady()
       ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
     pavement.update(atField?.ident ?? null);
+    // The concrete's grain is measured from the camera, so it has to be told
+    // where the camera is before the frame is drawn, every frame.
+    pavement.aim();
     nightscape.update(
       atField?.ident ?? null,
       aircraft.lat,

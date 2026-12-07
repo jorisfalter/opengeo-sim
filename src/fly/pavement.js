@@ -31,6 +31,8 @@ import { asset } from '../base.js';
 import {
   Cartesian2,
   Cartesian3,
+  Matrix4,
+  Transforms,
   Color,
   ColorGeometryInstanceAttribute,
   GeometryInstance,
@@ -39,7 +41,7 @@ import {
   PolygonGeometry,
   PolygonHierarchy,
 } from 'cesium';
-import { materialCount, pavedAppearance } from './concrete.js';
+import { aimPavement, materialCount, pavedAppearance } from './concrete.js';
 
 import {
   LAYERS,
@@ -80,37 +82,19 @@ function shadeOf(surface) {
 // How much of a joint pattern a material has. Concrete is cast in bays and
 // has them; asphalt is laid in passes and has the seams between those, which
 // are fainter; grass and gravel have none.
+//
+// Only a runway is asked. Every other surface here has no direction this
+// module can know — a stopway is a two-point ribbon with no ref, an apron is
+// an outline — and a grid laid out north-up on a strip at 067° is worse than
+// a plain surface. An earlier version gave them one. Found by review.
 const JOINTS = { concrete: 1, asphalt: 0.5, paved: 0.6, gravel: 0, grass: 0 };
-const jointsFor = (surface) => JOINTS[surface.surface] ?? (surface.kind === 'runway' ? 0.5 : 0.3);
+const jointsFor = (surface) => JOINTS[surface.surface] ?? 0.5;
 
-// The spacing of the joints, along the strip and across it, in metres.
-// Concrete is cast in bays and has both. Asphalt is laid in passes and has
-// only the seam between passes, which runs along the strip. A taxiway gets
-// neither: nothing here knows which way its pavement was laid, and a grid
-// guessed north-up on a taxiway that curves is worse than a plain surface.
-const BAYS = {
-  concrete: [5.0, 4.5],
-  asphalt: [0, 3.9],
-  paved: [0, 4.2],
-};
-const baysFor = (surface) => {
-  if (surface.kind === 'taxiway' || surface.kind === 'taxilane') return [0, 0];
-  const bay = BAYS[surface.surface];
-  if (bay) return bay;
-  return surface.kind === 'runway' ? [0, 3.9] : [6.0, 6.0];
-};
-
-/** The bounding box of a set of local-metre points, as Cesium spreads st over it. */
-function extentOf(points) {
-  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
-  for (const [x, y] of points) {
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-  }
-  return new Cartesian2(maxX - minX, maxY - minY);
-}
+// The spacing of those joints, along the strip and across it, in metres.
+// Concrete has both; asphalt has only the seam between two laying passes,
+// which runs along the strip.
+const BAYS = { concrete: [5.0, 4.5], asphalt: [0, 3.9], paved: [0, 4.2] };
+const baysFor = (surface) => BAYS[surface.surface] ?? [0, 3.9];
 
 /**
  * The axis of a runway, from the pavement itself.
@@ -141,7 +125,11 @@ function axisOf(points) {
   }
   const dx = to[0] - from[0];
   const dy = to[1] - from[1];
-  return { headingDeg: (Math.atan2(dx, dy) * 180) / Math.PI, lengthM: Math.hypot(dx, dy) };
+  return {
+    headingDeg: (Math.atan2(dx, dy) * 180) / Math.PI,
+    lengthM: Math.hypot(dx, dy),
+    centre: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+  };
 }
 
 export function createPavement(viewer) {
@@ -153,6 +141,11 @@ export function createPavement(viewer) {
   // colour this module used to have. A dial rather than a switch, because
   // randomlander's tablets want it down and not off.
   let detail = 1;
+  // Which materials are in use and what each one is pointed at. The shader
+  // works from the camera — that is how it gets metres right whatever is
+  // batched together — so both numbers have to be rewritten every frame, in
+  // double precision, before they are handed over small.
+  let aimed = [];
   let loading = null;
   let retryAt = 0;
   let counts = { surfaces: 0, paint: 0 };
@@ -160,6 +153,7 @@ export function createPavement(viewer) {
   const drop = () => {
     for (const layer of layers) scene.primitives.remove(layer);
     layers = [];
+    aimed = [];
     counts = { surfaces: 0, paint: 0 };
   };
 
@@ -253,6 +247,7 @@ export function createPavement(viewer) {
       drop();
       icao = data?.icao ?? null;
       if (!data?.surfaces?.length) return this.state;
+      aimed = [];
       const surfaces = sortSurfaces(data.surfaces);
       if (!surfaces.length) return this.state;
       // One frame for the whole aerodrome, taken at its own middle, so that
@@ -295,7 +290,6 @@ export function createPavement(viewer) {
           const xy = surface.points.map(to);
           const bucket = bucketFor(surface);
           const batch = bucket.batch;
-          bucket.points.push(...xy);
           const colour = bucket.colour;
           if (surface.area) {
             // An outline is already a surface; it only has to be closed.
@@ -309,10 +303,16 @@ export function createPavement(viewer) {
                 .map((hole) => ringToPositions(hole.map(to), from))
                 .filter((hole) => hole.length >= 3),
             ));
+            // After the instance, never before: a ring that degenerates is
+            // never drawn, and a surface that is not drawn must not be
+            // allowed to decide where the runway's middle is. Found by
+            // review.
+            bucket.points.push(...xy);
           } else {
             const ring = ribbon(xy, widthOf(surface));
             if (ring.length < 3) continue;
             batch.push(instance(ringToPositions(ring, from), colour));
+            bucket.points.push(...xy);
             if (kind === 'taxiway' || kind === 'taxilane') {
               const line = ribbon(xy, TAXI_LINE_M);
               if (line.length >= 3) {
@@ -329,26 +329,56 @@ export function createPavement(viewer) {
         }
         for (const bucket of buckets.values()) {
           if (!bucket.batch.length) continue;
-          // The ribbon is `width` wide, so its points stand half a width out
-          // from the centreline on both sides; the extent has to cover that
-          // or the shader's metres are short by a width.
-          const pad = bucket.width / 2;
-          const extent = extentOf(bucket.points);
-          extent.x += pad * 2;
-          extent.y += pad * 2;
+          // The slot is what decides which shader this is, so it names the
+          // kind of surface and never the aerodrome: a runway is "runway 0"
+          // here and at the next field, and the programme is compiled once
+          // for the whole session rather than once per landing.
+          const slot = bucket.runway ? `runway:${bucket.index}` : bucket.key;
+          // A runway knows which way it runs; nothing else here does. The
+          // axis is taken from the pavement's own points — all the pieces of
+          // one runway together, because OpenStreetMap splits a runway
+          // wherever a taxiway meets it.
           const axis = bucket.runway ? axisOf(bucket.points) : null;
+          let centre = null;
+          let along = null;
+          let across = null;
+          if (axis) {
+            const [lat, lon] = from([axis.centre[0], axis.centre[1]]);
+            centre = Cartesian3.fromDegrees(lon, lat);
+            const enu = Transforms.eastNorthUpToFixedFrame(centre);
+            const east = Cartesian3.normalize(
+              Matrix4.getColumn(enu, 0, new Cartesian3()), new Cartesian3(),
+            );
+            const north = Cartesian3.normalize(
+              Matrix4.getColumn(enu, 1, new Cartesian3()), new Cartesian3(),
+            );
+            const rad = (axis.headingDeg * Math.PI) / 180;
+            along = Cartesian3.normalize(
+              Cartesian3.add(
+                Cartesian3.multiplyByScalar(east, Math.sin(rad), new Cartesian3()),
+                Cartesian3.multiplyByScalar(north, Math.cos(rad), new Cartesian3()),
+                new Cartesian3(),
+              ),
+              new Cartesian3(),
+            );
+            across = Cartesian3.normalize(
+              Cartesian3.subtract(
+                Cartesian3.multiplyByScalar(east, Math.cos(rad), new Cartesian3()),
+                Cartesian3.multiplyByScalar(north, Math.sin(rad), new Cartesian3()),
+                new Cartesian3(),
+              ),
+              new Cartesian3(),
+            );
+          }
+          aimed.push({ slot, centre });
           layer(bucket.batch, pavedAppearance({
-            // The slot is what decides which shader this is, so it names the
-            // kind of surface and never the aerodrome: a runway is "runway 0"
-            // here and at the next field, and the programme is compiled once
-            // for the whole session rather than once per landing.
-            slot: bucket.runway ? `runway:${bucket.index}` : bucket.key,
+            slot,
             colour: bucket.colour,
-            extentM: extent,
-            headingDeg: axis ? axis.headingDeg : null,
+            alongWC: along,
+            acrossWC: across,
             lengthM: axis ? axis.lengthM : 0,
-            halfWidthM: bucket.runway ? pad : 0,
-            joints: bucket.joints,
+            halfWidthM: axis ? bucket.width / 2 : 0,
+            joints: axis ? bucket.joints : 0,
             bayM: new Cartesian2(bucket.bays[0], bucket.bays[1]),
             detail,
           }));
@@ -372,6 +402,17 @@ export function createPavement(viewer) {
      *
      * @param {string|null} wanted
      */
+    /**
+     * Point every material at the camera. Called once a frame, before the
+     * scene is drawn, because the shader's metres are measured from there.
+     */
+    aim() {
+      if (!aimed.length) return;
+      const camera = scene.camera?.positionWC;
+      if (!camera) return;
+      for (const one of aimed) aimPavement(one.slot, camera, one.centre);
+    },
+
     update(wanted) {
       if (!wanted) {
         if (icao) this.clear();

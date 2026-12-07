@@ -120,6 +120,54 @@ check('en daar ligt weer beton', back.surfaces, (n) => n > 0);
 check('de kwaliteitsknop gaat dicht', await evaluate('window.__fly.pavement.quality(0)'), 0);
 check('en weer open', await evaluate('window.__fly.pavement.quality(1)'), 1);
 
+// En dan het enige dat werkelijk meet of er korrel op het beton ligt: kijken.
+//
+// Alles hierboven leest getallen uit JavaScript terug, en die blijven precies
+// hetzelfde als de shader niet compileert — dan stopt Cesium met tekenen en
+// zegt "rendering has stopped" in een paneel, zonder dat set() een fout
+// gooit. Dat is deze maand één keer gebeurd, aan het woord 'patch', dat in
+// GLSL ES gereserveerd is. Dus: een foto van de baan, en de spreiding van de
+// pixels erin, met de korrel aan en uit. Gevonden door review.
+const spread = async () => {
+  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  return Number(await evaluate(`(async () => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,${shot.result.data}';
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    // Het stuk baan recht voor het vliegtuig, ruim binnen de randen.
+    const x = Math.round(image.width * 0.34);
+    const y = Math.round(image.height * 0.62);
+    const w = Math.round(image.width * 0.30);
+    const h = Math.round(image.height * 0.12);
+    const { data } = canvas.getContext('2d').getImageData(x, y, w, h);
+    let sum = 0;
+    let sq = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const v = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      sum += v; sq += v * v; n += 1;
+    }
+    const mean = sum / n;
+    return Math.sqrt(Math.max(0, sq / n - mean * mean));
+  })()`));
+};
+
+await evaluate('window.__fly.pavement.quality(1)');
+await lay('EHAM');
+await sleep(2500);
+const grainy = await spread();
+await evaluate('window.__fly.pavement.quality(0)');
+await lay('EHAM');
+await sleep(2500);
+const flat = await spread();
+check('er staat nog een beeld (geen foutpaneel)', await evaluate("!document.querySelector('.cesium-widget-errorPanel')"), true);
+check(`spreiding op de baan met korrel (${grainy.toFixed(2)}) hoger dan zonder (${flat.toFixed(2)})`,
+  grainy > flat + 0.4, true);
+
 stop();
 if (fails.length) { console.error(`\n${fails.length} van de controles faalde.`); process.exit(1); }
 console.log('\nAlles goed.');

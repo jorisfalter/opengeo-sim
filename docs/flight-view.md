@@ -5356,8 +5356,30 @@ asphalt that reads as graph paper, because asphalt has no transverse joints
 at all: it is laid in passes by a paver and the only seam is the one between
 two passes, running along the strip. Concrete is cast in bays and does have
 the grid. So the spacing is per material and nought means "none that way" —
-and the runway gets its own primitive, with its own heading, because a grid
-laid out north-up on a strip at 067° is worse than no grid at all.
+and only a runway gets any, because a runway is the only surface here whose
+direction is known. Review caught the version in between, which gave them to
+stopways and ref-less runway pieces as well, laid out north-up on strips at
+160°.
+
+**And a fragment has to know where it is.** The first version asked Cesium,
+through `materialInput.st` and the size of the primitive's rectangle. That is
+wrong as soon as the surfaces are batched, which is the whole point of
+batching them: a ground primitive's texture coordinates run 0..1 over *each
+geometry instance's own* rectangle, not over the primitive's. Schiphol puts
+475 taxiway ribbons in one primitive, so a hundred-metre taxiway was being
+shaded as if it were the five kilometres of the whole aerodrome — six-metre
+patches drawn at twelve centimetres, and the pattern restarting inside every
+polygon instead of lying on the ground. It looked right on the runway, where
+the primitive *is* about the size of the runway, which is why the photograph
+did not show it. Found by review.
+
+The position now comes from the camera, the way `detail.js` gets it: the
+small vector from the camera to the fragment, rotated into world axes, added
+to an origin already wrapped to the noise period on the processor where the
+numbers are doubles. A point on the globe is six million metres from the
+centre of the earth and a float will not hold that to the centimetre, so the
+absolute position is never formed at all. The runway's own along-and-across
+comes the same way, from the camera relative to the middle of that strip.
 
 **A material is a shader, and a shader compiles on the main thread.** Cesium
 gives every `Material` instance its own uniform names, so every instance is a
@@ -5375,6 +5397,13 @@ per session while the loading screen is still up.
 For a light device, `?paving=plain` or `__fly.pavement.quality(0)` keeps the
 concrete and takes the grain off it. The branch is on a uniform, so it is the
 same branch for every pixel of the draw.
+
+The check that goes with it photographs the runway and measures the spread of
+the pixels in it, with the grain on and off, and looks for Cesium's error
+panel. Everything else in that test reads numbers back out of JavaScript, and
+those do not change when the shader fails to compile: the picture stops and a
+panel says so, with no exception anywhere. That happened once this month, to
+the word `patch`, which is reserved in GLSL ES.
 
 What is still missing from randomlander's list: the wet sheen when the
 observation says rain, and the rubber sits at the ends of the asphalt rather

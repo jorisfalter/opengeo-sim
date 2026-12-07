@@ -62,8 +62,13 @@ const PUBLISHED = [
   ['src/fly/detail.js', 'src/vendor/opengeo/detail.js'],
   ['src/fly/volcloud.js', 'src/vendor/opengeo/volcloud.js'],
   // The concrete, drawn rather than photographed, and the arithmetic of it.
+  // concrete.js travels with pavement.js for the same reason sun.js travels
+  // with sky.js: pavement.js imports it, so a consumer that takes one
+  // without the other has a module whose import cannot resolve. Found by
+  // review, on the commit that added it.
   ['src/fly/paving.js', 'src/vendor/opengeo/paving.js'],
   ['src/fly/pavement.js', 'src/vendor/opengeo/pavement.js'],
+  ['src/fly/concrete.js', 'src/vendor/opengeo/concrete.js'],
   // What is lit after dark: the aerodrome, the town and the traffic.
   ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],
   // The moving map, which is the same world seen from above.
