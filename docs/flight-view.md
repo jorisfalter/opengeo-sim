@@ -5398,12 +5398,51 @@ For a light device, `?paving=plain` or `__fly.pavement.quality(0)` keeps the
 concrete and takes the grain off it. The branch is on a uniform, so it is the
 same branch for every pixel of the draw.
 
-The check that goes with it photographs the runway and measures the spread of
-the pixels in it, with the grain on and off, and looks for Cesium's error
-panel. Everything else in that test reads numbers back out of JavaScript, and
-those do not change when the shader fails to compile: the picture stops and a
-panel says so, with no exception anywhere. That happened once this month, to
-the word `patch`, which is reserved in GLSL ES.
+**And then none of it was drawn, for a fortnight.** A ground primitive has no
+fragment of its own. It is a shadow volume drawn over the globe, and the
+point being shaded is read back out of the depth buffer by Cesium's own
+`ShadowVolumeAppearanceFS` — which hands the material `-eyeCoordinate.xyz`
+without dividing by `w`, where the same file divides by it everywhere else.
+What arrives in `materialInput.positionToEyeEC` is one value for the whole
+surface. Every pattern above then evaluated to a single number per draw: the
+patches, the joints, the rubber, the dirt at the edge. The runway came out
+exactly as flat as it had been, one shade darker.
+
+It passed a round of review, and it passed its own test, because that test
+measured a patch of grass with the glass over it — see below. What found it
+was painting `fract(length(toPoint) / 20.0)` on the pavement and looking.
+That is rings of ten metres on any surface that knows where it is; it was one
+flat tone. The same expression from the depth buffer gave the rings. So the
+position is read the way `detail.js` reads it, out of `czm_globeDepthTexture`,
+which is the texture Cesium samples one line above where it fills
+`materialInput` in — there is no frame in which this draw happens and that
+texture is missing.
+
+The check that goes with it is a photograph, and the first version of it was
+worth nothing. It took a fixed part of the screen — 34 per cent in, 62 per
+cent down — called that "the runway", and compared the spread of the pixels
+with the grain on and off. What stood there was grass below the threshold
+with the green figures of the glass over it, so what it measured was the
+spread of HUD text; the difference that made it pass came from the first
+photograph being taken while the tiles were still arriving. On the CI runner,
+which is slower, that difference was not there, and the check failed —
+correctly, for the one surface in the project that had no grain on it at all.
+
+It now hides the glass, turns off `detail.js`'s film grain (`?grain=0`, which
+lies over the whole ground and drowns what is being measured), and asks the
+scene where the asphalt is: the row of pixels where the ray through the
+middle of the screen meets the ground at eighty metres. Then it compares two
+photographs rather than the spread within one — the paint is far harder than
+any grain, so within one photograph the lines are all you measure — and it
+takes a third with nothing changed at all, as the zero. With the grain on,
+a third of the pixels on that strip differ from the flat version; with
+nothing changed, none do.
+
+It also looks for Cesium's error panel. Everything else in that test reads
+numbers back out of JavaScript, and those do not change when the shader fails
+to compile: the picture stops and a panel says so, with no exception
+anywhere. That happened once this month, to the word `patch`, which is
+reserved in GLSL ES.
 
 What is still missing from randomlander's list: the wet sheen when the
 observation says rain, and the rubber sits at the ends of the asphalt rather

@@ -51,8 +51,22 @@
 // and the same pattern restarting inside every polygon instead of being
 // locked to the ground. Found by review.
 //
-// So the position is reconstructed the way `detail.js` reconstructs it, and
-// for the same reason. A point on the globe is six million metres from the
+// The second version asked for `materialInput.positionToEyeEC`, which is the
+// honest-looking way and also wrong — not in this file, but in Cesium. A
+// ground primitive has no fragment of its own: it is a shadow volume drawn
+// over the globe, and the point being shaded is read back out of the depth
+// buffer. Cesium's own shader does that (`ShadowVolumeAppearanceFS`) and
+// hands the material `-eyeCoordinate.xyz` without dividing by `w`, which the
+// same file divides by everywhere else. What arrives is one value for the
+// whole surface. Everything here then evaluated to a single number per draw,
+// so the runway came out exactly as flat as before, a shade darker.
+//
+// It survived a round of review and a test, because the test measured a
+// patch of grass with the glass over it. What found it in the end was
+// painting `fract(length(toPoint) / 20.0)` on the pavement and looking: a
+// flat tone where there should have been rings. So the position is read out
+// of the depth buffer here too, the way `detail.js` reads it, and for the
+// same reason. A point on the globe is six million metres from the
 // centre of the earth and a float cannot hold that to the centimetre, so the
 // absolute position is never formed: what is formed is the small vector from
 // the camera to the fragment, rotated into world axes, added to an origin
@@ -121,7 +135,22 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
   }
 
   // From the camera to this fragment, in world axes. Small numbers.
-  vec3 toPoint = czm_inverseViewRotation * (-materialInput.positionToEyeEC);
+  //
+  // Out of the globe's depth buffer, not out of materialInput: see the top of
+  // this file. czm_globeDepthTexture is the texture Cesium's own
+  // classification shader reads one line above where it fills materialInput
+  // in, so there is no frame in which this draw happens and that texture is
+  // not there. A nought is the one thing it can say that is not a place —
+  // nothing was drawn under this fragment — and then there is nothing to put
+  // grain on.
+  float flyDepth = czm_unpackDepth(texture(czm_globeDepthTexture, gl_FragCoord.xy / czm_viewport.zw));
+  if (flyDepth == 0.0) {
+    material.diffuse = tint;
+    material.alpha = flyBase.a;
+    return material;
+  }
+  vec4 flyEye = czm_windowToEyeCoordinates(gl_FragCoord.xy, flyDepth);
+  vec3 toPoint = czm_inverseViewRotation * (flyEye.xyz / flyEye.w);
   float mpp = max(length(fwidth(toPoint)), 0.0005);
 
   // 1. Patches, at two scales, locked to the ground rather than to the
