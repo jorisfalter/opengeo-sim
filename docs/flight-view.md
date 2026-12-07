@@ -3009,6 +3009,90 @@ the taxi target and the notice says so. Before this, "the runway" meant
 whichever one OurAirports happens to list first, which with a real wind is
 sometimes the wrong one by twenty knots.
 
+### The runway a flight begins on
+
+The panel above has known which runway is in use since the weather arrived.
+The *start* did not. `startFrom` took the end OurAirports lists first, which
+is always the lower-numbered one, and a runway called 18 points 180° while
+the runway called 36 at the other end of the same asphalt points 000°. So
+every flight in this simulator began on a heading between 010° and 180°, and
+whenever the wind was out of the northern half it began downwind — with the
+ATC panel, three seconds later, politely offering the other end.
+
+At Schiphol it was worse than downwind. `?start=EHAM` put the aeroplane on
+18R, the Polderbaan, which is the direction that runway lands in and is never
+used for departures; Joris flies out of there and said so. The fix is not a
+new rule, it is the existing one applied earlier: before the aeroplane is
+placed, one observation is asked for at the field, and `departureEnd` sorts
+the ends exactly as the ATC panel does — headwind in half-knot buckets, then
+long enough for this aeroplane, then length.
+
+What comes out depends on the aeroplane, which is the part that convinced me
+the rule was right rather than merely different. At EHAM in 22009KT, the
+morning this was reported:
+
+| | runway | heading | length | headwind |
+|---|---|---|---|---|
+| before, any aeroplane | 18R | 183° | 3800 m | 7.2 kt |
+| PC-24 | 22 | 221° | 2020 m | 9.0 kt |
+| A380 | 24 | 238° | 3439 m | 8.6 kt |
+
+The Oostbaan is where a light jet goes at Schiphol and the Kaagbaan is where
+the airliners go, and neither of them is the Polderbaan. Nothing in the data
+says any of that: it falls out of the wind and the minimum runway length the
+type needs.
+
+There is one thing that outranks the wind, and Joris named it too: plenty of
+runways are only ever used in one direction. Two different reasons hide
+behind that sentence, and only one of them is a measurement.
+
+**Gravity is in the data.** Courchevel is 537 m at 12% average and 19.6% at
+its steepest, with a cliff at the lower end: you land uphill and take off
+downhill in whatever wind there is, because the alternative is not flying.
+Lukla is 11.6% the other way up, Megève 8.3%, Zell am See 6.3%. OurAirports
+publishes both threshold elevations for 12,166 of its 34,829 runways, so the
+gradient is arithmetic, and 127 of them are at or past two per cent — which
+is 20 m of climb in a kilometre, far outside a survey error and squarely
+inside what a take-off run notices. On those, the downhill end wins and the
+wind is not consulted.
+
+That rule needed the approach module's length floor taken off. `MIN_LENGTH_M`
+is 600 m and keeps a glide path off a 200 m strip, which is right for
+arriving and wrong for departing — and the fields this most needs to get
+right are exactly the ones underneath it. Courchevel is 537 m and Lukla 527.
+With the floor still in place the rule returned nothing at both of them, and
+the test passed anyway: at Courchevel the end the index lists first happens
+to be the downhill one, so the old behaviour and the right answer are the
+same string. Lukla is the field where they differ, and it was the check at
+Lukla that failed.
+
+One thing that rule does *not* reach: a field whose main runway has no
+usable end coordinates. `runwayLine` lays those out around the airport point
+instead, `approachEnds` leaves a laid-out line out for being a guess, and
+then the only ends at that field are whatever side strips are mapped — so
+`departureEnd` says nothing rather than put a PC-24 on a 931 m strip at HKLU
+with the field's 2,000 m runway standing there unmapped. Twelve fields in the
+index do that. The start falls back to what it always did, which lays the
+main runway out and uses it.
+
+**A published restriction is not in the data.** Frankfurt's Landebahn
+Nordwest takes landings and no departures at all. Schiphol lands on the
+Polderbaan's 18R and departs from its 36L. Those are decisions about noise
+and layout, written down in an AIP, and no amount of geometry recovers them:
+a database that holds them is either paid for or licensed in a way that
+forbids shipping it. So the simulator does not know them, and does not
+pretend to.
+
+Three things it deliberately does not do. It does not know a noise
+preference — Schiphol's landing-on-18R-departing-from-36L is a published
+rule, not a measurement, and nothing here invents one. It does not move the
+aeroplane when the wind is below four knots or variable, because below that a
+direction is not a number and a field that is being used one way in calm air
+is being used that way for reasons this file cannot see; then the start is
+the one it always was. And it does not block: the observation is given four
+seconds, and a service that is slow or down costs a flight nothing but its
+old behaviour.
+
 ## A flat platform at every field
 
 The measurement that started it, from the black box, on the taxiway at

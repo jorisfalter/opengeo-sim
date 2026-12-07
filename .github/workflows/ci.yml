@@ -10,6 +10,8 @@
 #   test:weather   a station that did not answer is asked again, not written off
 #   test:google    ask for Google's tiles with no key, and still have a world
 #   test:scenery   a city that arrives after the flight is over is not added
+#   test:startbaan a flight begins on the runway the wind is using, not on
+#                  whichever end the database happens to list first
 #
 # The first two are Node and take seconds. The third needs WebGL, so it runs
 # in its own job: it is the slow one, and when it breaks it should be obvious
@@ -80,3 +82,8 @@ jobs:
       # added to a viewer nobody is updating any more: that is a city per
       # landing in a stream that makes a new viewer each time.
       - run: npm run test:scenery
+      # Which runway a flight begins on. The arithmetic runs in node, and then
+      # a real page starts at EHAM with a fixed 22009KT served from a stub
+      # /metar — because the rule being right and main.js asking for it are
+      # two different claims, and only the second one was ever broken.
+      - run: npm run test:startbaan
