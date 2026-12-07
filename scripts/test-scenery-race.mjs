@@ -123,13 +123,35 @@ for (let i = 0; i < 60 && over.built === 0; i += 1) {
   await sleep(1000);
   over = await state();
 }
+check('vakken geregistreerd', over.registered, (n) => n > 0);
 check('boven JFK gebouwd', over.built, (n) => n > 0);
 check('en er staan gebouwen', over.buildings, (n) => n > 0);
+
+// 1b. `destroy()` is the half randomlander asked for, and the rest of this
+//     test never touches it: it mimics a thrown-away viewer by silencing
+//     `update`, which exercises the guard and not the sweep. A typo in there
+//     — removing `area.windows` instead of `area.windows.points`, forgetting
+//     the trees — would ship green. Found by review.
+await evaluate('window.__fly.scenery.destroy()');
+const swept = await state();
+check('na destroy() niets meer gebouwd', swept.built, 0);
+check('en geen gebouwen meer', swept.buildings, 0);
+check('en Nederland is weg', swept.dutch, false);
 
 // 2. The race, as it actually happens: near a box, then away from it, then
 //    the flight ends with the fetch still in the air.
 await open('lat=25.0&lon=10.0&alt=3000&fdm=simple');
-const desert = await state();
+// `registerAll()` is not awaited by main.js, so a page that answers
+// `window.__fly.scenery` may still have an empty list of boxes — and then
+// `update` starts no fetch at all and every "nothing was built" below is true
+// for the wrong reason. Measured: the first run of this check read 0. Found
+// by review, and it was right.
+let desert = await state();
+for (let i = 0; i < 60 && desert.registered === 0; i += 1) {
+  await sleep(500);
+  desert = await state();
+}
+check('vakken geregistreerd', desert.registered, (n) => n > 0);
 check('boven de Sahara niets gebouwd', desert.built, 0);
 await evaluate(`(() => {
   const sc = window.__fly.scenery;
@@ -138,9 +160,19 @@ await evaluate(`(() => {
   sc.update = () => {};          // flight over, viewer thrown away
   return true;
 })()`);
-// Long enough for a two-megabyte fetch to land and be built twice over.
-await sleep(8000);
-const after = await state();
+// Until the fetch has actually landed — ten megabytes of JFK, Brooklyn,
+// Queens, Midtown and Lower Manhattan, over a software renderer that is also
+// drawing. A fixed wait would have made this a check that cannot fail again:
+// a box still in the air counts zero built and zero buildings on the broken
+// code just as happily as on the fixed code. `loading` is the number still in
+// the air, and nought of it is the only moment the question can be asked.
+// Found by review.
+let after = await state();
+for (let i = 0; i < 120 && after.loading > 0; i += 1) {
+  await sleep(500);
+  after = await state();
+}
+check('alle vakken geland', after.loading, 0);
 check('en na de gestaakte vlucht nog steeds niets', after.built, 0);
 check('en nog steeds geen gebouwen', after.buildings, 0);
 check('en niets gaf een fout', after.failed, 0);

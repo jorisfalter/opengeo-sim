@@ -155,11 +155,19 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
           // Same race as the boxes in `update`: this arrives from the network
           // and the aeroplane may have left the country, or the viewer may be
           // gone, in between.
-          if (gone || viewer.isDestroyed?.()) return;
+          // Dropping it is not enough. A Cesium3DTileset that was never
+          // added to a scene still holds its request scheduler and goes on
+          // asking PDOK for tiles for the life of the tab — which is this
+          // same per-flight leak, moved from the buildings to the stream.
+          // main.js already does this for the Google tileset; so does this.
+          // Found by review.
           const [s2, w2, n2, e2] = NETHERLANDS;
           const stillOver = at
             && at.lat > s2 - 0.4 && at.lat < n2 + 0.4 && at.lon > w2 - 0.4 && at.lon < e2 + 0.4;
-          if (at && !stillOver) return;
+          if (gone || viewer.isDestroyed?.() || (at && !stillOver)) {
+            tileset.destroy?.();
+            return;
+          }
           dutch = tileset;
           viewer.scene.primitives.add(tileset);
         })
@@ -338,6 +346,11 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       // never arrived" misreading the count above was added to rule out, one
       // step to the side. Found by review.
       dutch: Boolean(dutch),
+      // Boxes with a fetch still in the air. A check that nothing was built
+      // cannot tell "the box arrived and was correctly discarded" from "the
+      // box never arrived" without it, and on a slow runner the second one
+      // would pass against code with the bug still in it. Found by review.
+      loading: [...areas.values()].filter((a) => a.loading).length,
     }),
 
     /**
