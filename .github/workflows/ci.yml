@@ -9,6 +9,7 @@
 #   test:sky       load the page in a real browser and look at the weather
 #   test:weather   a station that did not answer is asked again, not written off
 #   test:google    ask for Google's tiles with no key, and still have a world
+#   test:scenery   a city that arrives after the flight is over is not added
 #
 # The first two are Node and take seconds. The third needs WebGL, so it runs
 # in its own job: it is the slow one, and when it breaks it should be obvious
@@ -75,3 +76,7 @@ jobs:
       # every fork and every build but the deployed one is in. The world has
       # to still be there.
       - run: npm run test:google
+      # A box whose fetch lands after the flight has ended. It must not be
+      # added to a viewer nobody is updating any more: that is a city per
+      # landing in a stream that makes a new viewer each time.
+      - run: npm run test:scenery
