@@ -25,6 +25,7 @@
  * panel.js for the glass.
  */
 import { runwayLine, plainLine } from './airports.js';
+import { components } from './weather.js';
 
 const M = 111320;
 const FT = 0.3048;
@@ -109,6 +110,7 @@ function end(airport, strip, runway, which) {
     // here. A PAPI is not an edge light, but an unlit runway has neither.
     lighted: Boolean(runway.lighted),
     lengthM: length,
+    surface: runway.surface ?? '',
     widthM: Math.max(18, (runway.widthFt ?? 100) * FT),
     displacedM: displaced,
     measured: Boolean(runway.measured),
@@ -142,6 +144,51 @@ export function approachEnds(airport) {
     }
   }
   return out;
+}
+
+/**
+ * The runway a field is using, in the order a controller would read them out.
+ *
+ * Takeoff and landing are the same question — which way is the wind — so this
+ * is one function and both callers use it. The sort is the one the ATC panel
+ * has used all along, and the reasons are the same three:
+ *
+ * - **Headwind, in half-knot buckets.** The two ends of one runway differ by
+ *   a quarter of a degree of course, and that quarter degree is not a reason
+ *   to put a 700 m strip above a 2,020 m one.
+ * - **Then whether this aeroplane can use it**, from `minRunwayFt`.
+ * - **Then length**, which is what settles two parallels.
+ *
+ * What it cannot know is a noise preference. Schiphol lands on the Polderbaan
+ * and departs from its other end; nothing in OurAirports says so, and nothing
+ * here invents it. Wind is the part that is in the data, and wind is enough to
+ * stop us doing the one thing that is always wrong: lining up downwind.
+ */
+export function windRunways(airport, report, shortestM = 0) {
+  return approachEnds(airport)
+    .map((end) => ({ end, usable: end.lengthM >= shortestM, ...components(report, end.course) }))
+    .sort(
+      (a, b) =>
+        Math.round(b.head * 2) - Math.round(a.head * 2) ||
+        Number(b.usable) - Number(a.usable) ||
+        b.end.lengthM - a.end.lengthM,
+    );
+}
+
+/**
+ * The end to take off from, or null when the wind cannot decide it.
+ *
+ * Null is a real answer and not a failure. Below four knots a wind direction
+ * is close to noise — a METAR says `VRB` below three — and a field that is
+ * being used one way in calm air is being used that way for reasons this
+ * module cannot see. `startFrom` then does what it always did and lines up on
+ * the runway the index lists first, which is the field's main one.
+ */
+export function departureEnd(airport, report, shortestM = 0) {
+  if (!report || report.windDeg === null || !(report.windKt >= 4)) return null;
+  const rows = windRunways(airport, report, shortestM);
+  const best = rows.find((row) => row.usable) ?? rows[0];
+  return best && best.head > 0 ? best.end : null;
 }
 
 /**

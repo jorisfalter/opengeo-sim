@@ -455,6 +455,49 @@ export function runwayMark(airport) {
 }
 
 /**
+ * The same place, lined up on an end somebody else chose.
+ *
+ * `approach.js` already works out which end a field is using, from the wind
+ * and from how long the aeroplane needs — it is what the ATC panel reads out
+ * and what the Taxi button steers to. Until now the *start* ignored it and
+ * took the end OurAirports happens to list first, which is the lower-numbered
+ * one: every flight in this simulator began on a heading between 010° and
+ * 180°, and half of them therefore began downwind. At Schiphol that meant
+ * lining up on 18R, which is the Polderbaan's landing direction and is never
+ * used for departures.
+ *
+ * The end carries its own threshold — displacement already taken off — so
+ * there is no second opinion about where the pavement starts; this only walks
+ * forward from it, by the same inset the lower end has always used.
+ */
+function fromEnd(airport, end) {
+  const length = end.lengthM;
+  const inset = Math.min(90, Math.max(30, length * 0.05));
+  // Keep at least a tenth of the runway behind the middle, so that a long
+  // displacement cannot put the aeroplane past it — and never behind the
+  // threshold, which is what an unclamped subtraction would do at a field
+  // with 400 m of displacement on a 900 m strip.
+  const forward = Math.max(0, Math.min(inset, length * 0.4 - end.displacedM));
+  const radians = (end.course * Math.PI) / 180;
+  const scale = Math.cos((airport.lat * Math.PI) / 180);
+  return {
+    id: `oa-${airport.ident}`,
+    name: `${airport.ident} · ${airport.name}`,
+    note: `${Math.round(length)} m${end.surface ? ` ${end.surface}` : ''} · runway ${end.runway}`,
+    lat: end.lat + (forward * Math.cos(radians)) / METERS_PER_DEGREE,
+    lon: end.lon + (forward * Math.sin(radians)) / (METERS_PER_DEGREE * scale),
+    heading: end.course,
+    runwayId: end.runway === '?' ? '' : end.runway,
+    elevationFt: airport.elevationFt,
+    terrainStart: true,
+    onGround: true,
+    speed: 0,
+    gear: true,
+    flaps: 1,
+  };
+}
+
+/**
  * A place to start, lined up on the longest runway. The altitude is left to
  * the caller to take from the terrain: OurAirports gives an elevation above
  * sea level and this viewer works above the ellipsoid, and the difference
@@ -465,7 +508,8 @@ export function runwayMark(airport) {
  * error at either end moves it by half as much, and an error at both ends
  * that is the same size moves it not at all.
  */
-export function startFrom(airport) {
+export function startFrom(airport, end = null) {
+  if (end) return fromEnd(airport, end);
   const line = runwayLine(airport);
   if (!line) return null;
   const { runway, length, alongN, alongE } = line;

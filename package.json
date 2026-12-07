@@ -36,7 +36,8 @@
     "test:military": "node scripts/test-military.mjs",
     "test:google": "node scripts/test-google.mjs",
     "test:weather": "node scripts/test-weather-retry.mjs",
-    "test:scenery": "node scripts/test-scenery-race.mjs"
+    "test:scenery": "node scripts/test-scenery-race.mjs",
+    "test:startbaan": "node scripts/test-start-runway.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",

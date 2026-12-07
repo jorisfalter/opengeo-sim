@@ -30,10 +30,10 @@ import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
-import { components, coverText, createWeather, windText } from './weather.js';
+import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createSound } from './sound.js';
-import { approachEnds, deviation, pickEnd, RANGE_M } from './approach.js';
+import { approachEnds, departureEnd, deviation, pickEnd, windRunways, RANGE_M } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createNightscape } from './nightscape.js';
@@ -545,7 +545,15 @@ async function main() {
     status('Finding the airfield…');
     await loadAirports();
     const found = searchAirports(startPlace.icao, 1)[0];
-    const lined = found && startFrom(found);
+    // Which way round the field is being used. A real flight does not begin
+    // on the runway that happens to be first in the database; it begins on
+    // the one the wind has chosen, and at a field with six runways that is
+    // rarely the same one. The observation is the field's own station where
+    // there is one, and the whole thing is allowed to fail: no wind, no
+    // opinion, and the start is the one this simulator always had.
+    const startWind = found ? await observationNear(found.lat, found.lon) : null;
+    const end = found ? departureEnd(found, startWind, (type.minRunwayFt ?? 0) * FT) : null;
+    const lined = found && startFrom(found, end);
     if (lined) {
       startPlace = { ...lined, name: startPlace.name, note: startPlace.note };
       fieldCentre = { lat: found.lat, lon: found.lon };
@@ -1557,7 +1565,14 @@ async function main() {
         `${stillThere ? ', and you are on it' : ''}.`,
     );
     if (!stillThere) return;
-    const place = startFrom(field);
+    // The into-wind end again, not the index's first one — this runs straight
+    // after the notice that says which runway the wind favours, and putting
+    // the aeroplane back on the other one in the same breath is a simulator
+    // arguing with itself.
+    const place = startFrom(
+      field,
+      departureEnd(field, windOn ? weather.report : null, (type.minRunwayFt ?? 0) * FT),
+    );
     if (!place) return;
     // The same path a jump takes, so the terrain, the datum and the flight
     // model all move together.
@@ -1646,24 +1661,15 @@ async function main() {
    * from the fleet rather than quoted at 15 knots for a PC-24 and an A380
    * alike.
    */
+  // Long enough for this aeroplane. `minRunwayFt` is the figure the start
+  // menu's dice already uses per type, so an A380 is not issued the 700 m
+  // grass strip at Chambery and a PC-24 is told which ones are short.
+  //
+  // The sort itself lives in approach.js now, because the start asks the same
+  // question before the aeroplane is placed, and two copies of a rule about
+  // which runway is in use is one copy too many.
   function atcRunways(field) {
-    const report = windOn ? weather.report : null;
-    // Long enough for this aeroplane. `minRunwayFt` is the figure the start
-    // menu's dice already uses per type, so an A380 is not issued the 700 m
-    // grass strip at Chambéry and a PC-24 is told which ones are short.
-    const shortest = (type.minRunwayFt ?? 0) * FT;
-    return approachEnds(field)
-      .map((end) => ({ end, usable: end.lengthM >= shortest, ...components(report, end.course) }))
-      .sort(
-        (a, b) =>
-          // Headwind in half-knot buckets, because two ends of the same
-          // runway differ by a quarter of a degree of course and that is not
-          // a reason to put the 700 m strip above the 2,020 m one. Then the
-          // longer runway, then the one this aeroplane can use.
-          Math.round(b.head * 2) - Math.round(a.head * 2) ||
-          Number(b.usable) - Number(a.usable) ||
-          b.end.lengthM - a.end.lengthM,
-      );
+    return windRunways(field, windOn ? weather.report : null, (type.minRunwayFt ?? 0) * FT);
   }
 
   function renderAtc() {
@@ -2001,7 +2007,14 @@ async function main() {
     if (place.icao) {
       await loadAirports();
       const found = searchAirports(place.icao, 1)[0];
-      const lined = found && startFrom(found);
+      // Same question as the start asks, and here the answer is already in
+      // the room: the weather module has been running since the flight began.
+      // Without this, flying to a field from the menu would line you up on a
+      // different runway than starting at it would, which is the kind of
+      // inconsistency nobody reports and everybody notices.
+      const lined =
+        found
+        && startFrom(found, departureEnd(found, windOn ? weather.report : null, (type.minRunwayFt ?? 0) * FT));
       if (!lined) {
         panel.notice(`${place.icao} not found`);
         return;

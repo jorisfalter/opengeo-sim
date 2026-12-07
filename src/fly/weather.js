@@ -425,6 +425,42 @@ export function windText(report) {
  * - **An off-switch**, and the switch is off until asked. Nothing about how
  *   the aeroplane flies may change without the pilot having said so.
  */
+/**
+ * One observation near a point, for a caller that has no weather module yet.
+ *
+ * The start needs the wind before the aeroplane is placed — which runway it
+ * is on depends on it — and that is a hundred lines and a loading screen
+ * before `createWeather` exists. So this asks the same question of the same
+ * service and returns the nearest station's report, or null for every way it
+ * can go wrong: no station in the box, the service down, the request timed
+ * out. Null is a usable answer; it means line up the way the index lists the
+ * runways, which is what the simulator did before there was any wind at all.
+ *
+ * It costs nothing twice: `/metar` is proxied with a two-minute cache, so the
+ * module's own first fetch a moment later is served out of it.
+ *
+ * And it is on a short clock of its own. `FETCH_MS` is twelve seconds, which
+ * is the right patience for a weather module that has a whole flight to get
+ * an answer in; it is the wrong patience for a loading screen. Four seconds
+ * is longer than this request has ever taken and short enough that a service
+ * having a bad afternoon costs the start nothing but its old behaviour. The
+ * request itself is left to finish into the proxy's cache.
+ */
+export async function observationNear(lat, lon, ms = 4000) {
+  let timer = null;
+  try {
+    const waited = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), ms);
+    });
+    const rows = await Promise.race([askMetar({ lat, lon }), waited]);
+    return rows?.[0] ?? null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function createWeather({ onNotice } = {}) {
   let report = null;
   let at = null; // where that report was fetched for
