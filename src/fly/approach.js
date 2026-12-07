@@ -94,10 +94,26 @@ function end(airport, strip, runway, which) {
   // elevation is the only number there is and the path says so.
   const published = low ? runway.leElevationFt : runway.heElevationFt;
   const elevFt = Number.isFinite(published) ? published : (airport.elevationFt ?? 0);
+  // How the pavement runs away from this end, in per cent, positive uphill.
+  // Both thresholds or nothing: a gradient worked out from one surveyed end
+  // and one field elevation is the difference between two different kinds of
+  // number, and at a field with any slope at all the field elevation is the
+  // high end by definition — which would invent a gradient at every flat
+  // field that happens to have one threshold surveyed. 12,166 of the index's
+  // 34,829 runways have both; the rest say null and are flown as flat.
+  const far = low ? runway.heElevationFt : runway.leElevationFt;
+  const slopePct =
+    Number.isFinite(published) && Number.isFinite(far) && length > 1
+      ? (((far - published) * FT) / length) * 100
+      : null;
   return {
     ident: airport.ident,
     name: airport.name,
     runway: (low ? runway.leId : runway.heId) || '?',
+    // The same asphalt from the other side, by name, so that a caller that
+    // has one end can find the other without matching on geometry.
+    otherId: (low ? runway.heId : runway.leId) || '?',
+    slopePct,
     lat: strip.lat + (back * alongN) / M,
     lon: strip.lon + (back * alongE) / (M * scale),
     course: ((strip.heading + (low ? 0 : 180)) % 360 + 360) % 360,
@@ -129,17 +145,17 @@ function end(airport, strip, runway, which) {
  * guessed threshold is worse than no path at all: it looks exactly as
  * convincing as a correct one.
  */
-export function approachEnds(airport) {
+export function approachEnds(airport, floorM = MIN_LENGTH_M) {
   if (!airport?.runways?.length) return [];
   const out = [];
   const main = runwayLine(airport);
-  if (main && !main.laidOut && main.length >= MIN_LENGTH_M) {
+  if (main && !main.laidOut && main.length >= floorM) {
     const strip = { lat: main.lat, lon: main.lon, heading: main.heading, length: main.length };
     out.push(end(airport, strip, main.runway, 'le'), end(airport, strip, main.runway, 'he'));
   }
   for (const runway of airport.runways.slice(1)) {
     const strip = plainLine(airport, runway);
-    if (strip && strip.length >= MIN_LENGTH_M) {
+    if (strip && strip.length >= floorM) {
       out.push(end(airport, strip, runway, 'le'), end(airport, strip, runway, 'he'));
     }
   }
@@ -164,8 +180,8 @@ export function approachEnds(airport) {
  * here invents it. Wind is the part that is in the data, and wind is enough to
  * stop us doing the one thing that is always wrong: lining up downwind.
  */
-export function windRunways(airport, report, shortestM = 0) {
-  return approachEnds(airport)
+export function windRunways(airport, report, shortestM = 0, floorM = MIN_LENGTH_M) {
+  return approachEnds(airport, floorM)
     .map((end) => ({ end, usable: end.lengthM >= shortestM, ...components(report, end.course) }))
     .sort(
       (a, b) =>
@@ -175,20 +191,76 @@ export function windRunways(airport, report, shortestM = 0) {
     );
 }
 
+// A gradient at which a runway stops having two usable directions. Two per
+// cent is 20 m of climb in a kilometre: on the take-off run it is the
+// difference between accelerating and not, and it is far outside what a
+// survey error produces over a runway's length. 127 of the index's runways
+// are at or past it, from Courchevel's 12% down to Zell am See's 6%.
+const STEEP_PCT = 2;
+
 /**
- * The end to take off from, or null when the wind cannot decide it.
+ * The end to take off from, or null when nothing here can decide it.
  *
- * Null is a real answer and not a failure. Below four knots a wind direction
- * is close to noise — a METAR says `VRB` below three — and a field that is
- * being used one way in calm air is being used that way for reasons this
- * module cannot see. `startFrom` then does what it always did and lines up on
- * the runway the index lists first, which is the field's main one.
+ * Two questions, and they are answered by different things.
+ *
+ * **Which runway** is the wind's to answer, and `windRunways` above answers
+ * it. Below four knots, or with a direction a METAR will not commit to
+ * (`VRB`), the wind has no opinion worth having and the field's main runway —
+ * the one the index lists first — is used, which is what this simulator
+ * always did.
+ *
+ * **Which way down it** is usually the wind's as well, but not always, and
+ * this is the part Joris pointed at: plenty of runways are only ever used in
+ * one direction. There are two reasons for that and they are not the same
+ * kind of fact.
+ *
+ * - **Gravity**, which is in the data. Courchevel is 537 m at 12% average and
+ *   19.6% at its steepest, with a cliff at the bottom: you land uphill and
+ *   you take off downhill, in any wind there is, because the alternative is
+ *   not flying. Lukla is 11.6% the other way round, Megève 8.3%. That is
+ *   measurable from the two threshold elevations and it outranks the wind
+ *   here, which is the one place in this file where something does.
+ * - **A published restriction**, which is not in the data. Frankfurt's
+ *   Landebahn Nordwest takes landings and no departures at all; Schiphol
+ *   lands on the Polderbaan's 18R and departs from its 36L. Those are
+ *   decisions about noise and layout, written in an AIP, and no amount of
+ *   geometry recovers them. This file does not pretend otherwise.
  */
 export function departureEnd(airport, report, shortestM = 0) {
-  if (!report || report.windDeg === null || !(report.windKt >= 4)) return null;
-  const rows = windRunways(airport, report, shortestM);
-  const best = rows.find((row) => row.usable) ?? rows[0];
-  return best && best.head > 0 ? best.end : null;
+  // No length floor, unlike an approach. `MIN_LENGTH_M` keeps a glide path
+  // off a 200 m strip, which is right for arriving and wrong for departing:
+  // `startFrom` will happily put the aeroplane on any runway there is, and
+  // the fields this function most needs to get right are exactly the ones
+  // under that floor — Courchevel is 537 m and Lukla 527. With the floor in
+  // place this returned null at both of them and the simulator went on using
+  // the end the index lists first, which at Lukla is uphill into the
+  // mountain. Caught by a test that was passing at Courchevel for the wrong
+  // reason: there the first-listed end happens to be the downhill one.
+  const rows = windRunways(airport, report, shortestM, 0);
+  if (!rows.length) return null;
+  const windy = Boolean(report) && report.windDeg !== null && report.windKt >= 4;
+  // The field's own runway, either way round. It is the fallback for the case
+  // where nothing at the field is long enough for this aeroplane — an A380
+  // asked to start at a 2,000 m field — because with the length floor gone
+  // the best headwind there might belong to a 300 m grass strip, and the
+  // runway the field is named after is the better answer to a question that
+  // has no good one. `rows` is sorted, so this is still the better of its two
+  // ends.
+  const main = airport.runways[0];
+  const onMain = (row) => row.end.runway === (main?.leId || '?') || row.end.runway === (main?.heId || '?');
+  const chosen = windy
+    ? rows.find((row) => row.usable) ?? rows.find(onMain) ?? rows[0]
+    : rows.find((row) => row.end.runway === (main?.leId || '?'));
+  if (!chosen) return null;
+  if (chosen.end.slopePct !== null && Math.abs(chosen.end.slopePct) >= STEEP_PCT) {
+    if (chosen.end.slopePct < 0) return chosen.end; // already pointing downhill
+    const other = rows.find((row) => row.end.runway === chosen.end.otherId);
+    return other ? other.end : chosen.end;
+  }
+  // Nothing to say: no wind worth the name and no slope worth the name. The
+  // start keeps the behaviour it has always had.
+  if (!windy) return null;
+  return chosen.head > 0 ? chosen.end : null;
 }
 
 /**

@@ -116,6 +116,46 @@ near('A380-koers', a380.heading, 238, 2);
 // Zonder wind is het weer de baan die de index eerst noemt, zoals altijd.
 is('zonder waarneming: de eerste baan uit de index', startFrom(eham, departureEnd(eham, null)).runwayId, '18R');
 
+// Banen die maar één kant op gebruikt worden, zoals Joris opmerkte. Er zijn
+// er twee soorten en maar één ervan staat in de data: een baan met verval
+// wordt bergaf verlaten en bergop beland, in elke wind, omdat het alternatief
+// niet vliegen is. Courchevel is 537 m op gemiddeld 12% met een klif onderaan.
+console.log('\nBanen met verval');
+const fromIndex = (ident) => {
+  const r = index.airports.find((a) => a[0] === ident);
+  return {
+    ident: r[0], name: r[1], lat: r[2], lon: r[3], elevationFt: r[4], country: r[5],
+    runways: r[6].map(([leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId, leDisp, heDisp, leElev, heElev, lighted]) => ({
+      leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId,
+      leDisplacedFt: leDisp ?? 0, heDisplacedFt: heDisp ?? 0,
+      leElevationFt: Number.isFinite(leElev) ? leElev : null,
+      heElevationFt: Number.isFinite(heElev) ? heElev : null,
+      lighted: lighted === 1, measured: false,
+    })),
+  };
+};
+// Courchevel: de drempel van 04 ligt op 6583 ft, die van 22 op 6371 ft, dus
+// 04 is bergaf. Onze eigen opmeting van het veld (public/fly/lflj.json, IGN
+// RGE ALTI) zegt hetzelfde: laag punt 1943 m, hoog punt 2006 m, koers van
+// laag naar hoog 223,9°.
+const lflj = fromIndex('LFLJ');
+for (const [what, report] of [
+  ['windstil', wind(null, 0)],
+  ['wind recht op 22', wind(220, 15)],
+  ['wind recht op 04', wind(40, 15)],
+  ['geen waarneming', null],
+]) {
+  is(`Courchevel, ${what}: vertrek bergaf op 04`, startFrom(lflj, departureEnd(lflj, report)).runwayId, '04');
+}
+// Lukla ligt andersom: 06 op 9134 ft, 24 op 9334 ft, dus bergaf is 24.
+const vnlk = fromIndex('VNLK');
+is('Lukla, windstil: vertrek bergaf op 24', startFrom(vnlk, departureEnd(vnlk, wind(null, 0))).runwayId, '24');
+is('Lukla, wind recht op 06: nog steeds 24', startFrom(vnlk, departureEnd(vnlk, wind(60, 18))).runwayId, '24');
+
+// En een vlak veld mag hier niets van merken: EHAM heeft beide
+// drempelhoogtes, dus het verval is berekend en het is nul.
+is('EHAM blijft op de wind beslissen', startFrom(eham, departureEnd(eham, schiphol, 9800 * FT)).runwayId, '24');
+
 // ---------------------------------------------------------------------------
 // En dan de bedrading, want alles hierboven kan kloppen terwijl main.js het
 // nooit vraagt. Dit is dezelfde fout als de eerste versie van

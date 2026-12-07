@@ -3042,6 +3042,38 @@ the airliners go, and neither of them is the Polderbaan. Nothing in the data
 says any of that: it falls out of the wind and the minimum runway length the
 type needs.
 
+There is one thing that outranks the wind, and Joris named it too: plenty of
+runways are only ever used in one direction. Two different reasons hide
+behind that sentence, and only one of them is a measurement.
+
+**Gravity is in the data.** Courchevel is 537 m at 12% average and 19.6% at
+its steepest, with a cliff at the lower end: you land uphill and take off
+downhill in whatever wind there is, because the alternative is not flying.
+Lukla is 11.6% the other way up, Megève 8.3%, Zell am See 6.3%. OurAirports
+publishes both threshold elevations for 12,166 of its 34,829 runways, so the
+gradient is arithmetic, and 127 of them are at or past two per cent — which
+is 20 m of climb in a kilometre, far outside a survey error and squarely
+inside what a take-off run notices. On those, the downhill end wins and the
+wind is not consulted.
+
+That rule needed the approach module's length floor taken off. `MIN_LENGTH_M`
+is 600 m and keeps a glide path off a 200 m strip, which is right for
+arriving and wrong for departing — and the fields this most needs to get
+right are exactly the ones underneath it. Courchevel is 537 m and Lukla 527.
+With the floor still in place the rule returned nothing at both of them, and
+the test passed anyway: at Courchevel the end the index lists first happens
+to be the downhill one, so the old behaviour and the right answer are the
+same string. Lukla is the field where they differ, and it was the check at
+Lukla that failed.
+
+**A published restriction is not in the data.** Frankfurt's Landebahn
+Nordwest takes landings and no departures at all. Schiphol lands on the
+Polderbaan's 18R and departs from its 36L. Those are decisions about noise
+and layout, written down in an AIP, and no amount of geometry recovers them:
+a database that holds them is either paid for or licensed in a way that
+forbids shipping it. So the simulator does not know them, and does not
+pretend to.
+
 Three things it deliberately does not do. It does not know a noise
 preference — Schiphol's landing-on-18R-departing-from-36L is a published
 rule, not a measurement, and nothing here invents one. It does not move the
