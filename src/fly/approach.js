@@ -74,7 +74,7 @@ const wrap = (deg) => {
 };
 
 /** One landable direction: where its threshold is and which way it points. */
-function end(airport, strip, runway, which) {
+function end(airport, strip, runway, which, pair = 0) {
   const length = strip.length;
   const rad = strip.heading * DEG;
   const alongN = Math.cos(rad);
@@ -110,9 +110,12 @@ function end(airport, strip, runway, which) {
     ident: airport.ident,
     name: airport.name,
     runway: (low ? runway.leId : runway.heId) || '?',
-    // The same asphalt from the other side, by name, so that a caller that
-    // has one end can find the other without matching on geometry.
-    otherId: (low ? runway.heId : runway.leId) || '?',
+    // Which strip this is and which way down it, so that a caller holding one
+    // end can find the other one. By name was the obvious way and the wrong
+    // way: a runway with no ids has `'?'` at both ends, so the other end of
+    // it is itself. Found by review.
+    pair,
+    low,
     slopePct,
     lat: strip.lat + (back * alongN) / M,
     lon: strip.lon + (back * alongE) / (M * scale),
@@ -151,14 +154,14 @@ export function approachEnds(airport, floorM = MIN_LENGTH_M) {
   const main = runwayLine(airport);
   if (main && !main.laidOut && main.length >= floorM) {
     const strip = { lat: main.lat, lon: main.lon, heading: main.heading, length: main.length };
-    out.push(end(airport, strip, main.runway, 'le'), end(airport, strip, main.runway, 'he'));
+    out.push(end(airport, strip, main.runway, 'le', 0), end(airport, strip, main.runway, 'he', 0));
   }
-  for (const runway of airport.runways.slice(1)) {
+  airport.runways.slice(1).forEach((runway, i) => {
     const strip = plainLine(airport, runway);
     if (strip && strip.length >= floorM) {
-      out.push(end(airport, strip, runway, 'le'), end(airport, strip, runway, 'he'));
+      out.push(end(airport, strip, runway, 'le', i + 1), end(airport, strip, runway, 'he', i + 1));
     }
-  }
+  });
   return out;
 }
 
@@ -196,7 +199,7 @@ export function windRunways(airport, report, shortestM = 0, floorM = MIN_LENGTH_
 // difference between accelerating and not, and it is far outside what a
 // survey error produces over a runway's length. 127 of the index's runways
 // are at or past it, from Courchevel's 12% down to Zell am See's 6%.
-const STEEP_PCT = 2;
+export const STEEP_PCT = 2;
 
 /**
  * The end to take off from, or null when nothing here can decide it.
@@ -238,23 +241,32 @@ export function departureEnd(airport, report, shortestM = 0) {
   // reason: there the first-listed end happens to be the downhill one.
   const rows = windRunways(airport, report, shortestM, 0);
   if (!rows.length) return null;
+  // The field's own runway, the one the index lists first and the field is
+  // named after. If it is not in `rows` this function says nothing at all.
+  //
+  // That is not caution, it is the measurement: when the main runway's two
+  // end coordinates contradict its published length, `runwayLine` lays it out
+  // around the airport point instead, `approachEnds` leaves it out for being
+  // laid out rather than surveyed, and whatever else is mapped at that field
+  // is then the only thing here to choose from. Review checked what that
+  // costs against the shipped index: a PC-24 in a 12 kt wind went to a 931 m
+  // strip at HKLU instead of the field's 2,000 m runway, and to 2,820 m at
+  // UTAM instead of 3,800 m — twelve fields in all. `startFrom`'s own
+  // fallback lays the main runway out around the airport point, which
+  // airports.js calls good enough to start an aeroplane on, and that is the
+  // better of the two answers.
+  const first = airport.runways[0];
+  const onMain = (row) =>
+    row.end.pair === 0 && (row.end.runway === (first?.leId || '?') || row.end.runway === (first?.heId || '?'));
+  if (!rows.some(onMain)) return null;
   const windy = Boolean(report) && report.windDeg !== null && report.windKt >= 4;
-  // The field's own runway, either way round. It is the fallback for the case
-  // where nothing at the field is long enough for this aeroplane — an A380
-  // asked to start at a 2,000 m field — because with the length floor gone
-  // the best headwind there might belong to a 300 m grass strip, and the
-  // runway the field is named after is the better answer to a question that
-  // has no good one. `rows` is sorted, so this is still the better of its two
-  // ends.
-  const main = airport.runways[0];
-  const onMain = (row) => row.end.runway === (main?.leId || '?') || row.end.runway === (main?.heId || '?');
   const chosen = windy
-    ? rows.find((row) => row.usable) ?? rows.find(onMain) ?? rows[0]
-    : rows.find((row) => row.end.runway === (main?.leId || '?'));
+    ? rows.find((row) => row.usable) ?? rows.find(onMain)
+    : rows.find((row) => onMain(row) && row.end.low);
   if (!chosen) return null;
   if (chosen.end.slopePct !== null && Math.abs(chosen.end.slopePct) >= STEEP_PCT) {
     if (chosen.end.slopePct < 0) return chosen.end; // already pointing downhill
-    const other = rows.find((row) => row.end.runway === chosen.end.otherId);
+    const other = rows.find((row) => row.end.pair === chosen.end.pair && row.end.low !== chosen.end.low);
     return other ? other.end : chosen.end;
   }
   // Nothing to say: no wind worth the name and no slope worth the name. The

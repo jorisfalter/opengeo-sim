@@ -3066,6 +3066,15 @@ to be the downhill one, so the old behaviour and the right answer are the
 same string. Lukla is the field where they differ, and it was the check at
 Lukla that failed.
 
+One thing that rule does *not* reach: a field whose main runway has no
+usable end coordinates. `runwayLine` lays those out around the airport point
+instead, `approachEnds` leaves a laid-out line out for being a guess, and
+then the only ends at that field are whatever side strips are mapped — so
+`departureEnd` says nothing rather than put a PC-24 on a 931 m strip at HKLU
+with the field's 2,000 m runway standing there unmapped. Twelve fields in the
+index do that. The start falls back to what it always did, which lays the
+main runway out and uses it.
+
 **A published restriction is not in the data.** Frankfurt's Landebahn
 Nordwest takes landings and no departures at all. Schiphol lands on the
 Polderbaan's 18R and departs from its 36L. Those are decisions about noise

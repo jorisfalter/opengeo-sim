@@ -517,7 +517,16 @@ export function startFrom(airport, end = null) {
   // that a short field has no runway left in front of it.
   const inset = Math.min(90, Math.max(30, length * 0.05));
   const displaced = (runway.leDisplacedFt ?? 0) * FT;
-  const back = Math.max(length * 0.1, length / 2 - displaced - inset);
+  // Never behind the threshold. The lower bound keeps at least a tenth of the
+  // runway behind the aeroplane's middle; on a 900 m strip with 400 m of
+  // displacement that lower bound wins and puts the aeroplane forty metres
+  // the wrong side of the paint. `fromEnd` below has always clamped it; this
+  // branch, which is where every calm start still goes, did not. Found by
+  // review.
+  const back = Math.min(
+    length / 2 - displaced,
+    Math.max(length * 0.1, length / 2 - displaced - inset),
+  );
   const scale = Math.cos((airport.lat * Math.PI) / 180);
   return {
     id: `oa-${airport.ident}`,

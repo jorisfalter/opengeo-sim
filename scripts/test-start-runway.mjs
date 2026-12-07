@@ -85,10 +85,20 @@ const stub = {
     leId: '09', heId: '27', leDisplacedFt: 400 / FT, heDisplacedFt: 0, measured: false,
   }],
 };
-const stubbed = startFrom(stub, departureEnd(stub, wind(90, 12)));
-is('baan', stubbed.runwayId, '09');
-near('niet achter de drempel (m voorbij de drempel)', stubbed.lon * 111320 - (-shortL / 2 + 400), 0, 91);
-if (stubbed.lon * 111320 < -shortL / 2 + 400 - 0.001) { bad += 1; console.log('FOUT  hij staat achter de drempel'); }
+const threshold = -shortL / 2 + 400;
+// Beide wegen: met wind (via fromEnd) en zonder (de oude tak, waar elke
+// windstille start langs gaat). Die tweede zette het vliegtuig veertig meter
+// achter de verf, en de test hierboven keek er niet naar. Gevonden door review.
+for (const [what, place] of [
+  ['met wind', startFrom(stub, departureEnd(stub, wind(90, 12)))],
+  ['windstil', startFrom(stub)],
+]) {
+  is(`${what}: baan`, place.runwayId, '09');
+  // Voorbij de drempel en hoogstens de inzet verder — eenzijdig, want een
+  // tolerantie om nul heen noemt veertig meter achter de verf ook goed.
+  const past = place.lon * 111320 - threshold;
+  is(`${what}: voor de drempel langs (${past.toFixed(1)} m voorbij)`, past >= -0.001 && past <= 91, 'true');
+}
 
 // Schiphol, met de wind van de ochtend waarop dit gemeld werd: 22009KT.
 console.log('\nSchiphol, 22009KT');
@@ -269,6 +279,22 @@ try {
   // verschil: geen enkele meetonzekerheid haalt die twee door elkaar.
   near('de koers van het vliegtuig', where.heading, 221, 6);
   if (Math.abs(where.heading - 183) < 6) { bad += 1; console.log('FOUT  hij staat alsnog op 18R'); }
+
+  // En met de wind uitgezet verandert er niets aan het vliegtuig, ook niet de
+  // baan waar het op staat. `?wind=0` zegt dat niets aan het vliegen mag
+  // veranderen zonder dat de piloot erom vroeg, en het op een andere baan
+  // zetten op gezag van een waarneming is precies dat. Gevonden door review.
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EHAM&fdm=simple&wind=0` });
+  let again = false;
+  for (let i = 0; i < 120 && !again; i += 1) {
+    again = await evaluate('!!window.__fly?.viewer');
+    if (!again) await sleep(500);
+  }
+  const still = Number(await evaluate('(window.__fly.viewer.camera.heading * 180 / Math.PI + 360) % 360'));
+  // Alleen de koers, niet het aantal verzoeken: de weermodule zelf haalt met
+  // ?wind=0 nog steeds een waarneming op, en dat hoort ook — de schakelaar
+  // gaat over wat het vliegtuig voelt, niet over wat het ATC-paneel weet.
+  near('met ?wind=0 staat hij op de Polderbaan zoals vroeger', still, 183, 6);
 } catch (error) {
   bad += 1;
   console.log(`FOUT  de paginacontrole liep vast: ${error.message}`);

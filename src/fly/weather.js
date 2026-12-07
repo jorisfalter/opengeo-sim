@@ -408,24 +408,6 @@ export function windText(report) {
 }
 
 /**
- * The weather, kept fresh, with a wind model hanging off it.
- *
- * The wind model is three things on top of the one number the observation
- * gives, and each of them is there because its absence was wrong:
- *
- * - **A boundary layer.** A METAR wind is measured at ten metres. Applied
- *   whole to a parked aeroplane it is blowing at wheel height, where in
- *   reality the ground has taken most of it; the usual power law with an
- *   exponent of 0.143 over open country gives 72% of it at a metre, which is
- *   what a windsock at the threshold is telling you.
- * - **Gusts.** `wgst` is the highest of the last ten minutes, not a second
- *   wind. Two sine waves at incommensurable periods walk the speed between
- *   the steady value and the gust, and swing the direction a few degrees with
- *   it, which is what makes holding a centreline work rather than aim.
- * - **An off-switch**, and the switch is off until asked. Nothing about how
- *   the aeroplane flies may change without the pilot having said so.
- */
-/**
  * One observation near a point, for a caller that has no weather module yet.
  *
  * The start needs the wind before the aeroplane is placed — which runway it
@@ -461,6 +443,24 @@ export async function observationNear(lat, lon, ms = 4000) {
   }
 }
 
+/**
+ * The weather, kept fresh, with a wind model hanging off it.
+ *
+ * The wind model is three things on top of the one number the observation
+ * gives, and each of them is there because its absence was wrong:
+ *
+ * - **A boundary layer.** A METAR wind is measured at ten metres. Applied
+ *   whole to a parked aeroplane it is blowing at wheel height, where in
+ *   reality the ground has taken most of it; the usual power law with an
+ *   exponent of 0.143 over open country gives 72% of it at a metre, which is
+ *   what a windsock at the threshold is telling you.
+ * - **Gusts.** `wgst` is the highest of the last ten minutes, not a second
+ *   wind. Two sine waves at incommensurable periods walk the speed between
+ *   the steady value and the gust, and swing the direction a few degrees with
+ *   it, which is what makes holding a centreline work rather than aim.
+ * - **An off-switch**, and the switch is off until asked. Nothing about how
+ *   the aeroplane flies may change without the pilot having said so.
+ */
 export function createWeather({ onNotice } = {}) {
   let report = null;
   let at = null; // where that report was fetched for

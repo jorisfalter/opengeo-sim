@@ -33,7 +33,9 @@ import { buildStrip } from './strip.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createSound } from './sound.js';
-import { approachEnds, departureEnd, deviation, pickEnd, windRunways, RANGE_M } from './approach.js';
+import {
+  approachEnds, departureEnd, deviation, pickEnd, windRunways, RANGE_M, STEEP_PCT,
+} from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createNightscape } from './nightscape.js';
@@ -116,6 +118,14 @@ const ROUTE = [
 ];
 
 const params = new URLSearchParams(window.location.search);
+// Whether the wind is in this flight at all. Read here rather than beside the
+// rest of the weather switches two thousand lines down, because the start
+// needs it before the aeroplane is placed: `?wind=0` says that nothing about
+// how this aeroplane flies may change without being asked, and re-aiming it
+// onto a different runway on the strength of an observation is exactly that.
+// Found by review, which also noticed it was spending four seconds of the
+// loading screen on a fetch the flight had declared it did not want.
+const windWanted = params.get('wind') !== '0';
 
 // Tiles are kept between visits by a worker that only ever touches the tile
 // services — see public/sw.js for why it keeps its hands off our own files.
@@ -551,7 +561,7 @@ async function main() {
     // rarely the same one. The observation is the field's own station where
     // there is one, and the whole thing is allowed to fail: no wind, no
     // opinion, and the start is the one this simulator always had.
-    const startWind = found ? await observationNear(found.lat, found.lon) : null;
+    const startWind = found && windWanted ? await observationNear(found.lat, found.lon) : null;
     const end = found ? departureEnd(found, startWind, (type.minRunwayFt ?? 0) * FT) : null;
     const lined = found && startFrom(found, end);
     if (lined) {
@@ -748,7 +758,7 @@ async function main() {
   //               JSBSim for, so that goes in once per observation rather
   //               than sixty times a second.
   const weather = createWeather({ onNotice: (message) => panel.notice(message) });
-  let windOn = params.get('wind') !== '0';
+  let windOn = windWanted;
   let baroStd = false;
   let airAt = null;
   let weatherClock = 9;
@@ -829,16 +839,31 @@ async function main() {
     if (!airportsReady() || taxi.active) return;
     const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
     if (!field) return;
-    const best = atcRunways(field).find((row) => row.usable);
-    if (!best || best.head < 1) return;
-    // Nothing to say if the index's choice is already the right one.
-    const already = departure?.ref && departure.ref === best.end.runway;
-    useRunway(field, best.end, { say: false });
+    // The same function the start used, rather than this one's own pick.
+    // They disagreed in exactly the case the slope rule exists for: at a
+    // steep field long enough for the type — Nkhotakota at -2.3%, Lilongwe's
+    // neighbour at +2.8% — the start lined up downhill and three seconds
+    // later this offered the uphill end, retargeted Taxi and moved the glide
+    // path. A simulator arguing with itself, which is the thing the whole
+    // change set out to stop. Found by review.
+    const shortest = (type.minRunwayFt ?? 0) * FT;
+    const report = windOn ? weather.report : null;
+    const end = departureEnd(field, report, shortest);
+    if (!end) return;
+    const { head, cross, side } = components(report, end.course);
+    const downhill = end.slopePct !== null && end.slopePct <= -STEEP_PCT;
+    if (head < 1 && !downhill) return;
+    // Nothing to say if the aeroplane is already standing on it.
+    const already = departure?.ref && departure.ref === end.runway;
+    useRunway(field, end, { say: false });
+    const why = downhill
+      ? `runs downhill at ${Math.abs(end.slopePct).toFixed(1)}%`
+      : `${Math.round(head)} kt headwind`;
     panel.notice(
       already
-        ? `Runway ${best.end.runway} is into wind — ${Math.round(best.head)} kt headwind. K for ATC.`
-        : `Wind favours runway ${best.end.runway} (${Math.round(best.head)} kt headwind)` +
-          `${best.cross >= 0.5 ? `, ${Math.round(best.cross)} kt cross from the ${best.side}` : ''}` +
+        ? `Runway ${end.runway} is the one to use — ${why}. K for ATC.`
+        : `Runway ${end.runway} is the one to use (${why})` +
+          `${cross >= 0.5 ? `, ${Math.round(cross)} kt cross from the ${side}` : ''}` +
           ' — Taxi (X) now takes you there. K for ATC.',
     );
   }
@@ -2007,19 +2032,20 @@ async function main() {
     if (place.icao) {
       await loadAirports();
       const found = searchAirports(place.icao, 1)[0];
-      // Same question as the start asks, and here the answer is already in
-      // the room: the weather module has been running since the flight began.
-      // Without this, flying to a field from the menu would line you up on a
-      // different runway than starting at it would, which is the kind of
-      // inconsistency nobody reports and everybody notices.
+      // Same question as the start asks, and asked of the right place. The
+      // weather module's own report is the observation for where the
+      // aeroplane is *now*, which is the wrong field: jumping from Chambéry
+      // to Schiphol would pick Schiphol's runway out of Chambéry's wind, and
+      // the ATC panel would contradict it a few seconds later. Found by
+      // review. So the destination is asked about itself.
+      const report = windWanted ? await observationNear(found.lat, found.lon) : null;
       const lined =
-        found
-        && startFrom(found, departureEnd(found, windOn ? weather.report : null, (type.minRunwayFt ?? 0) * FT));
+        found && startFrom(found, departureEnd(found, report, (type.minRunwayFt ?? 0) * FT));
       if (!lined) {
         panel.notice(`${place.icao} not found`);
         return;
       }
-      await goTo({ ...lined, name: place.name, note: place.note });
+      await goTo({ ...lined, name: place.name ?? lined.name, note: place.note ?? lined.note });
       return;
     }
     const resolved = await placeOnFeed(
@@ -3188,8 +3214,13 @@ async function main() {
   hits.addEventListener('click', (event) => {
     const i = event.target.closest('button')?.dataset.hit;
     if (i === undefined) return;
-    const place = startFrom(worldHits[Number(i)]);
-    if (place) goTo(place);
+    // Through the same door as everything else, so that a field found in the
+    // search box is lined up by the wind and by the slope like one typed into
+    // the URL. It used to call startFrom itself, which meant searching for
+    // Lukla and flying there put you on 06, uphill into the mountain. Found
+    // by review.
+    const field = worldHits[Number(i)];
+    if (field) goTo({ icao: field.ident });
   });
 
   picker.querySelector('[data-el="coords"]').addEventListener('submit', (event) => {
