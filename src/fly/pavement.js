@@ -17,13 +17,19 @@
 // Overpass query per aerodrome cached for a month on their disk. Measured:
 // Lisbon 194 surfaces in 64 kB, Paris–Charles de Gaulle 875 in 324 kB.
 //
-// Colour rather than texture, for now. An orthophoto at a grazing angle is
-// a smear; a flat grey is at least a flat grey with crisp edges and paint on
-// it, which is most of what the eye wants at eye height. A surface's exact
-// shade is jittered from its own id, because an apron built of a hundred
-// identical slabs reads as paper and a real one never has one colour.
+// Drawn rather than photographed: an orthophoto at a grazing angle is a
+// smear, and a drawn surface has crisp edges and paint on it. What it did
+// not have until now was any variation at all — see concrete.js, which
+// gives it patches, slab joints, rubber and a dirty edge, procedurally.
+//
+// That is also why a surface's shade is no longer jittered from its own id.
+// The jitter was there because an apron of a hundred identical slabs reads
+// as paper; the shader now varies the surface *within* itself, at the scale
+// a real apron varies, which is both nearer the truth and lets every surface
+// of one material share one primitive.
 import { asset } from '../base.js';
 import {
+  Cartesian2,
   Cartesian3,
   Color,
   ColorGeometryInstanceAttribute,
@@ -33,6 +39,7 @@ import {
   PolygonGeometry,
   PolygonHierarchy,
 } from 'cesium';
+import { materialCount, pavedAppearance } from './concrete.js';
 
 import {
   LAYERS,
@@ -65,29 +72,76 @@ const DEFAULT_SHADE = {
 const PAINT = Color.fromCssColorString('#e8e7e2');
 const TAXI_PAINT = Color.fromCssColorString('#d8b23a');
 
-// How much a surface may differ from its neighbours, as a fraction.
-const JITTER = 0.09;
-
-/** A number between -1 and 1 that is always the same for the same id. */
-function wobble(id) {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i += 1) {
-    h ^= id.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return ((h >>> 0) / 4294967295) * 2 - 1;
-}
-
 function shadeOf(surface) {
   const base = SHADES[surface.surface] ?? DEFAULT_SHADE[surface.kind] ?? '#45464a';
-  const colour = Color.fromCssColorString(base);
-  const k = 1 + wobble(String(surface.id ?? '')) * JITTER;
-  return new Color(
-    Math.min(1, colour.red * k),
-    Math.min(1, colour.green * k),
-    Math.min(1, colour.blue * k),
-    1,
-  );
+  return Color.fromCssColorString(base);
+}
+
+// How much of a joint pattern a material has. Concrete is cast in bays and
+// has them; asphalt is laid in passes and has the seams between those, which
+// are fainter; grass and gravel have none.
+const JOINTS = { concrete: 1, asphalt: 0.5, paved: 0.6, gravel: 0, grass: 0 };
+const jointsFor = (surface) => JOINTS[surface.surface] ?? (surface.kind === 'runway' ? 0.5 : 0.3);
+
+// The spacing of the joints, along the strip and across it, in metres.
+// Concrete is cast in bays and has both. Asphalt is laid in passes and has
+// only the seam between passes, which runs along the strip. A taxiway gets
+// neither: nothing here knows which way its pavement was laid, and a grid
+// guessed north-up on a taxiway that curves is worse than a plain surface.
+const BAYS = {
+  concrete: [5.0, 4.5],
+  asphalt: [0, 3.9],
+  paved: [0, 4.2],
+};
+const baysFor = (surface) => {
+  if (surface.kind === 'taxiway' || surface.kind === 'taxilane') return [0, 0];
+  const bay = BAYS[surface.surface];
+  if (bay) return bay;
+  return surface.kind === 'runway' ? [0, 3.9] : [6.0, 6.0];
+};
+
+/** The bounding box of a set of local-metre points, as Cesium spreads st over it. */
+function extentOf(points) {
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const [x, y] of points) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return new Cartesian2(maxX - minX, maxY - minY);
+}
+
+/**
+ * The axis of a runway, from the pavement itself.
+ *
+ * The two points furthest apart in the whole of one runway's centreline — all
+ * its pieces together, because OpenStreetMap splits a runway wherever a
+ * taxiway meets it and each piece on its own would lay its rubber at its own
+ * ends. n is a few dozen, so the pair is found by looking at all of them.
+ *
+ * What this cannot see is a displaced threshold: it finds the ends of the
+ * asphalt, and at a field with four hundred metres of displacement the paint
+ * is somewhere else. The index knows those numbers and this module does not
+ * take the index, by design — it draws randomlander's payload as well as
+ * ours. Worth revisiting; wrong by less than the length of the touchdown
+ * zone it is placing.
+ */
+function axisOf(points) {
+  let best = 0;
+  let from = points[0];
+  let to = points[0];
+  for (let i = 0; i < points.length; i += 1) {
+    for (let j = i + 1; j < points.length; j += 1) {
+      const dx = points[j][0] - points[i][0];
+      const dy = points[j][1] - points[i][1];
+      const d = dx * dx + dy * dy;
+      if (d > best) { best = d; from = points[i]; to = points[j]; }
+    }
+  }
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  return { headingDeg: (Math.atan2(dx, dy) * 180) / Math.PI, lengthM: Math.hypot(dx, dy) };
 }
 
 export function createPavement(viewer) {
@@ -95,6 +149,10 @@ export function createPavement(viewer) {
   let layers = [];
   let icao = null;
   let enabled = true;
+  // How much of the procedural surface is drawn: 1 is everything, 0 the flat
+  // colour this module used to have. A dial rather than a switch, because
+  // randomlander's tablets want it down and not off.
+  let detail = 1;
   let loading = null;
   let retryAt = 0;
   let counts = { surfaces: 0, paint: 0 };
@@ -115,11 +173,15 @@ export function createPavement(viewer) {
    * winner would change with the camera. Separate primitives, added in
    * order, settle it the way the concrete settles it.
    */
-  function layer(instances) {
+  function layer(instances, appearance) {
     if (!instances.length) return null;
     const primitive = scene.primitives.add(new GroundPrimitive({
       geometryInstances: instances,
-      appearance: new PerInstanceColorAppearance({ flat: true }),
+      // A material rather than the per-instance colour, because the colour
+      // is now the *start* of the surface rather than all of it. Paint keeps
+      // the per-instance colour: a stripe is a stripe, and white concrete
+      // with rubber smeared over it is not white.
+      appearance: appearance ?? new PerInstanceColorAppearance({ flat: true }),
       asynchronous: true,
     }));
     layers.push(primitive);
@@ -155,13 +217,26 @@ export function createPavement(viewer) {
     },
     /** What is drawn, for the checks in scripts/. */
     get state() {
-      return { icao, ...counts, layers: layers.length };
+      return { icao, ...counts, layers: layers.length, detail, shaders: materialCount() };
     },
 
     toggle(on) {
       enabled = on ?? !enabled;
       for (const primitive of layers) primitive.show = enabled;
       return enabled;
+    },
+
+    /**
+     * How much of the surface detail to draw, 0 to 1.
+     *
+     * Takes effect at the next aerodrome rather than this one: the amount is
+     * a uniform on a shared material, and the materials this field is using
+     * are the ones it was built with. That is enough for the thing it is for
+     * — a light device deciding once what it can afford.
+     */
+    quality(amount) {
+      detail = Math.max(0, Math.min(1, Number(amount)));
+      return detail;
     },
 
     clear() {
@@ -191,11 +266,37 @@ export function createPavement(viewer) {
       const paint = [];
       const taxiPaint = [];
       for (const kind of LAYERS) {
-        const batch = [];
+        // One primitive per runway and one per material, rather than one per
+        // kind. A runway needs its own because the shader has to know which
+        // way the strip runs; the rest are grouped by what they are made of,
+        // which is the only thing the shader asks of them.
+        const buckets = new Map();
+        const bucketFor = (surface) => {
+          const key = surface.kind === 'runway' && !surface.area && surface.ref
+            ? `runway:${surface.ref}`
+            : `material:${kind}:${surface.surface ?? 'default'}`;
+          if (!buckets.has(key)) {
+            buckets.set(key, {
+              key,
+              index: [...buckets.values()].filter((b) => b.runway).length,
+              runway: key.startsWith('runway:'),
+              colour: shadeOf(surface),
+              joints: jointsFor(surface),
+              bays: baysFor(surface),
+              width: widthOf(surface),
+              batch: [],
+              points: [],
+            });
+          }
+          return buckets.get(key);
+        };
         for (const surface of surfaces) {
           if (surface.kind !== kind) continue;
           const xy = surface.points.map(to);
-          const colour = shadeOf(surface);
+          const bucket = bucketFor(surface);
+          const batch = bucket.batch;
+          bucket.points.push(...xy);
+          const colour = bucket.colour;
           if (surface.area) {
             // An outline is already a surface; it only has to be closed.
             const ring = xy.length > 2 && (xy[0][0] !== xy[xy.length - 1][0]
@@ -226,7 +327,32 @@ export function createPavement(viewer) {
           }
           counts.surfaces += 1;
         }
-        layer(batch);
+        for (const bucket of buckets.values()) {
+          if (!bucket.batch.length) continue;
+          // The ribbon is `width` wide, so its points stand half a width out
+          // from the centreline on both sides; the extent has to cover that
+          // or the shader's metres are short by a width.
+          const pad = bucket.width / 2;
+          const extent = extentOf(bucket.points);
+          extent.x += pad * 2;
+          extent.y += pad * 2;
+          const axis = bucket.runway ? axisOf(bucket.points) : null;
+          layer(bucket.batch, pavedAppearance({
+            // The slot is what decides which shader this is, so it names the
+            // kind of surface and never the aerodrome: a runway is "runway 0"
+            // here and at the next field, and the programme is compiled once
+            // for the whole session rather than once per landing.
+            slot: bucket.runway ? `runway:${bucket.index}` : bucket.key,
+            colour: bucket.colour,
+            extentM: extent,
+            headingDeg: axis ? axis.headingDeg : null,
+            lengthM: axis ? axis.lengthM : 0,
+            halfWidthM: bucket.runway ? pad : 0,
+            joints: bucket.joints,
+            bayM: new Cartesian2(bucket.bays[0], bucket.bays[1]),
+            detail,
+          }));
+        }
       }
       counts.paint = paint.length + taxiPaint.length;
       // The paint goes on last, over everything, which is also the order a

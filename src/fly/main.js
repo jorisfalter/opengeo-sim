@@ -1113,6 +1113,11 @@ async function main() {
   // orthophoto, which at eye height is the smear this exists to replace.
   const pavement = createPavement(viewer);
   if (params.get('paving') === '0') pavement.toggle(false);
+  // `?paving=plain` keeps the concrete and takes the grain off it, which is
+  // the setting for a device that cannot afford the shader. randomlander
+  // asked for a quality hook; this is the URL end of it, and
+  // `__fly.pavement.quality(0..1)` is the other.
+  if (params.get('paving') === 'plain') pavement.quality(0);
 
   // ---- Google's photorealistic 3D tiles, when asked for -------------------
   //

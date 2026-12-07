@@ -5322,6 +5322,66 @@ forced Overpass counts for each of thirty boxes, and `--area` alone on the
 bake path would have resolved to the default and quietly overwritten
 `courchevel.json`. A flag given without a value is now an error.
 
+## The runway that was one flat grey
+
+randomlander photographed a rollout on LIRF 34R from their tablet and called
+the surface *biljartvlak egaal*: one grey from edge to edge with the paint on
+it and nothing else. The same day Joris started at LICJ and asked whether it
+was a sand strip. Two different complaints, two different causes, and the
+second one was the larger.
+
+**There was concrete for one aerodrome.** `public/fly/paving/` held EHAM and
+nothing else. Everywhere else the simulator draws no pavement at all, so the
+runway is whatever the orthophoto shows — and at Palermo that afternoon the
+orthophoto showed nothing, because Italy's national service was answering
+every request in the country with `msShapefileOpen(): Unable to access file
+(\\192.168.65.12\nas1_vol1\...)`. Their tile index lives on a NAS the server
+could not reach. The fallback worked exactly as designed: a blank tile, the
+failure not cached, the Sentinel-2 base showing through — and Sentinel-2 at
+10 m a pixel, seen from two metres up, is sand. Fourteen fields are baked now
+(EHAM, LICJ, LIRF, KJFK, KLAX, KSFO, EGLL, LFPG, LFPB, EBBR, EDDF, LOWI,
+LSZH, VIDP), 2.5 MB in all, one Overpass query each.
+
+**And the grey got a surface.** `src/fly/concrete.js` is a fragment shader on
+the ground primitives — no image data, so nothing to license and nothing to
+download. Four things: tonal patches at two scales, joints, rubber in the
+touchdown zone, and dirt along the edge. Three of them are randomlander's
+list; the fourth is theirs too, one point further down it.
+
+Two things were learned writing it.
+
+**Joints have a direction, and it is the runway's.** The first version drew a
+grid at five metres along and four and a half across, on everything. On
+asphalt that reads as graph paper, because asphalt has no transverse joints
+at all: it is laid in passes by a paver and the only seam is the one between
+two passes, running along the strip. Concrete is cast in bays and does have
+the grid. So the spacing is per material and nought means "none that way" —
+and the runway gets its own primitive, with its own heading, because a grid
+laid out north-up on a strip at 067° is worse than no grid at all.
+
+**A material is a shader, and a shader compiles on the main thread.** Cesium
+gives every `Material` instance its own uniform names, so every instance is a
+different shader source and therefore a different program — and a program is
+linked the first time it is drawn, synchronously. Measured on this machine
+during an ordinary flight: 40 programs over seventy seconds, three seconds of
+linking in all, arriving in bursts of five and six. A new material per
+surface per aerodrome would have added six to ten of those at the moment you
+arrive somewhere, which is the worst possible moment and is what Joris has
+twice reported as the page freezing. So the materials are pooled, keyed by
+the *kind* of surface rather than by the aerodrome: Schiphol's asphalt and
+Palermo's asphalt are the same program with different numbers, compiled once
+per session while the loading screen is still up.
+
+For a light device, `?paving=plain` or `__fly.pavement.quality(0)` keeps the
+concrete and takes the grain off it. The branch is on a uniform, so it is the
+same branch for every pixel of the draw.
+
+What is still missing from randomlander's list: the wet sheen when the
+observation says rain, and the rubber sits at the ends of the asphalt rather
+than at the displaced threshold. The index knows where the thresholds are;
+this module deliberately does not take the index, because it draws
+randomlander's payload as readily as our own.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of
