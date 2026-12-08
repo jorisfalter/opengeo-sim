@@ -46,55 +46,26 @@ import { aimPavement, dropPavementPool, materialCount, pavedAppearance } from '.
 import {
   LAYERS,
   TAXI_LINE_M,
+  baysFor,
   frameAt,
+  jointsFor,
   ribbon,
   runwayPaint,
+  shadeFor,
   sortSurfaces,
   widthOf,
 } from './paving.js';
 
-// Measured off aerial photography rather than chosen: new asphalt is nearly
-// black and goes grey with the sun, concrete is paler and bluer, and the
-// rubber at a touchdown zone is darker than either.
-const SHADES = {
-  asphalt: '#3a3b3d',
-  concrete: '#56565a',
-  paved: '#424346',
-  gravel: '#5d574e',
-  grass: '#4a5a3a',
-};
-const DEFAULT_SHADE = {
-  runway: '#343537',
-  taxiway: '#3e3f42',
-  taxilane: '#434449',
-  apron: '#4d4e52',
-  stopway: '#4a4237',
-  blast_pad: '#4a4237',
-};
+// The colours, the joint strengths and the bay spacings live in paving.js,
+// with the rest of the arithmetic that needs no Cesium — so that the lookup
+// which turns an OSM surface value into them can be tested without a
+// browser. It has to be: `concrete:plates` missed all three tables at once
+// and painted Delhi's runways as dark asphalt with no slab grid, and no
+// screenshot test saw it.
 const PAINT = Color.fromCssColorString('#e8e7e2');
 const TAXI_PAINT = Color.fromCssColorString('#d8b23a');
 
-function shadeOf(surface) {
-  const base = SHADES[surface.surface] ?? DEFAULT_SHADE[surface.kind] ?? '#45464a';
-  return Color.fromCssColorString(base);
-}
-
-// How much of a joint pattern a material has. Concrete is cast in bays and
-// has them; asphalt is laid in passes and has the seams between those, which
-// are fainter; grass and gravel have none.
-//
-// Only a runway is asked. Every other surface here has no direction this
-// module can know — a stopway is a two-point ribbon with no ref, an apron is
-// an outline — and a grid laid out north-up on a strip at 067° is worse than
-// a plain surface. An earlier version gave them one. Found by review.
-const JOINTS = { concrete: 1, asphalt: 0.5, paved: 0.6, gravel: 0, grass: 0 };
-const jointsFor = (surface) => JOINTS[surface.surface] ?? 0.5;
-
-// The spacing of those joints, along the strip and across it, in metres.
-// Concrete has both; asphalt has only the seam between two laying passes,
-// which runs along the strip.
-const BAYS = { concrete: [5.0, 4.5], asphalt: [0, 3.9], paved: [0, 4.2] };
-const baysFor = (surface) => BAYS[surface.surface] ?? [0, 3.9];
+const shadeOf = (surface) => Color.fromCssColorString(shadeFor(surface));
 
 /**
  * The axis of a runway, from the pavement itself.

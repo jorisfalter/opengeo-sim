@@ -179,15 +179,23 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
   float mpp = max(length(fwidth(toPoint)), 0.0005);
 
   // 1. Patches, at two scales, locked to the ground rather than to the
-  //    polygon. The amounts are larger than they look written down: asphalt
-  //    is a very dark colour, so a sixth of it is a handful of units out of
-  //    255, which is about what the difference between two laying passes
-  //    measures on a photograph.
+  //    polygon.
+  //
+  //    These amounts used to be a sixth and a twelfth, picked because that
+  //    is about what the difference between two laying passes measures on a
+  //    photograph. That reasoning was right about photographs and wrong
+  //    about screens, and it cost a fortnight. A relative amount on a dark
+  //    colour is a tiny absolute one: a sixth of #343537 is two to four
+  //    units out of 255, which survives neither a tablet's gamma nor a JPEG.
+  //    The shader drew it, a PNG difference measured it at 12 units, and
+  //    nobody could see it -- a test can confirm that something is drawn
+  //    without confirming that it is visible, and this one did exactly that.
+  //    Reported from two machines before the numbers were believed.
   vec3 at = flyOrigin + toPoint;
   float broad = flyNoise(at / flyCoarse, FLY_PERIOD / flyCoarse) - 0.5;
   float close = flyNoise(at / flyFine, FLY_PERIOD / flyFine) - 0.5;
-  float blotch = broad * 0.17 * flyResolved(mpp, flyCoarse)
-    + close * 0.09 * flyResolved(mpp, flyFine);
+  float blotch = broad * 0.60 * flyResolved(mpp, flyCoarse)
+    + close * 0.24 * flyResolved(mpp, flyFine);
   tint *= 1.0 + blotch;
 
   // Along and across this strip, from its own middle. A nought length means
@@ -208,17 +216,20 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
       tint *= 1.0 - cut * 0.26 * flyJoints;
     }
 
-    // 3. Rubber, from both thresholds inwards.
+    // 3. Rubber, from both thresholds inwards. The heaviest single mark on
+    //    this surface, and from the air the one that says "runway" before
+    //    anything else does — so it carries more weight than the arithmetic
+    //    of one landing would suggest, and reaches further across.
     float fromEnd = flyLength * 0.5 - abs(along);
-    float band = smoothstep(${RUBBER_FROM_M.toFixed(1)}, ${(RUBBER_FROM_M + 220).toFixed(1)}, fromEnd)
-      * (1.0 - smoothstep(${(RUBBER_TO_M - 300).toFixed(1)}, ${RUBBER_TO_M.toFixed(1)}, fromEnd));
+    float band = smoothstep(${RUBBER_FROM_M.toFixed(1)}, ${(RUBBER_FROM_M + 160).toFixed(1)}, fromEnd)
+      * (1.0 - smoothstep(${(RUBBER_TO_M - 240).toFixed(1)}, ${RUBBER_TO_M.toFixed(1)}, fromEnd));
     // Across the strip: strongest on the centreline, gone by the edges. Two
     // wheels do not land on the paint, so it is a broad smear and not a line.
-    float lateral = 1.0 - smoothstep(4.0, max(flyHalfWidth, 8.0) * 0.75, abs(across));
+    float lateral = 1.0 - smoothstep(6.0, max(flyHalfWidth, 8.0) * 0.95, abs(across));
     // Dit is in de assen van de baan zelf, die niet meewrappen: een ruime
     // periode, alleen omdat flyNoise er nu een vraagt.
     float mottle = 0.75 + 0.5 * flyNoise(vec3(along * 0.09, across * 0.25, 0.5), 65536.0);
-    tint *= 1.0 - 0.38 * band * lateral * mottle;
+    tint *= 1.0 - 0.52 * band * lateral * mottle;
 
     // 4. The edge of the pavement, where the dirt is.
     if (flyHalfWidth > 0.0) {

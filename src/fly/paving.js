@@ -102,6 +102,125 @@ export const GLYPH_LINE_GAP_M = 6;
 // than a pixel, so it is drawn wider — the one deliberate lie in this file.
 export const TAXI_LINE_M = 0.5;
 
+// What a surface is made of, and what that does to the concrete shader.
+//
+// These three tables used to sit in pavement.js keyed on a bare word, and
+// that was wrong in a way no screenshot showed. OSM qualifies a surface
+// value with a colon: a runway cast in precast slabs is `concrete:plates`,
+// not `concrete`. Delhi has ninety-five such surfaces and two
+// `concrete:tiles`, and every one of them missed all three tables at once —
+// so a concrete runway was painted the fallback grey for an unknown runway
+// (darker than asphalt), given half the joint strength of concrete, and then
+// given asphalt's bay spacing, which has no cross joints at all. The result
+// was a runway with no slab grid in a colour no runway has: reported from
+// another machine as "almost uniformly dark", which is exactly what it is.
+//
+// Hence the lookup below, which falls back on the word before the colon. It
+// matters that the fallback is a *rule* and not four more rows: OSM has
+// `concrete:lanes` too, and whatever it gets next.
+//
+// These were measured off aerial photography and were too dark, and the
+// reason is worth keeping because it caught two of us out.
+//
+// The photographs are right: new asphalt is nearly black. But a runway in
+// service is not new asphalt — it is a surface bleached by years of sun,
+// and it is the bleached tone that a pilot sees. Worse, a dark base makes
+// the variation on top of it invisible: the patches are a relative amount,
+// so a third of #343537 is a handful of units out of 255, under what a
+// tablet's gamma or a JPEG passes through. Drawing weathered tones instead
+// of new ones costs nothing in truth and buys back the whole pattern.
+//
+// Lightened to the range measured on sunlit asphalt rather than fresh, on
+// the ordering that still has to hold: concrete paler and bluer than
+// asphalt, rubber at a touchdown zone darker than either.
+export const SURFACE_SHADES = {
+  asphalt: '#525357',
+  concrete: '#6a6a6e',
+  paved: '#5a5b5f',
+  gravel: '#6b6459',
+  grass: '#4a5a3a',
+};
+
+// Used when the surface is unknown or absent, by what the thing is. The
+// runway tone is the one that showed up as "almost uniformly dark" at the
+// two fields whose surface value fell through the table above.
+export const KIND_SHADES = {
+  runway: '#4e4f53',
+  taxiway: '#55565a',
+  taxilane: '#5a5b60',
+  apron: '#616267',
+  stopway: '#5e5447',
+  blast_pad: '#5e5447',
+};
+
+// How much of a joint pattern a material has. Concrete is cast in bays and
+// has them; asphalt is laid in passes and has the seams between those, which
+// are fainter; grass and gravel have none.
+export const SURFACE_JOINTS = { concrete: 1, asphalt: 0.5, paved: 0.6, gravel: 0, grass: 0 };
+
+// The spacing of those joints, along the strip and across it, in metres.
+// Concrete has both; asphalt has only the seam between two laying passes,
+// which runs along the strip.
+//
+// The colon variants get concrete's own spacing and not a guess of their
+// own. A precast plate is a different size from a cast bay and from a tile,
+// but that size is a number to measure off a photograph, and nobody has
+// measured it. Giving all three the bay of cast concrete is wrong by the
+// size of a slab; giving them asphalt's is wrong by the whole pattern.
+export const SURFACE_BAYS = { concrete: [5.0, 4.5], asphalt: [0, 3.9], paved: [0, 4.2] };
+
+// OSM is typed in by people, and some of them type in their own language.
+// All three runways at Le Bourget are tagged `surface=asfalt;beton`, which
+// is Dutch, and which fell through exactly as `concrete:plates` did. These
+// are the words that actually occur in the baked fields, not a translation
+// table on spec: a new one shows up as a failing check in test-paving.mjs
+// with the value printed, which is the moment to add it.
+const SURFACE_WORDS = { asfalt: 'asphalt', beton: 'concrete' };
+
+/**
+ * The word a surface value is a kind of: `concrete:plates` is concrete, and
+ * `asfalt;beton` is asphalt.
+ *
+ * A semicolon is OSM's separator for a surface that is more than one thing,
+ * most important first, so the first value is the one to draw. A colon
+ * qualifies the material — cast, in plates, in tiles — and the material is
+ * what these tables are about.
+ *
+ * Empty for a missing value, so that a caller's own fallback takes over
+ * rather than a table row for the string "undefined".
+ */
+export const surfaceBase = (value) => {
+  if (typeof value !== 'string') return '';
+  const word = value.split(';', 1)[0].split(':', 1)[0].trim().toLowerCase();
+  return SURFACE_WORDS[word] ?? word;
+};
+
+/** Look a surface up in one of the tables above, by value then by base word. */
+export const surfaceLook = (table, value) => {
+  if (typeof value === 'string' && Object.hasOwn(table, value)) return table[value];
+  const base = surfaceBase(value);
+  return base && Object.hasOwn(table, base) ? table[base] : undefined;
+};
+
+/** The hex colour of one surface: by material, else by what it is. */
+export const shadeFor = (surface) =>
+  surfaceLook(SURFACE_SHADES, surface?.surface)
+    ?? KIND_SHADES[surface?.kind]
+    ?? '#45464a';
+
+/**
+ * How strongly to draw its joints.
+ *
+ * Only a runway is asked. Every other surface here has no direction this
+ * module can know — a stopway is a two-point ribbon with no ref, an apron is
+ * an outline — and a grid laid out north-up on a strip at 067° is worse than
+ * a plain surface. An earlier version gave them one. Found by review.
+ */
+export const jointsFor = (surface) => surfaceLook(SURFACE_JOINTS, surface?.surface) ?? 0.5;
+
+/** The bay spacing, along the strip and across it, in metres. */
+export const baysFor = (surface) => surfaceLook(SURFACE_BAYS, surface?.surface) ?? [0, 3.9];
+
 const lonScale = (lat) => M_PER_DEG * Math.cos(lat * DEG);
 
 /**
