@@ -5322,6 +5322,144 @@ forced Overpass counts for each of thirty boxes, and `--area` alone on the
 bake path would have resolved to the default and quietly overwritten
 `courchevel.json`. A flag given without a value is now an error.
 
+## The runway that was one flat grey
+
+randomlander photographed a rollout on LIRF 34R from their tablet and called
+the surface *biljartvlak egaal*: one grey from edge to edge with the paint on
+it and nothing else. The same day Joris started at LICJ and asked whether it
+was a sand strip. Two different complaints, two different causes, and the
+second one was the larger.
+
+**There was concrete for one aerodrome.** `public/fly/paving/` held EHAM and
+nothing else. Everywhere else the simulator draws no pavement at all, so the
+runway is whatever the orthophoto shows — and at Palermo that afternoon the
+orthophoto showed nothing, because Italy's national service was answering
+every request in the country with `msShapefileOpen(): Unable to access file
+(\\192.168.65.12\nas1_vol1\...)`. Their tile index lives on a NAS the server
+could not reach. The fallback worked exactly as designed: a blank tile, the
+failure not cached, the Sentinel-2 base showing through — and Sentinel-2 at
+10 m a pixel, seen from two metres up, is sand. Fourteen fields are baked now
+(EHAM, LICJ, LIRF, KJFK, KLAX, KSFO, EGLL, LFPG, LFPB, EBBR, EDDF, LOWI,
+LSZH, VIDP), 2.5 MB in all, one Overpass query each.
+
+**And the grey got a surface.** `src/fly/concrete.js` is a fragment shader on
+the ground primitives — no image data, so nothing to license and nothing to
+download. Four things: tonal patches at two scales, joints, rubber in the
+touchdown zone, and dirt along the edge. Three of them are randomlander's
+list; the fourth is theirs too, one point further down it.
+
+Two things were learned writing it.
+
+**Joints have a direction, and it is the runway's.** The first version drew a
+grid at five metres along and four and a half across, on everything. On
+asphalt that reads as graph paper, because asphalt has no transverse joints
+at all: it is laid in passes by a paver and the only seam is the one between
+two passes, running along the strip. Concrete is cast in bays and does have
+the grid. So the spacing is per material and nought means "none that way" —
+and only a runway gets any, because a runway is the only surface here whose
+direction is known. Review caught the version in between, which gave them to
+stopways and ref-less runway pieces as well, laid out north-up on strips at
+160°.
+
+**And a fragment has to know where it is.** The first version asked Cesium,
+through `materialInput.st` and the size of the primitive's rectangle. That is
+wrong as soon as the surfaces are batched, which is the whole point of
+batching them: a ground primitive's texture coordinates run 0..1 over *each
+geometry instance's own* rectangle, not over the primitive's. Schiphol puts
+475 taxiway ribbons in one primitive, so a hundred-metre taxiway was being
+shaded as if it were the five kilometres of the whole aerodrome — six-metre
+patches drawn at twelve centimetres, and the pattern restarting inside every
+polygon instead of lying on the ground. It looked right on the runway, where
+the primitive *is* about the size of the runway, which is why the photograph
+did not show it. Found by review.
+
+The position now comes from the camera, the way `detail.js` gets it: the
+small vector from the camera to the fragment, rotated into world axes, added
+to an origin already wrapped to the noise period on the processor where the
+numbers are doubles. A point on the globe is six million metres from the
+centre of the earth and a float will not hold that to the centimetre, so the
+absolute position is never formed at all. The runway's own along-and-across
+comes the same way, from the camera relative to the middle of that strip.
+
+**A material is a shader, and a shader compiles on the main thread.** Cesium
+gives every `Material` instance its own uniform names, so every instance is a
+different shader source and therefore a different program — and a program is
+linked the first time it is drawn, synchronously. Measured on this machine
+during an ordinary flight: 40 programs over seventy seconds, three seconds of
+linking in all, arriving in bursts of five and six. A new material per
+surface per aerodrome would have added six to ten of those at the moment you
+arrive somewhere, which is the worst possible moment and is what Joris has
+twice reported as the page freezing. So the materials are pooled, keyed by
+the *kind* of surface rather than by the aerodrome: Schiphol's asphalt and
+Palermo's asphalt are the same program with different numbers.
+
+What that buys, counted over the fourteen baked fields rather than claimed:
+thirty programs in all, where a material per surface per aerodrome would have
+been a hundred and forty. It does not mean a field after the first is free.
+Schiphol makes seventeen of the thirty on its own, and a field with a surface
+the session has not met yet still pays for it — Delhi's concrete in plates
+and in tiles costs five after thirteen other aerodromes, and the most
+expensive new field of the fourteen costs seven. The pool bounds the number
+by the kinds of surface that exist, which is a number that stops growing;
+without it, every landing pays again. (The earlier wording here said the lot
+was compiled once while the loading screen was up. Review counted.)
+
+For a light device, `?paving=plain` or `__fly.pavement.quality(0)` keeps the
+concrete and takes the grain off it. The branch is on a uniform, so it is the
+same branch for every pixel of the draw.
+
+**And then none of it was drawn, for a fortnight.** A ground primitive has no
+fragment of its own. It is a shadow volume drawn over the globe, and the
+point being shaded is read back out of the depth buffer by Cesium's own
+`ShadowVolumeAppearanceFS` — which hands the material `-eyeCoordinate.xyz`
+without dividing by `w`, where the same file divides by it everywhere else.
+What arrives in `materialInput.positionToEyeEC` is one value for the whole
+surface. Every pattern above then evaluated to a single number per draw: the
+patches, the joints, the rubber, the dirt at the edge. The runway came out
+exactly as flat as it had been, one shade darker.
+
+It passed a round of review, and it passed its own test, because that test
+measured a patch of grass with the glass over it — see below. What found it
+was painting `fract(length(toPoint) / 20.0)` on the pavement and looking.
+That is rings of ten metres on any surface that knows where it is; it was one
+flat tone. The same expression from the depth buffer gave the rings. So the
+position is read the way `detail.js` reads it, out of `czm_globeDepthTexture`,
+which is the texture Cesium samples one line above where it fills
+`materialInput` in — there is no frame in which this draw happens and that
+texture is missing.
+
+The check that goes with it is a photograph, and the first version of it was
+worth nothing. It took a fixed part of the screen — 34 per cent in, 62 per
+cent down — called that "the runway", and compared the spread of the pixels
+with the grain on and off. What stood there was grass below the threshold
+with the green figures of the glass over it, so what it measured was the
+spread of HUD text; the difference that made it pass came from the first
+photograph being taken while the tiles were still arriving. On the CI runner,
+which is slower, that difference was not there, and the check failed —
+correctly, for the one surface in the project that had no grain on it at all.
+
+It now hides the glass, turns off `detail.js`'s film grain (`?grain=0`, which
+lies over the whole ground and drowns what is being measured), and asks the
+scene where the asphalt is: the row of pixels where the ray through the
+middle of the screen meets the ground at eighty metres. Then it compares two
+photographs rather than the spread within one — the paint is far harder than
+any grain, so within one photograph the lines are all you measure — and it
+takes a third with nothing changed at all, as the zero. With the grain on,
+a third of the pixels on that strip differ from the flat version; with
+nothing changed, none do.
+
+It also looks for Cesium's error panel. Everything else in that test reads
+numbers back out of JavaScript, and those do not change when the shader fails
+to compile: the picture stops and a panel says so, with no exception
+anywhere. That happened once this month, to the word `patch`, which is
+reserved in GLSL ES.
+
+What is still missing from randomlander's list: the wet sheen when the
+observation says rain, and the rubber sits at the ends of the asphalt rather
+than at the displaced threshold. The index knows where the thresholds are;
+this module deliberately does not take the index, because it draws
+randomlander's payload as readily as our own.
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

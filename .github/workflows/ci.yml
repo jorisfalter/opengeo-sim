@@ -12,6 +12,8 @@
 #   test:scenery   a city that arrives after the flight is over is not added
 #   test:startbaan a flight begins on the runway the wind is using, not on
 #                  whichever end the database happens to list first
+#   test:beton     there is pavement, it has grain, and a second aerodrome
+#                  does not cost a second set of shaders
 #
 # The first two are Node and take seconds. The third needs WebGL, so it runs
 # in its own job: it is the slow one, and when it breaks it should be obvious
@@ -87,3 +89,8 @@ jobs:
       # /metar — because the rule being right and main.js asking for it are
       # two different claims, and only the second one was ever broken.
       - run: npm run test:startbaan
+      # Het beton, en wat het aan shaders kost. Een materiaal is in Cesium een
+      # eigen shaderbron en dus een eigen programma, en een programma wordt
+      # blokkerend gelinkt op de hoofddraad: zonder de pool in concrete.js
+      # kost elk vliegveld er tien, op het moment dat je er aankomt.
+      - run: npm run test:beton
