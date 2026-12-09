@@ -94,3 +94,8 @@ jobs:
       # blokkerend gelinkt op de hoofddraad: zonder de pool in concrete.js
       # kost elk vliegveld er tien, op het moment dat je er aankomt.
       - run: npm run test:beton
+      # Past het ATC-scherm op een laptop. Joris meldde twee keer dat hij er
+      # niet in kon scrollen: op zijn vensterhoogte was de kaart langer dan
+      # het vak, de kop schoof weg en Close stond onder de vouw. Deze draait
+      # op precies die hoogte.
+      - run: npm run test:paneel

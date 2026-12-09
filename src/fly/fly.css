@@ -1294,7 +1294,18 @@ body {
   inset: 0;
   z-index: 30;
   display: none;
+  /* `safe` rather than plain centring. A centred grid child that is taller
+     than its container overflows at *both* ends, and the half above the top
+     cannot be reached by any scroll — the classic way a dialog loses its own
+     heading on a short window. With `safe` it is aligned to the start
+     instead as soon as it would not fit, and the overlay scrolls.
+     The plain value first, because an engine that does not know `safe`
+     drops the whole declaration — and then every overlay in the simulator
+     sits in the top-left corner instead of in the middle. */
   place-content: center;
+  place-content: safe center;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 24px;
   background: rgba(6, 8, 10, 0.72);
   backdrop-filter: blur(6px);
@@ -1308,6 +1319,9 @@ body {
   width: min(680px, 100%);
   max-height: 86vh;
   overflow: auto;
+  /* So that running out of sheet does not hand the rest of the gesture to
+     the page behind, which is a map that then moves under the dialog. */
+  overscroll-behavior: contain;
   padding: 22px;
   border: 1px solid var(--fly-line);
   border-radius: 16px;
@@ -1317,6 +1331,37 @@ body {
 .fly-picker h2 {
   margin: 0 0 14px;
   font-size: 18px;
+}
+
+/* A sheet with more in it than a laptop has screen.
+ *
+ * On a short window the ATC panel is taller than the sheet it sits in, and
+ * what you get then is a small scrolling box: the title scrolls away, the
+ * aerodrome you are reading about goes with it, and Close is somewhere below
+ * the fold. Joris reported it twice. So this variant keeps the heading and
+ * the buttons where they are and scrolls only the middle. `min-height: 0` is
+ * what lets the middle shrink at all: a flex child will not go below its
+ * content's height without it, which is how the whole thing overflowed
+ * instead of scrolling in the first place. */
+.fly-picker__sheet--split {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fly-picker__body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* In the block sheets Close is an inline-block button at its own width, with
+   the gap above it coming from the margin of whatever paragraph went before.
+   In the split sheet it is a flex child instead, so it stretched across the
+   full 636 px and lost that gap. Both back by hand. */
+.fly-picker__sheet--split > .fly-picker__close {
+  align-self: flex-start;
+  margin-top: 14px;
 }
 
 .fly-picker ul {

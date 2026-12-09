@@ -1646,8 +1646,9 @@ async function main() {
   const atcSheet = document.createElement('div');
   atcSheet.className = 'fly-picker fly-atc';
   atcSheet.innerHTML = `
-    <div class="fly-picker__sheet">
+    <div class="fly-picker__sheet fly-picker__sheet--split">
       <h2>ATC <span class="fly-atc__field" data-el="atcField"></span></h2>
+      <div class="fly-picker__body">
       <div class="fly-atc__atis" data-el="atcAtis"></div>
       <ul class="fly-atc__runways" data-el="atcRunways"></ul>
       <p class="fly-atc__note" data-el="atcNote"></p>
@@ -1683,6 +1684,7 @@ async function main() {
           care what the subscale says.
         </p>
       </details>
+      </div>
       <button class="fly-picker__close" data-action="atc-close">Close</button>
     </div>`;
   document.body.append(atcSheet);
