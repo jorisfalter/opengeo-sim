@@ -1298,7 +1298,11 @@ body {
      than its container overflows at *both* ends, and the half above the top
      cannot be reached by any scroll — the classic way a dialog loses its own
      heading on a short window. With `safe` it is aligned to the start
-     instead as soon as it would not fit, and the overlay scrolls. */
+     instead as soon as it would not fit, and the overlay scrolls.
+     The plain value first, because an engine that does not know `safe`
+     drops the whole declaration — and then every overlay in the simulator
+     sits in the top-left corner instead of in the middle. */
+  place-content: center;
   place-content: safe center;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1349,6 +1353,15 @@ body {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+/* In the block sheets Close is an inline-block button at its own width, with
+   the gap above it coming from the margin of whatever paragraph went before.
+   In the split sheet it is a flex child instead, so it stretched across the
+   full 636 px and lost that gap. Both back by hand. */
+.fly-picker__sheet--split > .fly-picker__close {
+  align-self: flex-start;
+  margin-top: 14px;
 }
 
 .fly-picker ul {

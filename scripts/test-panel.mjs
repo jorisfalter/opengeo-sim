@@ -87,7 +87,16 @@ const kaart = JSON.parse(await evaluate(`(() => {
   const close = open.querySelector('.fly-picker__close');
   const past = (el) => {
     const r = el.getBoundingClientRect();
-    return r.top >= 0 && r.bottom <= window.innerHeight && r.height > 0;
+    if (!(r.top >= 0 && r.bottom <= window.innerHeight && r.height > 0)) return false;
+    // Inside the window is not the same thing as in sight. An ancestor with
+    // overflow:hidden clips what it draws and leaves the rectangle exactly
+    // where it was, so the arithmetic above passes for a button nobody can
+    // see or press. Ask the page what is actually painted on that spot.
+    const hit = document.elementFromPoint(
+      Math.round(r.left + r.width / 2),
+      Math.round(r.top + r.height / 2),
+    );
+    return !!hit && (hit === el || el.contains(hit) || hit.contains(el));
   };
   return JSON.stringify({
     open: true,
@@ -97,6 +106,8 @@ const kaart = JSON.parse(await evaluate(`(() => {
     onder: Math.round(sheet.getBoundingClientRect().bottom),
     kopInBeeld: past(head),
     sluitenInBeeld: past(close),
+    sluitenBreed: Math.round(close.getBoundingClientRect().width),
+    velBreed: Math.round(sheet.getBoundingClientRect().width),
     teRollen: body ? body.scrollHeight - body.clientHeight : -1,
   });
 })()`));
@@ -106,6 +117,9 @@ check('het venster is laag genoeg om iets te bewijzen', kaart.hoog, (h) => h < 5
 check('en er staat meer in dan erin past', kaart.teRollen, (n) => n > 50);
 check('de kop staat in beeld', kaart.kopInBeeld, true);
 check('Close staat in beeld', kaart.sluitenInBeeld, true);
+// Een knop die over de volle breedte van het vel uitrekt is geen knop meer
+// maar een balk; dat gebeurde toen het vel een flexdoos werd.
+check('en Close is een knop, geen balk', kaart.sluitenBreed, (b) => b < kaart.velBreed / 2);
 check('het vel steekt nergens buiten het venster', kaart.boven >= 0 && kaart.onder <= kaart.hoog, true);
 
 // En dan het midden zelf, met een echte muisbeweging: een gebeurtenis die
