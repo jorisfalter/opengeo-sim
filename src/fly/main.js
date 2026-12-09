@@ -1209,6 +1209,9 @@ async function main() {
         field.paint.show = false;
       }
       pavement.toggle(false);
+      // De borden staan op de Cesium-grond en niet op Googles fotogrammetrie,
+      // dus ze zweven of zakken erin. Gevonden door review.
+      landmarks.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();

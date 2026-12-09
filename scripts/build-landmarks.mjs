@@ -68,7 +68,7 @@ const KINDS = {
   'man_made=storage_tank': { kind: 'tank', height: 18, within: 6000, cap: 8, named: true },
   'man_made=silo': { kind: 'tank', height: 25, within: 8000, cap: 8, named: true },
   'building=church': { kind: 'church', height: 25, within: 12000, cap: 15, named: true },
-  'building=cathedral': { kind: 'church', height: 45, within: 14000, cap: 6 },
+  'building=cathedral': { kind: 'church', height: 45, within: 14000, cap: 6, named: true },
   'building=chapel': { kind: 'church', height: 12, within: 8000, cap: 6, named: true },
   'building=stadium': { kind: 'stadium', height: 30, within: 14000, cap: 6 },
   'leisure=stadium': { kind: 'stadium', height: 30, within: 14000, cap: 6 },
@@ -80,7 +80,7 @@ const KINDS = {
 // you can see it from ten kilometres but because you recognise it from one.
 // So it has a short reach and the nearest ones win — the drive-through on the
 // perimeter road, not the fourteenth burger stand in the centre of Amsterdam.
-const BRAND = { kind: 'brand', height: 6, within: 3500, cap: 24 };
+const BRAND = { kind: 'brand', height: 6, within: 3500, cap: 24, named: true };
 
 // And not every brand. The second bake of Schiphol filled all thirty places
 // with the shops inside the terminal — WHSmith, Burberry, Victoria's Secret,
@@ -177,6 +177,12 @@ function heightOf(tags) {
  * part you see from ten kilometres.
  */
 function kindOf(tags) {
+  // Een `building:part` is geen gebouw maar een stuk van er een. OpenStreetMap
+  // tekent een zendmast in vier schijven van 72, 94, 113 en 146 meter boven
+  // elkaar, en zonder deze regel zijn dat vier bakens op dezelfde pixel die
+  // samen vier van de twintig plaatsen voor torens opeten. Gevonden door
+  // review, in het eerste gebakken bestand. */
+  if (tags['building:part'] && tags.building === undefined) return null;
   for (const key of ['man_made', 'aeroway', 'leisure', 'building', 'tourism']) {
     const hit = KINDS[`${key}=${tags[key]}`];
     if (hit) return hit;
@@ -204,12 +210,18 @@ const query = (lat, lon, radius) => `[out:json][timeout:180];
 );
 out center tags;`;
 
+// Hoe ver de vraag zelf reikt. Een soort met een bereik van veertien
+// kilometer is onbereikbaar als er maar twaalf opgehaald worden: dan staat er
+// een getal in de tabel dat nooit iets doet, en dat is erger dan een lager
+// getal, want het leest alsof het werkt. Gevonden door review.
+const reach = Math.max(near, ...Object.values(KINDS).map((k) => k.within), BRAND.within);
+
 await mkdir(OUT, { recursive: true });
 
 for (const field of fields) {
   console.log(`${field.icao}`);
   const data = await cachedOverpass(
-    query(field.lat, field.lon, Math.round(near)),
+    query(field.lat, field.lon, Math.round(reach)),
     `${CACHE}/${field.icao}.overpass.json`,
     refresh,
   );
@@ -256,8 +268,21 @@ for (const field of fields) {
   // One list sorted on one score cannot do this: the kind with the highest
   // fallback height takes every place and the rest of the aerodrome is
   // silent, which is what the first bake of Schiphol did.
-  const byKind = new Map();
+  // En wat er dan nog dubbel staat, ontdubbeld op de plek zelf. `building:part`
+  // is niet de enige manier waarop OpenStreetMap één ding meer dan eens
+  // noteert: boven Schiphol staan vier losse knopen van 144 tot 149 meter op
+  // dezelfde honderdste graad, en dat is één zendmast. Vier decimalen is
+  // ongeveer elf meter; wat daarbinnen van dezelfde soort is, is hetzelfde
+  // ding, en de hoogste wint.
+  const opPlek = new Map();
   for (const mark of seen.values()) {
+    const spot = `${mark.kind}@${mark.lat.toFixed(4)},${mark.lon.toFixed(4)}`;
+    const had = opPlek.get(spot);
+    if (!had || mark.height > had.height) opPlek.set(spot, mark);
+  }
+
+  const byKind = new Map();
+  for (const mark of opPlek.values()) {
     if (!byKind.has(mark.kind)) byKind.set(mark.kind, []);
     byKind.get(mark.kind).push(mark);
   }
@@ -272,7 +297,7 @@ for (const field of fields) {
 
   const tally = {};
   for (const l of out) tally[l.kind] = (tally[l.kind] ?? 0) + 1;
-  console.log(`  ${out.length} van ${seen.size} gehouden:`,
+  console.log(`  ${out.length} van ${seen.size} gehouden (${seen.size - opPlek.size} dubbel):`,
     Object.entries(tally).map(([k, n]) => `${k} ${n}`).join(', '));
 
   await writeFile(`${OUT}/${field.icao}.json`, `${JSON.stringify({

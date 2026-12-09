@@ -46,8 +46,9 @@ import {
  * read on the label.
  */
 const signs = new Map();
+const signKey = (look, letter) => `sign:${look.colour}|${look.ink}|${letter}`;
 function signFor(look, letter) {
-  const key = `${look.colour}|${look.ink}|${letter}`;
+  const key = signKey(look, letter);
   const had = signs.get(key);
   if (had) return had;
   const scale = 16; // pixels per metre on the canvas
@@ -135,10 +136,11 @@ export function createLandmarks(viewer) {
         if (!name) continue;
 
         if (mark.kind === 'brand') {
-          billboards.add({
+          const look = lookFor(mark.brand);
+          const glyph = glyphFor(mark);
+          const billboard = billboards.add({
             position: Cartesian3.fromDegrees(mark.lon, mark.lat, 0),
             heightReference: HeightReference.RELATIVE_TO_GROUND,
-            image: signFor(lookFor(mark.brand), glyphFor(mark)),
             width: PANEL_W,
             height: PYLON_M,
             sizeInMeters: true,
@@ -149,14 +151,25 @@ export function createLandmarks(viewer) {
             // measles, so it goes.
             translucencyByDistance: new NearFarScalar(4500, 1, 7000, 0),
           });
+          // The image by its key rather than by the canvas itself. Cesium
+          // identifies a billboard's image by a string, and for a canvas with
+          // no `src` it makes a fresh guid every time — so the same sign went
+          // into the texture atlas once per billboard and the cache above
+          // deduplicated nothing at all. Found by review.
+          billboard.setImage(signKey(look, glyph), signFor(look, glyph));
           counts.signs += 1;
         }
 
         // The name, at the top of whatever it is. Close in only: a
         // windscreen with the name of everything within twelve kilometres
         // written on it is a map, not a view.
+        // Boven het ding, en voor een merk boven zijn eigen mast: een
+        // drive-through is zes meter hoog en zijn bord staat op vijftien, dus
+        // op de gebouwhoogte kwam de naam dwars over het paneel te liggen.
+        // Gevonden door review.
+        const top = mark.kind === 'brand' ? PYLON_M : mark.height;
         labels.add({
-          position: Cartesian3.fromDegrees(mark.lon, mark.lat, mark.height + 2),
+          position: Cartesian3.fromDegrees(mark.lon, mark.lat, top + 2),
           heightReference: HeightReference.RELATIVE_TO_GROUND,
           text: name,
           font: '500 15px system-ui, sans-serif',

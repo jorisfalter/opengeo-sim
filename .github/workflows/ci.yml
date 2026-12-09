@@ -99,3 +99,8 @@ jobs:
       # het vak, de kop schoof weg en Close stond onder de vouw. Deze draait
       # op precies die hoogte.
       - run: npm run test:paneel
+      # De bakens: loopt elk gebakken veld door dezelfde tabellen waar
+      # landmarks.js uit tekent. Een soort die de bakker schrijft en signs.js
+      # niet kent tekent niets en zegt niets, en de McDonald's naast baan 27
+      # kan uit de selectie vallen zonder dat iemand het ziet.
+      - run: npm run test:bakens
