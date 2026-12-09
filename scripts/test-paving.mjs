@@ -4,6 +4,7 @@
 // the markings on it. None of that needs a browser, and a ribbon that is
 // subtly wrong — mitred the wrong way at a bend, or half a width out — looks
 // exactly like a right one in a screenshot until you stand on it.
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   AIMING_FROM_M,
   AIMING_MIN_RUNWAY_M,
@@ -14,13 +15,19 @@ import {
   THRESHOLD_LENGTH_M,
   DESIGNATOR_GAP_M,
   GLYPHS,
+  KIND_SHADES,
+  SURFACE_SHADES,
   TDZ_GROUPS,
   TDZ_BAR_LENGTH_M,
   TDZ_BAR_M,
   TDZ_INNER_MIN_M,
   alongLine,
+  baysFor,
   dashes,
   designators,
+  jointsFor,
+  shadeFor,
+  surfaceBase,
   designatorRun,
   paintText,
   tdzPairs,
@@ -249,6 +256,75 @@ console.log('Baannummers en touchdownzone');
   const short = runwayPaint([[0, 0], [0, 1000]], 30);
   check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);
   check(tdzBars === 40, 'vijf groepen 3-3-2-1-1 (richtpunt op de plaats van de derde), beide kanten, beide einden');
+}
+
+// The material of a surface, and the three numbers it turns into.
+//
+// This is the check that was missing when `concrete:plates` went in. Delhi
+// tags ninety-five of its surfaces that way and two more `concrete:tiles`,
+// and a table keyed on the bare word missed all three at once: the colour
+// fell back to the grey for an unknown runway, which is darker than asphalt;
+// the joints to half strength; the bay spacing to asphalt's, which has no
+// cross joints, so the slab grid vanished. A concrete runway came out almost
+// uniformly dark, and the only thing that caught it was somebody looking at
+// Delhi on another machine.
+//
+// So this does not test the four known values. It walks every surface value
+// in every baked field and insists that none of them falls through.
+{
+  check(surfaceBase('concrete:plates') === 'concrete', 'concrete:plates is een soort beton');
+  check(surfaceBase('CONCRETE:Plates') === 'concrete', 'en hoofdletters doen niets');
+  // Le Bourget, alle drie de banen, in het Nederlands met een puntkomma.
+  check(surfaceBase('asfalt;beton') === 'asphalt', 'asfalt;beton is asfalt');
+  check(surfaceBase('asphalt;concrete') === 'asphalt', 'en de eerste waarde wint');
+  check(surfaceBase(undefined) === '', 'een ontbrekende waarde is geen soort van iets');
+  check(surfaceBase('') === '', 'en een lege ook niet');
+
+  const plates = { surface: 'concrete:plates', kind: 'runway' };
+  const cast = { surface: 'concrete', kind: 'runway' };
+  check(shadeFor(plates) === shadeFor(cast), 'platen hebben de kleur van beton',
+    `${shadeFor(plates)} tegen ${shadeFor(cast)}`);
+  check(jointsFor(plates) === jointsFor(cast), 'en dezelfde naadsterkte',
+    `${jointsFor(plates)} tegen ${jointsFor(cast)}`);
+  check(baysFor(plates)[1] > 0, 'en dwarsnaden, want anders is er geen raster',
+    `${baysFor(plates)[1]} m`);
+  check(baysFor({ surface: 'asphalt', kind: 'runway' })[0] === 0,
+    'terwijl asfalt die juist niet heeft');
+
+  // An unknown material still falls back, and by what the thing is.
+  const bare = { surface: 'woodchips', kind: 'runway' };
+  check(shadeFor(bare) === KIND_SHADES.runway, 'een onbekend materiaal valt terug op de soort',
+    shadeFor(bare));
+  check(shadeFor({ kind: 'apron' }) === KIND_SHADES.apron, 'en een ontbrekend materiaal ook');
+  check(shadeFor({}) === '#45464a', 'en zonder soort op de laatste terugval');
+
+  // Every value in the baked data, which is where the next surprise will be.
+  const fields = readdirSync('public/fly/paving').filter((f) => f.endsWith('.json'));
+  check(fields.length > 10, `er staan ${fields.length} gebakken velden om te controleren`);
+  const seen = new Map();
+  for (const file of fields) {
+    const data = JSON.parse(readFileSync(`public/fly/paving/${file}`, 'utf8'));
+    const walk = (node) => {
+      if (Array.isArray(node)) { for (const one of node) walk(one); return; }
+      if (!node || typeof node !== 'object') return;
+      if (typeof node.surface === 'string') {
+        seen.set(node.surface, (seen.get(node.surface) ?? 0) + 1);
+      }
+      for (const value of Object.values(node)) walk(value);
+    };
+    walk(data);
+  }
+  check(seen.size > 0, `en ${seen.size} verschillende materialen erin`,
+    [...seen.keys()].sort().join(' '));
+  const lost = [...seen.keys()].filter((value) => !(surfaceBase(value) in SURFACE_SHADES));
+  check(lost.length === 0, 'elk materiaal in de gebakken velden heeft een kleur',
+    lost.length ? lost.join(' ') : 'alle');
+  const noBay = [...seen.keys()].filter((value) => {
+    const bays = baysFor({ surface: value, kind: 'runway' });
+    return surfaceBase(value) === 'concrete' && !(bays[0] > 0 && bays[1] > 0);
+  });
+  check(noBay.length === 0, 'en elk soort beton een raster in twee richtingen',
+    noBay.length ? noBay.join(' ') : 'alle');
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
