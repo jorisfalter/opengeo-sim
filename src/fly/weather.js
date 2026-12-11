@@ -526,6 +526,23 @@ export function createWeather({ onNotice } = {}) {
     const centre = pinned ? { lat: pinned.lat, lon: pinned.lon } : { lat, lon };
     try {
       let next = null;
+      // An aerodrome with no station of its own, pinned from the panel: the
+      // model for that spot, asked again on the same clock as a station.
+      if (pinned?.model) {
+        try {
+          next = await askModel(pinned.lat, pinned.lon);
+          if (next) next.place = pinned.station;
+        } catch (error) {
+          failed = `model: ${error.message}`;
+        }
+        if (next) {
+          report = next;
+          at = centre;
+          fetchedAt = Date.now();
+          failed = null;
+        }
+        return report;
+      }
       try {
         const rows = await askMetar(centre, { lat, lon });
         // An empty answer is the service saying the box holds no station,
@@ -636,6 +653,51 @@ export function createWeather({ onNotice } = {}) {
       report = found;
       at = { lat: found.lat, lon: found.lon };
       fetchedAt = Date.now();
+      return report;
+    },
+    /**
+     * Take the weather for an aerodrome, whether or not it reports any.
+     *
+     * The stations in the panel are the ones round the aeroplane, and the
+     * field you are flying to is often not one of them: a grass strip has no
+     * METAR, and one a hundred kilometres ahead is outside the box. So this
+     * asks round the field itself. Its own observation if it has one; if not,
+     * the forecast model for exactly that spot, labelled as a model and with
+     * the field's name on it, because "no station within 50 km" would be the
+     * wrong sentence about a place with three of them nearby.
+     */
+    async useField(field, from) {
+      if (!field) return report;
+      const ident = String(field.ident).toUpperCase();
+      let rows = [];
+      try {
+        rows = await askMetar({ lat: field.lat, lon: field.lon }, from ?? field);
+      } catch {
+        rows = [];
+      }
+      const own = rows.find((row) => row.station === ident);
+      if (own) {
+        if (!nearby.some((row) => row.station === ident)) {
+          nearby = [...nearby, own].sort((a, b) => a.distanceM - b.distanceM);
+        }
+        pinned = { station: ident, lat: own.lat, lon: own.lon };
+        report = own;
+        at = { lat: own.lat, lon: own.lon };
+        fetchedAt = Date.now();
+        return report;
+      }
+      try {
+        const model = await askModel(field.lat, field.lon);
+        if (!model) return report;
+        model.place = ident;
+        pinned = { station: ident, lat: field.lat, lon: field.lon, model: true };
+        report = model;
+        at = { lat: field.lat, lon: field.lon };
+        fetchedAt = Date.now();
+        failed = null;
+      } catch (error) {
+        failed = `model: ${error.message}`;
+      }
       return report;
     },
     /** Back to whichever station the aeroplane is nearest. */
