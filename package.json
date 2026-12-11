@@ -30,6 +30,7 @@
     "shot": "node scripts/shot.mjs",
     "test:optics": "node scripts/test-optics.mjs",
     "build:paving": "node scripts/build-paving.mjs",
+  "build:landmarks": "node scripts/build-landmarks.mjs",
     "test:paving": "node scripts/test-paving.mjs",
     "test:airtint": "node scripts/test-airtint.mjs",
     "test:detail": "node scripts/test-detail.mjs",
@@ -39,7 +40,8 @@
     "test:scenery": "node scripts/test-scenery-race.mjs",
     "test:startbaan": "node scripts/test-start-runway.mjs",
     "test:beton": "node scripts/test-concrete.mjs",
-    "test:paneel": "node scripts/test-panel.mjs"
+    "test:paneel": "node scripts/test-panel.mjs",
+  "test:bakens": "node scripts/test-landmarks.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",

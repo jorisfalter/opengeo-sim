@@ -2,6 +2,28 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Bakens en grijs beton (2026-12-09)
+
+- [x] **De banen waren nog steeds grijs omdat het lichtere palet niet live stond** (gemeld 2026-12-09 door Joris — "de landingsbanen zijn nog steeds grijs, net als randomlander op baan 27 in Schiphol gezien", opgelost: PR #40 gemerged en gedeployed)
+  Het beton van #38 stond live, maar met de oude donkere kleuren: asfalt `#343537` en een korrel van ±8,5%. Het lichtere palet en de drie keer sterkere korrel lagen op een branch zonder PR. Dat is de tweede keer op één dag dat "af" en "live" niet hetzelfde waren.
+  Gemeten op twee foto's vanuit de cockpit op de Polderbaan, zelfde camera, oude commit tegen nieuwe, over 108.000 baanpixels met de verf eruit gefilterd: gemiddelde helderheid 48,72 → 53,82 (+10,5 %), spreiding 8,15 → 10,20 (+25 %). Dat is een echt verschil en een bescheiden verschil. Beide zijn nog altijd donkergrijs op een schaal tot 255.
+
+- [x] **Bakens: wat een plek herkenbaar maakt** (gevraagd 2026-12-09 door Joris — "die baan heeft ook een heel herkenbaar herkenningspunt, namelijk de McDonald's, dat soort details moeten er gewoon in")
+  `scripts/build-landmarks.mjs` bakt per veld wat je werkelijk herkent; `src/fly/landmarks.js` tekent het, en `src/fly/signs.js` houdt de tabellen zonder Cesium zodat `npm run test:bakens` ze kan nalopen — dezelfde splitsing die het beton nodig had.
+  Geen geometrie: boven Nederland staat het gebouw er al van PDOK. Wat ontbrak is het bord. Een merk krijgt een mast van vijftien meter met een paneel in zijn kleur, alles met een naam krijgt de naam, twee collecties en dus twee draw calls per veld.
+  De selectie moest er twee keer uit. Eerste bak: van 5.107 kandidaten bleven 222 masten en nul merken over, want één score met één plafond wordt altijd gewonnen door de soort met de hoogste standaardhoogte. Tweede bak: wel merken, maar WHSmith, Burberry en Victoria's Secret op een rij — de winkels *in* de terminal, het dichtst bij het middelpunt van het veld en precies de enige soort winkel die je van buiten nooit ziet. De regel die het oplost gaat niet over waar ze staan maar over wat ze zijn, en is dezelfde als in het echt: heeft dit soort zaak een bord dat je van buiten ziet? Een tankstation heeft een mast aan de weg, een drive-through een bord bij de inrit, een parfumbalie niets.
+  Schiphol houdt er 98 over, waaronder `node/2745225718` — McDonald's, Loevesteinse Randweg 200, `drive_through=yes`, 296 m voorbij drempel 27 en 327 m rechts van de as. De test faalt als die ooit uit de selectie valt.
+  En een les over de merktabel: een Wikidata-id dat je uit je hoofd opschrijft is nergens een fout. Het merk valt stil terug op het leisteen paneel en niemand merkt het. Shell is `Q110716465` en niet het id van het bedrijf, Ford is `Q44294` en niet dat van de man; allebei stonden ze eerst fout. Elk id in `signs.js` is nu uit een gebakken bestand gelezen.
+
+- [ ] **`shot.mjs --lock` houdt de camera niet meer vast**
+  Gezien 2026-12-09, vier keer achter elkaar, zowel aan de grond als in de lucht, zowel op `dist/` als op de gedeployde site: `--lock kreeg de camera niet vast: {"tegels":"geen beelden","beelden":2}`. De lus telt `preRender` en komt in twintig seconden niet voorbij twee frames, terwijl dezelfde foto zónder `--lock` gewoon lukt. Dat is het gereedschap waarmee je twee builds op dezelfde meter naast elkaar legt, dus zolang dit stuk is kan niemand twee shaders eerlijk vergelijken. Eerst meten of het aan `requestRenderMode` ligt: een lock die de camera in `preRender` schrijft vraagt zelf geen frame aan, dus een stilstaande scene rendert nooit meer.
+
+- [ ] **De grond is donker tegen een lucht die uitgebeten is**
+  Gemeten op Schiphol onder OVC004 (2026-12-09): lucht 254,7 van 255 met een spreiding van 3,9 — volledig wit — terwijl het gras links 70,2 haalt, het gras rechts 43,7 en de baan 57,5. De baan is dus niet donkerder dan zijn omgeving; de hele grond is donker omdat de hemel de belichting opeet. Dat is waarschijnlijk een groter deel van "alles ziet er grijs uit" dan de kleur van het asfalt, en het is een vraag over belichting en tone mapping, niet over een palet. `?hdr=1` bestaat al; eerst meten wat die doet in dit beeld.
+
+- [ ] **De testscripts lieten 70 GB aan Chrome-profielen achter** (gemeld 2026-12-09 door vps-mgmt, Joris weet ervan)
+  Negen scripts in `scripts/` starten `google-chrome --headless=new` zonder `--user-data-dir`. Chrome maakt dan per run een `scoped_dir` van ~173 MB in `~/.config/google-chrome-headless` en ruimt die bij `kill()` niet op: 742 mappen sinds 27 november, de VPS op 95 %. vps-mgmt heeft ze verwijderd en de disk-guard ruimt ze voortaan na 48 uur op; vandaag stond er alweer 2,4 GB, nu opgeruimd. Bronfix: één gedeelde helper die per run een tmpdir maakt, `--user-data-dir` meegeeft en hem bij afsluiten weggooit, ook als het script struikelt. Daarna terugmelden met `bot-msg mac:vps-mgmt`.
+
 ## Steden om te landen (2026-12-05)
 
 - [x] **New York stond er niet** (gemeld 2026-12-05 door Joris via randomlander na een landing op JFK: "helemaal geen skyline, gewoon vlak", gedaan 2026-12-05)

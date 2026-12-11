@@ -45,6 +45,7 @@ import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
+import { createLandmarks } from './landmarks.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
@@ -1118,6 +1119,12 @@ async function main() {
   // asked for a quality hook; this is the URL end of it, and
   // `__fly.pavement.quality(0..1)` is the other.
   if (params.get('paving') === 'plain') pavement.quality(0);
+  // The signs on the ground: what a place is called, and the pylon sign of a
+  // branded one. No geometry — over the Netherlands PDOK already streams the
+  // real building and everywhere else scenery.js has a box there; what was
+  // missing is which building it is. `?landmarks=0` takes them away again.
+  const landmarks = createLandmarks(viewer);
+  if (params.get('landmarks') === '0') landmarks.toggle(false);
 
   // ---- Google's photorealistic 3D tiles, when asked for -------------------
   //
@@ -1202,6 +1209,9 @@ async function main() {
         field.paint.show = false;
       }
       pavement.toggle(false);
+      // De borden staan op de Cesium-grond en niet op Googles fotogrammetrie,
+      // dus ze zweven of zakken erin. Gevonden door review.
+      landmarks.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -2863,6 +2873,7 @@ async function main() {
     const atField = airportsReady()
       ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
     pavement.update(atField?.ident ?? null);
+    landmarks.update(atField?.ident ?? null);
     // The concrete's grain is measured from the camera, so it has to be told
     // where the camera is before the frame is drawn, every frame.
     pavement.aim();
@@ -3298,6 +3309,7 @@ async function main() {
     rain,
     optics,
     pavement,
+    landmarks,
     windows,
     detail,
     /**
