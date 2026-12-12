@@ -1659,9 +1659,9 @@ async function main() {
     <div class="fly-picker__sheet fly-picker__sheet--split">
       <h2>ATC <span class="fly-atc__field" data-el="atcField"></span></h2>
       <div class="fly-picker__body">
-      <div class="fly-atc__atis" data-el="atcAtis"></div>
       <ul class="fly-atc__runways" data-el="atcRunways"></ul>
       <p class="fly-atc__note" data-el="atcNote"></p>
+      <div class="fly-atc__atis" data-el="atcAtis"></div>
       <div class="fly-atc__actions">
         <button type="button" data-action="atc-wind" data-el="atcWind">Wind: on</button>
         <button type="button" data-action="atc-sky" data-el="atcSky">Sky: on</button>
@@ -1770,9 +1770,26 @@ async function main() {
       // are different sentences that look like the same one. Now they are a
       // row of buttons, so the question "why is it saying Cannes" has an
       // answer you can press.
+      //
+      // The field the panel is about goes on the row too when the stations
+      // round the aeroplane do not include it — Joris, at Bayreuth with
+      // Burg Feuerstein as the destination, saw three stations and not the
+      // one place he was going. A strip without a METAR gets the model for
+      // that spot; one with a METAR outside the box gets its own.
+      const own = field && !weather.nearby.some((row) => row.station === field.ident)
+        ? `<button type="button" data-field="${field.ident}" class="${
+            report.place === field.ident ? 'is-on' : ''
+          }">${field.ident}<span>${
+            report.place === field.ident
+              ? 'model'
+              : appField?.ident === field.ident
+                ? 'destination'
+                : 'this field'
+          }</span></button>`
+        : '';
       const stations =
-        weather.nearby.length > 1 || weather.pinned
-          ? `<p class="fly-atc__from">Weather from${weather.nearby
+        weather.nearby.length > 1 || weather.pinned || own
+          ? `<p class="fly-atc__from">Weather from${own}${weather.nearby
               .map(
                 (row) =>
                   `<button type="button" data-station="${row.station}" class="${
@@ -1793,7 +1810,9 @@ async function main() {
             ? `${report.station} — ${report.name}${
                 report.distanceM > 2000 ? `, ${Math.round(report.distanceM / 1000)} km away` : ''
               }`
-            : 'Forecast model — no reporting station within 50 km'
+            : report.place
+              ? `Forecast model for ${report.place} — it has no weather station of its own`
+              : 'Forecast model — no reporting station within 50 km'
         }${age === null ? '' : `, ${age < 1 ? 'just now' : `${age} min old`}`}</p>
         ${stations}
         <dl>
@@ -1930,6 +1949,20 @@ async function main() {
     const button = event.target.closest('button');
     if (!button) return;
     const { action, runway, ident, station } = button.dataset;
+    if (button.dataset.field) {
+      const field = atcFieldNow();
+      if (field?.ident === button.dataset.field) {
+        weather.useField(field, { lat: aircraft.lat, lon: aircraft.lon }).then((picked) => {
+          if (picked) {
+            panel.notice(
+              `Weather for ${field.ident} — ${picked.source === 'metar' ? picked.station : 'forecast model'}, ${windText(picked)}`,
+            );
+          }
+          renderAtc();
+        });
+      }
+      return;
+    }
     if (station) {
       if (station === 'auto') {
         weather.auto();

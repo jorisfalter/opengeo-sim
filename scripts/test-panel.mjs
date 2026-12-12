@@ -22,6 +22,10 @@ const CDP = 9844;
 // bladwijzerbalk erbij: ongeveer 500 CSS-pixels voor de pagina zelf.
 const SIZE = process.env.VENSTER ?? '1000,620';
 const FIELD = process.env.VELD ?? 'EHAM';
+// Met DOEL=EDQE (en VELD=EDQD) ook de bestemming in de weerrij: een veld
+// zonder eigen METAR dat toch te kiezen is. Vraagt het echte weer op, dus
+// niet in CI.
+const DOEL = process.env.DOEL ?? null;
 
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], { stdio: 'ignore' });
 const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
@@ -69,7 +73,7 @@ const check = (what, got, want) => {
 
 await send('Page.enable');
 await send('Runtime.enable');
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=${FIELD}&fdm=simple` });
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=${FIELD}&fdm=simple${DOEL ? `&to=${DOEL}` : ''}` });
 for (let i = 0; i < 120; i += 1) {
   if (await evaluate('!!window.__fly')) break;
   await sleep(500);
@@ -139,6 +143,29 @@ await send('Input.synthesizeScrollGesture', {
 });
 await sleep(800);
 check('en het midden rolt van een muisbeweging', await evaluate('window.__body.scrollTop'), (n) => n > 40);
+
+if (DOEL) {
+  // Wachten tot het weer er is; zonder rapport staat er geen weerrij.
+  for (let i = 0; i < 30; i += 1) {
+    if (await evaluate(`!!document.querySelector('.fly-atc__head')`)) break;
+    await sleep(1000);
+  }
+  console.log('      weer:', await evaluate(`document.querySelector('.fly-atc__atis')?.textContent.replace(/\\s+/g, ' ').slice(0, 160)`));
+  const knop = await evaluate(`document.querySelector('.fly-picker.is-open [data-field]')?.dataset.field ?? null`);
+  // Het veld waar het paneel over gaat: met alleen ?to= is er nog geen
+  // nadering, dus is dat het startveld — ook zonder eigen METAR.
+  const titel = await evaluate(`document.querySelector('.fly-atc__field')?.textContent.split(' ')[1] ?? null`);
+  check('het veld uit de titel staat in de weerrij', knop, titel);
+  await evaluate(`document.querySelector('.fly-picker.is-open [data-field]')?.click()`);
+  await sleep(5000);
+  const kop = await evaluate(`document.querySelector('.fly-atc__head')?.textContent ?? ''`);
+  check('en het weer komt dan van daar', kop, (t) => t.includes(titel));
+  if (process.env.FOTO) {
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    (await import('node:fs')).writeFileSync(process.env.FOTO, Buffer.from(shot.result.data, 'base64'));
+  }
+  check('en de knop staat aan', await evaluate(`!!document.querySelector('.fly-picker.is-open [data-field].is-on')`), true);
+}
 
 stop();
 if (fails.length) { console.error(`\n${fails.length} van de controles faalde.`); process.exit(1); }

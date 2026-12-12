@@ -1353,6 +1353,20 @@ body {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  /* macOS hides scrollbars until you are already scrolling, so on Joris'
+     laptop the runway list simply stopped at the edge and looked like the
+     end of the panel. A scrollbar that is always drawn, and a shadow at the
+     top or bottom edge while there is more that way: the shadows are the
+     old background-attachment trick, the light-coloured covers scroll with
+     the content and hide the shadow once you reach that end. */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+  padding-right: 6px;
+  background:
+    linear-gradient(rgb(16, 18, 21) 30%, rgba(16, 18, 21, 0)) top / 100% 28px no-repeat local,
+    linear-gradient(rgba(16, 18, 21, 0), rgb(16, 18, 21) 70%) bottom / 100% 28px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0)) top / 100% 14px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0)) bottom / 100% 14px no-repeat scroll;
 }
 
 /* In the block sheets Close is an inline-block button at its own width, with
