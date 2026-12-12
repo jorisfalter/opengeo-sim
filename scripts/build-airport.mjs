@@ -81,7 +81,58 @@ const AIRPORTS = {
     bbox: [45.55, 5.96, 45.58, 5.99],
     note: 'gliding field south of Chambéry, flat',
   },
+  '2nc0': {
+    icao: '2NC0',
+    name: 'Mountain Air',
+    bbox: [35.862, -82.35, 35.876, -82.334],
+    note: '880 m along a ridge at 1350 m, drop-offs at both ends',
+    // Heights from USGS 3DEP: North Carolina is lidar-surveyed statewide, and
+    // the point service answers in metres above NAVD88 at one metre.
+    elevation: 'usgs',
+    attribution: {
+      elevation: 'USGS 3D Elevation Program (public domain)',
+      imagery: 'USDA NAIP via USGS The National Map (public domain)',
+    },
+  },
 };
+
+const USGS_EPQS = 'https://epqs.nationalmap.gov/v1/json';
+
+/**
+ * Heights from USGS, one point a request because that is what the service
+ * takes, six at a time. Same retry rule as IGN: a 5xx is a reason to wait.
+ */
+async function usgsElevations(points) {
+  const out = new Array(points.length);
+  let next = 0;
+  const one = async (point) => {
+    const url = `${USGS_EPQS}?x=${point.lon.toFixed(6)}&y=${point.lat.toFixed(6)}&units=Meters&wkid=4326`;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        const res = await fetch(url, { headers: { 'User-Agent': 'opengeo-sim/1.0' } });
+        if (res.ok) {
+          const value = Number((await res.json())?.value);
+          if (Number.isFinite(value) && value > -1000) return value;
+        } else if (res.status < 500 && res.status !== 429) {
+          throw new Error(`USGS elevation: HTTP ${res.status}`);
+        }
+      } catch (error) {
+        if (String(error.message).startsWith('USGS')) throw error;
+      }
+      await sleep(1000 * 2 ** attempt);
+    }
+    throw new Error('USGS elevation: gaf het op na zes pogingen');
+  };
+  const worker = async () => {
+    while (next < points.length) {
+      const i = next;
+      next += 1;
+      out[i] = await one(points[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return out;
+}
 
 // Heights outside France come from the same IGN endpoint: its `wld` resource
 // is a worldwide blend rather than RGE ALTI's one metre, so a Swiss airport is
@@ -115,7 +166,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * batches. The service rate-limits, so a 429 is a reason to wait rather than
  * to give up: building four airports in a row trips it every time.
  */
+let SOURCE = 'ign';
+
 async function elevations(points) {
+  if (SOURCE === 'usgs') return usgsElevations(points);
   const out = [];
   for (let i = 0; i < points.length; i += ELEVATION_BATCH) {
     const batch = points.slice(i, i + ELEVATION_BATCH);
@@ -186,6 +240,7 @@ async function main() {
   const out = resolve(arg('out', `public/fly/${id}.json`));
   const cachePath = resolve(arg('cache', `data/fly/${id}.overpass.json`));
   const [south, west, north, east] = airport.bbox;
+  SOURCE = airport.elevation ?? 'ign';
 
   console.log(`Airport ${airport.icao} — ${airport.name}`);
   console.log('1/4 OSM data');
@@ -225,7 +280,7 @@ out geom tags;`;
   console.log(`    ${runways.length} runways, ${aprons.length} taxiways/aprons`);
   if (!runways.length) throw new Error('no runway in the OSM data for this bbox');
 
-  console.log('2/4 Runway centrelines and IGN elevations');
+  console.log(`2/4 Runway centrelines and ${SOURCE.toUpperCase()} elevations`);
   const built = [];
   for (const way of runways) {
     const geometry = way.geometry.filter(Boolean);
@@ -326,6 +381,7 @@ out geom tags;`;
       geometry: '© OpenStreetMap contributors, ODbL',
       elevation: '© IGN RGE ALTI via the Géoplateforme elevation API',
       imagery: '© IGN BD ORTHO via the Géoplateforme WMTS',
+      ...airport.attribution,
     },
     reference: marker
       ? { lat: marker.lat ?? marker.center?.lat, lon: marker.lon ?? marker.center?.lon }

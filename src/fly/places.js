@@ -402,6 +402,22 @@ export const PLACES = [
     note: '830 m between the basalt spires, 3,000 km from anywhere',
     icao: 'NTMP',
   },
+  // The first American field with a survey of its own: heights from USGS
+  // lidar, imagery from NAIP. A private strip along a ridge in the Blue Ridge,
+  // with the ground falling away at both ends.
+  {
+    id: '2nc0',
+    group: 'United States',
+    also: 'Altiports',
+    name: 'Mountain Air, North Carolina',
+    note: '850 m along a ridge at 1,350 m, the golf course beside it',
+    airport: '2nc0',
+    end: 'high',
+    onGround: true,
+    speed: 0,
+    gear: true,
+    flaps: 1,
+  },
 ];
 
 export const findPlace = (id) => PLACES.find((place) => place.id === id);

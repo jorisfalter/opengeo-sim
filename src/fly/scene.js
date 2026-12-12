@@ -16,6 +16,7 @@ import {
   tuscanLayer,
   spanishLayer,
   swissLayer,
+  usLayer,
   terrainProvider,
 } from './providers.js';
 
@@ -158,6 +159,7 @@ export async function createScene(container, { time }) {
   viewer.imageryLayers.add(austrianLayer());
   viewer.imageryLayers.add(southTyrolLayer());
   viewer.imageryLayers.add(swissLayer());
+  viewer.imageryLayers.add(usLayer());
   // Cesium limits itself to six requests per host, which is an HTTP/1 rule.
   // Every service we use speaks HTTP/2, where a dozen streams share a single
   // connection — so the tiles arrive in half the wall-clock time at no extra
