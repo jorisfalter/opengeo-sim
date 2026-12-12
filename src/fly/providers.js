@@ -803,3 +803,37 @@ export function germanLayers() {
   });
 }
 
+/**
+ * NAIP, 60 cm, over the lower forty-eight. The US had nothing but the 10 m
+ * Sentinel base, which at Mountain Air (2NC0) is a green smear with a grey
+ * thread in it; NAIP shows the runway on the ridge, the golf course beside it
+ * and the ponds. Public domain, USDA, served by USGS with CORS open.
+ *
+ * The cached tile service stops at zoom 16, so this asks the image service
+ * itself for each tile in Web Mercator. `jpgpng` answers JPEG where there is
+ * imagery and a transparent PNG where there is not, which is the seam with
+ * Canada, Mexico and the sea taken care of without a colour key. Below zoom
+ * 12 the server would be mosaicking a whole state per tile, for detail the
+ * Sentinel base already has.
+ */
+const NAIP =
+  'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage' +
+  '?bbox={westProjected},{southProjected},{eastProjected},{northProjected}' +
+  '&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image';
+const LOWER_48 = Rectangle.fromDegrees(-125, 24.4, -66.9, 49.4);
+
+export function usLayer() {
+  const provider = blankBelow(
+    new UrlTemplateImageryProvider({
+      url: NAIP,
+      tilingScheme: new WebMercatorTilingScheme(),
+      maximumLevel: 18,
+      rectangle: LOWER_48,
+      credit: 'USDA NAIP via USGS The National Map',
+    }),
+    12,
+  );
+  provider.errorEvent.addEventListener(() => {});
+  return new ImageryLayer(provider);
+}
+

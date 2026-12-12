@@ -539,3 +539,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   `src/fly/recorder.js` houdt 30 s vlucht op 5 Hz in het geheugen en post dat venster alleen als er iets misgaat op de grond: *jump* (meer dan 10 ft/s klimmen onder 45 kt), *thump* (meer dan 2,5 g onder 30 ft agl) en *terrain-step* (de grond beweegt meer dan 1,2 m tussen twee monsters onder 60 kt). Landt via `POST /log` in `/var/log/opengeo-flights.log`, geschreven door nginx zelf zonder extra dienst. Geen identiteit, geen account, geen vingerafdruk; `$remote_addr` is altijd 127.0.0.1 omdat alles door de Cloudflare-tunnel komt. Lezen: `sudo tail /var/log/opengeo-flights.log`.
 - [x] **Umami op de simulator** (2026-11-30)
   Er was geen enkele analytics, dus "zit er iemand anders op" had geen antwoord. Site aangemaakt, snippet in `index.html`, `fly.html` en `ride.html`. Cijfers: `ssh vps2 sudo umami-site --stats opengeo.ai-tigers.com --days 30`.
+
+## Luchtfoto's laden niet tot detail (2026-12-12)
+- Joris op EDLE (`?start=EDLE&from=stand`): grond bleef een groene waas, ook de kaart. NRW-WMS zelf antwoordt in 0,3 s met CORS voor onze origin. Headless: globe rendert tot level 16–23 maar de detail-lagen (NRW, NAIP) krijgen 0–2 verzoeken; ~100 imagery-loads blijven in `_tileLoadQueueMedium`. Headless haalt maar ~1 fps, dus niet bewezen dat het in een echte browser dezelfde oorzaak is. Uitzoeken: 27 imagerylagen per tegel, `maximumScreenSpaceError 1.5`, laadbudget per frame.
+- Beton/nacht/bakens voor EDLE zijn nu gebakken.
+
+## VS
+- Mountain Air (2NC0) gebouwd met USGS 3DEP-hoogtes en NAIP-laag (60 cm, heel de VS zonder Alaska/Hawaii). Kandidatenlijst voor meer unieke Amerikaanse velden: zie het gesprek van 2026-12-12; nog kiezen.

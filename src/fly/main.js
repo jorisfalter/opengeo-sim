@@ -196,7 +196,7 @@ async function main() {
   status('Loading airfields…');
   // Everything the builder has produced. Two of them are mountain strips and
   // the rest are the valley fields you would actually divert to.
-  const AIRPORT_IDS = ['lflb', 'lflj', 'lsgg', 'lfli', 'lflp', 'lfhm', 'lfkx', 'lfhu', 'lfle'];
+  const AIRPORT_IDS = ['lflb', 'lflj', 'lsgg', 'lfli', 'lflp', 'lfhm', 'lfkx', 'lfhu', 'lfle', '2nc0'];
   const loaded = Object.fromEntries(
     await Promise.all(
       AIRPORT_IDS.map(async (id) => [id, await fetch(asset(`fly/${id}.json`)).then((res) => res.json())]),
@@ -655,6 +655,12 @@ async function main() {
   start.groundHeight = start.groundHeight ?? groundHeight(start.lat, start.lon);
   if (start.elevationFt !== undefined && Number.isFinite(start.groundHeight)) {
     datum = start.groundHeight - start.elevationFt * FT;
+  } else if (Number.isFinite(datums[startPlace.airport])) {
+    // A surveyed field carries its own datum, measured along its own runway.
+    // Chambéry's is 49.5 m, the Savoie geoid; in North Carolina the geoid is
+    // about -32, so starting at Mountain Air on Chambéry's read 4130 ft on a
+    // runway that is 4387 at its low end.
+    datum = datums[startPlace.airport];
   }
 
   let sim;
@@ -2126,6 +2132,8 @@ async function main() {
     resolved.groundHeight = resolved.groundHeight ?? groundHeight(resolved.lat, resolved.lon);
     if (resolved.elevationFt !== undefined && Number.isFinite(resolved.groundHeight)) {
       datum = resolved.groundHeight - resolved.elevationFt * FT;
+    } else if (Number.isFinite(datums[place.airport])) {
+      datum = datums[place.airport];
     }
     lastGround = resolved.groundHeight;
     sim.teleport(resolved);
