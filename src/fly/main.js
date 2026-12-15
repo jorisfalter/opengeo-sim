@@ -259,6 +259,34 @@ async function main() {
   // field's own elevation is known, so the altimeter reads what the plate
   // says rather than what Chambery says.
   let datum = datums.lflb;
+  /**
+   * The datum from a field's published elevation and the ground measured
+   * under it. That difference is the geoid, and the geoid is never outside
+   * -107 m (south of India) to +86 m (New Guinea). A measurement that says
+   * otherwise is the terrain not being there yet — the feed answering with
+   * the last ground it had, which at boot is another field entirely — and
+   * believing it moves the altimeter by hundreds of feet for the whole
+   * flight. Seen leaving KSNA for Catalina: 60 ft on the tape at 1256 ft
+   * above the water. So a bad one is not used, and the field is measured
+   * again every frame until the terrain answers with something possible.
+   */
+  let datumWanted = null;
+  const GEOID_MIN = -110;
+  const GEOID_MAX = 90;
+  function setDatum(place, ground) {
+    const measured = ground - place.elevationFt * FT;
+    if (measured >= GEOID_MIN && measured <= GEOID_MAX) {
+      datum = measured;
+      datumWanted = null;
+      return;
+    }
+    datumWanted = { lat: place.lat, lon: place.lon, elevationFt: place.elevationFt };
+  }
+  function retryDatum() {
+    if (!datumWanted) return;
+    const ground = terrainService.heightAt(datumWanted.lat, datumWanted.lon, false);
+    if (Number.isFinite(ground)) setDatum(datumWanted, ground);
+  }
 
   /**
    * A runway is a designed surface, so its profile has to be smooth. The
@@ -658,7 +686,7 @@ async function main() {
   // Kiewit from the menu and starting there.
   start.groundHeight = start.groundHeight ?? groundHeight(start.lat, start.lon);
   if (start.elevationFt !== undefined && Number.isFinite(start.groundHeight)) {
-    datum = start.groundHeight - start.elevationFt * FT;
+    setDatum(start, start.groundHeight);
   } else if (Number.isFinite(datums[startPlace.airport])) {
     // A surveyed field carries its own datum, measured along its own runway.
     // Chambéry's is 49.5 m, the Savoie geoid; in North Carolina the geoid is
@@ -2162,7 +2190,7 @@ async function main() {
     terrainService.update({ lat: resolved.lat, lon: resolved.lon, agl: resolved.onGround ? 0 : 1500 });
     resolved.groundHeight = resolved.groundHeight ?? groundHeight(resolved.lat, resolved.lon);
     if (resolved.elevationFt !== undefined && Number.isFinite(resolved.groundHeight)) {
-      datum = resolved.groundHeight - resolved.elevationFt * FT;
+      setDatum(resolved, resolved.groundHeight);
     } else if (Number.isFinite(datums[place.airport])) {
       datum = datums[place.airport];
     }
@@ -2951,6 +2979,7 @@ async function main() {
     // The approach, and the lamps that show it out of the window. Both work
     // off the same arithmetic and the same altitude the glass is reading, so
     // the needle and the lights cannot disagree.
+    retryDatum();
     const altFtMsl = (aircraft.alt - datum) / FT;
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
