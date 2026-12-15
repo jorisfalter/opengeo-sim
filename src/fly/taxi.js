@@ -323,7 +323,12 @@ export function createTaxi(viewer, { onNotice } = {}) {
         onNotice?.('Taxi route off');
         return;
       }
-      if (!aircraft.onGround || (aircraft.kias ?? 0) > 45) {
+      // Any speed on the wheels counts: right after touchdown you are still
+      // doing 60 knots or more, and that is exactly when you want to know
+      // which exit leads to your stand. A speed limit here used to refuse
+      // the question for most of the rollout, saying you were not on the
+      // ground while you plainly were.
+      if (!aircraft.onGround) {
         onNotice?.('Taxi guidance is for the ground');
         return;
       }
