@@ -928,6 +928,30 @@ async function main() {
    * remembered here so they cannot drift from what it is doing.
    */
   let taxiShown = null;
+  /**
+   * The runway at the field you are at, for its lamps. The lights only ever
+   * followed the runway you were flying *to*, so at night the field you took
+   * off from was dark: the runway black, the apron lamps beside it, and the
+   * only thing on the glass to steer by the lights next to the runway rather
+   * than on it. Measured at KSNA with KAVX as the destination: 58 km away,
+   * past the lamps' range, so nothing at all was lit. Kept once picked, so a
+   * turn in the circuit does not swap 02 for 20 and relay every lamp.
+   */
+  let home = null;
+  const within = (spot, metresAway) =>
+    Math.hypot(
+      (spot.lat - aircraft.lat) * 111320,
+      (spot.lon - aircraft.lon) * 111320 * Math.cos(aircraft.lat * DEG),
+    ) < metresAway;
+  const homeRunway = () => {
+    if ((aircraft.agl ?? 1e9) > 3000 * FT || !airportsReady()) return null;
+    const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 8)[0] ?? null;
+    if (!field) return null;
+    if (home?.ident !== field.ident) {
+      home = { ident: field.ident, end: pickEnd(approachEnds(field), aircraft) };
+    }
+    return home.end;
+  };
   // A flight in progress, and when its wheels last came down. See the frame loop.
   let flown = false;
   let landedAt = null;
@@ -2931,7 +2955,11 @@ async function main() {
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
     lights.update(
-      app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null),
+      // The destination's runway only once it is within the lamps' reach;
+      // until then the one you are flying over is the one worth lighting.
+      (app?.end && within(app.end, 40000) ? app.end : null) ??
+        (aircraft.onGround ? atcChoice?.end ?? null : null) ??
+        homeRunway(),
       aircraft,
       sky.state ?? null,
     );
