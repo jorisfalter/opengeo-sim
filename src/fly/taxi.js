@@ -317,10 +317,15 @@ export function createTaxi(viewer, { onNotice } = {}) {
      * taxi route is of no use at two thousand feet and the question people
      * actually ask up there is a different one.
      */
-    async request(aircraft) {
+    async request(aircraft, { tower = false } = {}) {
+      // After a landing nobody pressed anything: the tower says it. Same
+      // route, said the way a controller would, and never a route back to
+      // the runway — that is not what a tower tells you after you land.
+      const say = tower ? (text) => onNotice?.(`Tower: ${text}`) : (text) => onNotice?.(text);
+      if (tower && (state || asking)) return;
       if (state) {
         this.clear();
-        onNotice?.('Taxi route off');
+        say('Taxi route off');
         return;
       }
       // Any speed on the wheels counts: right after touchdown you are still
@@ -329,22 +334,23 @@ export function createTaxi(viewer, { onNotice } = {}) {
       // the question for most of the rollout, saying you were not on the
       // ground while you plainly were.
       if (!aircraft.onGround) {
-        onNotice?.('Taxi guidance is for the ground');
+        say('Taxi guidance is for the ground');
         return;
       }
       // Overpass can take a few seconds, and a button that does nothing when
       // you press it reads as a button that is broken.
       if (asking) {
-        onNotice?.('Still asking OpenStreetMap for the taxiways…');
+        say('Still asking OpenStreetMap for the taxiways…');
         return;
       }
       asking = true;
       try {
-        onNotice?.('Asking OpenStreetMap for the taxiways…');
+        if (!tower) say('Asking OpenStreetMap for the taxiways…');
         graph = await groundAt(aircraft.lat, aircraft.lon, { onNotice });
         // Which way round this is: on the runway you want a stand, on the
         // apron you want the runway.
         const kind = offRunway({ lat: aircraft.lat, lon: aircraft.lon }) < ON_RUNWAY ? 'stand' : 'runway';
+        if (tower && kind !== 'stand') return;
         if (!graph.taxiways) {
           // A field with no `aeroway=taxiway` in OpenStreetMap used to get
           // nothing at all, which is an honest answer and a useless one: at a
@@ -355,29 +361,29 @@ export function createTaxi(viewer, { onNotice } = {}) {
               ? runway && { ...runway, ref: runway.ref ?? '', straight: true }
               : nearestStand(aircraft);
           if (!target) {
-            onNotice?.('No taxiways mapped at this field');
+            say('No taxiways mapped at this field');
             return;
           }
           const points = [{ lat: aircraft.lat, lon: aircraft.lon }, { lat: target.lat, lon: target.lon }];
           state = { points, target, kind, done: false };
           draw(points, target);
-          onNotice?.(
+          say(
             `No taxiways mapped here — a straight line to ${label(target, kind)}, ` +
               `${Math.round(length(points))} m. Look where you are going.`,
           );
           return;
         }
         if (kind === 'stand' && !graph.stands.length) {
-          onNotice?.('OpenStreetMap has taxiways here but no stands');
+          say('OpenStreetMap has taxiways here but no stands');
           return;
         }
         if (kind === 'runway' && !runway) {
-          onNotice?.('No departure runway to taxi to');
+          say('No departure runway to taxi to');
           return;
         }
         const found = plot(aircraft, kind);
         if (!found) {
-          onNotice?.(
+          say(
             kind === 'runway'
               ? 'No way from here onto the taxiways to the runway'
               : 'No way onto the taxiways from here',
@@ -386,9 +392,12 @@ export function createTaxi(viewer, { onNotice } = {}) {
         }
         state = { ...found, done: false };
         draw(found.points, found.target);
-        onNotice?.(`Taxi to ${label(found.target, kind)} — ${Math.round(length(found.points))} m`);
+        say(
+          `${tower ? 'vacate when able, taxi' : 'Taxi'} to ${label(found.target, kind)} — ` +
+            `${Math.round(length(found.points))} m`,
+        );
       } catch (error) {
-        onNotice?.(`No taxi route: ${error.message}`);
+        say(`No taxi route: ${error.message}`);
       } finally {
         asking = false;
       }

@@ -928,6 +928,9 @@ async function main() {
    * remembered here so they cannot drift from what it is doing.
    */
   let taxiShown = null;
+  // A flight in progress, and when its wheels last came down. See the frame loop.
+  let flown = false;
+  let landedAt = null;
   /**
    * Asks, and repaints the button at once rather than waiting for the next
    * frame. `request` sets its own busy flag before it awaits anything, so by
@@ -2892,6 +2895,29 @@ async function main() {
                 }, 90000);
               }
             });
+        }
+      }
+    }
+    // After a landing the tower gives you the way in, as a real one would:
+    // nobody lands and then has to ask for the route to a stand. "Landed"
+    // is a flight of more than a hundred feet followed by two seconds on
+    // the wheels, so a bounce does not count and neither does the takeoff
+    // roll. Once per landing; the Taxi button still clears or re-asks it.
+    if (!aircraft.onGround) {
+      landedAt = null;
+      if ((aircraft.agl ?? 0) > 100 * FT) {
+        // A touch-and-go: the route to a stand is no use on the climb out.
+        if (!flown && taxi.active && taxi.kind === 'stand') taxi.clear();
+        flown = true;
+      }
+    } else if (flown && !paused) {
+      landedAt ??= performance.now();
+      if (performance.now() - landedAt > 2000) {
+        flown = false;
+        if (!taxi.active && !taxi.busy) {
+          const asked = taxi.request(aircraft, { tower: true });
+          markTaxi();
+          asked?.finally?.(markTaxi);
         }
       }
     }
