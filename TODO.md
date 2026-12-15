@@ -546,3 +546,4 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## VS
 - Mountain Air (2NC0) gebouwd met USGS 3DEP-hoogtes en NAIP-laag (60 cm, heel de VS zonder Alaska/Hawaii). Kandidatenlijst voor meer unieke Amerikaanse velden: zie het gesprek van 2026-12-12; nog kiezen.
+- Mountain Air "distorted" (Joris, 2026-12-12): links van de baan uitgerekte fotowanden. Oorzaak: rond een gebouwde baan wordt de 30 m-terreinmesh 16 m breed weggesneden en ligt er een vlak plateau (26 m); waar de grove mesh hoger ligt dan de lidar-baan staan wanden. Op een bergkam met bos (de grove mesh ziet waarschijnlijk boomtoppen) gebeurt dat overal. Fix-idee: het plateau als talud laten aflopen naar de gemeten hoogte van de mesh op de rand, gemeten bij het laden zoals `measureDatum`. Geldt ook voor de zes nieuwe VS-velden.

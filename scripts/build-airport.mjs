@@ -94,6 +94,73 @@ const AIRPORTS = {
       imagery: 'USDA NAIP via USGS The National Map (public domain)',
     },
   },
+  ktex: {
+    icao: 'KTEX',
+    name: 'Telluride',
+    bbox: [37.945, -107.929, 37.962, -107.889],
+    note: '2,170 m on a mesa at 2,770 m, the canyon dropping away below',
+    elevation: 'usgs',
+    attribution: {
+      elevation: 'USGS 3D Elevation Program (public domain)',
+      imagery: 'USDA NAIP via USGS The National Map (public domain)',
+    },
+  },
+  kavx: {
+    icao: 'KAVX',
+    name: 'Catalina, Airport in the Sky',
+    bbox: [33.397, -118.428, 33.413, -118.404],
+    note: 'a levelled hilltop 490 m above the Pacific, with a hump in the middle',
+    monotone: false,
+    elevation: 'usgs',
+    attribution: {
+      elevation: 'USGS 3D Elevation Program (public domain)',
+      imagery: 'USDA NAIP via USGS The National Map (public domain)',
+    },
+  },
+  ksez: {
+    icao: 'KSEZ',
+    name: 'Sedona',
+    bbox: [34.838, -111.803, 34.86, -111.774],
+    note: 'a mesa among the red rocks, cliffs at both ends',
+    elevation: 'usgs',
+    attribution: {
+      elevation: 'USGS 3D Elevation Program (public domain)',
+      imagery: 'USDA NAIP via USGS The National Map (public domain)',
+    },
+  },
+  '3u2': {
+    icao: '3U2',
+    name: 'Johnson Creek',
+    bbox: [44.901, -115.495, 44.922, -115.476],
+    note: '1,040 m of grass at the bottom of a narrow Idaho valley',
+    elevation: 'usgs',
+    attribution: {
+      elevation: 'USGS 3D Elevation Program (public domain)',
+      imagery: 'USDA NAIP via USGS The National Map (public domain)',
+    },
+  },
+  u60: {
+    icao: 'U60',
+    name: 'Big Creek',
+    bbox: [45.122, -115.331, 45.144, -115.313],
+    note: 'deeper into the Frank Church wilderness, grass at 1,750 m',
+    elevation: 'usgs',
+    attribution: {
+      elevation: 'USGS 3D Elevation Program (public domain)',
+      imagery: 'USDA NAIP via USGS The National Map (public domain)',
+    },
+  },
+  kjac: {
+    icao: 'KJAC',
+    name: 'Jackson Hole',
+    bbox: [43.593, -110.75, 43.621, -110.726],
+    note: 'inside Grand Teton National Park, the range straight ahead',
+    elevation: 'usgs',
+    attribution: {
+      elevation: 'USGS 3D Elevation Program (public domain)',
+      imagery: 'USDA NAIP via USGS The National Map (public domain)',
+    },
+  },
 };
 
 const USGS_EPQS = 'https://epqs.nationalmap.gov/v1/json';
@@ -318,7 +385,9 @@ out geom tags;`;
       return sum / (to - from + 1);
     });
     const climbing = smoothed.at(-1) >= smoothed[0];
-    for (let i = 1; i < smoothed.length; i += 1) {
+    // Not at Catalina: its runway rises to a crest in the middle and you
+    // cannot see one end from the other, which is the thing it is known for.
+    for (let i = 1; airport.monotone !== false && i < smoothed.length; i += 1) {
       if (climbing) smoothed[i] = Math.max(smoothed[i], smoothed[i - 1]);
       else smoothed[i] = Math.min(smoothed[i], smoothed[i - 1]);
     }

@@ -196,7 +196,11 @@ async function main() {
   status('Loading airfields…');
   // Everything the builder has produced. Two of them are mountain strips and
   // the rest are the valley fields you would actually divert to.
-  const AIRPORT_IDS = ['lflb', 'lflj', 'lsgg', 'lfli', 'lflp', 'lfhm', 'lfkx', 'lfhu', 'lfle', '2nc0'];
+  // Then the American ones, surveyed from USGS lidar instead of IGN.
+  const AIRPORT_IDS = [
+    'lflb', 'lflj', 'lsgg', 'lfli', 'lflp', 'lfhm', 'lfkx', 'lfhu', 'lfle',
+    '2nc0', 'ktex', 'kavx', 'ksez', '3u2', 'u60', 'kjac',
+  ];
   const loaded = Object.fromEntries(
     await Promise.all(
       AIRPORT_IDS.map(async (id) => [id, await fetch(asset(`fly/${id}.json`)).then((res) => res.json())]),
