@@ -256,10 +256,24 @@ export function loadAirports() {
 
 export const airportsReady = () => index !== null;
 
+// Accents do not count: "liege" finds Liège, "zurich" Zürich, "malaga"
+// Málaga. Nobody types the accent into a search box, and the index spells
+// the names the way the country does.
+const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const folded = new WeakMap();
+const foldedName = (airport) => {
+  let name = folded.get(airport);
+  if (name === undefined) {
+    name = fold(airport.name);
+    folded.set(airport, name);
+  }
+  return name;
+};
+
 /** Ident first, then name; short queries only match the ident. */
 export function searchAirports(query, limit = 12) {
   if (!index) return [];
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return [];
   const byIdent = [];
   const byName = [];
@@ -267,9 +281,13 @@ export function searchAirports(query, limit = 12) {
     const ident = airport.ident.toLowerCase();
     if (ident === q) byIdent.unshift(airport);
     else if (ident.startsWith(q)) byIdent.push(airport);
-    else if (q.length >= 3 && airport.name.toLowerCase().includes(q)) byName.push(airport);
+    else if (q.length >= 3 && foldedName(airport).includes(q)) byName.push(airport);
     if (byIdent.length >= limit) break;
   }
+  // By name, the longest runway first: "liege" means Liège Airport before
+  // a gravel strip in Canada that happens to share the word.
+  const longest = (airport) => Math.max(0, ...airport.runways.map((r) => r.lengthFt ?? 0));
+  byName.sort((a, b) => longest(b) - longest(a));
   return [...byIdent, ...byName].slice(0, limit);
 }
 
