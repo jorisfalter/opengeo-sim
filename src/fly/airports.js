@@ -393,7 +393,14 @@ export function runwayLine(airport) {
   // they would slide towards is the apron.
   const suspect = !runway.measured && off > 40;
   let moved = 0;
-  if (suspect) {
+  // Only a line that is too LONG is slid. A line shorter than the declared
+  // length is the signature of a runway that was extended after its ends
+  // were plotted, and those ends are usually right: at Liège 22L the index
+  // is 400 m short and lies on OpenStreetMap's centreline to within a few
+  // metres, and sliding it onto the airport point — the terminal, 114 m to
+  // the side — started people on the grass beside the runway. Of the 352
+  // slides in the index, 214 were of this kind.
+  if (suspect && span > length) {
     const offset =
       (airport.lon - lon) * METERS_PER_DEGREE * scale * acrossE +
       (airport.lat - lat) * METERS_PER_DEGREE * acrossN;

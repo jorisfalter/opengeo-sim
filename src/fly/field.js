@@ -498,7 +498,13 @@ export function fixRunways(airport, ground, { limit = 25, longer = 0.15 } = {}) 
     // it is only overruled where there is visibly more asphalt than it
     // accounts for.
     const stretch = (found.lengthM - found.indexLengthM) / Math.max(1, found.indexLengthM);
-    const sideways = found.offsetM >= limit;
+    // Off the asphalt is what matters, and that depends on how wide the
+    // asphalt is. Twenty-five metres is nothing on a 60 m runway and the
+    // grass on a 30 m one: Spa's index line is 20 m to the side of a 30 m
+    // runway, which put the aeroplane's wheels in the verge.
+    const halfWidth = ((found.runway.widthFt ?? 0) * 0.3048) / 2;
+    const tolerance = halfWidth > 0 ? Math.min(limit, Math.max(6, halfWidth - 4)) : limit;
+    const sideways = found.offsetM >= tolerance;
     const short = stretch >= longer;
     if (!sideways && !short) continue;
     const { runway } = found;
