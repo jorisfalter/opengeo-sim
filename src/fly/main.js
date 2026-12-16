@@ -259,6 +259,34 @@ async function main() {
   // field's own elevation is known, so the altimeter reads what the plate
   // says rather than what Chambery says.
   let datum = datums.lflb;
+  /**
+   * The datum from a field's published elevation and the ground measured
+   * under it. That difference is the geoid, and the geoid is never outside
+   * -107 m (south of India) to +86 m (New Guinea). A measurement that says
+   * otherwise is the terrain not being there yet — the feed answering with
+   * the last ground it had, which at boot is another field entirely — and
+   * believing it moves the altimeter by hundreds of feet for the whole
+   * flight. Seen leaving KSNA for Catalina: 60 ft on the tape at 1256 ft
+   * above the water. So a bad one is not used, and the field is measured
+   * again every frame until the terrain answers with something possible.
+   */
+  let datumWanted = null;
+  const GEOID_MIN = -110;
+  const GEOID_MAX = 90;
+  function setDatum(place, ground) {
+    const measured = ground - place.elevationFt * FT;
+    if (measured >= GEOID_MIN && measured <= GEOID_MAX) {
+      datum = measured;
+      datumWanted = null;
+      return;
+    }
+    datumWanted = { lat: place.lat, lon: place.lon, elevationFt: place.elevationFt };
+  }
+  function retryDatum() {
+    if (!datumWanted) return;
+    const ground = terrainService.heightAt(datumWanted.lat, datumWanted.lon, false);
+    if (Number.isFinite(ground)) setDatum(datumWanted, ground);
+  }
 
   /**
    * A runway is a designed surface, so its profile has to be smooth. The
@@ -658,7 +686,7 @@ async function main() {
   // Kiewit from the menu and starting there.
   start.groundHeight = start.groundHeight ?? groundHeight(start.lat, start.lon);
   if (start.elevationFt !== undefined && Number.isFinite(start.groundHeight)) {
-    datum = start.groundHeight - start.elevationFt * FT;
+    setDatum(start, start.groundHeight);
   } else if (Number.isFinite(datums[startPlace.airport])) {
     // A surveyed field carries its own datum, measured along its own runway.
     // Chambéry's is 49.5 m, the Savoie geoid; in North Carolina the geoid is
@@ -928,6 +956,33 @@ async function main() {
    * remembered here so they cannot drift from what it is doing.
    */
   let taxiShown = null;
+  /**
+   * The runway at the field you are at, for its lamps. The lights only ever
+   * followed the runway you were flying *to*, so at night the field you took
+   * off from was dark: the runway black, the apron lamps beside it, and the
+   * only thing on the glass to steer by the lights next to the runway rather
+   * than on it. Measured at KSNA with KAVX as the destination: 58 km away,
+   * past the lamps' range, so nothing at all was lit. Kept once picked, so a
+   * turn in the circuit does not swap 02 for 20 and relay every lamp.
+   */
+  let home = null;
+  const within = (spot, metresAway) =>
+    Math.hypot(
+      (spot.lat - aircraft.lat) * 111320,
+      (spot.lon - aircraft.lon) * 111320 * Math.cos(aircraft.lat * DEG),
+    ) < metresAway;
+  const homeRunway = () => {
+    if ((aircraft.agl ?? 1e9) > 3000 * FT || !airportsReady()) return null;
+    const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 8)[0] ?? null;
+    if (!field) return null;
+    if (home?.ident !== field.ident) {
+      home = { ident: field.ident, end: pickEnd(approachEnds(field), aircraft) };
+    }
+    return home.end;
+  };
+  // A flight in progress, and when its wheels last came down. See the frame loop.
+  let flown = false;
+  let landedAt = null;
   /**
    * Asks, and repaints the button at once rather than waiting for the next
    * frame. `request` sets its own busy flag before it awaits anything, so by
@@ -2135,7 +2190,7 @@ async function main() {
     terrainService.update({ lat: resolved.lat, lon: resolved.lon, agl: resolved.onGround ? 0 : 1500 });
     resolved.groundHeight = resolved.groundHeight ?? groundHeight(resolved.lat, resolved.lon);
     if (resolved.elevationFt !== undefined && Number.isFinite(resolved.groundHeight)) {
-      datum = resolved.groundHeight - resolved.elevationFt * FT;
+      setDatum(resolved, resolved.groundHeight);
     } else if (Number.isFinite(datums[place.airport])) {
       datum = datums[place.airport];
     }
@@ -2895,17 +2950,45 @@ async function main() {
         }
       }
     }
+    // After a landing the tower gives you the way in, as a real one would:
+    // nobody lands and then has to ask for the route to a stand. "Landed"
+    // is a flight of more than a hundred feet followed by two seconds on
+    // the wheels, so a bounce does not count and neither does the takeoff
+    // roll. Once per landing; the Taxi button still clears or re-asks it.
+    if (!aircraft.onGround) {
+      landedAt = null;
+      if ((aircraft.agl ?? 0) > 100 * FT) {
+        // A touch-and-go: the route to a stand is no use on the climb out.
+        if (!flown && taxi.active && taxi.kind === 'stand') taxi.clear();
+        flown = true;
+      }
+    } else if (flown && !paused) {
+      landedAt ??= performance.now();
+      if (performance.now() - landedAt > 2000) {
+        flown = false;
+        if (!taxi.active && !taxi.busy) {
+          const asked = taxi.request(aircraft, { tower: true });
+          markTaxi();
+          asked?.finally?.(markTaxi);
+        }
+      }
+    }
     markTaxi();
     const target = plan.points.length ? plan.preview(aircraft) : null;
     const targetKm = target ? target.distance / 1000 : 0;
     // The approach, and the lamps that show it out of the window. Both work
     // off the same arithmetic and the same altitude the glass is reading, so
     // the needle and the lights cannot disagree.
+    retryDatum();
     const altFtMsl = (aircraft.alt - datum) / FT;
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
     lights.update(
-      app?.end ?? (aircraft.onGround ? atcChoice?.end ?? null : null),
+      // The destination's runway only once it is within the lamps' reach;
+      // until then the one you are flying over is the one worth lighting.
+      (app?.end && within(app.end, 40000) ? app.end : null) ??
+        (aircraft.onGround ? atcChoice?.end ?? null : null) ??
+        homeRunway(),
       aircraft,
       sky.state ?? null,
     );
