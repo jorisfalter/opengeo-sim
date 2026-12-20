@@ -5505,3 +5505,12 @@ Setting it to 0.44 leaves 5% terrain contrast at the reported range when
 looking horizontally. `npm run test:sky` checks the value using the actual
 scene settings. This applies to terrain. The lamps have their own range
 model and buildings are separate primitives.
+
+## Rotation in the simple model (2026-12-20)
+
+On a flat runway the old ground step always integrated zero vertical
+speed, so the floor check kept the wheels down indefinitely. The first
+step above rotation speed now uses positive pitch to climb. From rest
+at full thrust, with gear down, one notch of flap, pitch input 0.32 and
+50 ms steps, the wheels lift at 13.6 seconds, 335 m and 49.14 m/s. With
+neutral pitch the aircraft stays on the runway for the full 60 s trial.
