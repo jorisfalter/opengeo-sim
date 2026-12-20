@@ -856,8 +856,13 @@ export function createSky(viewer) {
       scene.skyAtmosphere.saturationShift = clamp(
         -0.95 * (inCloud ? 1 : mist) - 0.5 * night + air.skySaturation, -1, 1,
       );
+      // Humidity already lifts the sky. A second large lift in mist
+      // clips the whole horizon before the ground has faded into it.
+      const skyLift = inCloud
+        ? air.skyBrightness + 0.45 * murk
+        : air.skyBrightness * (1 - mist) - 0.16 * murk;
       scene.skyAtmosphere.brightnessShift = clamp(
-        0.45 * murk - 0.92 * night + air.skyBrightness, -1, 1,
+        skyLift - 0.92 * night, -1, 1,
       );
       // And the same two numbers again, on the globe, because that is where
       // the fog's own colour comes from.

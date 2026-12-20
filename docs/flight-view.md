@@ -5528,3 +5528,16 @@ sampled at each field. It checks the actual altitude tape against both
 the field elevation and the live ellipsoid offset. The tower timer runs
 in real time. On SwiftShader the trip took 24 seconds, with 229 lamps at
 KHZD, 221 at KPHT and touchdown 279 m beyond the threshold.
+
+## Daylight comparisons (2026-12-20)
+
+Over EDLE with 3 km surface visibility and 4,282 m at the aircraft,
+humidity and mist both raised sky brightness. Keeping the same camera
+and tiles, fading the humidity correction into a grey horizon took a
+380 by 90 pixel sky sample from 253.7 ± 1.8 to 222.2 ± 4.7 out of 255.
+The change leaves the in-cloud correction intact.
+
+In a separate cockpit comparison at EHAM 18L under OVC400, the daylight
+shadow lift took the runway from 57.3 to 72.8 and the sky from 198.1 to
+198.8. Both runs used frame 39 of a 750 px wide headless Chrome window.
+The lift and daytime bloom suppression fade away through twilight.
