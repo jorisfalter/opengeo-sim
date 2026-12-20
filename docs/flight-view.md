@@ -5514,3 +5514,17 @@ step above rotation speed now uses positive pitch to climb. From rest
 at full thrust, with gear down, one notch of flap, pitch input 0.32 and
 50 ms steps, the wheels lift at 13.6 seconds, 335 m and 49.14 m/s. With
 neutral pitch the aircraft stays on the runway for the full 60 s trial.
+
+## Stand to stand in Chrome
+
+Run `npm run build` and then `npm run test:vlucht`. Chrome needs the
+terrain service for field heights and light installation. Two small
+synthetic Overpass responses connect stands A1 and B2 to the real KHZD
+and KPHT runway endpoints. Each request is matched by location.
+
+The test steps the simple model in 50 ms increments between browser
+frames, sets heading directly for taxi turns and uses a level surface
+sampled at each field. It checks the actual altitude tape against both
+the field elevation and the live ellipsoid offset. The tower timer runs
+in real time. On SwiftShader the trip took 24 seconds, with 229 lamps at
+KHZD, 221 at KPHT and touchdown 279 m beyond the threshold.

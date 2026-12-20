@@ -3545,7 +3545,7 @@ async function main() {
     aircraft,
     route,
     navState,
-    datum,
+    get datum() { return datum; },
     airports,
     groundHeight,
     terrainService,
