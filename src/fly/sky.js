@@ -65,12 +65,13 @@ const FT = 0.3048;
 // So the fog is `scene.fog`, which runs inside the globe's own shader where
 // the distance is still in hand. What that costs is that the fog is on the
 // terrain and not on the aeroplane, the clouds or the runway lights. What it
-// buys is a fog that is correct at every distance instead of one that is
-// white everywhere.
+// buys is distance in metres, even far from the camera.
 //
-// The density is the honest conversion rather than a knob that was twiddled:
-// Cesium's fog is 1 − exp(−(density·distance)²), and Koschmieder's law puts
-// the contrast threshold at 5%, so density = sqrt(3)/visibility.
+// At the reported visibility we want 5% contrast. GlobeFS in Cesium
+// 1.145 calls the four-argument czm_fog: transmission is
+// exp(-v*(1+v)*x*(1+x)), x = density * distance. Keep x = sqrt(3)
+// for tile culling and choose v so the shader also reaches exp(-3).
+const FOG_VISUAL = 0.44;
 const FOG_K = 1.7320508;
 
 // What this file calls a layer, from what a METAR calls one. Thickness is not
@@ -385,6 +386,9 @@ export function createSky(viewer) {
   // of it.
   const clear = {
     density: scene.fog.density,
+    heightScalar: scene.fog.heightScalar,
+    heightFalloff: scene.fog.heightFalloff,
+    visualDensityScalar: scene.fog.visualDensityScalar,
     minimumBrightness: scene.fog.minimumBrightness,
     saturation: scene.skyAtmosphere.saturationShift,
     brightness: scene.skyAtmosphere.brightnessShift,
@@ -649,6 +653,9 @@ export function createSky(viewer) {
         laidAt = null;
         puffsAt = null;
         scene.fog.density = clear.density;
+        scene.fog.heightScalar = clear.heightScalar;
+        scene.fog.heightFalloff = clear.heightFalloff;
+        scene.fog.visualDensityScalar = clear.visualDensityScalar;
         scene.fog.minimumBrightness = clear.minimumBrightness;
         scene.skyAtmosphere.saturationShift = clear.saturation;
         scene.skyAtmosphere.brightnessShift = clear.brightness;
@@ -804,6 +811,12 @@ export function createSky(viewer) {
       // like from the cockpit.
       const visibility = inCloud ? 60 : veil ? Math.min(base, 14000) : base;
       const mist = clamp(1 - visibility / 14000, 0, 1);
+      // Visibility already accounts for height above ground. Cesium's
+      // second falloff uses ellipsoid height and clears mountain airports
+      // even with the wheels on the runway.
+      scene.fog.heightScalar = 1;
+      scene.fog.heightFalloff = 0;
+      scene.fog.visualDensityScalar = FOG_VISUAL;
       scene.fog.density = clamp(FOG_K / visibility, 2e-5, 0.03);
       // How dark the fog may get, for a globe that is lit. This one is not —
       // `enableLighting` is off in scene.js — so this never reaches the

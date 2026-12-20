@@ -5489,3 +5489,19 @@ to lose sight of the runway at.
 Mirandela by hand; LEMP and ES-0167; Spain's second runways; the Italian
 national service's flakiness, to be re-measured gently; and the BKG and
 Dataforsyningen registrations that are waiting on Joris.
+
+## Ground visibility and altitude (2026-12-20)
+
+The weather model already thins mist with height above ground. Cesium
+1.145 then multiplied density by a second falloff with ellipsoid height.
+On approach to EDLE at 469 m ellipsoid height with 3 km surface visibility,
+the model gave 4,282 m visibility. At a downward pitch of 0.16 radians the
+renderer's effective density was 0.0000282 per metre. Removing the second
+falloff gives 0.0003501 per metre at that same pitch. Cesium still reduces
+fog when looking down.
+
+The four-argument fog function in GlobeFS has a visual multiplier as well.
+Setting it to 0.44 leaves 5% terrain contrast at the reported range when
+looking horizontally. `npm run test:sky` checks the value using the actual
+scene settings. This applies to terrain. The lamps have their own range
+model and buildings are separate primitives.

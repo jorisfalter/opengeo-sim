@@ -255,6 +255,11 @@ const run = await evaluate(`(() => {
   // shallow: at fifty feet you are in it and at fifteen hundred you are over
   // it, looking at blue sky and a white sheet below.
   out.inFog = look([], at(50, 50), { visM: 400, cover: 'OVX' });
+  const fog = f.viewer.scene.fog;
+  out.fog = {
+    heightScalar: fog.heightScalar, heightFalloff: fog.heightFalloff,
+    density: fog.density, visual: fog.visualDensityScalar,
+  };
   out.overFog = look([], at(1500, 1500), { visM: 400, cover: 'OVX' });
   // Haze is deeper, so the same height is still inside it.
   out.inHaze = look([], at(1500, 1500), { visM: 7000, cover: 'SKC' });
@@ -327,6 +332,13 @@ check('ver boven alles geen doos',
 
 check('in de mist: het gemelde zicht', run.inFog.visibility < 600,
   `${run.inFog.visibility} m op 50 ft`);
+// Contrast remaining along the horizon, using GlobeFS's four-argument czm_fog.
+const { density, visual, heightScalar, heightFalloff } = run.fog;
+const x = density * run.inFog.visibility;
+const transmission = Math.exp(-visual * (1 + visual) * x * (1 + x));
+check('op de zichtgrens blijft 5% contrast over, ook op een bergveld',
+  heightScalar === 1 && heightFalloff === 0 && Math.abs(transmission - 0.05) < 0.002,
+  (transmission * 100).toFixed(2) + '%');
 check('boven de mist: blauwe lucht', run.overFog.visibility > 30000,
   `${run.overFog.visibility} m op 1.500 ft`);
 check('nevel is dieper dan mist', run.inHaze.visibility < 25000,
