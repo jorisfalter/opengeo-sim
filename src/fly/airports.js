@@ -256,10 +256,24 @@ export function loadAirports() {
 
 export const airportsReady = () => index !== null;
 
+// Accents do not count: "liege" finds Liège, "zurich" Zürich, "malaga"
+// Málaga. Nobody types the accent into a search box, and the index spells
+// the names the way the country does.
+const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const folded = new WeakMap();
+const foldedName = (airport) => {
+  let name = folded.get(airport);
+  if (name === undefined) {
+    name = fold(airport.name);
+    folded.set(airport, name);
+  }
+  return name;
+};
+
 /** Ident first, then name; short queries only match the ident. */
 export function searchAirports(query, limit = 12) {
   if (!index) return [];
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return [];
   const byIdent = [];
   const byName = [];
@@ -267,9 +281,13 @@ export function searchAirports(query, limit = 12) {
     const ident = airport.ident.toLowerCase();
     if (ident === q) byIdent.unshift(airport);
     else if (ident.startsWith(q)) byIdent.push(airport);
-    else if (q.length >= 3 && airport.name.toLowerCase().includes(q)) byName.push(airport);
+    else if (q.length >= 3 && foldedName(airport).includes(q)) byName.push(airport);
     if (byIdent.length >= limit) break;
   }
+  // By name, the longest runway first: "liege" means Liège Airport before
+  // a gravel strip in Canada that happens to share the word.
+  const longest = (airport) => Math.max(0, ...airport.runways.map((r) => r.lengthFt ?? 0));
+  byName.sort((a, b) => longest(b) - longest(a));
   return [...byIdent, ...byName].slice(0, limit);
 }
 
@@ -375,7 +393,14 @@ export function runwayLine(airport) {
   // they would slide towards is the apron.
   const suspect = !runway.measured && off > 40;
   let moved = 0;
-  if (suspect) {
+  // Only a line that is too LONG is slid. A line shorter than the declared
+  // length is the signature of a runway that was extended after its ends
+  // were plotted, and those ends are usually right: at Liège 22L the index
+  // is 400 m short and lies on OpenStreetMap's centreline to within a few
+  // metres, and sliding it onto the airport point — the terminal, 114 m to
+  // the side — started people on the grass beside the runway. Of the 352
+  // slides in the index, 214 were of this kind.
+  if (suspect && span > length) {
     const offset =
       (airport.lon - lon) * METERS_PER_DEGREE * scale * acrossE +
       (airport.lat - lat) * METERS_PER_DEGREE * acrossN;
