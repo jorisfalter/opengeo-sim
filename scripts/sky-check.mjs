@@ -139,10 +139,12 @@ process.on('exit', stop);
 // Chrome has to come up before anything can be asked of it, and on a cold CI
 // runner that is not always inside twenty seconds. Forty was tight enough to
 // fail once in five; a minute costs nothing when it is not needed.
-async function waitFor(url, tries = 120) {
+async function waitFor(url, { json = true, tries = 120 } = {}) {
   for (let i = 0; i < tries; i += 1) {
     try {
-      return await (await fetch(url)).json();
+      const response = await fetch(url);
+      if (!response.ok) throw Error(response.statusText);
+      return json ? await response.json() : await response.text();
     } catch {
       await new Promise((r) => setTimeout(r, 500));
     }
@@ -151,7 +153,7 @@ async function waitFor(url, tries = 120) {
 }
 
 const targets = await waitFor(`http://127.0.0.1:${CDP}/json/list`);
-await waitFor(`http://127.0.0.1:${PORT}/fly.html`).catch(() => {});
+await waitFor(`http://127.0.0.1:${PORT}/fly.html`, { json: false });
 const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
 let id = 0;
 const pending = new Map();
@@ -183,7 +185,8 @@ const evaluate = async (expression) => {
 
 await send('Runtime.enable');
 await send('Page.enable');
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim` });
+// Start dry even if live rain would have left drops on the glass before setRain(0).
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim&rain=0` });
 
 for (let i = 0; i < 120; i += 1) {
   if (await evaluate('!!window.__fly')) break;
@@ -290,6 +293,7 @@ const rain = await evaluate(`(async () => {
   const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   const out = {};
   f.setRain(0);
+  f.rain.toggle(true); // ?rain=0 also disables the stage until re-enabled.
   await settle(2500);
   out.dry = f.rain.state;
   f.setRain(6);
