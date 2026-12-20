@@ -310,6 +310,7 @@ export function createTaxi(viewer, { onNotice } = {}) {
     clear() {
       erase();
       state = null;
+      graph = null;
     },
 
     /**
