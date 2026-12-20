@@ -773,6 +773,10 @@ export function swissLayer() {
  * The thirteen German services, coarse to fine in the only sense that matters
  * here: they do not overlap in coverage, only in bounding box, and the white
  * key sorts that out. Ten of the thirteen are 20 cm, NRW is 10 and Bavaria 40.
+ *
+ * With the 65-sample terrain grid Cesium selects at most terrain zoom
+ * plus one for a 256 px Mercator image. Skip the layer altogether where
+ * even that would yield a blank texture. Keep blankBelow for latitude.
  */
 export function germanLayers() {
   return GERMANY.map(([code, host, name, west, south, east, north]) => {
@@ -796,6 +800,7 @@ export function germanLayers() {
         }),
         13,
       ),
+      { minimumTerrainLevel: 12 },
     );
     layer.colorToAlpha = NODATA;
     layer.colorToAlphaThreshold = NODATA_THRESHOLD;
@@ -834,6 +839,6 @@ export function usLayer() {
     12,
   );
   provider.errorEvent.addEventListener(() => {});
-  return new ImageryLayer(provider);
+  return new ImageryLayer(provider, { minimumTerrainLevel: 11 });
 }
 

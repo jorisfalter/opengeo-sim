@@ -172,6 +172,11 @@ export async function createScene(container, { time }) {
   // height, because the tile count grows with the square of this number and
   // nobody can see 20 cm orthophotography from eight kilometres up.
   scene.globe.maximumScreenSpaceError = 1.5;
+  // A cockpit sees many levels at once, from the nose to the horizon.
+  // At Cesium's default of 20, a whole subtree can lose its place in
+  // the load queue while its coarse parent is fetched instead. Keep
+  // nearby children queued without raising the per-host request cap.
+  scene.globe.loadingDescendantLimit = 48;
   // Flying a circuit should not re-download the field you just took off from.
   // A tile is a few hundred kB at most; a thousand of them is a fair trade on
   // a desktop, a quarter of that on a phone.
