@@ -359,6 +359,13 @@ async function main() {
   // times asking has failed.
   let groundWanted = null;
   let groundTries = 0;
+  // Which field `fieldGround` belongs to. It used to belong to nothing: once
+  // one aerodrome's layout had loaded it stayed, so landing at the next field
+  // flattened a platform from the last one and marked the new field's
+  // runways as checked against the old field's asphalt. Found by review.
+  let fieldGroundFor = null;
+  const nearIdent = () =>
+    airportsReady() ? nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0]?.ident ?? null : null;
   const rebuildProbes = () => {
     probes = [...runwayProbes, platform?.probe, strip?.probe].filter(Boolean);
   };
@@ -644,7 +651,8 @@ async function main() {
       const centre = fieldCentre ?? lineUp;
       const ground = await groundAt(centre.lat, centre.lon, { onNotice: status });
       fieldGround = ground;
-      groundWanted = centre.ident ?? null;
+      fieldGroundFor = airportsReady() ? nearestAirports(centre.lat, centre.lon, 1, 25)[0]?.ident ?? null : null;
+      groundWanted = fieldGroundFor;
       const gate = params.get('gate');
       const picked = chooseStand(ground, { pitch: type.standPitchM, ref: gate });
       if (!picked) {
@@ -1638,7 +1646,7 @@ async function main() {
   function checkFieldRunways(ground) {
     if (!airportsReady()) return;
     const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
-    if (!field || field.ident === runwaysChecked) return;
+    if (!field || field.ident === runwaysChecked || field.ident !== fieldGroundFor) return;
     runwaysChecked = field.ident;
     const moved = fixRunways(field, ground);
     if (!moved.length) return;
@@ -1657,6 +1665,7 @@ async function main() {
     // was. Reported at Twente, where they lay across the grass beside it.
     papi.forget();
     lights.forget();
+    home = null;
     if (atcChoice?.ident === field.ident) atcChoice = null;
     const worst = moved.reduce((a, b) => (b.offsetM > a.offsetM ? b : a));
     const say = (row) =>
@@ -2648,7 +2657,7 @@ async function main() {
       // but only the controls it was holding. With the speed armed on its own
       // the stick is yours already, and pulling on it should not switch off
       // the one row you did arm.
-      const nudge = controls.tilting && !controls.stick ? 0.45 : 0.2;
+      const nudge = controls.tiltLive && !controls.stick ? 0.45 : 0.2;
       const takenBack =
         autoMode !== 'hold'
           ? Math.abs(axes.pitch) > nudge || Math.abs(axes.roll) > nudge
@@ -2704,7 +2713,7 @@ async function main() {
           throttle: auto.throttle ?? axes.throttle,
           handThrottle: auto.throttle == null,
         };
-      } else if (controls.tilting && !controls.stick) {
+      } else if (controls.tiltLive && !controls.stick) {
         // Twenty degrees of phone is twenty degrees of aeroplane. The model
         // takes an attitude directly — the same door the autopilot uses.
         input = {
@@ -2915,13 +2924,23 @@ async function main() {
     // Kept rather than read each frame, because the router drops its graph
     // when the route is cleared and the map should not lose the aerodrome
     // the moment you arrive at the stand.
-    if (taxi.ground) fieldGround = taxi.ground;
+    if (taxi.ground && taxi.ground !== fieldGround) {
+      fieldGround = taxi.ground;
+      fieldGroundFor = nearIdent();
+    }
     // On the ground, the aerodrome's own layout: a flat platform to roll on,
     // a check that the runway is where the index says, and the lines the map
     // draws. Asked for once per field, in the background, and failing softly
     // — Overpass is a free shared service and plenty of fields have nothing
     // mapped, in which case this is exactly the simulator of ten minutes ago.
     if (aircraft.onGround && (aircraft.agl ?? 1e9) < 50) {
+      const here = nearIdent();
+      if (fieldGround && here && here !== fieldGroundFor) {
+        fieldGround = null;
+        fieldGroundFor = null;
+        groundWanted = null;
+        groundTries = 0;
+      }
       if (fieldGround) {
         wantPlatform(fieldGround);
         checkFieldRunways(fieldGround);
@@ -2929,9 +2948,13 @@ async function main() {
         const near = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
         if (near && near.ident !== groundWanted && !groundBusy(near.lat, near.lon)) {
           groundWanted = near.ident;
+          const asked = near.ident;
           groundAt(near.lat, near.lon)
             .then((ground) => {
+              // An answer for a field we have since left is not this field's.
+              if (groundWanted !== asked) return;
               fieldGround = ground;
+              fieldGroundFor = asked;
             })
             .catch(() => {
               // Said nowhere: this is a background convenience, and a notice
@@ -2958,8 +2981,12 @@ async function main() {
     if (!aircraft.onGround) {
       landedAt = null;
       if ((aircraft.agl ?? 0) > 100 * FT) {
-        // A touch-and-go: the route to a stand is no use on the climb out.
-        if (!flown && taxi.active && taxi.kind === 'stand') taxi.clear();
+        // Airborne, any route is over: the one to the runway that brought
+        // you here, finished or not, and a stand route after a touch-and-go.
+        // A departure route left in place used to count as "active" for the
+        // whole flight and stopped the tower giving the way in after landing.
+        // Found by review.
+        if (!flown && taxi.active) taxi.clear();
         flown = true;
       }
     } else if (flown && !paused) {
