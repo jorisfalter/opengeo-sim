@@ -426,7 +426,10 @@ export function createTaxi(viewer, { onNotice } = {}) {
       const end = points[points.length - 1];
       const remaining = metres(at.point, points[at.i]) + length(points, at.i);
       const toEnd = metres(here, end);
-      if (!state.done && toEnd < ARRIVED && (aircraft.kias ?? 0) < 5) {
+      // Ground speed, not airspeed: a parked aeroplane facing a 15 kt wind
+      // reads 15 knots on the tape and would never have arrived.
+      const stopped = Number.isFinite(aircraft.groundSpeed) ? aircraft.groundSpeed < 2.5 : (aircraft.kias ?? 0) < 5;
+      if (!state.done && toEnd < ARRIVED && stopped) {
         state.done = true;
         if (state.kind === 'runway') {
           onNotice?.(

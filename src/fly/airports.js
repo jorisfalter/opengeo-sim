@@ -291,8 +291,25 @@ export function searchAirports(query, limit = 12) {
   return [...byIdent, ...byName].slice(0, limit);
 }
 
+// The last answer per question, reused while the aeroplane has moved less
+// than thirty metres. Several parts of the frame loop each ask "which field
+// am I at" every frame, and each question walks every airfield on earth.
+const nearestMemo = new Map();
+
 export function nearestAirports(lat, lon, count = 8, withinKm = 60) {
   if (!index) return [];
+  const key = `${count}/${withinKm}`;
+  const memo = nearestMemo.get(key);
+  if (memo && memo.index === index && Math.abs(memo.lat - lat) * METERS_PER_DEGREE < 30
+    && Math.abs(memo.lon - lon) * METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180) < 30) {
+    return memo.result.slice();
+  }
+  const result = nearestUncached(lat, lon, count, withinKm);
+  nearestMemo.set(key, { lat, lon, index, result });
+  return result.slice();
+}
+
+function nearestUncached(lat, lon, count, withinKm) {
   const scale = Math.cos((lat * Math.PI) / 180);
   const limit = (withinKm * 1000) ** 2;
   const out = [];
