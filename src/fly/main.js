@@ -1777,10 +1777,13 @@ async function main() {
   // approach code rebuilding its list of ends and does not follow you to the
   // next aerodrome.
   let atcChoice = null;
+  // Where the plan ends and which way they are landing there; see updateDest.
+  const dest = { ident: null, field: null, report: null, asked: 0, end: null, head: 0, told: null };
 
   /** The field the panel is about: the one being approached, or the nearest. */
   const atcFieldNow = () =>
-    appField ?? (airportsReady() ? nearestAirports(aircraft.lat, aircraft.lon, 1, 40)[0] ?? null : null);
+    appField ??
+    (!aircraft.onGround ? dest.field : null) ?? (airportsReady() ? nearestAirports(aircraft.lat, aircraft.lon, 1, 40)[0] ?? null : null);
 
   /**
    * Every landable direction at a field, with what the wind is doing to it.
@@ -1800,7 +1803,8 @@ async function main() {
   // question before the aeroplane is placed, and two copies of a rule about
   // which runway is in use is one copy too many.
   function atcRunways(field) {
-    return windRunways(field, windOn ? weather.report : null, (type.minRunwayFt ?? 0) * FT);
+    const report = field?.ident === dest.field?.ident && dest.report ? dest.report : weather.report;
+    return windRunways(field, windOn ? report : null, (type.minRunwayFt ?? 0) * FT);
   }
 
   function renderAtc() {
@@ -2449,6 +2453,50 @@ async function main() {
     return nearestAirports(aircraft.lat, aircraft.lon, 1, 15)[0] ?? null;
   }
 
+  /**
+   * The runway in use at the field the plan ends at, known from the moment
+   * the plan exists rather than from 46 km out. Joris asked for it: with a
+   * plan you know where you are going, so the controller there can tell you
+   * which way they are landing long before the lamps are in reach. Asked of
+   * the destination's own weather, not the wind where the aeroplane is.
+   */
+
+  function destIdent(target) {
+    const name = target?.last?.name;
+    return name ? String(name).trim().split(/\s+/)[0].toUpperCase() : null;
+  }
+
+  function updateDest(target) {
+    const ident = airportsReady() ? destIdent(target) : null;
+    if (ident !== dest.ident) {
+      const found = ident ? searchAirports(ident, 1)[0] : null;
+      Object.assign(dest, {
+        ident,
+        field: found && found.ident.toUpperCase() === ident ? found : null,
+        report: null, asked: 0, end: null, head: 0, told: null,
+      });
+    }
+    if (!dest.field) return;
+    const now = Date.now();
+    if (windOn && now - dest.asked > 10 * 60000) {
+      dest.asked = now;
+      const ident = dest.ident;
+      observationNear(dest.field.lat, dest.field.lon).then((report) => {
+        if (dest.ident === ident && report) dest.report = report;
+      });
+    }
+    const chosen = atcChoice?.ident === dest.field.ident ? atcChoice : null;
+    const best = windRunways(dest.field, windOn ? dest.report : null, (type.minRunwayFt ?? 0) * FT)[0];
+    dest.end = chosen?.end ?? best?.end ?? null;
+    dest.head = chosen ? Infinity : best?.head ?? 0;
+    // Said once you are on your way, and again if the wind turns it round.
+    if (dest.end && dest.head >= 1 && !aircraft.onGround && dest.told !== dest.end.runway) {
+      dest.told = dest.end.runway;
+      const wind = dest.report ? ` · ${windText(dest.report)}` : '';
+      panel.notice(`${dest.field.ident}: runway ${dest.end.runway} in use${wind}`);
+    }
+  }
+
   function updateApproach(dt, target, altFt) {
     if (!appOn || !airportsReady()) return null;
     // On the wheels there is no approach to fly. Without this the glass picks
@@ -2479,7 +2527,16 @@ async function main() {
       atcChoice && appField && atcChoice.ident === appField.ident
         ? appEnds.find((candidate) => candidate.runway === atcChoice.runway)
         : null;
-    const end = asked ?? pickEnd(appEnds, aircraft);
+    // Then the runway in use at the destination, when the wind says which:
+    // that is the end the lamps and the glide path should be on from the
+    // first moment they appear, not whichever end the aeroplane happens to
+    // be pointing at. In a calm there is no runway in use and geometry
+    // decides, as before.
+    const active =
+      !asked && dest.end && appField?.ident === dest.field?.ident && dest.head >= 1
+        ? appEnds.find((candidate) => candidate.runway === dest.end.runway)
+        : null;
+    const end = asked ?? active ?? pickEnd(appEnds, aircraft);
     if (!end) return null;
     appState = { end, ...deviation(end, aircraft, altFt) };
     return appState;
@@ -3008,12 +3065,13 @@ async function main() {
     // the needle and the lights cannot disagree.
     retryDatum();
     const altFtMsl = (aircraft.alt - datum) / FT;
+    updateDest(target);
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
     lights.update(
       // The destination's runway only once it is within the lamps' reach;
       // until then the one you are flying over is the one worth lighting.
-      (app?.end && within(app.end, 40000) ? app.end : null) ??
+      (app?.end && within(app.end, RANGE_M) ? app.end : null) ??
         (aircraft.onGround ? atcChoice?.end ?? null : null) ??
         homeRunway(),
       aircraft,
@@ -3118,7 +3176,8 @@ async function main() {
           // Standing on the apron there is no time to arrive: the plan's
           // forty-metre-a-second floor would otherwise promise an hour and
           // eighteen minutes to Dusseldorf to an aeroplane that is parked.
-          `${clock((aircraft.speed ?? 0) > 20 ? target.seconds : NaN)}`
+          `${clock((aircraft.speed ?? 0) > 20 ? target.seconds : NaN)}` +
+          (dest.end && dest.head >= 1 ? ` · RWY ${dest.end.runway}` : '')
         : '',
       destBearing: target ? target.bearing : null,
       destArmed: autoMode === 'nav',
@@ -3443,6 +3502,10 @@ async function main() {
   window.__places = PLACES;
   window.__fly = {
     viewer,
+    /** Where the plan ends and the runway in use there, for scripts/. */
+    get destination() {
+      return { ident: dest.ident, runway: dest.end?.runway ?? null, head: dest.head, report: Boolean(dest.report) };
+    },
     controls,
     panel,
     scenery,
