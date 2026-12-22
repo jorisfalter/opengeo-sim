@@ -5572,3 +5572,10 @@ the same on that field's real layout.
 
 What it does not do: other aircraft fly straight in and straight out, there
 are no SIDs or STARs, and the controller only knows the field you are at.
+
+**Towers in the sea.** The global terrain has four places round Corsica where
+points stand hundreds of metres above open water. `spikes.js` flattens them as
+the tiles come in, for the picture and the flight model alike; the list, how
+it was checked and what was not searched are in the file. In the same round
+the haze in damp air became thinner and paler, and ground whose photograph has
+not arrived is earth-coloured instead of Cesium's navy blue.

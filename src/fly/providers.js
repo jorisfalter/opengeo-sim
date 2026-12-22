@@ -16,6 +16,7 @@ import {
   WebMapTileServiceImageryProvider,
   WebMercatorTilingScheme,
 } from 'cesium';
+import { withoutSpikes } from './spikes.js';
 
 const TERRAIN = 'https://terrain.reearth.land/cesium-mesh/ellipsoid';
 const IGN_WMTS = 'https://data.geopf.fr/wmts';
@@ -336,8 +337,9 @@ function blankBelow(provider, floor) {
 // water, even one that is all water and could have been a byte: a sea tile
 // goes from 5.7 kB to 71 kB. Inland it is free. See TODO.md; whether that
 // wants a switch is open.
-export const terrainProvider = () =>
-  CesiumTerrainProvider.fromUrl(TERRAIN, { requestVertexNormals: true, requestWaterMask: true });
+export const terrainProvider = async () => withoutSpikes(
+  await CesiumTerrainProvider.fromUrl(TERRAIN, { requestVertexNormals: true, requestWaterMask: true }),
+);
 
 /** Global 10 m base so the horizon keeps going past the French border. */
 export function baseLayer() {

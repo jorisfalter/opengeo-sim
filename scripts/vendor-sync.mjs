@@ -56,6 +56,7 @@ const PUBLISHED = [
   // Sky, haze and cloud in one pass, and the noise it is cut from: sky.js
   // imports the first and the first imports the second.
   ['src/fly/air.js', 'src/vendor/opengeo/air.js'],
+  ['src/fly/spikes.js', 'src/vendor/opengeo/spikes.js'],
   ['src/fly/cloudnoise.js', 'src/vendor/opengeo/cloudnoise.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
