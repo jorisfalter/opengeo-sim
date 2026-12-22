@@ -8,11 +8,15 @@ export function waterReflection() {
   return new Material({
     fabric: {
       type: 'SkyReflection',
-      uniforms: { cloudShade: 0, daylight: 1, sunset: 0 },
+      uniforms: { cloudShade: 0, diffuseFill: 0, daylight: 1, sunset: 0 },
       source: `
         czm_material czm_getMaterial(czm_materialInput surface) {
           czm_material m = czm_getDefaultMaterial(surface);
-          m.alpha = 0.0;
+          // Diffuse skylight fills the photograph's shadows and softens
+          // sunlit patches. Blend around a cool midtone, below the 0.5
+          // pivot of imageryLayer.contrast, to keep the overcast dim.
+          m.diffuse = vec3(0.23, 0.27, 0.32);
+          m.alpha = diffuseFill;
           #ifdef HAS_WATER_MASK
           if (surface.waterMask > 0.0) {
             vec3 eye = normalize(surface.positionToEyeEC);

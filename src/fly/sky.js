@@ -846,6 +846,10 @@ export function createSky(viewer) {
       // the west is still pale and the fields below are already black.
       const night = sun.night;
       water.uniforms.cloudShade = under;
+      // Leave scattered cloud, clear days and the night lights alone.
+      water.uniforms.diffuseFill = tinting && !inCloud
+        ? 0.16 * smoothstep(clamp((under - 0.4) / 0.4, 0, 1)) * (1 - night)
+        : 0;
       water.uniforms.daylight = 1 - 0.96 * night;
       water.uniforms.sunset = clamp(1 - Math.abs(sun.elevationDeg) / 18, 0, 1);
       // Mist is bright because daylight scatters in it. After dark there is
@@ -989,6 +993,7 @@ export function createSky(viewer) {
       scene.primitives.remove(clouds);
       dropDecks();
       volume.destroy();
+      if (scene.globe.material === water) scene.globe.material = originalMaterial;
       setGloom(1);
     },
   };

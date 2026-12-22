@@ -218,6 +218,7 @@ const run = await evaluate(`(() => {
     f.sky.update(report(clouds, extra), where, heightOf);
     const s = f.sky.state;
     return {
+      fill: f.viewer.scene.globe.material?.uniforms.diffuseFill,
       bands: s.bands, decks: s.decks, clouds: s.clouds, volume: s.volume,
       inCloud: s.inCloud, veil: s.veil, visibility: s.visibility, ceilingFt: s.ceilingFt,
     };
@@ -226,6 +227,8 @@ const run = await evaluate(`(() => {
   const out = {};
   // One day, three decks: scud at 1,200 ft, altostratus at 12,000, cirrus at
   // 28,000. Seen from 500 ft, which is under all three.
+  out.clear = look([], at(500));
+  out.overcast = look([{ cover: "OVC", baseFt: 2400 }], at(500));
   out.threeDecks = look(
     [{ cover: 'SCT', baseFt: 1200 }, { cover: 'BKN', baseFt: 12000 }, { cover: 'OVC', baseFt: 28000 }],
     at(500),
@@ -312,6 +315,8 @@ const check = (name, ok, saw) => {
 };
 
 const d = run.threeDecks;
+check("diffuus licht alleen onder een dek", run.clear.fill === 0 && run.overcast.fill === 0.16 && run.inLow.fill === 0,
+  [run.clear.fill, run.overcast.fill, run.inLow.fill].join(" → "));
 check(
   'drie dekken, drie etages',
   JSON.stringify(d.bands) === JSON.stringify(['low', 'mid', 'high']),
