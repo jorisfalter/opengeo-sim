@@ -13,6 +13,7 @@ import { plantTrees } from './trees.js';
 import { NETHERLANDS, dutchBuildings } from './providers.js';
 import {
   Cartesian3,
+  Cesium3DTileStyle,
   Color,
   ColorGeometryInstanceAttribute,
   GeometryInstance,
@@ -114,6 +115,14 @@ function windowsOf(building, datum, out) {
 export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
   const areas = new Map();
   let lit = 0;
+  // All batches share the same uniform, including those still on a worker
+  // at dusk. Windows live in a separate point collection.
+  const walls = { wallLight: 1 };
+  const shadeDutch = () => {
+    if (!dutch) return;
+    const c = walls.wallLight;
+    dutch.style = c === 1 ? undefined : new Cesium3DTileStyle({ color: `vec4(${c}, ${c}, ${c}, 1.0)` });
+  };
   // Where the aeroplane was at the last `update`. A fetch that was started
   // because a box was near can arrive long after the box stopped being near,
   // and the `.then` has no other way to know that. See `update`.
@@ -169,6 +178,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
             return;
           }
           dutch = tileset;
+          shadeDutch();
           viewer.scene.primitives.add(tileset);
         })
         .catch(() => {})
@@ -198,9 +208,23 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         attributes: { color: ColorGeometryInstanceAttribute.fromColor(pick(b.p[0][0], b.p[0][1])) },
       });
     });
+    const options = { translucent: false, flat: false };
+    const standard = new PerInstanceColorAppearance(options).fragmentShaderSource;
+    const appearance = new PerInstanceColorAppearance({
+      ...options,
+      fragmentShaderSource: `
+        uniform float wallLight;
+        ${standard.replace('void main()', 'void shadeBuilding()')}
+        void main() {
+          shadeBuilding();
+          out_FragColor.rgb *= wallLight;
+        }
+      `,
+    });
+    appearance.uniforms = walls;
     return new Primitive({
       geometryInstances: instances,
-      appearance: new PerInstanceColorAppearance({ translucent: false, flat: false }),
+      appearance,
       asynchronous: true,
       releaseGeometryInstances: true,
     });
@@ -393,8 +417,10 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
      * @param {number} night  0 by day, 1 after civil twilight — sky.state.night
      */
     update(lat, lon, night = 0) {
-      if (Math.abs(night - lit) > 0.02) {
+      if (Math.abs(night - lit) > 0.02 || (night !== lit && (night === 0 || night === 1))) {
         lit = night;
+        walls.wallLight = 1 - 0.88 * lit;
+        shadeDutch();
         for (const area of areas.values()) shine(area);
       }
       if (gone) return;
