@@ -26,6 +26,7 @@
 // Flying into a layer whites the world out, which is the one thing about
 // cloud that matters to a pilot: inside it the visibility is a few tens of
 // metres and every instrument you have just became the only thing you have.
+import { waterReflection } from './water.js';
 import { createVolume } from './volcloud.js';
 import { darkness } from './sun.js';
 import {
@@ -205,12 +206,12 @@ const PUFF_RELAY_M = 800;
 const BANDS = {
   low: {
     to: 6500, spread: 24000, deckKm: 90, alpha: 0.95, gloom: 1, thick: 1,
-    puffs: 1, scale: [1800, 900], max: [900, 420, 900], texture: null,
+    puffs: 1, scale: [1800, 900], max: [900, 420, 900], texture: 'stratus',
     whiteout: true,
   },
   mid: {
     to: 20000, spread: 60000, deckKm: 220, alpha: 0.72, gloom: 0.6, thick: 1.4,
-    puffs: 0.5, scale: [3400, 800], max: [1700, 190, 1700], texture: 'mackerel',
+    puffs: 0.5, scale: [3400, 800], max: [1700, 190, 1700], texture: 'altocumulus',
     whiteout: true,
   },
   high: {
@@ -248,11 +249,11 @@ const bandOf = (aglFt) => (aglFt < BANDS.low.to ? 'low' : aglFt < BANDS.mid.to ?
 //
 // Two reasons, and the second is the real one. A photograph of cirrus is
 // somebody's copyright and this repository is MIT; but more to the point a
-// sheet 600 km across has to tile, and a photograph does not tile. So both
-// textures are value noise — a hash on a lattice, smoothstepped, four
+// sheet 600 km across has to tile, and a photograph does not tile. So the
+// textures use value noise — a hash on a lattice, smoothstepped, four to six
 // octaves, with the lattice wrapped so that the edges meet exactly.
 //
-// The difference between cirrus and altocumulus is one number. Cirrus is
+// Cirrus is
 // noise stretched eight to one, because ice at 30,000 ft is drawn out into
 // fibres by a wind that is always stronger up there, and it is thresholded
 // high so that most of the sheet is empty sky. Altocumulus is barely
@@ -294,9 +295,9 @@ function noise(grid, gx, gy, u, v) {
 }
 
 /**
- * A tiling cloud sheet as a canvas: white, with the pattern in the alpha.
+ * A tiling cloud sheet with opacity and illumination in separate channels.
  *
- * The alpha channel is the cloud and the colour is flat, which is what lets
+ * The alpha channel carries the cloud density, which lets
  * one texture serve every opacity: the sheet's own `color` uniform multiplies
  * it, so FEW and OVC share a texture and differ in one number.
  */
@@ -309,27 +310,43 @@ function cloudTexture(kind) {
   const context = canvas.getContext('2d');
   const image = context.createImageData(TEX, TEX);
   const cirrus = kind === 'cirrus';
+  const low = kind === 'stratus';
+  const warp = lattice(6, 6, 1729);
   // Features this many times longer across the sheet than along it.
-  const stretch = cirrus ? 8 : 1.6;
+  const stretch = cirrus ? 8 : low ? 2 : 3.5;
   // How much of the sheet is sky rather than cloud.
   const floor = cirrus ? 0.5 : 0.36;
   const octaves = [];
-  for (let o = 0; o < 4; o += 1) {
+  for (let o = 0; o < (cirrus ? 4 : 6); o += 1) {
     const gy = 4 * 2 ** o;
     const gx = Math.max(2, Math.round(gy / stretch));
-    octaves.push({ gx, gy, amp: 0.5 ** o, grid: lattice(gx, gy, 0x51c + o * 7919) });
+    octaves.push({ gx, gy, amp: (cirrus ? 0.5 : low ? 0.86 : 0.68) ** o, grid: lattice(gx, gy, 0x51c + o * 7919) });
   }
   const total = octaves.reduce((sum, o) => sum + o.amp, 0);
   for (let y = 0; y < TEX; y += 1) {
     for (let x = 0; x < TEX; x += 1) {
+      const u = x / TEX;
+      const v = y / TEX;
+      // Periodic displacement bends the rows without introducing tile seams.
+      const bend = cirrus ? 0 : (noise(warp, 6, 6, u, v) - 0.5) * 0.18;
       let n = 0;
-      for (const o of octaves) n += noise(o.grid, o.gx, o.gy, x / TEX, y / TEX) * o.amp;
+      for (const o of octaves) n += noise(o.grid, o.gx, o.gy, u + bend * 0.6, v + bend) * o.amp;
       n /= total;
       let a = clamp((n - floor) / (1 - floor), 0, 1);
       // Cirrus has hard-edged fibres and soft ends; altocumulus has soft
       // cells. One exponent each.
       a = cirrus ? a ** 1.5 : a ** 0.8;
       const i = (y * TEX + x) * 4;
+      if (low) {
+        // Vary the reflected light more than the transmission. A closed
+        // stratus base should stay opaque even in the darkest folds.
+        const grey = Math.round(clamp(229 + (n - 0.5) * 295, 148, 250));
+        image.data[i] = grey - 4;
+        image.data[i + 1] = grey;
+        image.data[i + 2] = grey + 5;
+        image.data[i + 3] = Math.round(242 + 13 * n);
+        continue;
+      }
       // Ice is slightly bluer than water cloud, and a shade of that is worth
       // having even when the sheet is mostly white.
       image.data[i] = cirrus ? 247 : 250;
@@ -351,7 +368,7 @@ const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 const CLEAR_M = 40000;
 
 /** A repeatable scatter, so the clouds do not jump about when they are relaid. */
-function scatter(seed, count, spread) {
+function scatter(seed, count, spread, grouped) {
   const out = [];
   let state = seed >>> 0;
   const next = () => {
@@ -363,9 +380,12 @@ function scatter(seed, count, spread) {
     // than a crowd in the middle.
     const r = Math.sqrt(next()) * spread;
     const a = next() * Math.PI * 2;
+    // Altocumulus travels in loose banks. Reuse an anchor for two
+    // neighbours, stretching the cluster along the sheet's long axis.
+    const anchor = grouped && i % 3 ? out[i - i % 3] : null;
     out.push({
-      x: Math.cos(a) * r,
-      y: Math.sin(a) * r,
+      x: anchor ? anchor.x + Math.cos(a) * r * 0.09 : Math.cos(a) * r,
+      y: anchor ? anchor.y + Math.sin(a) * r * 0.035 : Math.sin(a) * r,
       up: (next() - 0.5) * 120,
       size: 0.6 + next() * 0.9,
       slice: 0.3 + next() * 0.4,
@@ -376,6 +396,9 @@ function scatter(seed, count, spread) {
 
 export function createSky(viewer) {
   const scene = viewer.scene;
+  const water = waterReflection();
+  const originalMaterial = scene.globe.material;
+  if (!originalMaterial) scene.globe.material = water;
   // Before the first cloud exists, because the thing being fixed is the
   // class and not the collection. See cesiumfix.js: without this there is no
   // weather on an iPhone, there is a black screen.
@@ -459,12 +482,6 @@ export function createSky(viewer) {
 
   /**
    * A flat sheet at `height`, big enough to be a ceiling rather than a lid.
-   *
-   * Textured for the two upper etages and plain white for the lowest, which
-   * is not an aesthetic choice: under a low overcast there is nothing to see
-   * but grey, while an altostratus deck and a cirrus veil are both patterns
-   * — and a pattern is how you tell at a glance how high the thing above you
-   * is.
    */
   function sheet(centre, height, alpha, band, shade) {
     const halfLat = (band.deckKm * 1000) / 2 / M;
@@ -479,16 +496,13 @@ export function createSky(viewer) {
       height,
       vertexFormat: MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat,
     });
-    // One tile about every 150 km, so the features keep the size they were
-    // drawn at whether the sheet is 90 km across or 600.
-    const tiles = Math.max(1, Math.round(band.deckKm / 150));
-    const material = band.texture
-      ? Material.fromType('Image', {
-          image: cloudTexture(band.texture),
-          repeat: new Cartesian2(tiles, tiles),
-          color: new Color(1, 1, 1, alpha),
-        })
-      : Material.fromType('Color', { color: new Color(0.94, 0.95, 0.97, alpha) });
+    // A 3 km patch brings the fine folds down to roughly 25 metres.
+    const tiles = band === BANDS.low ? 32 : band === BANDS.mid ? 5 : 4;
+    const material = Material.fromType('Image', {
+      image: cloudTexture(band.texture),
+      repeat: new Cartesian2(tiles, tiles),
+      color: new Color(1, 1, 1, alpha),
+    });
     const primitive = new Primitive({
       geometryInstances: new GeometryInstance({ geometry }),
       appearance: new MaterialAppearance({
@@ -583,7 +597,7 @@ export function createSky(viewer) {
       const count = Math.round(
         (density >= SHEET_FROM ? 50 : CLOUDS * (density / SHEET_FROM)) * band.puffs,
       );
-      for (const spot of scatter(0x9e37 + index * 977, count, band.spread)) {
+      for (const spot of scatter(0x9e37 + index * 977, count, band.spread, band === BANDS.mid)) {
         if (holeX !== null && Math.hypot(spot.x - holeX, spot.y - holeY) < hole.radiusM * 1.05) {
           continue;
         }
@@ -645,6 +659,7 @@ export function createSky(viewer) {
       // weather back on and getting a scene with no cloud in it would be a
       // switch that only works once.
       volume.toggle(enabled);
+      if (!originalMaterial) scene.globe.material = enabled ? water : originalMaterial;
       if (!enabled) {
         clouds.removeAll();
         dropDecks();
@@ -830,6 +845,13 @@ export function createSky(viewer) {
       // ground, which is the right way round: at the end of civil twilight
       // the west is still pale and the fields below are already black.
       const night = sun.night;
+      water.uniforms.cloudShade = under;
+      // Leave scattered cloud, clear days and the night lights alone.
+      water.uniforms.diffuseFill = tinting && !inCloud
+        ? 0.16 * smoothstep(clamp((under - 0.4) / 0.4, 0, 1)) * (1 - night)
+        : 0;
+      water.uniforms.daylight = 1 - 0.96 * night;
+      water.uniforms.sunset = clamp(1 - Math.abs(sun.elevationDeg) / 18, 0, 1);
       // Mist is bright because daylight scatters in it. After dark there is
       // no daylight to scatter, and fog is the darkest thing there is —
       // which is why an approach in night fog is flown on the lights alone.
@@ -971,6 +993,7 @@ export function createSky(viewer) {
       scene.primitives.remove(clouds);
       dropDecks();
       volume.destroy();
+      if (scene.globe.material === water) scene.globe.material = originalMaterial;
       setGloom(1);
     },
   };

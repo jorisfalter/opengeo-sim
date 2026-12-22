@@ -31,6 +31,7 @@
 // not fail, measuring the one case that was never broken. The flight ending
 // is the whole of the bug, so the test has to end the flight: `update` is
 // replaced with a no-op the moment the aeroplane has flown away.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
@@ -40,9 +41,7 @@ const CDP = 9833;
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
   stdio: 'ignore',
 });
-const chrome = spawn(
-  process.env.CHROME ?? 'google-chrome',
-  [
+const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
     '--window-size=1280,800', 'about:blank',

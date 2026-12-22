@@ -2,6 +2,12 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Overpass (2026-12-22)
+
+- [x] **Terugval bij 502** (2026-12-22)
+  De bouwscripts en de viewer proberen na de hoofdserver eerst openstreetmap.fr en daarna private.coffee. De bouwscripts sturen `opengeo-sim/1.0` als User-Agent. Chrome bepaalt zijn eigen header en krijgt de identificatie in de query. Wachttijd na fouten vanaf 750 ms, verdubbeld tot maximaal 30 s. De viewer houdt de bestaande totale limiet van 50 s.
+  Live 2NC0, eerst HTTP 502, daarna één baan via Frankrijk in totaal 967 ms. Private.coffee en Kumi gaven bij de controle HTML met HTTP 200. `node scripts/test-overpass.mjs` test 502 → HTML → JSON op 1, 810 en 2320 ms. Build groen, vlucht met een geforceerde 502 in 21,4 s (voor 21,8 s), afwijking 0,0 m.
+
 ## Bakens en grijs beton (2026-12-09)
 
 - [x] **De banen waren nog steeds grijs omdat het lichtere palet niet live stond** (gemeld 2026-12-09 door Joris — "de landingsbanen zijn nog steeds grijs, net als randomlander op baan 27 in Schiphol gezien", opgelost: PR #40 gemerged en gedeployed)
@@ -15,13 +21,15 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Schiphol houdt er 98 over, waaronder `node/2745225718` — McDonald's, Loevesteinse Randweg 200, `drive_through=yes`, 296 m voorbij drempel 27 en 327 m rechts van de as. De test faalt als die ooit uit de selectie valt.
   En een les over de merktabel: een Wikidata-id dat je uit je hoofd opschrijft is nergens een fout. Het merk valt stil terug op het leisteen paneel en niemand merkt het. Shell is `Q110716465` en niet het id van het bedrijf, Ford is `Q44294` en niet dat van de man; allebei stonden ze eerst fout. Elk id in `signs.js` is nu uit een gebakken bestand gelezen.
 
-- [ ] **`shot.mjs --lock` houdt de camera niet meer vast**
+- [x] **`shot.mjs --lock` houdt de camera niet meer vast**
+  **2026-12-22** Lock ook bij setView, vraag beelden aan en controleer positie en richting na het renderen. Oude fout (2 beelden) hier niet reproduceerbaar, 42 beelden met requestRenderMode uit. Na 33 gecontroleerde beelden bij Lac du Bourget. Build groen, vlucht 24,7 → 22,6 s, afwijking beide 0,0 m.
   Gezien 2026-12-09, vier keer achter elkaar, zowel aan de grond als in de lucht, zowel op `dist/` als op de gedeployde site: `--lock kreeg de camera niet vast: {"tegels":"geen beelden","beelden":2}`. De lus telt `preRender` en komt in twintig seconden niet voorbij twee frames, terwijl dezelfde foto zónder `--lock` gewoon lukt. Dat is het gereedschap waarmee je twee builds op dezelfde meter naast elkaar legt, dus zolang dit stuk is kan niemand twee shaders eerlijk vergelijken. Eerst meten of het aan `requestRenderMode` ligt: een lock die de camera in `preRender` schrijft vraagt zelf geen frame aan, dus een stilstaande scene rendert nooit meer.
 
 - [ ] **De grond is donker tegen een lucht die uitgebeten is**
   Gemeten op Schiphol onder OVC004 (2026-12-09): lucht 254,7 van 255 met een spreiding van 3,9 — volledig wit — terwijl het gras links 70,2 haalt, het gras rechts 43,7 en de baan 57,5. De baan is dus niet donkerder dan zijn omgeving; de hele grond is donker omdat de hemel de belichting opeet. Dat is waarschijnlijk een groter deel van "alles ziet er grijs uit" dan de kleur van het asfalt, en het is een vraag over belichting en tone mapping, niet over een palet. `?hdr=1` bestaat al; eerst meten wat die doet in dit beeld.
 
-- [ ] **De testscripts lieten 70 GB aan Chrome-profielen achter** (gemeld 2026-12-09 door vps-mgmt, Joris weet ervan)
+- [x] **De testscripts lieten 70 GB aan Chrome-profielen achter** (gemeld 2026-12-09 door vps-mgmt, Joris weet ervan)
+  **2026-12-22** Alle tien scripts delen één tijdelijk profiel per run. Na controle op late schrijfacties bleven bij normale exit, een ontbrekend uitvoerbaar bestand en SIGINT met echte Chrome (18 MB → 0, exit 130) geen profielen achter. Voorheen circa 173 MB per run.
   Negen scripts in `scripts/` starten `google-chrome --headless=new` zonder `--user-data-dir`. Chrome maakt dan per run een `scoped_dir` van ~173 MB in `~/.config/google-chrome-headless` en ruimt die bij `kill()` niet op: 742 mappen sinds 27 november, de VPS op 95 %. vps-mgmt heeft ze verwijderd en de disk-guard ruimt ze voortaan na 48 uur op; vandaag stond er alweer 2,4 GB, nu opgeruimd. Bronfix: één gedeelde helper die per run een tmpdir maakt, `--user-data-dir` meegeeft en hem bij afsluiten weggooit, ook als het script struikelt. Daarna terugmelden met `bot-msg mac:vps-mgmt`.
 
 ## Steden om te landen (2026-12-05)
@@ -47,7 +55,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **De lijst van randomlander afwerken, in blokken van drie of vier**
   Gevraagd op 2026-12-05. Gedaan: VIDP (2026-12-06), KLAX (2026-12-06). Volgende, in de orde die randomlander op 2026-12-06 vroeg: KJFK-kernen onder de nadering (Queens/Brooklyn), KSFO, KMIA, EGLL, RJTT, VTBS. Daarna de rest: KSEA, KORD, KLAS, KATL, KDFW, KDEN, VHHH, WSSS, RJBB, RKSI, RCTP, RPLL, YSSY, OMDB, VTBD, LFPG/LFPO, LEMD, LEBL, LIRF, LPPT, EDDF, EDDM, EDDL, LOWW, LSZH, EBBR, LEPA, LFMN, RJAA, RJCC, RJFF. KJFK staat er. Per stad: een Overpass-vraag, zesduizend grondvlakken op volume gesorteerd, 1 à 2 MB in de repo. Voor OMDB en VTBS/VTBD ook de nightscape bakken; die stonden al op de lijst.
 
-- [ ] **Gebouwen houden 's nachts hun dagkleur**
+- [x] **Gebouwen houden 's nachts hun dagkleur**
+  **2026-12-22** Gevels volgen de schemering met één gedeelde shaderwaarde (1 → 0,12), PDOK via de tilesetstijl. Ramen zitten in een aparte collectie. Manhattan bij −25,2° zonnestand, beide keren 24.000 gebouwen, helderheid 84,7 → 33,1. Tegels nog bezig. Build groen, vlucht 23,6 → 20,4 s.
   Gezien op de nachtfoto van Manhattan (2026-12-05, zon op -70°, nacht 1,00): de ramen gaan netjes aan en liggen nu over de hele stad verdeeld, maar de muren eromheen staan er nog bij in hetzelfde lichtgrijs als om twaalf uur 's middags. Een stad van bleke dozen met warme stippen erop. `shine()` raakt alleen de ramen; de kleur van het gebouw wordt één keer bij het bouwen uit het palet gezet en daarna nooit meer, en `releaseGeometryInstances: true` gooit de instanties weg waarmee je ze achteraf zou kunnen verven. Richtingen: het palet bij het bouwen vermenigvuldigen met de nacht en het vak opnieuw bouwen bij de overgang dag/nacht (een vak wordt toch al gebouwd en weggegooid als je er langs vliegt), of de gebouwen door Cesium laten belichten in plaats van vlak te kleuren. Dit is in de Alpen nauwelijks te zien en in New York het eerste wat opvalt.
 
 - [x] **San Francisco: vier kernen, geen ring** (gebakken 2026-12-06)
@@ -134,13 +143,16 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   **Wat ik hierbij heb moeten terugnemen.** Mijn eerste versie nam de helft van het licht weg en onderbouwde dat met "het dek was lichter dan de heldere hemel die het verving, 201 tegen 182". Die redenering houdt geen stand: een wolkenbasis en een heldere hemel op 35° liggen in werkelijkheid dicht bij elkaar, dus dat is op zichzelf geen fout. Met die helft kwam het plafond op 92 van 255 tegen een grond van 100 — en dán klopt het silhouet niet meer, want overdag is een wolkenbasis altijd lichter dan het veld eronder, dat immers dóór die basis verlicht wordt. Nu een kwart, met die grens als controle in CI (0,800 tegen 0,776), zodat te ver draaien de build omgooit in plaats van stilletjes het beeld.
   Twee echte fouten uit dezelfde review: ik dimde élke wolk in de collectie in plaats van alleen de dekken — bij gebroken cumulus zijn de bezonde flanken juist het helderste in beeld — en ik gebruikte één getal voor de hele hemel, waardoor cumulus de cirrus erbóven afzwakte.
 
-- [ ] **De grond heeft nog steeds het weer van zijn eigen opnamedag**
+- [x] **De grond heeft nog steeds het weer van zijn eigen opnamedag**
+  **2026-12-22** Koel diffuus licht in de globeshader. Sky-check meet 0% bij helder weer, 16% onder OVC en 0% in de wolk. LFLB OVC4800, grijswaardespreiding op het veld links (80,115–432,405) 24,27 → 21,15 en rood/blauw 1,275 → 1,075. Rechtsboven laadden nog tegels. Ingebakken schaduwen blijven deels zichtbaar. Build groen, vlucht 20,4 → 19,3 s.
   De orthofoto's zijn op heldere dagen gevlogen, met hun eigen zon en hun eigen schaduwen erin gebakken. Onder een gesloten dek wordt de foto 21% gedimd, maar de schaduwen blijven staan en de kleuren blijven die van een zomermiddag. Dat is de bodem onder "het weer ziet er artificieel uit" en er is geen helderheidsregelaar die het oplost. Richtingen: het contrast omlaag onder bewolking (schaduwen vullen zich met diffuus licht, dus een lager contrast is fysisch juister dan alleen donkerder), en de verzadiging mee laten lopen. `imageryLayer` heeft `contrast` naast `brightness` en `saturation`, dus de hendel is er al; wat er niet is, is een gemeten instelling.
 
-- [ ] **Er is geen plafond te zien**
+- [x] **Er is geen plafond te zien**
+  **2026-12-22** Periodieke ruis op zes schalen geeft licht en donker aan de onderkant. OVC2400 boven Chambéry vanaf 810 m, tegels klaar. Spreiding grijswaarden 2,82 → 5,81, helderheid 164,1 → 139,9. Nog een vlakke geometrie. Build en sky-check groen, vlucht 21,4 → 23,6 s.
   Bij een gesloten dek op 1.300 voet hoort iets dat laag en dichtbij voelt en naar de horizon toe wegbuigt. Wat er staat is een gelijkmatige plaat zonder structuur: één rechthoek van 90 km met één kleur. De textuur die de midden- en hoge etage wel hebben ontbreekt bij de lage, bewust ("onder een laag dek is er niets te zien dan grijs") — maar dat klopt alleen voor de kleur, niet voor de vorm. Een stratusbasis heeft ribbels en gaten, en dat is precies waaraan je ziet hoe hoog hij hangt.
 
-- [ ] **De billboards laten hun eigen stippelpatroon zien**
+- [x] **De billboards laten hun eigen stippelpatroon zien**
+  **2026-12-22** Middenwolken in losse groepen, de textuur in gebogen banen. Bij 25 billboards, zaad 0x9e37 en straal 60 km ging de mediane afstand tot de dichtstbijzijnde buur van 9,34 naar 2,02 km. Sky-check houdt 107 billboards bij drie lagen.
   Op 1.500 voet boven Parijs staan de wolken van de middenetage als regelmatig verdeelde stippen in beeld. Dat is de `mackerel`-textuur die als motief leest in plaats van als wolk, waarschijnlijk omdat er te weinig billboards op te grote schaal staan.
 
 - [ ] **`?cloud=` wil voeten, niet honderdtallen**
@@ -160,7 +172,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **Drie nieuwe velden voor randomlander bakken** (gevraagd 2026-12-05 door randomlander)
   OMDB Dubai, VTBS Suvarnabhumi en VTBD Don Mueang staan bij hen live en hebben nog geen `public/fly/nightscape/<icao>.json`, dus om 23:17 lokaal in Dubai was het zwart rond het veld en brandden alleen de baanlichten. `scripts/build-nightscape.mjs` draaien voor die drie.
 
-- [ ] **Wat het watermasker kost** (bij de review van #21, 2026-12-05)
+- [x] **Wat het watermasker kost** (bij de review van #21, 2026-12-05)
+  **2026-12-22** Luchtkleur op het bestaande masker, met kijkhoek, schemering en bewolking. Cesium blijft de rimpels en glinstering tekenen. Lac du Bourget, helderheid 104,4 → 76,5/255. Beide runs laadden nog tegels, dus geen zuivere effectmeting. Geen extra maskerverzoeken, bestaande kosten en gelijke golfslag op meer en zee blijven. Build groen, vlucht 22,6 → 21,4 s.
   Twee dingen, allebei gemeten, allebei geen reden gevonden om #21 niet te doen.
   · **Bandbreedte.** Gratis op het land — een binnenlandtegel gaat van 60.045 naar 60.051 byte — maar Re:Earth stuurt voor elke tegel die zee raakt het volledige masker van 256×256 byte mee, ook als de tegel hélemaal zee is en één byte had gekund: kust bij Kansai 17.029 → 82.294, open zee 5.733 → 71.342. Een zeezicht wordt een paar megabyte zwaarder waar nu een paar honderd kilobyte staat. Op wifi niets, op mobiel merkbaar. randomlander bood aan er een schakelaar van te maken of het onder 3.000 ft te beperken; dat laatste is precies verkeerd om, want laag boven zee is waar je het ziet.
   · **Binnenwater krijgt zeegolven.** Het masker markeert ook meren en rivieren, en `globe.showWaterEffect` is één schakelaar voor de hele globe. Het meer van Annecy onder 20 cm IGN krijgt dus dezelfde golfslag als de open zee; een alpenmeer op een stille ochtend is spiegelglad. Minder fout dan het vlakke witte vlak dat er stond, maar fout. Een echte oplossing zou een eigen globe-materiaal zijn dat op `materialInput.waterMask` reageert, of de hoogte van de golven aan de grootte van het wateroppervlak koppelen; geen van beide is klein.
@@ -546,4 +559,5 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## VS
 - Mountain Air (2NC0) gebouwd met USGS 3DEP-hoogtes en NAIP-laag (60 cm, heel de VS zonder Alaska/Hawaii). Kandidatenlijst voor meer unieke Amerikaanse velden: zie het gesprek van 2026-12-12; nog kiezen.
-- Mountain Air "distorted" (Joris, 2026-12-12): links van de baan uitgerekte fotowanden. Oorzaak: rond een gebouwde baan wordt de 30 m-terreinmesh 16 m breed weggesneden en ligt er een vlak plateau (26 m); waar de grove mesh hoger ligt dan de lidar-baan staan wanden. Op een bergkam met bos (de grove mesh ziet waarschijnlijk boomtoppen) gebeurt dat overal. Fix-idee: het plateau als talud laten aflopen naar de gemeten hoogte van de mesh op de rand, gemeten bij het laden zoals `measureDatum`. Geldt ook voor de zes nieuwe VS-velden.
+- [x] Mountain Air "distorted" (Joris, 2026-12-12): links van de baan uitgerekte fotowanden. Oorzaak: rond een gebouwde baan wordt de 30 m-terreinmesh 16 m breed weggesneden en ligt er een vlak plateau (26 m); waar de grove mesh hoger ligt dan de lidar-baan staan wanden. Op een bergkam met bos (de grove mesh ziet waarschijnlijk boomtoppen) gebeurt dat overal. Fix-idee: het plateau als talud laten aflopen naar de gemeten hoogte van de mesh op de rand, gemeten bij het laden zoals `measureDatum`. Geldt ook voor de zes nieuwe VS-velden.
+  **2026-12-22** 2NC0 heeft twee taluds uit 174 hoogtes in dezelfde meetronde als de baan. Op 16 m van de as week het vlakke plateau gemiddeld 1,88 m af van de mesh (ongesmoothd profiel), nu liggen de randpunten binnen 0,001 m van de meting. Bij ontbrekende metingen blijft het oude plateau. NAIP voor de VS gebruikt 512 px op z17 i.p.v. 256 px op z18, dezelfde resolutie. Eén proefvak 28,3 s tegen vier losse aanvragen van 28,6 s, timeout na 45 s, 21,4 s en 30,1 s. Viermaal minder aanvragen voor dit oppervlak, geen bewezen viervoudige tijdwinst. Beide foto’s nog zonder detail. Build groen, vlucht 19,3 → 21,8 s.

@@ -824,13 +824,13 @@ export function germanLayers() {
  * itself for each tile in Web Mercator. `jpgpng` answers JPEG where there is
  * imagery and a transparent PNG where there is not, which is the seam with
  * Canada, Mexico and the sea taken care of without a colour key. Below zoom
- * 12 the server would be mosaicking a whole state per tile, for detail the
+ * 11 the server would be mosaicking a whole state per tile, for detail the
  * Sentinel base already has.
  */
 const NAIP =
   'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage' +
   '?bbox={westProjected},{southProjected},{eastProjected},{northProjected}' +
-  '&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image';
+  '&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image';
 const LOWER_48 = Rectangle.fromDegrees(-125, 24.4, -66.9, 49.4);
 
 export function usLayer() {
@@ -838,11 +838,14 @@ export function usLayer() {
     new UrlTemplateImageryProvider({
       url: NAIP,
       tilingScheme: new WebMercatorTilingScheme(),
-      maximumLevel: 18,
+      // One export instead of four at the same metres per pixel.
+      tileWidth: 512,
+      tileHeight: 512,
+      maximumLevel: 17,
       rectangle: LOWER_48,
       credit: 'USDA NAIP via USGS The National Map',
     }),
-    12,
+    11,
   );
   provider.errorEvent.addEventListener(() => {});
   return new ImageryLayer(provider, { minimumTerrainLevel: 11 });

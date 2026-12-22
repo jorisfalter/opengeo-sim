@@ -1,8 +1,7 @@
 // Run after npm run build. A fresh profile keeps the OSM cache out of the test.
-import { spawn } from 'node:child_process';
+import { startChrome } from './lib/chrome.mjs';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { preview } from 'vite';
@@ -10,19 +9,18 @@ import { preview } from 'vite';
 const airports = JSON.parse(await readFile('dist/airports/index.json', 'utf8')).airports;
 const fields = ['KHZD', 'KPHT'].map(id => airports.find(row => row[0] === id));
 const started = Date.now();
-const profile = await mkdtemp(join(tmpdir(), 'opengeo-vlucht-'));
 let server, browser, socket;
 try {
   server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } });
-  browser = spawn(process.env.CHROME ?? 'google-chrome', [
+  browser = startChrome([
     '--headless=new', '--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
-    '--window-size=640,480', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
+    '--window-size=640,480', '--remote-debugging-port=0', 'about:blank',
   ], { stdio: 'ignore' });
   await once(browser, 'spawn');
   let port;
   for (let i = 0; i < 100 && !port; i++) {
     await sleep(100);
-    port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0];
+    port = (await readFile(join(browser.profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0];
   }
   if (!port) throw Error('Chrome start niet');
   const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
@@ -67,7 +65,6 @@ try {
     clearTimeout(timer);
   }
   await server?.close();
-  await rm(profile, { recursive: true, force: true, maxRetries: 5 });
 }
 
 // Two small Overpass responses. Runways come from the production index,
@@ -77,6 +74,8 @@ function fixtures(fields) {
   const fetchReal = window.fetch;
   window.fetch = async (url, options) => {
     if (!String(url).endsWith('/api/interpreter')) return fetchReal(url, options);
+    // Exercise the real browser fallback without contacting public mirrors.
+    if (new URL(url).hostname === 'overpass-api.de') return new Response(null, { status: 502 });
     const query = decodeURIComponent(String(options.body));
     const lat = Number(query.match(/around:\d+,([^,]+)/)?.[1]);
     const [field] = [...fields].sort((a, b) => Math.abs(a[2] - lat) - Math.abs(b[2] - lat));

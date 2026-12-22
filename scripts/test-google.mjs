@@ -20,6 +20,7 @@
 // The half this cannot reach is the tiles themselves rendering, which only
 // the deployed site can answer. That one is flown by hand and written down
 // in docs/flight-view.md.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -38,9 +39,7 @@ if (existsSync('dist/keys.json')) {
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
   stdio: 'ignore',
 });
-const chrome = spawn(
-  process.env.CHROME ?? 'google-chrome',
-  [
+const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
     '--window-size=1280,800', 'about:blank',

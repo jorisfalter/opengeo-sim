@@ -172,6 +172,7 @@ is('EHAM blijft op de wind beslissen', startFrom(eham, departureEnd(eham, schiph
 // test-scenery-race.mjs: een controle die niet kan falen. Dus een echte
 // pagina, met een /metar die een vaste waarneming teruggeeft, en de vraag of
 // het vliegtuig op de baan staat die daarbij hoort.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
@@ -219,7 +220,7 @@ const server = createServer(async (req, res) => {
 server.listen(PORT);
 await once(server, 'listening');
 
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
+const chrome = startChrome([
   '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
   '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
   '--window-size=1024,640', 'about:blank',

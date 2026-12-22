@@ -17,14 +17,7 @@ import { writeFile, readFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { sampleAhn, fillGaps, medianFilter } from './ahn.mjs';
 
-const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://lz4.overpass-api.de/api/interpreter',
-  'https://z.overpass-api.de/api/interpreter',
-];
-const ATTEMPTS = 6;
-const RETRY_WAIT = 15000;
-const USER_AGENT = 'trainconnections-ride-builder/0.1';
+import { fetchOverpass } from './overpass.mjs';
 
 // Endpoints are given as station names plus a track name. The station name is
 // resolved against the OSM station nodes in the fetched data; the track name
@@ -118,7 +111,6 @@ const flag = (name) => args.includes(`--${name}`);
 
 const EARTH_RADIUS = 6378137;
 const toRad = (deg) => (deg * Math.PI) / 180;
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const metersPerDegree = (lat) => ({
   x: (Math.PI / 180) * EARTH_RADIUS * Math.cos(toRad(lat)),
@@ -139,39 +131,6 @@ function haversine(a, b) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
   return 2 * EARTH_RADIUS * Math.asin(Math.sqrt(h));
-}
-
-// Public Overpass instances answer 429/504 under load, and overpass.osm.ch
-// only carries Switzerland, so an empty result counts as a failure too.
-async function overpass(query) {
-  let lastError;
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-    for (const endpoint of OVERPASS) {
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': USER_AGENT,
-          },
-          body: new URLSearchParams({ data: query }),
-        });
-        const text = await res.text();
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = JSON.parse(text);
-        if (!json.elements?.length) throw new Error('empty result');
-        return json;
-      } catch (error) {
-        lastError = new Error(`${endpoint} -> ${error.message}`);
-        console.warn(`    overpass ${endpoint}: ${error.message}`);
-      }
-    }
-    if (attempt < ATTEMPTS - 1) {
-      console.warn(`    all mirrors failed, retrying in ${RETRY_WAIT / 1000}s`);
-      await sleep(RETRY_WAIT);
-    }
-  }
-  throw lastError;
 }
 
 async function osmData(ride, cachePath, refresh) {
@@ -198,7 +157,7 @@ out geom tags;
   node["railway"="switch"](${bbox});
 );
 out body;`;
-  const data = await overpass(query);
+  const data = await fetchOverpass(query);
   await mkdir(dirname(cachePath), { recursive: true });
   await writeFile(cachePath, JSON.stringify(data));
   console.log(`    fetched and cached in ${cachePath}`);
