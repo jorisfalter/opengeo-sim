@@ -24,6 +24,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 export const FINAL_M = 17000;
 const TAXI = 8.5; // m/s, about sixteen knots
+const MOST_STANDS = 60;
 const GAP_M = 30; // nose to tail on a taxiway, on top of a fuselage
 
 const bearingOf = (a, b) => Math.atan2((b.lon - a.lon) * Math.cos(a.lat * DEG), b.lat - a.lat) / DEG;
@@ -52,7 +53,7 @@ function soften(points) {
     for (let i = 0; i + 1 < out.length; i += 1) {
       const a = out[i]; const b = out[i + 1];
       const t = Math.min(0.25, 14 / Math.max(1, metres(a, b)));
-      next.push({ lat: mix(a.lat, b.lat, t), lon: mix(a.lon, b.lon, t) }, { lat: mix(a.lat, b.lat, 1 - t), lon: mix(a.lon, b.lon, 1 - t) });
+      for (const f of [t, 1 - t]) next.push({ lat: mix(a.lat, b.lat, f), lon: mix(a.lon, b.lon, f), h: mix(a.h, b.h, f) });
     }
     next.push(out[out.length - 1]);
     out = next;
@@ -82,14 +83,16 @@ export function on({ line, at, length }, s) {
 /**
  * @param {object} o
  * @param {object} o.landing    the end in use, from approachEnds()
- * @param {object} o.departing  the same, or a parallel
+ * @param {object[]} o.departures  ends to take off from, best first. The first
+ *   that can be taxied to is used: nobody has ever departed from 18R at
+ *   Schiphol, because there is no way to get to that end of it.
  * @param {object|null} o.graph the ground, from groundAt(); null flies only
  * @param {number} o.perHour    movements an hour
  * @param {() => number} o.random
  * @param {(kind: string, craft: object, extra?: object) => void} o.say
  * @param {() => object} o.name  a callsign for the next aeroplane
  */
-export function createAerodrome({ landing, departing = landing, graph = null, perHour = 24, random = Math.random, say = () => {}, name }) {
+export function createAerodrome({ landing, departures = [landing], graph = null, perHour = 24, random = Math.random, say = () => {}, name }) {
   const crafts = [];
   let serial = 0;
   let clock = 0;
@@ -98,8 +101,17 @@ export function createAerodrome({ landing, departing = landing, graph = null, pe
   let playerOn = null; // 'runway' | 'final' | null
   let playerOut = Infinity; // metres to the threshold, if on final
   let playerCleared = false;
+  const used = new Set(); // every point somebody may roll over
+  let departing = departures[0] ?? landing;
+  let routes = null;
+  for (const end of graph?.taxiways ? departures : []) {
+    departing = end;
+    routes = plan();
+    if (routes) break;
+    used.clear();
+  }
+  if (!routes) departing = departures[0] ?? landing;
   const same = landing.pair === departing.pair;
-  const routes = graph?.taxiways ? plan() : null;
 
   /** Every way in and out, once: from the hold to each stand and back. */
   function plan() {
@@ -125,11 +137,11 @@ export function createAerodrome({ landing, departing = landing, graph = null, pe
     const start = offset(departing, 40);
     const holds = graph.holds
       .filter((h) => graph.adj.has(h.id) && (!h.runways.length || h.runways.includes(wanted)))
-      .map((h) => ({ id: h.id, d: metres(h, start) })).filter((h) => h.d < 700).sort((a, b) => a.d - b.d);
+      .map((h) => ({ id: h.id, d: metres(h, start) })).filter((h) => h.d < 1400).sort((a, b) => a.d - b.d);
     // Without a mapped holding point: the nearest taxiway that is clear of it.
     const clearOf = taxi.filter((id) => {
       const p = place(departing, graph.nodes.get(id));
-      return Math.abs(p.right) > 60 && Math.abs(p.right) < 260 && p.along > -200 && p.along < departing.lengthM / 2;
+      return Math.abs(p.right) > 60 && Math.abs(p.right) < 480 && p.along > -200 && p.along < departing.lengthM / 2;
     });
     const hold = holds[0] ?? near(start, clearOf);
     if (!hold) return null;
@@ -140,14 +152,28 @@ export function createAerodrome({ landing, departing = landing, graph = null, pe
       return path;
     };
     const stands = [];
-    for (const stand of graph.stands) {
-      const via = out.cost.has(stand.id) ? { id: stand.id, d: 0 } : near(stand, taxi.filter((id) => out.cost.has(id)));
+    const reach = taxi.filter((id) => out.cost.has(id));
+    // A big field has four hundred stands and nobody can see them all. Every
+    // so many of them, so that each pier has its share.
+    const every = Math.max(1, graph.stands.length / MOST_STANDS);
+    const some = graph.stands.filter((_, i) => Math.floor(i / every) !== Math.floor((i - 1) / every));
+    // The line a stand uses is only drawn when somebody needs it.
+    const lazily = (stand, key, points) => {
+      points.forEach((p) => used.add(p));
+      let made = null;
+      Object.defineProperty(stand, key, { get: () => (made ??= track(points)) });
+    };
+    for (const stand of some) {
+      const via = out.cost.has(stand.id) ? { id: stand.id, d: 0 } : near(stand, reach);
       if (!via || via.d > 130) continue;
       if (stands.some((s) => metres(s.at, stand) < 42)) continue;
       const path = walk(out.prev, via.id);
-      if (via.d > 1) path.unshift({ lat: stand.lat, lon: stand.lon });
+      const spot = { lat: stand.lat, lon: stand.lon };
+      if (via.d > 1) path.unshift(spot);
       if (path.length < 2) continue;
-      stands.push({ at: stand, ref: String(stand.ref ?? ''), via: via.id, out: track(path), taken: null });
+      const one = { at: stand, spot, ref: String(stand.ref ?? ''), via: via.id, taken: null, canArrive: false };
+      lazily(one, 'out', path);
+      stands.push(one);
     }
     if (!stands.length) return null;
     // The exits: taxiway nodes joined to the runway, far enough down it.
@@ -164,13 +190,16 @@ export function createAerodrome({ landing, departing = landing, graph = null, pe
       for (const stand of stands) {
         if (!back.cost.has(stand.via)) continue;
         const path = walk(back.prev, stand.via).reverse();
-        if (metres(path[path.length - 1], stand.at) > 1) path.push({ lat: stand.at.lat, lon: stand.at.lon });
-        stand.in = track(path);
+        if (metres(path[path.length - 1], stand.at) > 1) path.push(stand.spot);
+        lazily(stand, 'in', path);
+        stand.canArrive = true;
       }
     }
     // From the hold round onto the centreline.
-    const lineUp = track([graph.nodes.get(hold.id), offset(departing, Math.max(30, place(departing, graph.nodes.get(hold.id)).along)), offset(departing, Math.max(30, place(departing, graph.nodes.get(hold.id)).along) + 90)]);
-    return { stands, exit, lineUp };
+    const entry = [graph.nodes.get(hold.id), offset(departing, Math.max(30, place(departing, graph.nodes.get(hold.id)).along)), offset(departing, Math.max(30, place(departing, graph.nodes.get(hold.id)).along) + 90)];
+    entry.forEach((p) => used.add(p));
+    let lined = null;
+    return { stands, exit, get lineUp() { return (lined ??= track(entry)); } };
   }
 
   const make = (phase, more) => {
@@ -226,7 +255,7 @@ export function createAerodrome({ landing, departing = landing, graph = null, pe
       c.pitch = Math.max(0, 4 - t * 1.6);
       Object.assign(c, offset(landing, c.at), { heading: landing.course });
       if (c.at >= exit) {
-        const free = routes?.stands.filter((s) => !s.taken && s.in) ?? [];
+        const free = routes?.stands.filter((s) => !s.taken && s.canArrive) ?? [];
         if (!free.length) { gone(c); return; }
         c.stand = free[Math.floor(random() * free.length)];
         c.stand.taken = c;
@@ -340,7 +369,7 @@ export function createAerodrome({ landing, departing = landing, graph = null, pe
     if (clock > nextArrival) {
       const last = crafts.filter((c) => c.phase === 'final').sort((a, b) => b.out - a.out)[0];
       const room = (!last || last.out < FINAL_M - 8000) && !(playerOn === 'final' && playerOut > FINAL_M - 7000 && playerOut < FINAL_M + 7000);
-      const space = !routes || routes.stands.some((s) => !s.taken && s.in);
+      const space = !routes || routes.stands.some((s) => !s.taken && s.canArrive);
       if (room && space) {
         const c = make('final', { out: FINAL_M, end: landing, heading: landing.course, ...offset(landing, -FINAL_M), alt: FINAL_M * 0.0524 });
         say('inbound', c);
@@ -371,7 +400,8 @@ export function createAerodrome({ landing, departing = landing, graph = null, pe
   return {
     get crafts() { return crafts; },
     get stands() { return routes?.stands ?? []; },
-    get lines() { return routes ? [routes.lineUp, ...routes.stands.flatMap((s) => [s.out, s.in].filter(Boolean))] : []; },
+    /** Points to stand on the terrain; write `h` on them before the first update. */
+    get points() { return [...used]; },
     landing, departing, same,
     /** What stands between somebody and the runway, for the tower to say. */
     conflict(end = departing) {

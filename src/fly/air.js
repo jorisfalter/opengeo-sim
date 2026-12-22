@@ -47,7 +47,7 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
  */
 export const KINDS = {
   low: {
-    FEW: { depthM: 700, fill: 0.10, grainM: 8000, flat: 0, sigma: 0.045 },
+    FEW: { depthM: 700, fill: 0.06, grainM: 8000, flat: 0, sigma: 0.045 },
     SCT: { depthM: 900, fill: 0.22, grainM: 8000, flat: 0, sigma: 0.045 },
     BKN: { depthM: 750, fill: 0.52, grainM: 9600, flat: 0.55, sigma: 0.035 },
     OVC: { depthM: 600, fill: 0.93, grainM: 12000, flat: 1, sigma: 0.022 },
@@ -60,6 +60,22 @@ export const KINDS = {
   },
 };
 const CIRRUS = { FEW: 0.25, SCT: 0.4, BKN: 0.62, OVC: 0.85 };
+
+/** Where a layer's noise turns into cloud. */
+export const edgeOf = (kind, sorted) => threshold(sorted, kind.fill) - (kind.flat === 1 ? 0.26 : 0.13);
+
+/** cloudAt() from the shader, without its finest detail: 0 clear, 1 thick. */
+export function densityAt(data, layer, x, y, alt) {
+  const h = (alt - layer.base) / layer.depthM;
+  if (h <= 0 || h >= 1) return 0;
+  const weather = sample(data, x / 48000, y / 48000, 0.31) - 0.5;
+  const n = sample(data, x / layer.grainM, y / layer.grainM, (alt / layer.grainM) * 1.3)
+    + weather * (0.62 + (0.22 - 0.62) * layer.flat);
+  const heap = smooth(0, 0.07, h) * (1 - smooth(0.25, 1, h) * 0.55);
+  const slab = smooth(0, 0.22, h) * (1 - smooth(0.7, 1, h));
+  const shape = (1 - (1 - heap) * 0.9) * (1 - layer.flat) + (1 - (1 - slab) * 0.35) * layer.flat;
+  return clamp((n * shape - layer.edge) / 0.26, 0, 1) * (h > 0.9 ? (1 - h) * 10 : 1);
+}
 
 /** Sunlight left after the air it crossed, per colour, one above it all. */
 export function sunlight(elevationDeg, heightM = 0, haze = 0.05) {
@@ -408,6 +424,12 @@ void main() {
   }
   vec3 c = shoulder(scene * air.a + air.rgb);
   c = pow(c, vec3(1.0 / 2.2));
+  // A little of what a camera does to a hazy day: blacks down, colour up.
+  // By day only; at night there is nothing to spare at the dark end.
+  float l = dot(c, vec3(0.3, 0.59, 0.11));
+  vec3 graded = mix(vec3(l), c, 1.16);
+  graded = mix(graded, graded * graded * (3.0 - 2.0 * graded), 0.34);
+  c = mix(c, max(graded, vec3(0.0)), u_shade.z);
   // A clear sky is a slow gradient and eight bits show the steps in it.
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   out_FragColor = vec4(c + (n - 0.5) / 255.0, 1.0);
@@ -545,7 +567,7 @@ export function createAir(viewer) {
     laid = [...under, ...over].slice(0, 3);
     u.count = laid.length;
     laid.forEach((l, i) => {
-      l.edge = threshold(noise.sorted, l.fill) - (l.flat === 1 ? 0.26 : 0.13);
+      l.edge = edgeOf(l, noise.sorted);
       Cartesian4.fromElements(l.base, l.depthM, l.edge, l.sigma, u.layer[i]);
       Cartesian4.fromElements(1 / l.grainM, l.flat, 1, 0, u.look[i]);
     });
@@ -634,17 +656,7 @@ export function createAir(viewer) {
       if (!noise || !origin) return false;
       const x = (lon - origin.lon) * M * origin.scale - drift.x;
       const y = (lat - origin.lat) * M - drift.y;
-      return laid.some((l) => {
-        const h = (alt - l.base) / l.depthM;
-        if (h <= 0.02 || h >= 0.95) return false;
-        const weather = sample(noise.data, x / 48000, y / 48000, 0.31) - 0.5;
-        const n = sample(noise.data, x / l.grainM, y / l.grainM, (alt / l.grainM) * 1.3)
-          + weather * (0.62 + (0.22 - 0.62) * l.flat);
-        const heap = smooth(0, 0.07, h) * (1 - smooth(0.25, 1, h) * 0.55);
-        const slab = smooth(0, 0.22, h) * (1 - smooth(0.7, 1, h));
-        const shape = (1 - (1 - heap) * 0.9) * (1 - l.flat) + (1 - (1 - slab) * 0.35) * l.flat;
-        return n * shape > l.edge + 0.12;
-      });
+      return laid.some((l) => densityAt(noise.data, l, x, y, alt) > 0.45);
     },
 
     /**
@@ -705,6 +717,7 @@ export function createAir(viewer) {
       const deck = layers.filter((l) => l.cover === 'OVC' || l.cover === 'BKN');
       u.lid.x = deck.length ? Math.min(...deck.map((l) => l.height)) : 1e6;
       u.lid.y = deck.length ? smooth(0.35, 0.8, under) : 0;
+      u.shade.z = 1 - night;
       u.shade.x = 0.52 * smooth(2, 12, sunDeg) * (1 - 0.75 * under);
 
       // Too slow for this machine: fewer steps, not a slideshow.

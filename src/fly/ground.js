@@ -449,19 +449,47 @@ export function graft(graph, position) {
 export function dijkstra(graph, startId) {
   const cost = new Map([[startId, 0]]);
   const prev = new Map();
-  // A binary heap is not worth it here: a big airport is a few thousand
-  // nodes, and this runs once when you press the button.
-  const queue = [[0, startId]];
-  while (queue.length) {
-    queue.sort((a, b) => a[0] - b[0]);
-    const [c, id] = queue.shift();
+  // A binary heap. Sorting the whole queue at every step was fine for one
+  // route on a button press; the traffic asks for every stand at Schiphol at
+  // once, and that was most of a second with the picture standing still.
+  const heap = [[0, startId]];
+  const push = (item) => {
+    let i = heap.length;
+    heap.push(item);
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (heap[up][0] <= item[0]) break;
+      heap[i] = heap[up];
+      i = up;
+    }
+    heap[i] = item;
+  };
+  const pop = () => {
+    const top = heap[0];
+    const item = heap.pop();
+    if (heap.length) {
+      let i = 0;
+      for (;;) {
+        let k = 2 * i + 1;
+        if (k >= heap.length) break;
+        if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k += 1;
+        if (heap[k][0] >= item[0]) break;
+        heap[i] = heap[k];
+        i = k;
+      }
+      heap[i] = item;
+    }
+    return top;
+  };
+  while (heap.length) {
+    const [c, id] = pop();
     if (c > (cost.get(id) ?? Infinity)) continue;
     for (const { to, cost: w } of graph.adj.get(id) ?? []) {
       const next = c + w;
       if (next < (cost.get(to) ?? Infinity)) {
         cost.set(to, next);
         prev.set(to, id);
-        queue.push([next, to]);
+        push([next, to]);
       }
     }
   }

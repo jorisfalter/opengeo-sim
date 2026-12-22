@@ -40,15 +40,17 @@ async function real(ident) {
     { leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId, leDisplacedFt: leDisp ?? 0, heDisplacedFt: heDisp ?? 0 }));
   const field = { ident: id, name, lat, lon, elevationFt, country, runways };
   const graph = await groundAt(field.lat, field.lon);
-  return { landing: approachEnds(field, 1500)[0], graph };
+  const ends = approachEnds(field, 1500);
+  const alike = ends.filter((e) => e.pair !== ends[0].pair && Math.abs(e.course - ends[0].course) < 12);
+  return { landing: ends[0], departures: [...alike, ends[0], ...ends.slice(1)], graph };
 }
 
 const want = process.argv[2];
-const { landing, graph } = want ? await real(want) : drawn();
+const { landing, departures, graph } = want ? await real(want) : drawn();
 const said = {};
 let n = 0;
 const field = createAerodrome({
-  landing, graph, perHour: 36, random: seeded(7), name: () => ({ sign: `T${(n += 1)}` }),
+  landing, departures, graph, perHour: 36, random: seeded(7), name: () => ({ sign: `T${(n += 1)}` }),
   say: (kind, craft) => { said[kind] = (said[kind] ?? 0) + 1; if (process.env.LOG) console.log(kind, craft.sign, craft.stand?.ref ?? ''); },
 });
 check('er staan toestellen op het platform', field.crafts.length > 2, `${field.crafts.length} op ${field.stands.length} plaatsen`);

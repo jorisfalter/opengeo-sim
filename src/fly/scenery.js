@@ -9,6 +9,7 @@
 // is one, and Cesium builds it on a worker thread so the frame rate does not
 // notice it arriving.
 import { asset } from '../base.js';
+import { FACADE } from './facade.js';
 import { plantTrees } from './trees.js';
 import { NETHERLANDS, dutchBuildings } from './providers.js';
 import {
@@ -209,15 +210,16 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       });
     });
     const options = { translucent: false, flat: false };
-    const standard = new PerInstanceColorAppearance(options).fragmentShaderSource;
     const appearance = new PerInstanceColorAppearance({
       ...options,
       fragmentShaderSource: `
+        in vec3 v_positionEC;
+        in vec3 v_normalEC;
+        in vec4 v_color;
         uniform float wallLight;
-        ${standard.replace('void main()', 'void shadeBuilding()')}
+        ${FACADE}
         void main() {
-          shadeBuilding();
-          out_FragColor.rgb *= wallLight;
+          out_FragColor = vec4(facade(v_color.rgb, normalize(v_normalEC), v_positionEC) * wallLight, 1.0);
         }
       `,
     });

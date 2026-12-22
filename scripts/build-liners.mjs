@@ -20,7 +20,7 @@ const mats = {
   skin: [0.93, 0.94, 0.95, 0.1, 0.32], belly: [0.62, 0.65, 0.68, 0.2, 0.4],
   glass: [0.02, 0.025, 0.035, 0.3, 0.12], metal: [0.62, 0.63, 0.66, 0.85, 0.3],
   dark: [0.03, 0.03, 0.035, 0.2, 0.7], tyre: [0.025, 0.025, 0.028, 0, 0.9],
-  paint: null, paint2: null,
+  paint: null, paint2: null, shade: [1, 1, 1, 0, 1],
 };
 const SCHEMES = [
   ['#0b2a66', '#0b2a66'], ['#c4122e', '#c4122e'], ['#0098d8', '#00467f'], ['#f26a1b', '#f26a1b'],
@@ -28,7 +28,7 @@ const SCHEMES = [
 ];
 const linear = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
 
-const parts = { body: {}, gear: {} };
+const parts = { body: {}, gear: {}, shade: {} };
 let into = 'body';
 const mesh = (mat) => (parts[into][mat] ??= { p: [], n: [], i: [] });
 const norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
@@ -155,6 +155,29 @@ for (const s of [1, -1]) {
 }
 strut(0, WHEELS_Y + 0.38, -1.7, 13.6, 0.09);
 
+// ---- the shadow it stands in ---------------------------------------------
+// An aeroplane with nothing under it floats, however well its wheels are
+// placed. Soft at the edges by vertex colour; hidden again in the air.
+into = 'shade';
+const soft = (outline, centre) => {
+  const m = mesh('shade'); m.c ??= [];
+  const first = m.p.length / 3; const y = WHEELS_Y + 0.14;
+  const ring = (k, a) => outline.forEach(([x, z]) => { m.p.push(centre[0] + (x - centre[0]) * k, y, centre[1] + (z - centre[1]) * k); m.n.push(0, 1, 0); m.c.push(0, 0, 0, a); });
+  m.p.push(centre[0], y, centre[1]); m.n.push(0, 1, 0); m.c.push(0, 0, 0, 0.5);
+  ring(0.62, 0.42); ring(1.16, 0);
+  const n = outline.length;
+  for (let k = 0; k < n; k += 1) {
+    const a = first + 1 + k; const b = first + 1 + ((k + 1) % n);
+    m.i.push(first, a, b, a, a + n, b + n, a, b + n, b);
+  }
+};
+const oval = (cx, cz, rx, rz) => Array.from({ length: 24 }, (_, k) => [cx + Math.cos((k / 12) * Math.PI) * rx, cz + Math.sin((k / 12) * Math.PI) * rz]);
+soft(oval(0, 0, 2.7, 18.5), [0, 0]);
+for (const s of [1, -1]) {
+  soft([[s * 1.5, 5], [s * 8, 2], [s * 17.5, -3.4], [s * 17.5, -5.2], [s * 8, -3], [s * 1.5, -2.5]], [s * 7, -0.4]);
+  soft([[s * 0.4, -13], [s * 6.3, -16.6], [s * 6.3, -18.2], [s * 0.4, -17]], [s * 2.6, -16.2]);
+}
+
 // ---- glb ----------------------------------------------------------------
 const pad = (b, fill = 0) => (b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - (b.length % 4), fill)]) : b);
 const chunk = (data, type) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, data]); };
@@ -164,27 +187,27 @@ function glb([one, two]) {
   const add = (arr, target, type, componentType, bounds) => {
     const b = pad(Buffer.from(arr.buffer)); views.push({ buffer: 0, byteOffset: at, byteLength: arr.byteLength, target });
     bufs.push(b); at += b.length;
-    accessors.push({ bufferView: views.length - 1, componentType, count: arr.length / (type === 'VEC3' ? 3 : 1), type, ...bounds });
+    accessors.push({ bufferView: views.length - 1, componentType, count: arr.length / ({ VEC3: 3, VEC4: 4 }[type] ?? 1), type, ...bounds });
     return accessors.length - 1;
   };
-  const meshes = ['body', 'gear'].map((key) => ({ name: key, primitives: Object.entries(parts[key]).map(([mat, m]) => {
+  const meshes = ['body', 'gear', 'shade'].map((key) => ({ name: key, primitives: Object.entries(parts[key]).map(([mat, m]) => {
     // Half a turn about the vertical: glTF's forward is -Z.
     const turn = (list) => Float32Array.from(list, (v, i) => (i % 3 === 1 ? v : -v));
     const p = turn(m.p); const lo = [9e9, 9e9, 9e9]; const hi = [-9e9, -9e9, -9e9];
     p.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); });
     return {
-      attributes: { POSITION: add(p, 34962, 'VEC3', 5126, { min: lo, max: hi }), NORMAL: add(turn(m.n), 34962, 'VEC3', 5126) },
+      attributes: { POSITION: add(p, 34962, 'VEC3', 5126, { min: lo, max: hi }), NORMAL: add(turn(m.n), 34962, 'VEC3', 5126), ...(m.c && { COLOR_0: add(Float32Array.from(m.c), 34962, 'VEC4', 5126) }) },
       indices: add(Uint16Array.from(m.i), 34963, 'SCALAR', 5123), material: names.indexOf(mat),
     };
   }) }));
   const materials = names.map((name) => {
     const [r, g, b, metal, rough] = mats[name] ?? [...linear(name === 'paint' ? one : two), 0.1, 0.3];
-    return { name, doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [r, g, b, 1], metallicFactor: metal, roughnessFactor: rough } };
+    return { name, doubleSided: true, ...(name === 'shade' && { alphaMode: 'BLEND', extensions: { KHR_materials_unlit: {} } }), pbrMetallicRoughness: { baseColorFactor: [r, g, b, 1], metallicFactor: metal, roughnessFactor: rough } };
   });
   const bin = Buffer.concat(bufs);
   const json = pad(Buffer.from(JSON.stringify({
-    asset: { version: '2.0', generator: 'opengeo-sim build-liners' }, scene: 0, scenes: [{ nodes: [0, 1] }],
-    nodes: [{ mesh: 0, name: 'body' }, { mesh: 1, name: 'gear' }], meshes, materials, accessors, bufferViews: views,
+    extensionsUsed: ['KHR_materials_unlit'], asset: { version: '2.0', generator: 'opengeo-sim build-liners' }, scene: 0, scenes: [{ nodes: [0, 1, 2] }],
+    nodes: [{ mesh: 0, name: 'body' }, { mesh: 1, name: 'gear' }, { mesh: 2, name: 'shade' }], meshes, materials, accessors, bufferViews: views,
     buffers: [{ byteLength: bin.length }],
   })), 0x20);
   const a = chunk(json, 0x4e4f534a); const b = chunk(bin, 0x004e4942);

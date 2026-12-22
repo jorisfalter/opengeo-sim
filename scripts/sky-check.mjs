@@ -185,7 +185,7 @@ const evaluate = async (expression) => {
 await send('Runtime.enable');
 await send('Page.enable');
 // Start dry even if live rain would have left drops on the glass before setRain(0).
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim&rain=0` });
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim&rain=0&air=0&tower=0` });
 
 for (let i = 0; i < 120; i += 1) {
   if (await evaluate('!!window.__fly')) break;

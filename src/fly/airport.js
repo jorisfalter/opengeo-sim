@@ -248,7 +248,7 @@ czm_material czm_getMaterial(czm_materialInput mi) {
     c *= 1.0 - 0.12 * smoothstep(9.0, 2.0, abs(x - 3.2));
     // Rubber: two broad tracks, thickest four hundred metres in.
     float land = smoothstep(130.0, 330.0, y) * (1.0 - smoothstep(520.0, 1000.0, y));
-    float streak = 0.55 + 0.9 * n2(vec2(p.x * 2.6, p.y * 0.012)) * (0.7 + 0.5 * n2(p * vec2(6.0, 0.05)));
+    float streak = 0.55 + 0.9 * n2(vec2(p.x * 1.4, p.y * 0.02)) * (0.7 + 0.5 * n2(p * vec2(6.0, 0.05)));
     rubber = land * streak * exp(-pow((x - 3.6) / 3.4, 2.0));
     // Edges, centreline, threshold, touchdown zone and aiming point.
     paint = max(paint, box(vec2(x, y), vec2(size.y - 1.8, 0.0), vec2(size.y - 0.9, 1e5), px));

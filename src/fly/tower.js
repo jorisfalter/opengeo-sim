@@ -70,8 +70,11 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     const ends = windRunways(place_, wind, Math.max(1400, minRunwayM)).filter((e) => e.usable);
     if (!ends.length) return null;
     const landing = ends[0].end;
-    // A parallel, if there is one, is what departures use.
-    const other = ends.find((e) => e.end.pair !== landing.pair && Math.abs(wrap(e.end.course - landing.course)) < 12);
+    // A parallel for the departures if there is one, then the same runway,
+    // then anything the wind allows.
+    const parallel = (e) => e.end.pair !== landing.pair && Math.abs(wrap(e.end.course - landing.course)) < 12;
+    const departures = [...ends.filter(parallel), ends[0], ...ends.slice(1).filter((e) => !parallel(e) && e.head > -4 && Math.abs(e.cross ?? 0) < 20)]
+      .map((e) => e.end);
     const routes = airlines(place_.ident);
     const { table } = traffic;
     let n = Math.floor(Math.random() * 1000);
@@ -89,22 +92,21 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       return { sign: `N${100 + (n % 899)}${pick(1)}${pick(2)}`, airline: `ga${n % LIVERIES}`, type: 'CNJ' };
     };
     const busy = clampRate(routes.length);
-    const made = createAerodrome({ landing, departing: other?.end ?? landing, graph: ground, perHour: busy, name, say: heard });
+    const made = createAerodrome({ landing, departures, graph: ground, perHour: busy, name, say: heard });
     await level(made);
     return made;
   }
   const clampRate = (routes) => Math.min(44, Math.max(8, 8 + routes / 9));
 
   /**
-   * Stands every line the traffic will use on the terrain under it. A hundred
-   * stands share most of their taxiways, so the ground is asked once per
-   * twenty metres and not once per line.
+   * Stands every point the traffic will use on the terrain under it. Asked
+   * once per twenty metres: the taxiways are shared and so is the ground.
    */
   async function level(made) {
     const strips = [made.landing, made.departing].map((end) => Array.from({ length: 13 }, (_, i) => offset(end, (end.lengthM * i) / 12)));
     const cells = new Map();
     const cell = (p) => `${Math.round(p.lat * 5000)},${Math.round(p.lon * 3500)}`;
-    const points = [...made.lines.flatMap((line) => line.line), ...strips.flat()];
+    const points = [...made.points, ...strips.flat()];
     for (const p of points) if (!cells.has(cell(p))) cells.set(cell(p), Cartographic.fromDegrees(p.lon, p.lat));
     await sampleTerrainMostDetailed(viewer.terrainProvider, [...cells.values()]);
     for (const p of points) p.h = cells.get(cell(p)).height;
@@ -141,10 +143,11 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
     craft.size = size;
     craft.gearNode = new TranslationRotationScale();
+    craft.shadeNode = new TranslationRotationScale();
     entity = viewer.entities.add({
       model: {
         uri: asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size,
-        nodeTransformations: { gear: craft.gearNode },
+        nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
       },
       position: Cartesian3.ZERO,
       // Landing light: seen from far off long before the aeroplane is.
@@ -180,6 +183,8 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       entity.orientation = Transforms.headingPitchRollQuaternion(position, hpr);
       const up = c.gear === 0 ? 0.001 : 1;
       if (c.gearNode.scale.x !== up) c.gearNode.scale = new Cartesian3(up, up, up);
+      const under = c.alt < 1.5 ? 1 : 0.001;
+      if (c.shadeNode.scale.x !== under) c.shadeNode.scale = new Cartesian3(under, under, under);
       // Pointing at you, give or take: a landing light is a beam.
       const at = Math.atan2((me.lon - c.lon) * Math.cos(c.lat * DEG), me.lat - c.lat) / DEG;
       entity.point.show = ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000 && Math.abs(wrap(at - c.heading)) < 35;
