@@ -1,0 +1,70 @@
+// The outside of a building, from its walls alone.
+//
+// Every box in the scenery has a footprint, a height and one colour, which
+// from two miles is a town and from half a mile is a set of blocks. There is
+// no photograph of the walls to be had, so they are given what nearly every
+// wall has: storeys, a bay every few metres, glass that is darker than the
+// render by day and mirrors a little of the sky, and a plinth. Roofs get
+// gravel, seams and the odd square of plant. It is worked out from where on
+// the wall a pixel is, so it costs no texture and no triangle, and it fades
+// to the plain colour before a window is smaller than a pixel.
+//
+// Positions are taken relative to the camera, plus the low half of the
+// camera's own split position: whole coordinates from the centre of the
+// earth have half a metre of rounding in them, and a window is one metre.
+export const FACADE = `
+float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float fNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(fHash(i), fHash(i + vec2(1.0, 0.0)), f.x), mix(fHash(i + vec2(0.0, 1.0)), fHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec3 facade(vec3 base, vec3 normalEC, vec3 positionEC) {
+  vec3 n = normalize(czm_inverseViewRotation * normalEC);
+  vec3 rel = czm_inverseViewRotation * positionEC;
+  vec3 camera = czm_encodedCameraPositionMCHigh + czm_encodedCameraPositionMCLow;
+  vec3 up = normalize(camera);
+  vec3 low = czm_encodedCameraPositionMCLow + rel;
+  float flat_ = abs(dot(n, up));
+  vec3 sun = czm_inverseViewRotation * czm_lightDirectionEC;
+  float day = smoothstep(-0.05, 0.12, dot(sun, up));
+  float away = length(positionEC);
+  float mpp = away * 0.0014;
+  float seed = fHash(floor(base.rg * 511.0));
+  // The sun on one side and the sky on the others: that is what gives a
+  // block its corners.
+  float lit = 0.62 + 0.52 * max(dot(n, sun), 0.0) * day + 0.10 * flat_;
+  if (flat_ > 0.6) {
+    vec3 e = normalize(cross(vec3(0.0, 0.0, 1.0), up));
+    vec2 r = vec2(dot(e, low), dot(cross(up, e), low));
+    vec3 c = mix(base, vec3(dot(base, vec3(0.33))), 0.55) * mix(0.72, 1.0, seed);
+    c *= 0.88 + 0.24 * fNoise(r * 0.14) + 0.10 * (fNoise(r * 2.1) - 0.5) * (1.0 - smoothstep(0.4, 1.6, mpp));
+    float seam = min(abs(fract(r.x / 6.0) - 0.5), abs(fract(r.y / 9.0) - 0.5)) * 6.0;
+    c *= 1.0 - 0.045 * (1.0 - smoothstep(0.05, 0.12 + mpp, seam)) * (1.0 - smoothstep(0.5, 2.0, mpp));
+    vec2 plant = floor(r / 13.0);
+    float unit = step(0.90, fHash(plant + 3.0)) * step(0.30, fract(r.x / 13.0)) * step(fract(r.x / 13.0), 0.55) * step(0.35, fract(r.y / 13.0)) * step(fract(r.y / 13.0), 0.65);
+    c = mix(c, vec3(0.55), unit * 0.5 * (1.0 - smoothstep(1.5, 5.0, mpp)));
+    return c * lit;
+  }
+  vec3 side = normalize(cross(up, n));
+  float x = dot(side, low);
+  // Height is measured from the camera's low half as well: which storey is
+  // the ground floor is not known, only that they are all the same height.
+  float y = dot(up, low);
+  float bay = mix(2.6, 4.4, seed);
+  float storey = mix(3.0, 3.7, fHash(vec2(seed, 2.0)));
+  vec2 cell = vec2(x / bay, y / storey);
+  vec2 f = fract(cell);
+  float strip_ = step(0.55, seed);
+  vec2 lo = mix(vec2(0.22, 0.30), vec2(0.03, 0.34), strip_);
+  vec2 hi = mix(vec2(0.78, 0.80), vec2(0.97, 0.78), strip_);
+  vec2 px = vec2(mpp / bay, mpp / storey) + 0.01;
+  vec2 w = smoothstep(lo - px, lo + px, f) * (1.0 - smoothstep(hi - px, hi + px, f));
+  float share = (hi.x - lo.x) * (hi.y - lo.y);
+  float glass = mix(w.x * w.y, share, smoothstep(0.35, 1.1, mpp));
+  float pane = fHash(floor(cell) + seed * 91.0);
+  vec3 dark = mix(vec3(0.07, 0.085, 0.10), vec3(0.30, 0.36, 0.42), pane * pane * 0.8);
+  vec3 wall = base * (0.94 + 0.12 * fNoise(vec2(x, y) * 0.35));
+  wall *= 1.0 - 0.07 * (1.0 - smoothstep(0.02, 0.05 + px.y, f.y)) * (1.0 - smoothstep(0.3, 1.0, mpp));
+  return mix(wall * lit, dark * mix(0.75, 1.1, day), glass * mix(0.50, 0.72, seed));
+}
+`;

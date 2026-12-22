@@ -368,7 +368,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             the roll-out and the lever goes through into reverse thrust, in the aeroplanes that have
             it · <kbd>[</kbd><kbd>]</kbd> trim · <kbd>G</kbd> gear ·
             <kbd>F</kbd> flaps · <kbd>B</kbd> brakes · <kbd>V</kbd> speedbrake · <kbd>M</kbd> control law ·
-            <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>K</kbd> ATC · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
+            <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>K</kbd> ATC · <kbd>Y</kbd> call the tower · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
             <kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> glance out of the window, springs back (or drag with the right mouse button); the two LOOK buttons turn the head 45° a click and leave it there ·
             <kbd>space</kbd> pause · <kbd>1</kbd><kbd>2</kbd> time up to 8× ·
             <kbd>click</kbd> mouse yoke, <kbd>Esc</kbd> releases

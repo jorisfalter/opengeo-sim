@@ -1,5 +1,15 @@
 # TODO
 
+## Lucht, zee en verkeer (2026-12-22)
+
+- [ ] **Nog niet op een echte videokaart gemeten**
+  De luchtlaag is gebouwd en gefotografeerd op een server zonder GPU. Hij past zichzelf aan (eerst minder stappen, dan minder resolutie) boven 36 ms per beeld, maar hoeveel beelden per seconde Joris' laptop en telefoon halen is niet gemeten. `__fly.sky.air.state` zegt waar hij op uitkwam.
+- [ ] **Het blauwe ding bij Figari** (gezien 2026-12-22 door Joris, vermoedt zelf een tegelrand met zee)
+  Het terrein is schoon op de punten die gemeten zijn, op grovere niveaus maar om de kilometer. Niet nagebootst.
+- [ ] **Ander verkeer vliegt recht naar binnen en recht naar buiten**
+  Geen SID's, STAR's of circuit. En op velden met een enkele taxibaan rijden twee toestellen soms door elkaar (Eindhoven: 36 s in twee uur).
+
+
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Overpass (2026-12-22)
@@ -25,7 +35,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   **2026-12-22** Lock ook bij setView, vraag beelden aan en controleer positie en richting na het renderen. Oude fout (2 beelden) hier niet reproduceerbaar, 42 beelden met requestRenderMode uit. Na 33 gecontroleerde beelden bij Lac du Bourget. Build groen, vlucht 24,7 → 22,6 s, afwijking beide 0,0 m.
   Gezien 2026-12-09, vier keer achter elkaar, zowel aan de grond als in de lucht, zowel op `dist/` als op de gedeployde site: `--lock kreeg de camera niet vast: {"tegels":"geen beelden","beelden":2}`. De lus telt `preRender` en komt in twintig seconden niet voorbij twee frames, terwijl dezelfde foto zónder `--lock` gewoon lukt. Dat is het gereedschap waarmee je twee builds op dezelfde meter naast elkaar legt, dus zolang dit stuk is kan niemand twee shaders eerlijk vergelijken. Eerst meten of het aan `requestRenderMode` ligt: een lock die de camera in `preRender` schrijft vraagt zelf geen frame aan, dus een stilstaande scene rendert nooit meer.
 
-- [ ] **De grond is donker tegen een lucht die uitgebeten is**
+- [x] **De grond is donker tegen een lucht die uitgebeten is**
+  **Gedaan 2026-12-22:** lucht en grond gaan door dezelfde belichting met een zachte schouder.
   Gemeten op Schiphol onder OVC004 (2026-12-09): lucht 254,7 van 255 met een spreiding van 3,9 — volledig wit — terwijl het gras links 70,2 haalt, het gras rechts 43,7 en de baan 57,5. De baan is dus niet donkerder dan zijn omgeving; de hele grond is donker omdat de hemel de belichting opeet. Dat is waarschijnlijk een groter deel van "alles ziet er grijs uit" dan de kleur van het asfalt, en het is een vraag over belichting en tone mapping, niet over een palet. `?hdr=1` bestaat al; eerst meten wat die doet in dit beeld.
 
 - [x] **De testscripts lieten 70 GB aan Chrome-profielen achter** (gemeld 2026-12-09 door vps-mgmt, Joris weet ervan)
@@ -458,7 +469,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [ ] **Rondkijken ontbreekt op de telefoon** (2026-11-24)
   Shift+pijl, rechtermuisknop en de LOOK-knoppen in de strip werken; de strip is op een telefoon verborgen en in de touch-rij passen geen twee knoppen meer (zes van 108 px vanaf 96 px is al 794 van de 844). Een tweevingersleep op het stickvlak is de logische plek en is niet geschreven.
-- [ ] **Taxiroute kent geen holding points en geen verkeer** (2026-11-24)
+- [x] **Taxiroute kent geen holding points en geen verkeer** (2026-11-24)
+  **Gedaan 2026-12-22:** `aerodrome.js` en `tower.js`: ander verkeer op de echte taxibanen, klaringen en wachten voor de baan.
   De route gaat van de baan naar een stand en zegt niets over hold short, volgorde of ander verkeer. Er is hier geen ATC en dit is het niet.
 - [x] **De Overpass-spiegels krijgen nu samen vijftig seconden** (2026-11-28)
   Twaalf seconden per spiegel bleek te kort: gemeten vanuit de browser antwoordde overpass-api.de in 39,2 s en lz4 in 45,5 s, allebei met een gewone 200 — ze stonden in de wachtrij, ze waren niet stuk. Nu wordt er één gevraagd, na zeven seconden de volgende erbij, en de eerste die antwoordt wint; de rest wordt afgebroken. Ook: de straal ging van 3 naar 6 km (op de drempel van de Polderbaan lag de terminal buiten de vraag, en dan zei de knop dat Schiphol geen stands had), en één veld kost nog maar één bevraging.

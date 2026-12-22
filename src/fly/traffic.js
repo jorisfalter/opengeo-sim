@@ -339,6 +339,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
       return list;
     },
 
+    /** The route table, once loaded: tower.js names its aeroplanes from it. */
+    get table() {
+      return table;
+    },
+
     get enabled() {
       return enabled;
     },

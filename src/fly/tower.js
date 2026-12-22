@@ -1,0 +1,336 @@
+// The field you are at, alive: its aeroplanes, its controller, and you.
+//
+// aerodrome.js decides who moves, radio.js how it is said; this file puts the
+// aeroplanes on the ground they are on, and does the one thing neither of
+// them can, which is talk to you. You call with one button (or Y), and what
+// it says depends on where you are: on the stand it asks for taxi, at the
+// holding point for take-off, in the air for the approach. The clearance you
+// get is not a script. "Hold short, traffic on two mile final" is said
+// because there is an aeroplane two miles out, and you can look at it.
+import {
+  Cartesian3, Cartographic, Color, HeadingPitchRoll, NearFarScalar, Transforms,
+  TranslationRotationScale, sampleTerrainMostDetailed,
+} from 'cesium';
+import { asset } from '../base.js';
+import { createAerodrome, offset, place } from './aerodrome.js';
+import { windRunways } from './approach.js';
+import { groundAt, metres } from './ground.js';
+import { phrase, windWords } from './radio.js';
+
+const FT = 0.3048;
+const DEG = Math.PI / 180;
+// The model stands on its wheels this far below its own middle.
+const WHEELS = 3.95;
+const LIVERIES = 8;
+const TAKE_ON_M = 26000;
+const LET_GO_M = 45000;
+const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
+const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+
+export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, minRunwayM = 0, max = 30 }) {
+  let sim = null;
+  let field = null;
+  let building = null;
+  const failed = new Map();
+  let enabled = true;
+  const shown = new Map(); // craft id to entity
+  let asked = 0;
+  let runwayHeights = null;
+
+  // What the controller has told you, and so what you may do next.
+  let mine = null; // null | 'taxi' | 'hold' | 'takeoff' | 'inbound' | 'land'
+  let waitingSince = 0;
+  let wasAirborne = false;
+  let lastOffer = null;
+
+  const station = (kind = 'Tower') => `${(field?.name ?? '').split(/[\s/–-]/)[0] || field?.ident || ''} ${kind}`.trim();
+  const facts = (extra = {}) => ({
+    sign: sign(), runway: sim?.departing.runway, wind: windWords(report()), qnh: qnh(), ...extra,
+  });
+  const tell = (kind, extra = {}, options = {}) =>
+    radio.transmit(phrase(kind, facts(extra)), { station: station(options.station), sign: sign(), mine: true, ...options });
+
+  /** Airlines that really fly here, by the route table; anybody otherwise. */
+  function airlines(ident) {
+    const { table } = traffic;
+    if (!table) return [];
+    const at = table.airports.findIndex(([code]) => code === ident);
+    if (at < 0) return [];
+    const found = [];
+    for (const route of table.routes) if (route[1] === at || route[2] === at) found.push(route);
+    return found;
+  }
+
+  async function open(place_) {
+    const [ground] = await Promise.all([
+      groundAt(place_.lat, place_.lon).catch(() => null),
+      traffic.load().catch(() => null),
+    ]);
+    const wind = report();
+    const ends = windRunways(place_, wind, Math.max(1400, minRunwayM)).filter((e) => e.usable);
+    if (!ends.length) return null;
+    const landing = ends[0].end;
+    // A parallel for the departures if there is one, then the same runway,
+    // then anything the wind allows.
+    const parallel = (e) => e.end.pair !== landing.pair && Math.abs(wrap(e.end.course - landing.course)) < 12;
+    const departures = [...ends.filter(parallel), ends[0], ...ends.slice(1).filter((e) => !parallel(e) && e.head > -4 && Math.abs(e.cross ?? 0) < 20)]
+      .map((e) => e.end);
+    const routes = airlines(place_.ident);
+    const { table } = traffic;
+    let n = Math.floor(Math.random() * 1000);
+    const name = () => {
+      n += 1;
+      if (table && routes.length) {
+        const route = routes[(n * 7919) % routes.length];
+        const airline = table.airlines[route[0]];
+        const number = 100 + (hash(`${n}/${route[0]}`) % 8900);
+        const type = String(table.equipment[route[3]] ?? '');
+        return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type };
+      }
+      const letters = 'ABCDEFGHJKLMNPRSTVWXYZ';
+      const pick = (k) => letters[hash(`${n}/${k}`) % letters.length];
+      return { sign: `N${100 + (n % 899)}${pick(1)}${pick(2)}`, airline: `ga${n % LIVERIES}`, type: 'CNJ' };
+    };
+    const busy = clampRate(routes.length);
+    const made = createAerodrome({ landing, departures, graph: ground, perHour: busy, name, say: heard });
+    await level(made);
+    return made;
+  }
+  const clampRate = (routes) => Math.min(44, Math.max(8, 8 + routes / 9));
+
+  /**
+   * Stands every point the traffic will use on the terrain under it. Asked
+   * once per twenty metres: the taxiways are shared and so is the ground.
+   */
+  async function level(made) {
+    const strips = [made.landing, made.departing].map((end) => Array.from({ length: 13 }, (_, i) => offset(end, (end.lengthM * i) / 12)));
+    const cells = new Map();
+    const cell = (p) => `${Math.round(p.lat * 5000)},${Math.round(p.lon * 3500)}`;
+    const points = [...made.points, ...strips.flat()];
+    for (const p of points) if (!cells.has(cell(p))) cells.set(cell(p), Cartographic.fromDegrees(p.lon, p.lat));
+    await sampleTerrainMostDetailed(viewer.terrainProvider, [...cells.values()]);
+    for (const p of points) p.h = cells.get(cell(p)).height;
+    runwayHeights = new Map(strips.map((strip, i) => [[made.landing, made.departing][i], strip.map((p) => p.h ?? 0)]));
+  }
+  const runwayHeight = (end, along) => {
+    const list = runwayHeights?.get(end);
+    if (!list) return 0;
+    const at = Math.min(11.999, Math.max(0, (along / end.lengthM) * 12));
+    const i = Math.floor(at);
+    return list[i] + (list[i + 1] - list[i]) * (at - i);
+  };
+
+  /** Something happened out there; is it worth hearing? */
+  function heard(kind, craft) {
+    if (!sim) return;
+    const words = {
+      sign: craft.sign, runway: ['inbound', 'clearedLand'].includes(kind) ? sim.landing.runway : sim.departing.runway,
+      wind: windWords(report()), qnh: qnh(), stand: craft.stand?.ref, tower: station(),
+    };
+    const lines = phrase(kind, words);
+    if (lines.length) {
+      radio.transmit(lines, {
+        station: station(['push', 'taxi', 'vacated'].includes(kind) ? 'Ground' : 'Tower'), sign: craft.sign,
+      });
+    }
+  }
+
+  function entityFor(craft) {
+    let entity = shown.get(craft.id);
+    if (entity) return entity;
+    const livery = hash(craft.airline ?? craft.id) % LIVERIES;
+    const size = /^(7[4-8]|33|34|35|38)/.test(craft.type ?? '') ? 1.55 : /^(CNJ|CN|BE)/.test(craft.type ?? '') ? 0.46
+      : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
+    craft.size = size;
+    craft.gearNode = new TranslationRotationScale();
+    craft.shadeNode = new TranslationRotationScale();
+    entity = viewer.entities.add({
+      model: {
+        uri: asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size,
+        nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
+      },
+      position: Cartesian3.ZERO,
+      // Landing light: seen from far off long before the aeroplane is.
+      point: {
+        pixelSize: 5, color: Color.fromCssColorString('#fff6dc'), show: false,
+        scaleByDistance: new NearFarScalar(1500, 1.6, 26000, 0.7), disableDepthTestDistance: 0,
+      },
+    });
+    shown.set(craft.id, entity);
+    return entity;
+  }
+
+  const hpr = new HeadingPitchRoll();
+  function draw(me) {
+    const seen = new Set();
+    const near = sim.crafts.map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, max);
+    for (const { c } of near) {
+      const end = c.phase === 'final' || c.phase === 'landing' ? sim.landing : c.end ?? sim.departing;
+      let ground;
+      if (['final', 'landing', 'takeoff', 'climb', 'ready', 'lineup'].includes(c.phase)) ground = runwayHeight(end, place(end, c).along);
+      else {
+        const line = c.phase === 'parked' || c.phase === 'push' ? c.stand?.out : c.path;
+        ground = nearHeight(line, c.phase === 'parked' ? 0 : c.s ?? 0);
+      }
+      if (!Number.isFinite(ground)) continue;
+      const entity = entityFor(c);
+      seen.add(c.id);
+      const position = Cartesian3.fromDegrees(c.lon, c.lat, ground + c.alt + WHEELS * c.size + 0.06);
+      entity.position = position;
+      hpr.heading = c.heading * DEG;
+      hpr.pitch = c.pitch * DEG;
+      hpr.roll = (c.bank ?? 0) * DEG;
+      entity.orientation = Transforms.headingPitchRollQuaternion(position, hpr);
+      const up = c.gear === 0 ? 0.001 : 1;
+      if (c.gearNode.scale.x !== up) c.gearNode.scale = new Cartesian3(up, up, up);
+      const under = c.alt < 1.5 ? 1 : 0.001;
+      if (c.shadeNode.scale.x !== under) c.shadeNode.scale = new Cartesian3(under, under, under);
+      // Pointing at you, give or take: a landing light is a beam.
+      const at = Math.atan2((me.lon - c.lon) * Math.cos(c.lat * DEG), me.lat - c.lat) / DEG;
+      entity.point.show = ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000 && Math.abs(wrap(at - c.heading)) < 35;
+    }
+    for (const [id, entity] of shown) if (!seen.has(id)) { viewer.entities.remove(entity); shown.delete(id); }
+  }
+  function nearHeight(track, s) {
+    if (!track) return NaN;
+    let i = 1;
+    while (i < track.line.length - 1 && track.at[i] < s) i += 1;
+    const a = track.line[i - 1].h; const b = track.line[i].h;
+    const t = track.at[i] > track.at[i - 1] ? Math.min(1, Math.max(0, (s - track.at[i - 1]) / (track.at[i] - track.at[i - 1]))) : 0;
+    return a + (b - a) * t;
+  }
+
+  function close() {
+    for (const entity of shown.values()) viewer.entities.remove(entity);
+    shown.clear();
+    sim = null; field = null; mine = null;
+  }
+
+  /** What is in the way of you having the runway, in words, or null. */
+  function blocked(end) {
+    const found = sim.conflict(end);
+    if (!found) return null;
+    if (found.kind === 'final') return `traffic on ${Math.max(1, Math.round(found.craft.out / 1852))} mile final`;
+    return found.craft.phase === 'landing' ? 'landing traffic on the runway' : 'departing traffic on the runway';
+  }
+  const clearTakeoff = () => { mine = 'takeoff'; sim.hold(true); tell('clearedTakeoff'); };
+
+  return {
+    get enabled() { return enabled; },
+    get field() { return field; },
+    get sim() { return sim; },
+    get clearance() { return mine; },
+    /** For the map. */
+    get list() {
+      return sim ? sim.crafts.map((c) => ({
+        lat: c.lat, lon: c.lon, heading: c.heading * DEG, callsign: c.sign, spoken: c.sign, type: c.type,
+        ft: (c.alt / FT) + (field?.elevationFt ?? 0), vsFt: 0, relativeFt: 0, from: '', to: '', airline: c.airline,
+      })) : [];
+    },
+
+    toggle(on) {
+      enabled = on ?? !enabled;
+      if (!enabled) { close(); radio.offer(null); }
+      return enabled;
+    },
+
+    /** You pressed the button. Returns 'taxi' when a route should be drawn. */
+    call(me) {
+      if (!sim) { radio.transmit([{ from: 'pilot', text: `Radio check, ${sign()}` }], { station: '', sign: sign(), mine: true }); return null; }
+      if (me.onGround) {
+        const on = sim.player.on === 'runway';
+        if (mine === 'takeoff') { tell('clearedTakeoff'); return null; }
+        if (on || lastOffer === 'takeoff') {
+          const why = on ? (sim.conflict(sim.departing)?.kind === 'runway' ? blocked(sim.departing) : null) : blocked(sim.departing);
+          if (!why) clearTakeoff();
+          else { mine = 'hold'; waitingSince = performance.now(); tell(on ? 'say' : 'holdShort', { why, text: `hold position, ${why}` }); }
+          return null;
+        }
+        mine = 'taxi';
+        tell('taxi', {}, { station: 'Ground' });
+        return 'taxi';
+      }
+      if (sim.player.on === 'final') return null;
+      mine = 'inbound';
+      tell('joinFinal', { runway: sim.landing.runway, ahead: sim.ahead(metres(me, sim.landing)).length });
+      return null;
+    },
+
+    /**
+     * @param {number} dt  seconds of simulated time
+     * @param {object} me  { lat, lon, aglM, onGround, heading, speed }
+     * @param {object|null} going  the destination field, when there is a plan
+     * @param {boolean} atHold     whether you have reached the holding point
+     */
+    update(dt, me, { going = null, atHold = false } = {}) {
+      if (!enabled) return;
+      const now = performance.now();
+      if (now - asked > 3000) {
+        asked = now;
+        // The field you are going to, once it is near; else the one you are at.
+        const want = going && metres(me, going) < TAKE_ON_M ? going : nearest(me);
+        const far = field && metres(me, field) > LET_GO_M;
+        if (field && (far || (want && want.ident !== field.ident && metres(me, want) < 12000 && metres(me, field) > 9000))) close();
+        if (!field && !building && want && metres(me, want) < TAKE_ON_M && (failed.get(want.ident) ?? 0) < now) {
+          building = open(want).then((made) => {
+            if (!enabled) return;
+            if (!made) { failed.set(want.ident, now + 1e9); return; }
+            // Nobody is parked where you are standing.
+            for (let i = made.crafts.length - 1; i >= 0; i -= 1) {
+              const c = made.crafts[i];
+              if (me.onGround && c.stand && metres(me, c.stand.at) < 55) { c.stand.taken = null; made.crafts.splice(i, 1); }
+            }
+            sim = made; field = want;
+            wasAirborne = !me.onGround;
+          }).catch((error) => { console.warn('veldverkeer', error); failed.set(want.ident, now + 60000); })
+            .finally(() => { building = null; });
+        }
+      }
+      if (!sim) { radio.offer(null); return; }
+      sim.update(dt, me);
+      draw(me);
+
+      const { on, out } = sim.player;
+      const airborne = !me.onGround && me.aglM > 30;
+      if (airborne && !wasAirborne) {
+        // Off the ground. Cleared or not is a fact by now.
+        if (mine === 'takeoff') setTimeout(() => sim && tell('airborne'), 9000);
+        else if (on === 'runway') tell('noClearance', {}, { urgent: true });
+        mine = null; sim.hold(false);
+      }
+      if (!airborne && wasAirborne) { mine = 'down'; sim.hold(false); }
+      wasAirborne = airborne;
+
+      // Told to wait: the tower does the remembering.
+      if (mine === 'hold' && me.onGround && now - waitingSince > 6000) {
+        const why = on === 'runway' ? (sim.conflict(sim.departing)?.kind === 'runway') : blocked(sim.departing);
+        if (!why) clearTakeoff();
+        waitingSince = now - 4000;
+      }
+      if (airborne && on === 'final' && mine !== 'land') {
+        const busy = sim.conflict(sim.landing);
+        const runwayBusy = busy?.kind === 'runway' ? busy.craft : null;
+        const firstIn = !sim.ahead(out).length;
+        if (out < 9000 && !runwayBusy && firstIn) { mine = 'land'; sim.hold(true); tell('clearedLand', { runway: sim.landing.runway }); }
+        else if (out < 9000 && mine !== 'continue') { mine = 'continue'; tell('continue', { why: firstIn ? 'departing traffic ahead' : `number ${sim.ahead(out).length + 1}, traffic ahead` }); }
+        else if (out < 1300 && runwayBusy) { mine = 'land'; tell('goAround', {}, { urgent: true }); }
+      }
+      if (airborne && mine === 'land' && on !== 'final' && on !== 'runway' && metres(me, sim.landing) > 6000) { mine = null; sim.hold(false); }
+
+      // What the button would say.
+      let offer = null;
+      if (me.onGround) {
+        const close_ = Math.abs(place(sim.departing, me).right) < 130 && place(sim.departing, me).along > -150 && place(sim.departing, me).along < sim.departing.lengthM * 0.6;
+        if (mine === 'takeoff' || mine === 'hold') offer = null;
+        else if (on === 'runway' && me.speed < 15 && mine !== 'down') offer = 'takeoff';
+        else if (on !== 'runway' && (atHold || (mine === 'taxi' && close_))) offer = 'takeoff';
+        else if (on !== 'runway' && mine !== 'taxi' && me.speed < 3) offer = 'taxi';
+      } else if (airborne && mine === null && on !== 'final' && metres(me, field) < 30000
+        && (going?.ident === field.ident || (me.aglM < 2500 && metres(me, field) > 7000))) offer = 'inbound';
+      lastOffer = offer;
+      radio.offer(offer && { takeoff: 'Ready for departure', taxi: 'Request taxi', inbound: 'Inbound for landing' }[offer]);
+    },
+
+    destroy() { close(); },
+  };
+}

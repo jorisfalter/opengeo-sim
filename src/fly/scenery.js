@@ -9,6 +9,7 @@
 // is one, and Cesium builds it on a worker thread so the frame rate does not
 // notice it arriving.
 import { asset } from '../base.js';
+import { FACADE } from './facade.js';
 import { plantTrees } from './trees.js';
 import { NETHERLANDS, dutchBuildings } from './providers.js';
 import {
@@ -32,8 +33,8 @@ const FAR = 26000; // and let it go again beyond this
 
 // Alpine roofs and renders, muted enough not to look like a spreadsheet.
 const PALETTE = [
-  '#8a7f72', '#7d7368', '#9a8d7d', '#6f675e', '#a3978a',
-  '#857a6d', '#938779', '#776d63',
+  '#a39c91', '#8b857c', '#b5afa4', '#77726b', '#c2bcb1',
+  '#948a7e', '#aaa7a1', '#827a71', '#9d8f80', '#8f9294',
 ].map((css) => Color.fromCssColorString(css));
 
 /** Stable per-building variation, so the same building is the same colour. */
@@ -209,15 +210,16 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       });
     });
     const options = { translucent: false, flat: false };
-    const standard = new PerInstanceColorAppearance(options).fragmentShaderSource;
     const appearance = new PerInstanceColorAppearance({
       ...options,
       fragmentShaderSource: `
+        in vec3 v_positionEC;
+        in vec3 v_normalEC;
+        in vec4 v_color;
         uniform float wallLight;
-        ${standard.replace('void main()', 'void shadeBuilding()')}
+        ${FACADE}
         void main() {
-          shadeBuilding();
-          out_FragColor.rgb *= wallLight;
+          out_FragColor = vec4(facade(v_color.rgb, normalize(v_normalEC), v_positionEC) * wallLight, 1.0);
         }
       `,
     });

@@ -1,0 +1,45 @@
+// The clouds weighed against the report, and the sun against the clock.
+//
+//   npm run test:lucht
+//
+// A METAR says how much of the sky is covered in eighths, and that is a
+// promise the noise has to keep: SCT that covers three quarters of the sky
+// is a wrong observation however good it looks. So columns are dropped
+// through each kind of layer and the ones that hit cloud are counted.
+import { cloudNoise } from '../src/fly/cloudnoise.js';
+import { KINDS, densityAt, edgeOf, sunlight } from '../src/fly/air.js';
+
+let bad = 0;
+const check = (what, ok, saw = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${saw ? ` — ${saw}` : ''}`); };
+
+const making = cloudNoise();
+let step = making.next();
+while (!step.done) step = making.next();
+const { data, sorted } = step.value;
+
+const OKTAS = { FEW: [0.06, 0.30], SCT: [0.30, 0.56], BKN: [0.58, 0.90], OVC: [0.97, 1] };
+for (const [band, covers] of Object.entries(KINDS)) {
+  for (const [cover, kind] of Object.entries(covers)) {
+    const layer = { ...kind, base: 1000, edge: edgeOf(kind, sorted) };
+    let hit = 0;
+    let n = 0;
+    for (let x = 0; x < 192000; x += 3100) for (let y = 0; y < 192000; y += 3700) {
+      n += 1;
+      let depth = 0;
+      for (let h = 0.04; h < 1; h += 0.06) depth += densityAt(data, layer, x, y, 1000 + h * kind.depthM) * kind.sigma * kind.depthM * 0.06;
+      // Seen from below, a column is cloud once it takes half the light.
+      if (depth > 0.7) hit += 1;
+    }
+    const [lo, hi] = OKTAS[cover];
+    check(`${band} ${cover} dekt wat het zegt`, hit / n >= lo && hit / n <= hi, `${((hit / n) * 8).toFixed(1)} achtsten`);
+  }
+}
+
+const noon = sunlight(60);
+const low = sunlight(3);
+check('de middagzon is bijna wit', noon[2] / noon[0] > 0.68, noon.map((v) => v.toFixed(2)).join(' '));
+check('de lage zon is rood', low[0] > low[1] * 1.4 && low[1] > low[2] * 1.8, low.map((v) => v.toFixed(3)).join(' '));
+check('na zonsondergang is er geen zon meer', Math.max(...sunlight(-3)) === 0);
+check('maar op tien kilometer nog wel', Math.max(...sunlight(-2, 10000)) > 0);
+console.log(bad ? `${bad} fout` : 'Alles goed.');
+process.exit(bad ? 1 : 0);

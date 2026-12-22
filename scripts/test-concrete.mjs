@@ -68,7 +68,7 @@ const check = (what, got, want) => {
 
 await send('Page.enable');
 await send('Runtime.enable');
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EHAM&fdm=simple&wind=0&grain=0` });
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EHAM&air=0&tower=0&fdm=simple&wind=0&grain=0` });
 for (let i = 0; i < 120; i += 1) {
   if (await evaluate('!!window.__fly?.pavement')) break;
   await sleep(500);
