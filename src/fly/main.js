@@ -14,7 +14,7 @@ import {
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { createScene } from './scene.js';
-import { addAirport, clipGlobeTo, runwayGround } from './airport.js';
+import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
 import { autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
@@ -241,7 +241,15 @@ async function main() {
     const step = Math.max(1, Math.floor(centre.length / 12));
     const picks = centre.filter((_, i) => i % step === 0);
     const probes = picks.map((point) => Cartographic.fromDegrees(point.lon, point.lat));
-    await sampleTerrainMostDetailed(terrain, probes);
+    // The ridge at Mountain Air needs a separate height on either side.
+    // Ask in the same tile batch as the datum, without biasing its median.
+    const banks = airport.id === '2nc0' ? clipEdges(centre) : [];
+    const edges = banks.flat().map(p => Cartographic.fromDegrees(p.lon, p.lat));
+    await sampleTerrainMostDetailed(terrain, [...probes, ...edges]);
+    if (edges.length && edges.every(p => Number.isFinite(p.height))) {
+      banks.flat().forEach((p, i) => { p.h = edges[i].height; });
+      airport.runways[0].banks = banks;
+    }
     const deltas = probes
       .map((probe, i) => probe.height - picks[i].h)
       .filter(Number.isFinite)

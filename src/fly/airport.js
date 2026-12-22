@@ -16,6 +16,11 @@ import {
   CornerType,
   GeometryInstance,
   PerInstanceColorAppearance,
+  BoundingSphere,
+  Geometry,
+  GeometryAttribute,
+  GeometryPipeline,
+  ComponentDatatype,
   PolylineVolumeGeometry,
   Primitive,
   PrimitiveCollection,
@@ -146,6 +151,54 @@ function headingAt(centre, i) {
   return Math.atan2(east, b.lat - a.lat);
 }
 
+// The exact boundary of the hole, in survey order on both sides.
+export function clipEdges(centre) {
+  return [-1, 1].map(side => centre.map((point, i) =>
+    offsetPoint(point, headingAt(centre, i), side * CLIP_MARGIN)));
+}
+
+// Join a narrow shoulder to the terrain at the clipping boundary. The last
+// two metres overlap the globe so coarser mesh and clip rounding cannot
+// open a crack. One batch for both sides, with short quads to preserve the
+// measured profile rather than triangulating across a whole hillside.
+function embankment(runway) {
+  const { centre, width, banks } = runway;
+  const xyz = [];
+  const indices = [];
+  for (const [j, side] of [-1, 1].entries()) {
+    centre.forEach((point, i) => {
+      const heading = headingAt(centre, i);
+      const inner = offsetPoint(point, heading, side * (width / 2 + 0.5));
+      const outer = offsetPoint(point, heading, side * (CLIP_MARGIN + 2));
+      const edge = banks[j][i];
+      const row = [toCartesian(inner, SKIRT_BELOW), toCartesian(edge),
+        toCartesian({ ...outer, h: edge.h - 0.5 })];
+      const base = xyz.length / 3;
+      for (const p of row) xyz.push(p.x, p.y, p.z);
+      if (!i) return;
+      for (let k = base; k < base + 2; k++) {
+        // Looking forward, right cross forward points up. Reverse on the left.
+        if (side > 0) indices.push(k - 3, k - 2, k, k, k - 2, k + 1);
+        else indices.push(k - 3, k, k - 2, k, k + 1, k - 2);
+      }
+    });
+  }
+  const position = new GeometryAttribute({
+    componentDatatype: ComponentDatatype.DOUBLE,
+    componentsPerAttribute: 3,
+    values: new Float64Array(xyz),
+  });
+  const geometry = new Geometry({
+    attributes: { position },
+    indices: new Uint16Array(indices),
+    boundingSphere: BoundingSphere.fromVertices(xyz),
+  });
+  return new GeometryInstance({
+    geometry: GeometryPipeline.computeNormal(geometry),
+    attributes: { color: ColorGeometryInstanceAttribute.fromColor(SKIRT) },
+  });
+}
+
 export function addAirport(viewer, airport, options = {}) {
   const instances = [];
   const markings = [];
@@ -156,9 +209,9 @@ export function addAirport(viewer, airport, options = {}) {
     // The platform the runway sits on. It has to be wider and longer than the
     // hole cut in the globe below, and its top has to stay clear of the
     // asphalt, or the two surfaces fight over the same pixels.
-    instances.push(
-      slab(extend(centre, SKIRT_OVERRUN), half + SKIRT_MARGIN, 16, SKIRT_BELOW, SKIRT),
-    );
+    const margin = runway.banks ? 0.55 : SKIRT_MARGIN;
+    instances.push(slab(extend(centre, SKIRT_OVERRUN), half + margin, 16, SKIRT_BELOW, SKIRT));
+    if (runway.banks) instances.push(embankment(runway));
     instances.push(slab(centre, half, 0.7, 0, ASPHALT));
 
     // Centreline dashes, edge lines and a threshold bar at each end.
@@ -201,16 +254,8 @@ export function addAirport(viewer, airport, options = {}) {
   // returned rather than installed: see clipGlobeTo() for why only one of
   // these may be on the globe at a time.
   const runway = airport.runways[0];
-  const ring = [];
-  for (const side of [1, -1]) {
-    const order = side === 1 ? runway.centre : [...runway.centre].reverse();
-    order.forEach((point, i) => {
-      const heading = headingAt(runway.centre, side === 1 ? i : runway.centre.length - 1 - i);
-      const edge = offsetPoint(point, heading, side * CLIP_MARGIN);
-      ring.push(Cartesian3.fromDegrees(edge.lon, edge.lat));
-    });
-  }
-
+  const [left, right] = clipEdges(runway.centre);
+  const ring = [...right, ...left.reverse()].map(p => Cartesian3.fromDegrees(p.lon, p.lat));
   return { pavement, paint, clipRing: ring, centre: runway.centre[Math.floor(runway.centre.length / 2)] };
 }
 
@@ -258,8 +303,9 @@ export function runwayGround(airport, options = {}) {
   // The survey is only authoritative as far as the platform is drawn; beyond
   // its edge there is nothing to stand on, so the handover starts there.
   const widest = Math.max(...airport.runways.map((runway) => runway.width)) / 2;
-  const full = options.full ?? widest + SKIRT_MARGIN - 6;
-  const fade = options.fade ?? full + 110;
+  const banked = airport.runways[0].banks;
+  const full = options.full ?? (banked ? widest + 0.5 : widest + SKIRT_MARGIN - 6);
+  const fade = options.fade ?? (banked ? CLIP_MARGIN : full + 110);
 
   return (lat, lon) => {
     const lonScale = METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180);
@@ -290,7 +336,8 @@ export function runwayGround(airport, options = {}) {
     // so the survey must stop there too. It used to keep answering "runway
     // height" for forty metres beyond the end, where at Courchevel the
     // hillside is already climbing — and the view from inside a hill is black.
-    const reach = best.atEnd ? Math.min(full, SKIRT_OVERRUN) : full;
+    const endReach = banked ? widest + SKIRT_MARGIN - 6 : full;
+    const reach = best.atEnd ? Math.min(endReach, SKIRT_OVERRUN) : full;
     const outer = best.atEnd ? reach + 60 : fade;
     if (best.distance > outer) return null;
     const weight = best.distance <= reach ? 1 : 1 - (best.distance - reach) / (outer - reach);
