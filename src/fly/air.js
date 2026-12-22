@@ -209,7 +209,7 @@ void air(vec3 dir, float far, out vec3 seen, out vec3 light) {
     // Under a closed deck the haze is lit by the deck and not by the sun.
     float lid = u_lid.y * (1.0 - smoothstep(u_lid.x - 100.0, u_lid.x + 300.0, h));
     vec3 single = sunT * (1.0 - lid * 0.96) * (br * phaseR + m * phaseM);
-    sunT = mix(sunT, vec3(dot(sunT, vec3(0.33))) * 1.9, lid);
+    sunT = mix(sunT, vec3(dot(sunT, vec3(0.33))) * 6.5, lid);
     vec3 multi = (sunT * 0.34 + u_skyColor * 0.62) * (br * 0.060 + m * 0.046);
     vec3 s = (single + multi) * u_haze.w;
     light += seen * s * (1.0 - step_) / max(ext, vec3(1e-9));
@@ -293,7 +293,7 @@ void march(vec3 dir, float far, vec4 layer, vec4 look, float jitter,
     vec3 ambient = u_skyColor * mix(0.42, 1.0, h) + u_groundColor * (1.0 - h) * 0.55;
     vec3 colour = u_sunColor * direct * 13.0 + ambient;
     // A sheet is deep enough that light arrives from everywhere at once.
-    colour += u_sunColor * look.y * (0.46 + 0.40 * h) * (0.35 + u_sun.z);
+    colour += u_sunColor * look.y * (0.66 + 0.40 * h) * (0.35 + u_sun.z);
     float a = 1.0 - exp(-sigma * ds);
     float w = through * a;
     lit += colour * w;
@@ -717,7 +717,7 @@ export function createAir(viewer) {
       const deck = layers.filter((l) => l.cover === 'OVC' || l.cover === 'BKN');
       u.lid.x = deck.length ? Math.min(...deck.map((l) => l.height)) : 1e6;
       u.lid.y = deck.length ? smooth(0.35, 0.8, under) : 0;
-      u.shade.z = 1 - night;
+      u.shade.z = (1 - night) * (1 - 0.6 * under);
       u.shade.x = 0.52 * smooth(2, 12, sunDeg) * (1 - 0.75 * under);
 
       // Too slow for this machine: fewer steps, not a slideshow.

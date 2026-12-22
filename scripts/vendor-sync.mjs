@@ -53,6 +53,10 @@ const PUBLISHED = [
   // The colour of the light: sky.js imports it, same rule as sun.js.
   ['src/fly/airtint.js', 'src/vendor/opengeo/airtint.js'],
   ['src/fly/water.js', 'src/vendor/opengeo/water.js'],
+  // Sky, haze and cloud in one pass, and the noise it is cut from: sky.js
+  // imports the first and the first imports the second.
+  ['src/fly/air.js', 'src/vendor/opengeo/air.js'],
+  ['src/fly/cloudnoise.js', 'src/vendor/opengeo/cloudnoise.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
   // The eye: exposure, bloom, and the lens when one is asked for.
@@ -83,6 +87,8 @@ const PUBLISHED = [
   // not in the page. scenery/boxes.json is in there and is what
   // scenery.registerAll() reads.
   ['src/fly/trees.js', 'src/vendor/opengeo/trees.js'],
+  // The walls of what scenery.js builds, which imports it.
+  ['src/fly/facade.js', 'src/vendor/opengeo/facade.js'],
   ['src/fly/scenery.js', 'src/vendor/opengeo/scenery.js'],
   ['public/scenery/', 'public/scenery/'],
   // The baked night, one file per aerodrome. A directory rather than a list:

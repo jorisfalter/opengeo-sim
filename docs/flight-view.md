@@ -23,6 +23,9 @@ npm run dev   # then open /fly.html
 | Parameter | Meaning |
 | --- | --- |
 | `aircraft` | `pc24` (the default) or `a380`. The start menu asks as well |
+| `tower` | `0` empties the field: no other aeroplanes on it, no controller, no radio |
+| `air` | `0` gives back Cesium's sky with billboards and sheets; `high` marches more pixels, for photographs |
+| `namen` | `1` writes the names of buildings and piers in the air again |
 | `traffic` | `1` puts other people's aeroplanes in the sky from the start; otherwise they are off and `T` switches them on |
 | `start` | a place from `src/fly/places.js` — the six airfields `lflb` `lflj` `lsgg` `lfli` `lflp` `lfhm`, or `final`, `tarentaise`, `montblanc`, `matterhorn`, `amsterdam`, `grandcanyon`, `fuji` — **or any ICAO code in the world index**, such as `eham` or `lszs`. Giving it at all skips the start menu, which is what makes a shared link land where it says |
 | `lat`, `lon`, `alt`, `hdg`, `speed` | start anywhere instead; `alt` is metres above sea level |
@@ -5541,3 +5544,31 @@ In a separate cockpit comparison at EHAM 18L under OVC400, the daylight
 shadow lift took the runway from 57.3 to 72.8 and the sky from 198.1 to
 198.8. Both runs used frame 39 of a 750 px wide headless Chrome window.
 The lift and daytime bloom suppression fade away through twilight.
+
+## The air, the sea and the field (22 December 2026)
+
+**One atmosphere.** `air.js` marches every pixel through a single atmosphere
+with one sun: sky, haze, cloud and cloud shadow come out of the same
+integral, so a mountain fades into exactly the sky behind it. Cloud is a
+Perlin-Worley volume (`cloudnoise.js`), placed from the METAR's bases and
+covers; `npm run test:lucht` drops columns through each kind of layer and
+checks that SCT covers three to four eighths and not six. The pass runs at a
+fraction of the screen's pixels and lowers its own step count and resolution
+when frames take longer than 36 ms. `sky.js` said a post-process stage cannot
+know distances; it can, if the logarithm in the depth texture is undone by
+hand instead of through `czm_readDepth`.
+
+**The sea is not a photograph.** `water.js` replaces the imagery wherever the
+water mask says so: sixteen wave trains before the reported wind, Fresnel,
+the Cox-Munk sun road, and Monahan's whitecaps. Waves narrower than a pixel
+are not drawn; their slope goes into the roughness instead.
+
+**The field is alive.** `aerodrome.js` runs arrivals and departures over
+OpenStreetMap's own taxiways, `radio.js` has the phraseology and the voices,
+`tower.js` puts both in the scene and talks to you. A runway belongs to one
+aeroplane at a time and you count as one: `npm run test:veld` runs two hours
+of a busy field and fails if two are ever on it. With an airport code it does
+the same on that field's real layout.
+
+What it does not do: other aircraft fly straight in and straight out, there
+are no SIDs or STARs, and the controller only knows the field you are at.
