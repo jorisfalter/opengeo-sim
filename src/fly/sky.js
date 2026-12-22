@@ -26,6 +26,7 @@
 // Flying into a layer whites the world out, which is the one thing about
 // cloud that matters to a pilot: inside it the visibility is a few tens of
 // metres and every instrument you have just became the only thing you have.
+import { waterReflection } from './water.js';
 import { createVolume } from './volcloud.js';
 import { darkness } from './sun.js';
 import {
@@ -376,6 +377,9 @@ function scatter(seed, count, spread) {
 
 export function createSky(viewer) {
   const scene = viewer.scene;
+  const water = waterReflection();
+  const originalMaterial = scene.globe.material;
+  if (!originalMaterial) scene.globe.material = water;
   // Before the first cloud exists, because the thing being fixed is the
   // class and not the collection. See cesiumfix.js: without this there is no
   // weather on an iPhone, there is a black screen.
@@ -645,6 +649,7 @@ export function createSky(viewer) {
       // weather back on and getting a scene with no cloud in it would be a
       // switch that only works once.
       volume.toggle(enabled);
+      if (!originalMaterial) scene.globe.material = enabled ? water : originalMaterial;
       if (!enabled) {
         clouds.removeAll();
         dropDecks();
@@ -830,6 +835,9 @@ export function createSky(viewer) {
       // ground, which is the right way round: at the end of civil twilight
       // the west is still pale and the fields below are already black.
       const night = sun.night;
+      water.uniforms.cloudShade = under;
+      water.uniforms.daylight = 1 - 0.96 * night;
+      water.uniforms.sunset = clamp(1 - Math.abs(sun.elevationDeg) / 18, 0, 1);
       // Mist is bright because daylight scatters in it. After dark there is
       // no daylight to scatter, and fog is the darkest thing there is —
       // which is why an approach in night fog is flown on the lights alone.
