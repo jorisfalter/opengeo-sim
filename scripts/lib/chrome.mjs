@@ -9,12 +9,18 @@ export function startChrome(args, options) {
   function remove() {
     // Network and cache workers can still be closing files after the
     // browser exits. A concurrent unlink can end a recursive removal early.
+    // Chrome's helper processes can outlive the browser by a moment and
+    // still be writing the cache, so rmSync can fail with ENOTEMPTY. That is
+    // retried, never thrown: a test that passed must not fail on its cleanup
+    // (it did, in CI on PR #48), and a leftover is only a warning.
     for (let attempt = 0; attempt < 8; attempt++) {
       if (attempt) Atomics.wait(sleep, 0, 0, 100 * attempt);
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-      if (attempt && !existsSync(profile)) return;
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+      } catch {}
+      if (!existsSync(profile)) return;
     }
-    throw new Error('Chrome-profiel bleef achter: ' + profile);
+    console.warn('Chrome-profiel bleef achter: ' + profile);
   }
   let chrome;
   try {
