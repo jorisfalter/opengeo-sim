@@ -32,8 +32,8 @@ const FAR = 26000; // and let it go again beyond this
 
 // Alpine roofs and renders, muted enough not to look like a spreadsheet.
 const PALETTE = [
-  '#8a7f72', '#7d7368', '#9a8d7d', '#6f675e', '#a3978a',
-  '#857a6d', '#938779', '#776d63',
+  '#a39c91', '#8b857c', '#b5afa4', '#77726b', '#c2bcb1',
+  '#948a7e', '#aaa7a1', '#827a71', '#9d8f80', '#8f9294',
 ].map((css) => Color.fromCssColorString(css));
 
 /** Stable per-building variation, so the same building is the same colour. */

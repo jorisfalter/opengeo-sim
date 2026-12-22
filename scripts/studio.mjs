@@ -80,6 +80,8 @@ await ev(`(() => {
     + '#hud * { visibility: hidden !important }';
   document.head.append(css);
 })()`);
+// Software rendering has no time to spare for anti-aliasing.
+await ev('window.__fly.viewer.scene.msaaSamples = 1');
 if (script) console.log('  eval:', await ev(script));
 for (const view of views) {
   const [name, numbers] = view.split('=');

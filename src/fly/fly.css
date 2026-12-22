@@ -2136,3 +2136,56 @@ body {
   font-size: 12px;
   color: #7af0b0;
 }
+
+/* The frequency: the last few things said on it, and the button to call. */
+.fly-radio {
+  position: absolute;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  width: min(330px, 34vw);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.fly-radio[hidden] { display: none; }
+.fly-radio__log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.fly-radio__log li {
+  background: rgba(16, 20, 24, 0.62);
+  color: #dfe6ea;
+  padding: 5px 9px;
+  border-radius: 7px;
+  transition: opacity 1.5s;
+}
+.fly-radio__log b { color: #9fb4c0; font-weight: 600; margin-right: 4px; }
+.fly-radio__log li.is-mine { background: rgba(14, 48, 38, 0.82); color: #c9ffe6; }
+.fly-radio__log li.is-mine b { color: #7be3b4; }
+.fly-radio__log li.is-urgent { background: rgba(92, 28, 18, 0.88); color: #ffe3da; }
+.fly-radio__log li.is-old { opacity: 0.35; }
+.fly-radio__call {
+  pointer-events: auto;
+  border: 1px solid rgba(123, 227, 180, 0.55);
+  background: rgba(16, 20, 24, 0.8);
+  color: #a9f2d0;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.fly-radio__call[hidden] { display: none; }
+@media (max-width: 760px) {
+  .fly-radio { width: 60vw; font-size: 11.5px; top: calc(112px + env(safe-area-inset-top, 0px)); }
+  .fly-radio__log li:nth-last-child(n + 3) { display: none; }
+}

@@ -32,6 +32,8 @@ import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
+import { createRadio } from './radio.js';
+import { createTower } from './tower.js';
 import { createSound } from './sound.js';
 import {
   approachEnds, departureEnd, deviation, pickEnd, windRunways,
@@ -1108,6 +1110,33 @@ async function main() {
     max: smallScreen ? 14 : 40,
     enabled: params.get('traffic') === '1',
   });
+  // The aeroplanes at the field itself, and the controller they and you are
+  // talking to. On unless `?tower=0`: this is not scenery three miles off but
+  // the thing in front of you at the holding point.
+  const CALLSIGNS = { pc24: 'PILATUS 24', a320: 'AIRBUS 320', a380: 'AIRBUS 380 HEAVY', concorde: 'CONCORDE 001' };
+  const radio = createRadio(document.querySelector('#hud'), {
+    audible: () => sound.enabled,
+    onCall: () => callTower(),
+  });
+  const tower = createTower(viewer, {
+    radio,
+    traffic,
+    nearest: (me) => (airportsReady()
+      ? nearestAirports(me.lat, me.lon, 6, 26).find((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)) ?? null : null),
+    report: () => (windOn ? weather.report : null),
+    qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
+    sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),
+    minRunwayM: 0,
+    max: smallScreen ? 12 : 30,
+  });
+  if (params.get('tower') === '0') { tower.toggle(false); radio.toggle(false); }
+  const towerMe = () => ({
+    lat: aircraft.lat, lon: aircraft.lon, aglM: aircraft.agl ?? 0, onGround: Boolean(aircraft.onGround),
+    heading: (aircraft.heading ?? 0) / DEG, speed: aircraft.groundSpeed ?? (aircraft.kias ?? 0) * 0.514,
+  });
+  function callTower() {
+    if (tower.call(towerMe()) === 'taxi' && !taxi.active && !taxi.busy) askTaxi();
+  }
   let trafficClock = Date.now() / 1000;
   // Seconds of simulated flight. The gusts are a function of it, so it has to
   // be the simulated clock and not the wall clock: at four times speed the
@@ -2408,6 +2437,9 @@ async function main() {
         case 'KeyJ':
           sound.toggle();
           break;
+        case 'KeyY':
+          callTower();
+          break;
         case 'KeyT':
           traffic.toggle();
           break;
@@ -3093,7 +3125,9 @@ async function main() {
     // lighting is worth seeing from the circuit as well as from the approach.
     const atField = airportsReady()
       ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
-    pavement.update(atField?.ident ?? null);
+    // A surveyed field has its own slabs; paving laid over them shows through
+    // in patches wherever the two disagree by a centimetre.
+    pavement.update(atField && !airports[atField.ident.toLowerCase()] ? atField.ident : null);
     landmarks.update(atField?.ident ?? null);
     // The concrete's grain is measured from the camera, so it has to be told
     // where the camera is before the frame is drawn, every frame.
@@ -3219,6 +3253,10 @@ async function main() {
     sound.update(aircraft);
     trafficClock += delta;
     traffic.update(aircraft, trafficClock);
+    tower.update(delta, towerMe(), {
+      going: dest.field,
+      atHold: taxi.parked && taxi.kind === 'runway',
+    });
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
     recorder.update(aircraft, {
@@ -3229,7 +3267,7 @@ async function main() {
       paused,
     });
     minimap.update(aircraft, {
-      traffic: traffic.list,
+      traffic: tower.enabled ? [...tower.list, ...traffic.list] : traffic.list,
       route: plan.points.length ? plan.points : autoMode === 'route' ? route : [],
       // The active waypoint is the one the line is drawn to, which is a
       // question the autopilot does not have to be switched on to answer.
@@ -3527,6 +3565,8 @@ async function main() {
     // the glass or in the console distinguished the two pictures.
     weather,
     taxi,
+    tower,
+    radio,
     recorder,
     papi,
     lights,

@@ -79,6 +79,8 @@ function signFor(look, letter) {
   return canvas;
 }
 
+const NAMES = typeof location !== 'undefined' && new URLSearchParams(location.search).get('namen') === '1';
+
 export function createLandmarks(viewer) {
   const scene = viewer.scene;
   let signsOn = null;
@@ -168,6 +170,9 @@ export function createLandmarks(viewer) {
         // op de gebouwhoogte kwam de naam dwars over het paneel te liggen.
         // Gevonden door review.
         const top = mark.kind === 'brand' ? PYLON_M : mark.height;
+        // A name hanging in the air is a caption. The brand's own sign is
+        // drawn on its mast already; `?namen=1` writes the rest back.
+        if (!NAMES) continue;
         labels.add({
           position: Cartesian3.fromDegrees(mark.lon, mark.lat, top + 2),
           heightReference: HeightReference.RELATIVE_TO_GROUND,

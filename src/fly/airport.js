@@ -24,6 +24,8 @@ import {
   PolylineVolumeGeometry,
   Primitive,
   PrimitiveCollection,
+  Material,
+  MaterialAppearance,
 } from 'cesium';
 
 const METERS_PER_DEGREE = 111320;
@@ -199,9 +201,142 @@ function embankment(runway) {
   });
 }
 
+// What a runway looks like from the seat, drawn in its own metres.
+//
+// The slab used to be one flat colour with white boxes laid on it, and it
+// read as plastic. This is the surface itself: laid in lanes, patched, washed
+// darker down the middle where the wheels run and black where they land, with
+// the paint worn through where the rubber is. `st` is metres across from the
+// centreline and metres along from the first threshold, so every size below
+// is the size it is painted at (ICAO Annex 14, precision approach runway).
+const SURFACE = `
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// One inside the box, nought outside, and as soft as the pixel is large.
+float box(vec2 p, vec2 lo, vec2 hi, vec2 px) {
+  vec2 a = smoothstep(lo - px * 0.5, lo + px * 0.5, p) * (1.0 - smoothstep(hi - px * 0.5, hi + px * 0.5, p));
+  return a.x * a.y;
+}
+czm_material czm_getMaterial(czm_materialInput mi) {
+  czm_material m = czm_getDefaultMaterial(mi);
+  vec2 p = mi.st;
+  vec2 px = max(fwidth(p), vec2(0.004));
+  float mpp = max(px.x, px.y);
+  vec3 c = colour.rgb;
+  float grain = 1.0 - smoothstep(0.05, 0.5, mpp);
+  // Passes of the paver, each a shade off its neighbour, and later repairs.
+  float lane = floor(p.x / 3.75);
+  c *= 1.0 + (h2(vec2(lane, floor((p.y + h2(vec2(lane, 4.0)) * 300.0) / 310.0))) - 0.5) * 0.09;
+  c *= 1.0 + (n2(p * vec2(0.09, 0.022)) - 0.5) * 0.20 + (n2(p * vec2(0.6, 0.11)) - 0.5) * 0.11;
+  c *= 1.0 + (n2(p * 9.0) - 0.5) * 0.16 * grain;
+  vec2 bay = floor(p / vec2(7.5, 46.0));
+  float patch_ = step(0.955, h2(bay + 17.0));
+  c *= 1.0 - 0.17 * patch_ * box(fract(p / vec2(7.5, 46.0)), vec2(0.02, 0.1), vec2(0.98, 0.1 + 0.8 * h2(bay)), px / vec2(7.5, 46.0));
+  float seam = abs(fract(p.x / 3.75 + 0.5) - 0.5) * 3.75;
+  c *= 1.0 - 0.20 * (1.0 - smoothstep(0.02, 0.05 + px.x, seam)) * (1.0 - smoothstep(0.2, 1.4, px.x));
+  float crack = abs(n2(p * vec2(0.35, 0.8) + n2(p * 1.3) * 1.5) - 0.5);
+  c *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.018 + mpp * 0.05, crack)) * (1.0 - smoothstep(0.03, 0.25, mpp));
+  float x = abs(p.x);
+  float paint = 0.0;
+  vec3 ink = vec3(0.86, 0.86, 0.83);
+  float rubber = 0.0;
+  if (size.x > 0.0) {
+    float y = min(p.y, size.x - p.y);
+    c *= 1.0 - 0.12 * smoothstep(9.0, 2.0, abs(x - 3.2));
+    // Rubber: two broad tracks, thickest four hundred metres in.
+    float land = smoothstep(130.0, 330.0, y) * (1.0 - smoothstep(520.0, 1000.0, y));
+    float streak = 0.55 + 0.9 * n2(vec2(p.x * 2.6, p.y * 0.012)) * (0.7 + 0.5 * n2(p * vec2(6.0, 0.05)));
+    rubber = land * streak * exp(-pow((x - 3.6) / 3.4, 2.0));
+    // Edges, centreline, threshold, touchdown zone and aiming point.
+    paint = max(paint, box(vec2(x, y), vec2(size.y - 1.8, 0.0), vec2(size.y - 0.9, 1e5), px));
+    float dash = mod(p.y - 66.0, 50.0);
+    paint = max(paint, box(vec2(x, dash), vec2(-1.0, 0.0), vec2(0.45, 30.0), px) * step(60.0, y));
+    float key = mod(x - 1.8 + 0.0, 3.6);
+    paint = max(paint, box(vec2(key, y), vec2(0.0, 6.0), vec2(1.8, 36.0), px) * step(1.8, x) * step(x, size.y - 2.6));
+    paint = max(paint, box(vec2(x, y), vec2(-1.0, 1.0), vec2(size.y - 1.0, 2.8), px));
+    float aim = size.x > 2400.0 ? 400.0 : (size.x > 1200.0 ? 300.0 : 150.0);
+    float wide = size.y > 20.0 ? 9.0 : 5.0;
+    paint = max(paint, box(vec2(x, y), vec2(wide, aim), vec2(wide + (size.y > 20.0 ? 8.0 : 4.0), aim + 45.0), px));
+    if (size.x > 1500.0) {
+      for (int i = 0; i < 6; i++) {
+        float at = 150.0 * float(i + 1);
+        if (abs(at - aim) < 60.0 || at > size.x * 0.42) continue;
+        float bars = i < 2 ? 3.0 : (i < 4 ? 2.0 : 1.0);
+        float bx = mod(x - wide, 3.0);
+        paint = max(paint, box(vec2(bx, y), vec2(0.0, at), vec2(1.8, at + 22.5), px) * step(wide, x) * step(x, wide + bars * 3.0));
+      }
+    }
+    c *= 1.0 - 0.14 * smoothstep(size.y - 2.0, size.y, x);
+  } else {
+    ink = vec3(0.80, 0.58, 0.12);
+    paint = box(vec2(x, 0.5), vec2(-1.0, 0.0), vec2(0.09 + px.x * 0.12, 1.0), px) * lines;
+    c *= 1.0 - 0.10 * exp(-pow((x - 2.2) / 1.6, 2.0));
+  }
+  c *= 1.0 - 0.62 * clamp(rubber, 0.0, 1.0);
+  float worn = 0.90 - 0.30 * n2(p * 3.1) * grain - 0.62 * clamp(rubber, 0.0, 1.0);
+  c = mix(c, ink, paint * clamp(worn, 0.0, 1.0));
+  m.diffuse = c;
+  m.alpha = 1.0;
+  return m;
+}
+`;
+
+/** The top of a strip as a mesh that knows where on the strip it is. */
+function surface(points, half, lift, colour, { runway = false, lines = 1 } = {}) {
+  const xyz = [];
+  const st = [];
+  const indices = [];
+  let run = 0;
+  points.forEach((point, i) => {
+    if (i) {
+      const was = points[i - 1];
+      run += Math.hypot((point.lat - was.lat) * METERS_PER_DEGREE,
+        (point.lon - was.lon) * METERS_PER_DEGREE * Math.cos((point.lat * Math.PI) / 180));
+    }
+    for (const side of [-1, 1]) {
+      const p = toCartesian(offsetPoint(point, headingAt(points, i), side * half), -lift);
+      xyz.push(p.x, p.y, p.z);
+      st.push(side * half, run);
+    }
+    if (!i) return;
+    const k = i * 2;
+    indices.push(k - 2, k - 1, k, k, k - 1, k + 1);
+  });
+  const geometry = new Geometry({
+    attributes: {
+      position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: new Float64Array(xyz) }),
+      st: new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: new Float32Array(st) }),
+    },
+    indices: new Uint16Array(indices),
+    boundingSphere: BoundingSphere.fromVertices(xyz),
+  });
+  return new Primitive({
+    geometryInstances: new GeometryInstance({ geometry: GeometryPipeline.computeNormal(geometry) }),
+    appearance: new MaterialAppearance({
+      flat: true,
+      translucent: false,
+      faceForward: true,
+      renderState: { cull: { enabled: false } },
+      materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
+      material: new Material({
+        translucent: false,
+        fabric: {
+          type: 'OpengeoStrip',
+          uniforms: { colour: Color.clone(colour), size: new Cartesian2(runway ? run : 0, half), lines },
+          source: SURFACE,
+        },
+      }),
+    }),
+    asynchronous: false,
+  });
+}
+
 export function addAirport(viewer, airport, options = {}) {
+  const tops = new PrimitiveCollection();
   const instances = [];
-  const markings = [];
 
   for (const runway of airport.runways) {
     const centre = runway.centre;
@@ -212,41 +347,26 @@ export function addAirport(viewer, airport, options = {}) {
     const margin = runway.banks ? 0.55 : SKIRT_MARGIN;
     instances.push(slab(extend(centre, SKIRT_OVERRUN), half + margin, 16, SKIRT_BELOW, SKIRT));
     if (runway.banks) instances.push(embankment(runway));
-    instances.push(slab(centre, half, 0.7, 0, ASPHALT));
-
-    // Centreline dashes, edge lines and a threshold bar at each end.
-    for (let i = 0; i + 1 < centre.length; i += 2) {
-      markings.push(slab([centre[i], centre[i + 1]], 0.45, 0.06, -0.05, PAINT));
-    }
-    for (const side of [-1, 1]) {
-      const edge = centre.map((point, i) =>
-        offsetPoint(point, headingAt(centre, i), side * (half - 1.2)),
-      );
-      markings.push(slab(edge, 0.4, 0.06, -0.05, PAINT));
-    }
-    for (const end of [0, centre.length - 1]) {
-      const heading = headingAt(centre, end);
-      const bar = [
-        offsetPoint(centre[end], heading, -half + 1),
-        offsetPoint(centre[end], heading, half - 1),
-      ];
-      markings.push(slab(bar, 3, 0.06, -0.05, PAINT));
-    }
+    instances.push(slab(centre, half, 0.7, 0.03, ASPHALT));
+    tops.add(surface(centre, half, 0.05, ASPHALT, { runway: true }));
   }
 
   // A big field has aprons by the dozen and each one is its own primitive, so
   // the largest are kept and the rest left out: Geneva's 163 surfaces are two
   // hundred draw calls that nobody looks at while flying past.
   const surfaces = [...airport.surfaces]
-    .filter((surface) => surface.points.length >= 2)
+    .filter((strip) => strip.points.length >= 2)
     .sort((a, b) => (b.points.length * b.width) - (a.points.length * a.width))
     .slice(0, options.maxSurfaces ?? 40);
-  for (const surface of surfaces) {
-    instances.push(slab(surface.points, Math.max(8, surface.width) / 2, 0.6, 0, TAXI));
+  for (const strip of surfaces) {
+    const half = Math.max(8, strip.width) / 2;
+    instances.push(slab(strip.points, half, 0.6, 0.06, TAXI));
+    // An apron is a taxiway too wide to have a line down the middle.
+    tops.add(surface(strip.points, half, 0, TAXI, { lines: half < 20 ? 1 : 0 }));
   }
 
   const pavement = collect(instances);
-  const paint = collect(markings);
+  const paint = tops;
   viewer.scene.primitives.add(pavement);
   viewer.scene.primitives.add(paint);
 
