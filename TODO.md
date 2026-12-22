@@ -2,6 +2,12 @@
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
+## Overpass (2026-12-22)
+
+- [x] **Terugval bij 502** (2026-12-22)
+  De bouwscripts en de viewer proberen na de hoofdserver eerst openstreetmap.fr en daarna private.coffee. De bouwscripts sturen `opengeo-sim/1.0` als User-Agent. Chrome bepaalt zijn eigen header en krijgt de identificatie in de query. Wachttijd na fouten vanaf 750 ms, verdubbeld tot maximaal 30 s. De viewer houdt de bestaande totale limiet van 50 s.
+  Live 2NC0, eerst HTTP 502, daarna één baan via Frankrijk in totaal 967 ms. Private.coffee en Kumi gaven bij de controle HTML met HTTP 200. `node scripts/test-overpass.mjs` test 502 → HTML → JSON op 1, 810 en 2320 ms. Build groen, vlucht met een geforceerde 502 in 21,4 s (voor 21,8 s), afwijking 0,0 m.
+
 ## Bakens en grijs beton (2026-12-09)
 
 - [x] **De banen waren nog steeds grijs omdat het lichtere palet niet live stond** (gemeld 2026-12-09 door Joris — "de landingsbanen zijn nog steeds grijs, net als randomlander op baan 27 in Schiphol gezien", opgelost: PR #40 gemerged en gedeployed)

@@ -16,12 +16,9 @@
 // there are twenty-nine thousand fields in the index and the one you want is
 // whichever one you are standing on.
 
+import { MIRRORS, USER_AGENT, backoff, readOverpass } from './overpass.js';
+
 const M = 111320;
-const MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://lz4.overpass-api.de/api/interpreter',
-  'https://z.overpass-api.de/api/interpreter',
-];
 // How far around the aeroplane to ask for. Three kilometres used to be the
 // answer, on the grounds that it covers Heathrow end to end — and it does,
 // and it is still wrong, because Schiphol is not Heathrow. Stand on the
@@ -48,7 +45,7 @@ const RADIUS = 6000;
 //
 // So: ask one, and if it has not answered in seven seconds ask the next one
 // as well, and take whichever comes back first. A server that is down fails
-// at once and the next starts immediately; a server that is merely busy keeps
+// at once and the next starts after a short backoff; a server that is merely busy keeps
 // working while its neighbour is asked too. The extra load on a free shared
 // service is the thing to be careful about, and this only doubles up when the
 // first one is already slow — which is exactly when the second has a chance
@@ -81,7 +78,9 @@ const why = (error) =>
     : `that server said ${error.message}`;
 
 function ask(lat, lon, onNotice) {
-  const body = QUERY(lat, lon);
+  // Chrome controls User-Agent. Identify the client in a QL comment on
+  // browser requests without adding a non-simple CORS header.
+  const body = `/* ${USER_AGENT} */\n${QUERY(lat, lon)}`;
   const stops = MIRRORS.map(() => new AbortController());
   const timers = [];
   const reasons = [];
@@ -113,9 +112,9 @@ function ask(lat, lon, onNotice) {
     const launch = (i) => {
       if (settled || i >= MIRRORS.length || i < started) return;
       started = i + 1;
-      if (i > 0) onNotice?.('Still asking — a second server has been asked as well…');
-      fetch(MIRRORS[i], { method: 'POST', body, signal: stops[i].signal })
-        .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+      if (i === 1) onNotice?.('Still asking — a second server has been asked as well…');
+      fetch(MIRRORS[i], { method: 'POST', body, referrerPolicy: 'no-referrer', signal: stops[i].signal })
+        .then(readOverpass)
         .then(win)
         .catch((error) => {
           if (settled) return;
@@ -123,14 +122,16 @@ function ask(lat, lon, onNotice) {
           finished += 1;
           // A server that fails outright does not get to hold up its
           // neighbour for the rest of the hedge.
-          if (started < MIRRORS.length) launch(started);
-          else if (finished >= started) lose();
+          if (started < MIRRORS.length) {
+            const next = started;
+            timers.push(setTimeout(() => launch(next), backoff(finished)));
+          } else if (finished >= started) lose();
         });
     };
     for (let i = 1; i < MIRRORS.length; i += 1) timers.push(setTimeout(() => launch(i), i * HEDGE));
     timers.push(
       setTimeout(() => {
-        reasons.push('none of the three servers answered in fifty seconds');
+        reasons.push('none of the servers answered in fifty seconds');
         lose();
       }, DEADLINE),
     );

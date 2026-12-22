@@ -7,14 +7,7 @@
 import { writeFile, readFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-const MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://lz4.overpass-api.de/api/interpreter',
-  'https://z.overpass-api.de/api/interpreter',
-];
-const ATTEMPTS = 6;
-const RETRY_WAIT = 15000;
-const USER_AGENT = 'trainconnections-builder/0.1';
+import { MIRRORS, USER_AGENT, backoff, readOverpass } from '../src/fly/overpass.js';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -25,30 +18,25 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
  */
 export async function fetchOverpass(query, { allowEmpty = false } = {}) {
   let lastError;
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-    for (const endpoint of MIRRORS) {
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': USER_AGENT,
-          },
-          body: new URLSearchParams({ data: query }),
-        });
-        const text = await res.text();
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = JSON.parse(text);
-        if (!json.elements?.length && !allowEmpty) throw new Error('empty result');
-        return json;
-      } catch (error) {
-        lastError = new Error(`${endpoint} -> ${error.message}`);
-        console.warn(`    overpass ${endpoint}: ${error.message}`);
-      }
-    }
-    if (attempt < ATTEMPTS - 1) {
-      console.warn(`    all mirrors failed, retrying in ${RETRY_WAIT / 1000}s`);
-      await sleep(RETRY_WAIT);
+  for (let i = 0; i < MIRRORS.length * 2; i++) {
+    if (i) await sleep(backoff(i));
+    const endpoint = MIRRORS[i % MIRRORS.length];
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': USER_AGENT,
+        },
+        body: new URLSearchParams({ data: query }),
+        signal: AbortSignal.timeout(330000),
+      });
+      const json = await readOverpass(res);
+      if (!json.elements.length && !allowEmpty) throw new Error('empty result');
+      return json;
+    } catch (error) {
+      lastError = new Error(`${endpoint} -> ${error.message}`);
+      console.warn(`    overpass ${endpoint}: ${error.message}`);
     }
   }
   throw lastError;

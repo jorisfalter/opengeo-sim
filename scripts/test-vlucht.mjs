@@ -74,6 +74,8 @@ function fixtures(fields) {
   const fetchReal = window.fetch;
   window.fetch = async (url, options) => {
     if (!String(url).endsWith('/api/interpreter')) return fetchReal(url, options);
+    // Exercise the real browser fallback without contacting public mirrors.
+    if (new URL(url).hostname === 'overpass-api.de') return new Response(null, { status: 502 });
     const query = decodeURIComponent(String(options.body));
     const lat = Number(query.match(/around:\d+,([^,]+)/)?.[1]);
     const [field] = [...fields].sort((a, b) => Math.abs(a[2] - lat) - Math.abs(b[2] - lat));
