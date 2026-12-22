@@ -3124,6 +3124,7 @@ async function main() {
       },
       aircraft,
       cloudHeight,
+      datum,
     );
     // And the eye, which only now knows what it is looking at. After sky
     // and before the glass: the exposure follows the weather, and the water

@@ -45,6 +45,7 @@ export const CLOUD_EXPOSURE = 0.76;
 const FS = `
 uniform sampler2D colorTexture;
 uniform float daylight;
+uniform float lift;
 uniform float exposure;    // 1 is the picture as it was rendered
 uniform float vignette;    // how much the corners fall away
 uniform float fringe;      // colour separation towards the edges
@@ -78,7 +79,7 @@ void main() {
   // Lift shaded pavement and grass together, leaving black and the
   // brightest channel of white markings alone. One gain preserves hue.
   float shade = 1.0 - max(colour.r, max(colour.g, colour.b));
-  colour *= exposure * (1.0 + daylight * 0.62 * shade * shade * shade);
+  colour *= exposure * (1.0 + daylight * lift * shade * shade * shade);
 
   // The corners. Both an eye and a lens do this; the eye rather more than
   // any lens, which is why a little of it is on even without ?film.
@@ -180,6 +181,8 @@ export function createOptics(viewer, film = 0, hdr = false) {
   let enabled = true;
   let exposure = 1;
   let daylight = 0;
+  // air.js lights the haze itself; lifting its shadows again greys them.
+  let lift = 0.62;
   let last = null;
   const grade = Math.min(1, Math.max(0, film));
 
@@ -225,6 +228,7 @@ export function createOptics(viewer, film = 0, hdr = false) {
       uniforms: {
         exposure: () => exposure,
         daylight: () => daylight,
+        lift: () => lift,
         vignette: () => 0.16 + 0.22 * grade,
         // Scale matters here more than anywhere else in this file. A real
         // lens separates the colours by a pixel or two at the extreme
@@ -270,6 +274,7 @@ export function createOptics(viewer, film = 0, hdr = false) {
       const now = performance.now();
       const dt = last === null ? 0 : Math.min(0.25, (now - last) / 1000);
       last = now;
+      lift = sky?.air ? 0.3 : 0.62;
       daylight = sky ? 1 - clamp01(sky.night ?? 0) : 0;
       // The night threshold also makes a sunlit cloud bloom into a
       // solid white patch. Fade that pass out through twilight.

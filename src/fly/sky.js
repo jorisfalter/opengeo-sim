@@ -26,13 +26,19 @@
 // Flying into a layer whites the world out, which is the one thing about
 // cloud that matters to a pilot: inside it the visibility is a few tens of
 // metres and every instrument you have just became the only thing you have.
-import { waterReflection } from './water.js';
+import { createSea } from './water.js';
+import { airSupported, createAir, sunlight } from './air.js';
 import { createVolume } from './volcloud.js';
 import { darkness } from './sun.js';
 import {
   Cartesian2,
   JulianDate,
   Cartesian3,
+  Cartesian4,
+  Matrix3,
+  Matrix4,
+  Simon1994PlanetaryPositions,
+  Transforms,
   CloudCollection,
   Color,
   Material,
@@ -396,7 +402,8 @@ function scatter(seed, count, spread, grouped) {
 
 export function createSky(viewer) {
   const scene = viewer.scene;
-  const water = waterReflection();
+  const sea = createSea(viewer);
+  const water = sea.material;
   const originalMaterial = scene.globe.material;
   if (!originalMaterial) scene.globe.material = water;
   // Before the first cloud exists, because the thing being fixed is the
@@ -453,7 +460,45 @@ export function createSky(viewer) {
     scene.globe.atmosphereHueShift = want.skyHue;
   };
 
+  const sunAt = new Cartesian3(0, 0, 1);
+  const sunFixed = new Cartesian3();
+  const localFrame = new Matrix4();
+  const column = new Cartesian4();
+  /** The sun as east, north and up from where the camera is. */
+  const sunLocal = () => {
+    const now = viewer.clock.currentTime;
+    Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(now, sunFixed);
+    Matrix3.multiplyByVector(Transforms.computeTemeToPseudoFixedMatrix(now), sunFixed, sunFixed);
+    Cartesian3.normalize(sunFixed, sunFixed);
+    Transforms.eastNorthUpToFixedFrame(viewer.camera.positionWC, undefined, localFrame);
+    ['x', 'y', 'z'].forEach((axis, i) => {
+      sunAt[axis] = Cartesian3.dot(Matrix4.getColumn(localFrame, i, column), sunFixed);
+    });
+  };
   const volume = createVolume(viewer);
+  // The one that does all of it in a single pass, where the browser can. The
+  // sheets, the billboards and the box stay for the ones that cannot, and
+  // for `?air=0`.
+  const air = airSupported(scene) && new URLSearchParams(location.search).get('air') !== '0'
+    ? createAir(viewer) : null;
+  let owned = false;
+  /** Hands the sky, the haze and the sun's disc to `air`, or takes them back. */
+  const hand = (over) => {
+    if (over === owned) return;
+    owned = over;
+    scene.skyAtmosphere.show = !over;
+    scene.globe.showGroundAtmosphere = !over;
+    if (scene.sun) scene.sun.show = !over;
+    if (over) {
+      clouds.removeAll();
+      dropDecks();
+      volume.toggle(false);
+    } else {
+      volume.toggle(enabled);
+      shape = '';
+      puffShape = '';
+    }
+  };
   let decks = [];
   // Every deck material now on the scene, with the colour it was made with.
   let sheets = [];
@@ -632,6 +677,10 @@ export function createSky(viewer) {
     /** The ray-marched box, so `?vol=0` and the console can reach it. */
     volume,
 
+    /** The single pass that draws all of it, or null where it cannot run. */
+    air,
+    sea,
+
     /**
      * The colour of the light, which is the one thing in here that is a
      * judgement about how a picture should look rather than a measurement.
@@ -658,7 +707,11 @@ export function createSky(viewer) {
       // The volume follows the sky switch, in both directions: turning the
       // weather back on and getting a scene with no cloud in it would be a
       // switch that only works once.
-      volume.toggle(enabled);
+      if (air) {
+        air.toggle(enabled);
+        hand(air.enabled);
+      }
+      volume.toggle(enabled && !owned);
       if (!originalMaterial) scene.globe.material = enabled ? water : originalMaterial;
       if (!enabled) {
         clouds.removeAll();
@@ -686,8 +739,9 @@ export function createSky(viewer) {
      * @param {object} aircraft
      * @param {(ft: number) => number} heightOf  feet above the field to metres
      *                                           above the ellipsoid
+     * @param {number|null} seaM  sea level above the ellipsoid here
      */
-    update(report, aircraft, heightOf) {
+    update(report, aircraft, heightOf, seaM = null) {
       if (!enabled) return;
       const layers = (report?.cloudsFt ?? [])
         .filter((layer) => THICKNESS[layer.cover] && layer.baseFt > 0)
@@ -743,14 +797,15 @@ export function createSky(viewer) {
           (from.lat - here.lat) * M,
           (from.lon - here.lon) * M * Math.cos(here.lat * (Math.PI / 180)),
         );
-      if (want !== shape || far(laidAt) > RELAY_M) {
+      hand(Boolean(air?.enabled));
+      if (!owned && (want !== shape || far(laidAt) > RELAY_M)) {
         shape = want;
         layDecks(here, layers);
       }
       // Where the volume is, which decides where the billboards are not.
-      const hole = volume.place(aircraft, layers, thickFor);
+      const hole = owned ? null : volume.place(aircraft, layers, thickFor);
       const holeKey = hole ? `${hole.lat.toFixed(3)},${hole.lon.toFixed(3)}` : '';
-      if (want !== puffShape || holeKey !== puffHole || far(puffsAt) > PUFF_RELAY_M) {
+      if (!owned && (want !== puffShape || holeKey !== puffHole || far(puffsAt) > PUFF_RELAY_M)) {
         puffShape = want;
         puffHole = holeKey;
         layPuffs(here, layers, hole);
@@ -773,7 +828,10 @@ export function createSky(viewer) {
         const band = BANDS[layer.band];
         const top = layer.height + THICKNESS[layer.cover] * band.thick;
         const inside = aircraft.alt > layer.height - 30 && aircraft.alt < top;
-        if (inside && band.whiteout) inCloud = true;
+        // Broken cloud closes in wherever you meet it. Two oktas is mostly
+        // holes, so where the cloud's real shape is known it is asked.
+        const holes = owned && (DENSITY[layer.cover] ?? 0) < SHEET_FROM;
+        if (inside && band.whiteout && !holes) inCloud = true;
         if (inside && !band.whiteout) veil = true;
         if (aircraft.alt < layer.height) {
           // Layers add up: a day with three decks is darker underneath than a
@@ -783,6 +841,7 @@ export function createSky(viewer) {
           if ((DENSITY[layer.cover] ?? 0) >= SHEET_FROM && ceilingFt === null) ceilingFt = layer.baseFt;
         }
       }
+      if (owned && air.inCloud(aircraft.lat, aircraft.lon, aircraft.alt)) inCloud = true;
       const under = clamp(shade, 0, 1);
 
       // Visibility. The reported figure is the one on the ground; above the
@@ -831,7 +890,9 @@ export function createSky(viewer) {
       // even with the wheels on the runway.
       scene.fog.heightScalar = 1;
       scene.fog.heightFalloff = 0;
-      scene.fog.visualDensityScalar = FOG_VISUAL;
+      // `air` paints the haze itself; the density still decides which
+      // tiles are worth fetching.
+      scene.fog.visualDensityScalar = owned ? 0 : FOG_VISUAL;
       scene.fog.density = clamp(FOG_K / visibility, 2e-5, 0.03);
       // How dark the fog may get, for a globe that is lit. This one is not —
       // `enableLighting` is off in scene.js — so this never reaches the
@@ -845,13 +906,6 @@ export function createSky(viewer) {
       // ground, which is the right way round: at the end of civil twilight
       // the west is still pale and the fields below are already black.
       const night = sun.night;
-      water.uniforms.cloudShade = under;
-      // Leave scattered cloud, clear days and the night lights alone.
-      water.uniforms.diffuseFill = tinting && !inCloud
-        ? 0.16 * smoothstep(clamp((under - 0.4) / 0.4, 0, 1)) * (1 - night)
-        : 0;
-      water.uniforms.daylight = 1 - 0.96 * night;
-      water.uniforms.sunset = clamp(1 - Math.abs(sun.elevationDeg) / 18, 0, 1);
       // Mist is bright because daylight scatters in it. After dark there is
       // no daylight to scatter, and fog is the darkest thing there is —
       // which is why an approach in night fog is flown on the lights alone.
@@ -867,22 +921,22 @@ export function createSky(viewer) {
       // saturated. Added to the murk terms rather than replacing them: fog
       // still decides most of this, and this decides what kind of day the
       // fog is sitting in.
-      const air = tintOf({
+      const hue = tintOf({
         tempC: report?.tempC ?? null,
         dewC: report?.dewC ?? null,
         sunDeg: sun.elevationDeg,
         visibilityM: visibility,
         night,
       });
-      setTint(air);
+      setTint(hue);
       scene.skyAtmosphere.saturationShift = clamp(
-        -0.95 * (inCloud ? 1 : mist) - 0.5 * night + air.skySaturation, -1, 1,
+        -0.95 * (inCloud ? 1 : mist) - 0.5 * night + hue.skySaturation, -1, 1,
       );
       // Humidity already lifts the sky. A second large lift in mist
       // clips the whole horizon before the ground has faded into it.
       const skyLift = inCloud
-        ? air.skyBrightness + 0.45 * murk
-        : air.skyBrightness * (1 - mist) - 0.16 * murk;
+        ? hue.skyBrightness + 0.45 * murk
+        : hue.skyBrightness * (1 - mist) - 0.16 * murk;
       scene.skyAtmosphere.brightnessShift = clamp(
         skyLift - 0.92 * night, -1, 1,
       );
@@ -913,10 +967,10 @@ export function createSky(viewer) {
       // under a pale sky — the haze and the air above it disagreeing about
       // what day it was.
       scene.globe.atmosphereSaturationShift = clamp(
-        -1 * (inCloud ? 1 : mist) - 0.5 * night + air.skySaturation * 0.7, -1, 1,
+        -1 * (inCloud ? 1 : mist) - 0.5 * night + hue.skySaturation * 0.7, -1, 1,
       );
       scene.globe.atmosphereBrightnessShift = clamp(
-        0.75 * murk - 0.9 * night + air.skyBrightness * 1.2, -1, 1,
+        0.75 * murk - 0.9 * night + hue.skyBrightness * 1.2, -1, 1,
       );
       // Under an overcast the ground loses about a quarter of its light, and
       // the only lamp in this scene that can be turned down is the imagery
@@ -967,7 +1021,44 @@ export function createSky(viewer) {
         }
       }
 
+      // The sea takes its light from the same numbers the sky is painted with.
+      const windNow = report?.windKt ? { dir: report.windDeg, kt: report.windKt } : null;
+      sunLocal();
+      const beam = sunlight(sun.elevationDeg, 0, 0.06);
+      const lift = smoothstep(clamp((sun.elevationDeg + 9) / 31, 0, 1));
+      const glow = smoothstep(clamp((sun.elevationDeg + 8) / 8, 0, 1))
+        * (1 - smoothstep(clamp(sun.elevationDeg / 14, 0, 1)));
+      sea.update({
+        wind: windNow,
+        sun: sunAt,
+        sunColor: new Cartesian3(beam[0], beam[1], beam[2]),
+        zenith: new Cartesian3(0.003 + 0.055 * lift, 0.004 + 0.125 * lift, 0.008 + 0.30 * lift),
+        horizon: new Cartesian3(
+          0.004 + 0.40 * lift + 0.30 * glow, 0.006 + 0.50 * lift + 0.13 * glow, 0.010 + 0.62 * lift + 0.05 * glow,
+        ),
+        under,
+        night,
+        // Leave scattered cloud, clear days and the night lights alone.
+        fill: tinting && !inCloud ? 0.16 * smoothstep(clamp((under - 0.4) / 0.4, 0, 1)) * (1 - night) : 0,
+        seaM,
+      });
+
+      if (owned) {
+        air.update({
+          layers,
+          sunDeg: sun.elevationDeg,
+          night,
+          surfaceM: raw,
+          murkM,
+          groundM: aircraft.alt - agl,
+          damp: tint?.damp ?? 0.4,
+          under,
+          wind: windNow && { dir: windNow.dir ?? 0, kt: windNow.kt },
+        });
+      }
+
       state = {
+        air: owned,
         visibility: Math.round(visibility),
         reportedM: raw,
         ceilingFt,
@@ -993,6 +1084,8 @@ export function createSky(viewer) {
       scene.primitives.remove(clouds);
       dropDecks();
       volume.destroy();
+      hand(false);
+      air?.destroy();
       if (scene.globe.material === water) scene.globe.material = originalMaterial;
       setGloom(1);
     },
