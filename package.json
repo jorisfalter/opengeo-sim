@@ -43,6 +43,7 @@
     "test:startbaan": "node scripts/test-start-runway.mjs",
     "test:beton": "node scripts/test-concrete.mjs",
     "test:paneel": "node scripts/test-panel.mjs",
+    "test:pieken": "node scripts/test-spikes.mjs",
     "test:lucht": "node scripts/test-air.mjs",
     "test:veld": "node scripts/test-aerodrome.mjs",
     "test:bakens": "node scripts/test-landmarks.mjs"

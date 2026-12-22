@@ -4,8 +4,8 @@
 
 - [ ] **Nog niet op een echte videokaart gemeten**
   De luchtlaag is gebouwd en gefotografeerd op een server zonder GPU. Hij past zichzelf aan (eerst minder stappen, dan minder resolutie) boven 36 ms per beeld, maar hoeveel beelden per seconde Joris' laptop en telefoon halen is niet gemeten. `__fly.sky.air.state` zegt waar hij op uitkwam.
-- [ ] **Het blauwe ding bij Figari** (gezien 2026-12-22 door Joris, vermoedt zelf een tegelrand met zee)
-  Het terrein is schoon op de punten die gemeten zijn, op grovere niveaus maar om de kilometer. Niet nagebootst.
+- [x] **Het blauwe ding bij Figari** (gezien 2026-12-22 door Joris, opgelost 2026-12-22)
+  Fout in de terreindata: vier plekken in zee rond Corsica met pieken tot 1600 m, een ervan in de haven van Ajaccio. `spikes.js` legt ze plat. Gezocht tussen 38,5-44,6 N en 6-13 O; de rest van de wereld niet.
 - [ ] **Ander verkeer vliegt recht naar binnen en recht naar buiten**
   Geen SID's, STAR's of circuit. En op velden met een enkele taxibaan rijden twee toestellen soms door elkaar (Eindhoven: 36 s in twee uur).
 

@@ -210,7 +210,10 @@ void air(vec3 dir, float far, out vec3 seen, out vec3 light) {
     float lid = u_lid.y * (1.0 - smoothstep(u_lid.x - 100.0, u_lid.x + 300.0, h));
     vec3 single = sunT * (1.0 - lid * 0.96) * (br * phaseR + m * phaseM);
     sunT = mix(sunT, vec3(dot(sunT, vec3(0.33))) * 6.5, lid);
-    vec3 multi = (sunT * 0.34 + u_skyColor * 0.62) * (br * 0.060 + m * 0.046);
+    // Droplets scatter every colour alike, and near the ground half of what
+    // they catch came up off the land: haze is paler than the sky, not bluer.
+    vec3 pale = mix(u_skyColor, vec3(dot(u_skyColor, vec3(0.3, 0.5, 0.2))), 0.7);
+    vec3 multi = (sunT * 0.34 + u_skyColor * 0.62) * br * 0.060 + (sunT * 0.34 + pale * 0.62) * m * 0.046;
     vec3 s = (single + multi) * u_haze.w;
     light += seen * s * (1.0 - step_) / max(ext, vec3(1e-9));
     seen *= step_;
@@ -703,7 +706,7 @@ export function createAir(viewer) {
       // "Ten kilometres or more" is a floor and says nothing about how clear
       // it is; how damp the air is does.
       const open = surfaceM === null || surfaceM >= 30000;
-      const seenM = open ? 170000 - 105000 * damp : surfaceM;
+      const seenM = open ? 170000 - 60000 * damp : surfaceM;
       Cartesian4.fromElements(2.6 / seenM, open ? 0 : murkM, open ? 1500 : Math.max(120, murkM * 0.5), 8.5 * gain, u.haze);
       const disc = sunlight(sunDeg, Math.max(0, u.at.z), 0.05);
       Cartesian3.fromElements(...disc, u.disc);

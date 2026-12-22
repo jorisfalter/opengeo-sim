@@ -436,6 +436,10 @@ export function createSky(viewer) {
       const layer = viewer.imageryLayers.get(i);
       if (!layer.unlit) layer.brightness = value;
     }
+    // Ground whose photograph has not arrived. Cesium's own is navy blue, which
+    // at night is the brightest thing in the picture and by day a blue shard.
+    const g = clamp(value, 0.08, 1);
+    scene.globe.baseColor = new Color(0.24 * g, 0.26 * g, 0.21 * g, 1);
   };
 
   /**
