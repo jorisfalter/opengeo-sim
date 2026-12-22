@@ -651,7 +651,13 @@ export function italianLayer() {
       // transparent PNG: nothing is drawn, the Sentinel-2 base shows through
       // for that one tile, and nginx can tell the two apart by content type
       // and refuse to cache the failure.
-      exceptions: 'application/vnd.ogc.se_blank',
+      //
+      // December 2026: the service stopped accepting that WMS 1.1 name and
+      // answered every tile in Italy with the blank, so Alghero flew on
+      // Sentinel-2. The 1.3 name is BLANK, and a failure is now a plain
+      // white JPEG of 1.6 kB, which NODATA below turns transparent; nginx
+      // refuses to cache anything that small.
+      exceptions: 'BLANK',
     },
     tilingScheme: new WebMercatorTilingScheme(),
     tileWidth: 256,
