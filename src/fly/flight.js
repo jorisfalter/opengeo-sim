@@ -71,7 +71,10 @@ export function step(aircraft, input, dt, groundHeight) {
 
   // Longitudinal: thrust minus drag minus the component of gravity along the
   // flight path.
-  const gamma = a.onGround ? 0 : a.pitch;
+  // Rotation must lift the aircraft before the floor test below. With zero
+  // vertical speed on every ground step it could never leave a flat runway.
+  const rotating = a.onGround && a.speed > LIMITS.rotate && a.pitch > 0.02;
+  const gamma = a.onGround && !rotating ? 0 : a.pitch;
   const accel = (thrust - drag - brake) / LIMITS.mass - G * Math.sin(gamma);
   a.speed = Math.max(0, a.speed + accel * dt);
 
@@ -98,7 +101,7 @@ export function step(aircraft, input, dt, groundHeight) {
     if (!a.onGround && a.vs < -6) a.hardLanding = true;
     a.onGround = true;
     a.vs = 0;
-  } else if (a.onGround && a.speed > LIMITS.rotate && a.pitch > 0.02) {
+  } else if (rotating) {
     a.onGround = false;
   } else if (a.alt > ground + 2.5) {
     a.onGround = false;

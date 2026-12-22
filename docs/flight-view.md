@@ -5489,3 +5489,55 @@ to lose sight of the runway at.
 Mirandela by hand; LEMP and ES-0167; Spain's second runways; the Italian
 national service's flakiness, to be re-measured gently; and the BKG and
 Dataforsyningen registrations that are waiting on Joris.
+
+## Ground visibility and altitude (2026-12-20)
+
+The weather model already thins mist with height above ground. Cesium
+1.145 then multiplied density by a second falloff with ellipsoid height.
+On approach to EDLE at 469 m ellipsoid height with 3 km surface visibility,
+the model gave 4,282 m visibility. At a downward pitch of 0.16 radians the
+renderer's effective density was 0.0000282 per metre. Removing the second
+falloff gives 0.0003501 per metre at that same pitch. Cesium still reduces
+fog when looking down.
+
+The four-argument fog function in GlobeFS has a visual multiplier as well.
+Setting it to 0.44 leaves 5% terrain contrast at the reported range when
+looking horizontally. `npm run test:sky` checks the value using the actual
+scene settings. This applies to terrain. The lamps have their own range
+model and buildings are separate primitives.
+
+## Rotation in the simple model (2026-12-20)
+
+On a flat runway the old ground step always integrated zero vertical
+speed, so the floor check kept the wheels down indefinitely. The first
+step above rotation speed now uses positive pitch to climb. From rest
+at full thrust, with gear down, one notch of flap, pitch input 0.32 and
+50 ms steps, the wheels lift at 13.6 seconds, 335 m and 49.14 m/s. With
+neutral pitch the aircraft stays on the runway for the full 60 s trial.
+
+## Stand to stand in Chrome
+
+Run `npm run build` and then `npm run test:vlucht`. Chrome needs the
+terrain service for field heights and light installation. Two small
+synthetic Overpass responses connect stands A1 and B2 to the real KHZD
+and KPHT runway endpoints. Each request is matched by location.
+
+The test steps the simple model in 50 ms increments between browser
+frames, sets heading directly for taxi turns and uses a level surface
+sampled at each field. It checks the actual altitude tape against both
+the field elevation and the live ellipsoid offset. The tower timer runs
+in real time. On SwiftShader the trip took 24 seconds, with 229 lamps at
+KHZD, 221 at KPHT and touchdown 279 m beyond the threshold.
+
+## Daylight comparisons (2026-12-20)
+
+Over EDLE with 3 km surface visibility and 4,282 m at the aircraft,
+humidity and mist both raised sky brightness. Keeping the same camera
+and tiles, fading the humidity correction into a grey horizon took a
+380 by 90 pixel sky sample from 253.7 ± 1.8 to 222.2 ± 4.7 out of 255.
+The change leaves the in-cloud correction intact.
+
+In a separate cockpit comparison at EHAM 18L under OVC400, the daylight
+shadow lift took the runway from 57.3 to 72.8 and the sky from 198.1 to
+198.8. Both runs used frame 39 of a 750 px wide headless Chrome window.
+The lift and daytime bloom suppression fade away through twilight.
