@@ -13,6 +13,7 @@
 // of beide in beeld staan en of het midden werkelijk beweegt van een echte
 // muisbeweging. `scrollTop` met de hand zetten bewijst niets: dat lukt ook
 // in een vak dat geen enkele gebeurtenis krijgt.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
@@ -28,7 +29,7 @@ const FIELD = process.env.VELD ?? 'EHAM';
 const DOEL = process.env.DOEL ?? null;
 
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], { stdio: 'ignore' });
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
+const chrome = startChrome([
   '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
   '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
   `--window-size=${SIZE}`, 'about:blank',

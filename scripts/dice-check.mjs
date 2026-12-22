@@ -17,6 +17,7 @@
 // The page is driven over the DevTools protocol, like scripts/fly-check.mjs.
 // Software rendering manages about a frame a second, so both starts pay the
 // same slow boot and the difference between them is the honest one.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
@@ -25,9 +26,7 @@ const CDP = 9779;
 const WAIT = Number(process.argv[2] ?? 300); // seconds to allow for a warm-up
 
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], { stdio: 'ignore' });
-const chrome = spawn(
-  process.env.CHROME ?? 'google-chrome',
-  [
+const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
     '--window-size=1280,800', 'about:blank',

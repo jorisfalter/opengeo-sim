@@ -14,6 +14,7 @@
 // oppervlak per veld zet er zes tot tien bij op het moment dat je ergens
 // aankomt, en dat is precies het moment waarop Joris het beeld ziet
 // bevriezen. Deze controle faalt zodra iemand die pool weghaalt.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ const PORT = 4533;
 const CDP = 9839;
 
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], { stdio: 'ignore' });
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
+const chrome = startChrome([
   '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
   '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
   '--window-size=1024,640', 'about:blank',

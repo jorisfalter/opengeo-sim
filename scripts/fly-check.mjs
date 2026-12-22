@@ -11,6 +11,7 @@
 // autopilot flies the valley. The scene is fast-forwarded through the flight
 // model directly, because software rendering manages about one frame a second
 // and a take-off would take an hour of wall clock otherwise.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
@@ -28,9 +29,7 @@ const PORT = 4196;
 const CDP = 9777;
 
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], { stdio: 'ignore' });
-const chrome = spawn(
-  process.env.CHROME ?? 'google-chrome',
-  [
+const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
     '--window-size=1280,800', 'about:blank',

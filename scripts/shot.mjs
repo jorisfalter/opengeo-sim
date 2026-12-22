@@ -20,6 +20,7 @@
 //
 // It also prints the average brightness of the frame, which is the one number
 // that *is* worth having: it turns "it got darker" into evidence.
+import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -100,9 +101,7 @@ const http = site
   : spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
     stdio: 'ignore',
   });
-const chrome = spawn(
-  process.env.CHROME ?? 'google-chrome',
-  [
+const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
     `--window-size=${width},${height}`, 'about:blank',
@@ -167,9 +166,8 @@ ws.addEventListener('message', (event) => {
 // loop has stopped, which is the very failure this flag was added to
 // photograph.
 // Generous, because one of these calls is the --lock block, which may spend
-// twenty seconds waiting for frames, a minute waiting for the aeroplane to
-// come to rest and twenty-five more for the tiles. The deadline is here to
-// catch a browser that has gone away, not to hurry one that is working.
+// ninety seconds waiting for verified frames and twenty-five more for tiles.
+// Catch a browser that has gone away without hurrying a working one.
 const DEADLINE_MS = 300000;
 const send = (method, params = {}) =>
   new Promise((resolve, reject) => {
@@ -283,61 +281,32 @@ if (lock) {
     const put = (v, w) => { v.x = w.x; v.y = w.y; v.z = w.z; };
     const scene = window.__fly.viewer.scene;
     const cam = scene.camera;
-    let frames = 0;
-    scene.preRender.addEventListener(() => {
-      frames += 1;
+    // The flight loop calls setView independently of Cesium's render
+    // loop. Pin that call too, so tile selection sees the same camera.
+    const pin = () => {
       put(cam.position, P);
       put(cam.direction, D);
       put(cam.up, U);
       put(cam.right, {
         x: D.y * U.z - D.z * U.y, y: D.z * U.x - D.x * U.z, z: D.x * U.y - D.y * U.x,
       });
+    };
+    cam.setView = pin;
+    scene.preRender.addEventListener(pin);
+    pin();
+    let frames = 0;
+    scene.postRender.addEventListener(() => {
+      const p = cam.positionWC;
+      const d = cam.directionWC;
+      frames = Math.hypot(p.x-P.x, p.y-P.y, p.z-P.z) < 0.01 &&
+        Math.hypot(d.x-D.x, d.y-D.y, d.z-D.z) < 1e-6 ? frames + 1 : 0;
     });
-    // The camera has to have actually moved before tilesLoaded means
-    // anything. Asked straight away it answers about the view the aeroplane
-    // was giving a moment ago, which is usually settled — so the loop breaks
-    // on the first poll, the photograph is taken over half-loaded terrain,
-    // and the line printed says the tiles were ready. Found by review.
-    // Bounded, like every other wait in this script. If the render loop has
-    // stopped — which is exactly what the bug this flag was used to measure
-    // does to Cesium — an unbounded wait here never returns, the page
-    // promise never settles, and Runtime.evaluate with awaitPromise has no
-    // timeout: the harness hangs with no photograph and no reason given,
-    // instead of reporting the thing it was pointed at. Found by review.
-    const movedBy = Date.now() + 20000;
-    while (frames < 3 && Date.now() < movedBy) await new Promise((r) => setTimeout(r, 100));
-    if (frames < 3) return { tegels: 'geen beelden', beelden: frames, gestopt: true };
-
-    // And wait for the aeroplane to stop moving, which is not the same thing
-    // as locking the camera and is the harder half.
-    //
-    // The lock writes the camera on every preRender, so the picture is of a
-    // fixed place — two frames with nothing switched on differ in 0.06% of
-    // the ground pixels, which is as still as this gets. But the simulator
-    // sets the camera again from the aeroplane in its own animation frame,
-    // and an aeroplane parked in mid air is falling: measured here at about
-    // a metre every four hundred milliseconds. Anything in the frame that
-    // is computed from the camera *between* renders, or from a frustum whose
-    // near and far planes are fitted to the scene each frame, therefore
-    // still moves while the picture does not. That was enough to make the
-    // same measurement come out at 8% one afternoon and 70% the next, which
-    // is to say it was not a measurement.
-    //
-    // So: hold until the aeroplane's own camera has stopped, to the
-    // centimetre, three samples running.
-    const still = (a, b) => Math.abs(a.x - b.x) < 0.01
-      && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.z - b.z) < 0.01;
-    const restBy = Date.now() + 60000;
-    let was = { x: 0, y: 0, z: 0 };
-    let calm = 0;
-    while (calm < 3 && Date.now() < restBy) {
-      await new Promise((r) => setTimeout(r, 400));
-      const now = cam.positionWC;
-      const here = { x: now.x, y: now.y, z: now.z };
-      calm = still(here, was) ? calm + 1 : 0;
-      was = here;
+    const movedBy = Date.now() + 90000;
+    while (frames < 3 && Date.now() < movedBy) {
+      scene.requestRender();
+      await new Promise((r) => setTimeout(r, 100));
     }
-    const settled = calm >= 3;
+    if (frames < 3) return { beelden: frames, gestopt: true };
 
     // Then wait for the globe to stop fetching. Twice in a row, and the two
     // have to be two different frames: tilesLoaded is recomputed per render,
@@ -348,6 +317,7 @@ if (lock) {
     let steady = 0;
     let seenAt = -1;
     while (Date.now() < until && steady < 2) {
+      scene.requestRender();
       if (frames !== seenAt) {
         seenAt = frames;
         steady = scene.globe.tilesLoaded ? steady + 1 : 0;
@@ -357,12 +327,12 @@ if (lock) {
     await new Promise((r) => setTimeout(r, 3000));
     return {
       tegels: steady >= 2 ? 'klaar' : 'nog bezig',
-      vliegtuig: settled ? 'stil' : 'BEWEEGT NOG',
+      gestopt: frames < 3,
       beelden: frames,
       x: Math.round(cam.position.x),
     };
   })()))()`, { strict: true });
-  if (answer === undefined || String(answer).includes('gestopt')) {
+  if (answer === undefined || JSON.parse(answer).gestopt) {
     console.error(`--lock kreeg de camera niet vast: ${answer}`);
     stop();
     process.exit(1);
