@@ -139,10 +139,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **De grond heeft nog steeds het weer van zijn eigen opnamedag**
   De orthofoto's zijn op heldere dagen gevlogen, met hun eigen zon en hun eigen schaduwen erin gebakken. Onder een gesloten dek wordt de foto 21% gedimd, maar de schaduwen blijven staan en de kleuren blijven die van een zomermiddag. Dat is de bodem onder "het weer ziet er artificieel uit" en er is geen helderheidsregelaar die het oplost. Richtingen: het contrast omlaag onder bewolking (schaduwen vullen zich met diffuus licht, dus een lager contrast is fysisch juister dan alleen donkerder), en de verzadiging mee laten lopen. `imageryLayer` heeft `contrast` naast `brightness` en `saturation`, dus de hendel is er al; wat er niet is, is een gemeten instelling.
 
-- [ ] **Er is geen plafond te zien**
+- [x] **Er is geen plafond te zien**
+  **2026-12-22** Periodieke ruis op zes schalen geeft licht en donker aan de onderkant. OVC2400 boven Chambéry vanaf 810 m, tegels klaar. Spreiding grijswaarden 2,82 → 5,81, helderheid 164,1 → 139,9. Nog een vlakke geometrie. Build en sky-check groen, vlucht 21,4 → 23,6 s.
   Bij een gesloten dek op 1.300 voet hoort iets dat laag en dichtbij voelt en naar de horizon toe wegbuigt. Wat er staat is een gelijkmatige plaat zonder structuur: één rechthoek van 90 km met één kleur. De textuur die de midden- en hoge etage wel hebben ontbreekt bij de lage, bewust ("onder een laag dek is er niets te zien dan grijs") — maar dat klopt alleen voor de kleur, niet voor de vorm. Een stratusbasis heeft ribbels en gaten, en dat is precies waaraan je ziet hoe hoog hij hangt.
 
-- [ ] **De billboards laten hun eigen stippelpatroon zien**
+- [x] **De billboards laten hun eigen stippelpatroon zien**
+  **2026-12-22** Middenwolken in losse groepen, de textuur in gebogen banen. Bij 25 billboards, zaad 0x9e37 en straal 60 km ging de mediane afstand tot de dichtstbijzijnde buur van 9,34 naar 2,02 km. Sky-check houdt 107 billboards bij drie lagen.
   Op 1.500 voet boven Parijs staan de wolken van de middenetage als regelmatig verdeelde stippen in beeld. Dat is de `mackerel`-textuur die als motief leest in plaats van als wolk, waarschijnlijk omdat er te weinig billboards op te grote schaal staan.
 
 - [ ] **`?cloud=` wil voeten, niet honderdtallen**
