@@ -2,6 +2,8 @@
 
 ## Lucht, zee en verkeer (2026-12-22)
 
+- [x] **Korrel in de wolken, motor over de radio, standje zonder klaring** (gemeld 2026-12-23 door Joris bij Paderborn, opgelost 2026-12-23)
+  Ruisfilter voor het opschalen (`SOFT` in `air.js`), motoren 16 dB terug tijdens spraak, herkenbare knop met status, en de toren klaart je vanzelf als je gaat rollen. De toren wacht nu ook op de wind voor hij een baan kiest. Of de spraak nu goed te verstaan is, moet Joris horen.
 - [ ] **Nog niet op een echte videokaart gemeten**
   De luchtlaag is gebouwd en gefotografeerd op een server zonder GPU. Hij past zichzelf aan (eerst minder stappen, dan minder resolutie) boven 36 ms per beeld, maar hoeveel beelden per seconde Joris' laptop en telefoon halen is niet gemeten. `__fly.sky.air.state` zegt waar hij op uitkwam.
 - [x] **Het blauwe ding bij Figari** (gezien 2026-12-22 door Joris, opgelost 2026-12-22)

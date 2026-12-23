@@ -1116,6 +1116,7 @@ async function main() {
   const CALLSIGNS = { pc24: 'PILATUS 24', a320: 'AIRBUS 320', a380: 'AIRBUS 380 HEAVY', concorde: 'CONCORDE 001' };
   const radio = createRadio(document.querySelector('#hud'), {
     audible: () => sound.enabled,
+    onTalk: (yes) => sound.duck(yes),
     onCall: () => callTower(),
   });
   const tower = createTower(viewer, {

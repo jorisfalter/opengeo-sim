@@ -5579,3 +5579,16 @@ the tiles come in, for the picture and the flight model alike; the list, how
 it was checked and what was not searched are in the file. In the same round
 the haze in damp air became thinner and paler, and ground whose photograph has
 not arrived is earth-coloured instead of Cesium's navy blue.
+
+**Talking to the tower.** The green button (or `Y`) asks for what fits where
+you are: taxi, take-off or landing; under it stands what you were told, for as
+long as it holds. Open the throttle on a free runway without asking and the
+tower clears you anyway; only leaving after "hold position" earns a remark.
+The engines drop 16 dB while a voice is speaking. The tower waits up to twenty
+seconds for the weather before it picks a runway, and starts the field again
+when more than four knots end up behind it.
+
+**Grain in the clouds.** The march's jitter is averaged over five by five of
+its own pixels before enlarging (`SOFT` in `air.js`). The quality governor
+starts counting fifteen seconds after the clouds are ready, and may climb
+back three times.
