@@ -61,11 +61,15 @@ const isApple = () =>
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+// About a sixth: 16 dB under, which is where speech stops being a struggle.
+const DUCK = 0.16;
+
 export function createSound({ onNotice, voice } = {}) {
   const V = { ...DEFAULT_VOICE, ...(voice ?? {}) };
   let ctx = null;
   let parts = null;
   let on = false;
+  let ducked = false;
   // Whether the wheels were down last frame, so that the moment they arrive
   // can be heard.
   let wasDown = true;
@@ -81,7 +85,11 @@ export function createSound({ onNotice, voice } = {}) {
     guard.ratio.value = 8;
     guard.attack.value = 0.005;
     guard.release.value = 0.2;
-    master.connect(guard).connect(ctx.destination);
+    // The engines step back while somebody is talking on the radio, as a
+    // headset's intercom does. The horn goes with them; it is still heard.
+    const duck = ctx.createGain();
+    duck.gain.value = ducked ? DUCK : 1;
+    master.connect(guard).connect(duck).connect(ctx.destination);
 
     const buffer = noiseBuffer(ctx);
 
@@ -176,7 +184,7 @@ export function createSound({ onNotice, voice } = {}) {
     }
 
     parts = {
-      master, coreGain, coreFilter, oscillators, whine, whineGain, air, airGain,
+      duck, master, coreGain, coreFilter, oscillators, whine, whineGain, air, airGain,
       roll, rollGain, rattle, rattleGain, shakeDepth, hornGain,
     };
   }
@@ -215,6 +223,14 @@ export function createSound({ onNotice, voice } = {}) {
      */
     get state() {
       return ctx ? ctx.state : 'none';
+    },
+
+    get ducked() { return ducked; },
+
+    /** Engines down while the radio talks, and back up slowly after. */
+    duck(yes) {
+      ducked = yes;
+      if (parts) ramp(parts.duck.gain, yes ? DUCK : 1, yes ? 0.08 : 0.45);
     },
 
     /** Must be called from a real tap, or the browser will refuse. */

@@ -62,16 +62,19 @@ export function phrase(kind, o) {
   }
 }
 
-export function createRadio(root, { audible = () => true, onCall } = {}) {
+export function createRadio(root, { audible = () => true, onCall, onTalk } = {}) {
   const box = document.createElement('div');
   box.className = 'fly-radio';
   box.innerHTML = '<ol class="fly-radio__log" aria-live="polite"></ol>'
-    + '<button type="button" class="fly-radio__call" title="Call the controller (Y)"></button>';
+    + '<button type="button" class="fly-radio__call" title="Call the controller (Y)"></button>'
+    + '<div class="fly-radio__status" hidden></div>';
   root.append(box);
   const log = box.querySelector('ol');
   const button = box.querySelector('button');
+  const standing = box.querySelector('.fly-radio__status');
   button.addEventListener('click', () => { button.blur(); onCall?.(); });
   const queue = [];
+  let offered = '';
   let busyUntil = 0;
   let speaking = false;
   let on = true;
@@ -126,17 +129,19 @@ export function createRadio(root, { audible = () => true, onCall } = {}) {
       over = true;
       squelch(0.022);
       speaking = false;
+      if (!queue.length) onTalk?.(false);
       setTimeout(next, 350);
     };
     const list = voices();
     if (synth && list.length && audible()) {
+      onTalk?.(true);
       const u = new SpeechSynthesisUtterance(words);
       const h = hash(item.voice);
       u.voice = list[h % list.length];
       u.lang = u.voice.lang;
       u.rate = 1.12 + ((h >> 8) % 20) / 100;
       u.pitch = 0.8 + ((h >> 16) % 45) / 100;
-      u.volume = 0.75;
+      u.volume = 1;
       u.onend = done; u.onerror = done;
       synth.speak(u);
     }
@@ -152,13 +157,22 @@ export function createRadio(root, { audible = () => true, onCall } = {}) {
     toggle(yes) {
       on = yes ?? !on;
       box.hidden = !on;
-      if (!on) { queue.length = 0; synth?.cancel(); }
+      if (!on) { queue.length = 0; synth?.cancel(); onTalk?.(false); }
       return on;
     },
     /** What the call button offers, or nothing. */
     offer(text) {
-      if (button.textContent !== (text ?? '')) button.textContent = text ?? '';
+      if (offered !== (text ?? '')) {
+        offered = text ?? '';
+        button.textContent = offered;
+        if (offered) button.append(Object.assign(document.createElement('kbd'), { textContent: 'Y' }));
+      }
       button.hidden = !text;
+    },
+    /** What you have been told, for as long as it holds. */
+    status(text) {
+      if (standing.textContent !== (text ?? '')) standing.textContent = text ?? '';
+      standing.hidden = !text;
     },
     /** An exchange. Yours jumps the queue; other people's wait or are lost. */
     transmit(lines, { station, sign, mine = false, urgent = false }) {

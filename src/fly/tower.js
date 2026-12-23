@@ -35,6 +35,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
   let enabled = true;
   const shown = new Map(); // craft id to entity
   let asked = 0;
+  let firstAsked = null;
   let runwayHeights = null;
 
   // What the controller has told you, and so what you may do next.
@@ -206,6 +207,13 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     sim = null; field = null; mine = null;
   }
 
+  /** Knots of wind from behind on this runway. */
+  function tailwind(end) {
+    const wind = report();
+    if (!wind || !Number.isFinite(wind.windKt) || !Number.isFinite(wind.windDeg)) return 0;
+    return -wind.windKt * Math.cos((wind.windDeg - end.course) * DEG);
+  }
+
   /** What is in the way of you having the runway, in words, or null. */
   function blocked(end) {
     const found = sim.conflict(end);
@@ -230,7 +238,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
 
     toggle(on) {
       enabled = on ?? !enabled;
-      if (!enabled) { close(); radio.offer(null); }
+      if (!enabled) { close(); radio.offer(null); radio.status(null); }
       return enabled;
     },
 
@@ -271,7 +279,14 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
         const want = going && metres(me, going) < TAKE_ON_M ? going : nearest(me);
         const far = field && metres(me, field) > LET_GO_M;
         if (field && (far || (want && want.ident !== field.ident && metres(me, want) < 12000 && metres(me, field) > 9000))) close();
-        if (!field && !building && want && metres(me, want) < TAKE_ON_M && (failed.get(want.ident) ?? 0) < now) {
+        // A runway chosen before the weather was in, or before it turned: with
+        // the wind now behind it, start the field again the right way round.
+        // Not while you are working with the one you were given.
+        if (sim && mine === null && sim.player.on === null && tailwind(sim.landing) > 4 && windRunways(field, report(), Math.max(1400, minRunwayM)).some((e) => e.usable && e.head > 0)) close();
+        // The wind decides everything here, so give the report time to come.
+        if (want && firstAsked === null) firstAsked = now;
+        const ready = report() !== null || now - firstAsked > 20000;
+        if (!field && !building && ready && want && metres(me, want) < TAKE_ON_M && (failed.get(want.ident) ?? 0) < now) {
           building = open(want).then((made) => {
             if (!enabled) return;
             if (!made) { failed.set(want.ident, now + 1e9); return; }
@@ -286,7 +301,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
             .finally(() => { building = null; });
         }
       }
-      if (!sim) { radio.offer(null); return; }
+      if (!sim) { radio.offer(null); radio.status(null); return; }
       sim.update(dt, me);
       draw(me);
 
@@ -295,11 +310,22 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       if (airborne && !wasAirborne) {
         // Off the ground. Cleared or not is a fact by now.
         if (mine === 'takeoff') setTimeout(() => sim && tell('airborne'), 9000);
-        else if (on === 'runway') tell('noClearance', {}, { urgent: true });
+        // Only worth a word if you had been told to wait.
+        else if (mine === 'hold') tell('noClearance', {}, { urgent: true });
         mine = null; sim.hold(false);
       }
       if (!airborne && wasAirborne) { mine = 'down'; sim.hold(false); }
       wasAirborne = airborne;
+
+      // Rolling without having asked: the tower has eyes. It clears you if the
+      // runway is yours to have, and says so if it is not.
+      if (mine === 'down' && me.onGround && me.speed < 4) mine = null;
+      if (me.onGround && on === 'runway' && me.speed > 12 && !['takeoff', 'hold', 'down'].includes(mine)) {
+        if (sim.conflict(sim.departing)?.kind === 'runway') {
+          mine = 'hold'; waitingSince = now;
+          tell('say', { text: `hold position, ${blocked(sim.departing)}` }, { urgent: true });
+        } else clearTakeoff();
+      }
 
       // Told to wait: the tower does the remembering.
       if (mine === 'hold' && me.onGround && now - waitingSince > 6000) {
@@ -328,7 +354,12 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       } else if (airborne && mine === null && on !== 'final' && metres(me, field) < 30000
         && (going?.ident === field.ident || (me.aglM < 2500 && metres(me, field) > 7000))) offer = 'inbound';
       lastOffer = offer;
-      radio.offer(offer && { takeoff: 'Ready for departure', taxi: 'Request taxi', inbound: 'Inbound for landing' }[offer]);
+      radio.offer(offer && { takeoff: 'Request take-off', taxi: 'Request taxi', inbound: 'Request landing' }[offer]);
+      const [out_, in_] = [sim.departing.runway, sim.landing.runway];
+      radio.status(offer ? null : {
+        taxi: `Taxi to runway ${out_}`, hold: 'Hold position, wait for clearance', takeoff: `Cleared for take-off, runway ${out_}`,
+        inbound: `Join final, runway ${in_}`, continue: 'Continue approach, not cleared yet', land: `Cleared to land, runway ${in_}`,
+      }[mine]);
     },
 
     destroy() { close(); },

@@ -356,6 +356,35 @@ void main() {
 }
 `;
 
+// The march starts every ray a different fraction of a step in, which trades
+// bands for grain. Averaged over five by five of its own pixels the grain is
+// gone: that is what the pattern was made for. Done before the picture is
+// enlarged, because after it every grain is a dot four pixels wide.
+const SOFT = `
+${COMMON}
+uniform sampler2D u_air;
+uniform vec2 u_airSize;
+in vec2 v_textureCoordinates;
+void main() {
+  vec2 uv = v_textureCoordinates;
+  float slant = length(eyeRay(uv));
+  float own = log2(distanceAt(uv, slant) + 1.0);
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+      vec2 suv = uv + vec2(float(x), float(y)) / u_airSize;
+      if (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) continue;
+      float there = log2(distanceAt(suv, slant) + 1.0);
+      float w = (1.0 - abs(float(x)) / 3.0) * (1.0 - abs(float(y)) / 3.0) * exp(-abs(there - own) * 9.0);
+      sum += textureLod(u_air, suv, 0.0) * w;
+      total += w;
+    }
+  }
+  out_FragColor = sum / max(total, 1e-5);
+}
+`;
+
 const MIX = `
 ${COMMON}
 uniform sampler2D colorTexture;
@@ -477,6 +506,9 @@ export function createAir(viewer) {
   const phone = window.matchMedia('(pointer: coarse)').matches;
   const high = params.get('air') === 'high';
   let budget = high ? 3.6e5 : software ? 3e4 : phone ? 1.4e5 : 4.2e5;
+  const full = budget;
+  let retries = 3;
+  let settled = Infinity;
   if (software && !high) steps = 24;
   else if (phone) steps = 40;
   const scale = () => clamp(Math.sqrt(budget / (scene.drawingBufferWidth * scene.drawingBufferHeight)), 0.12, 1);
@@ -506,6 +538,7 @@ export function createAir(viewer) {
       }),
     });
     build();
+    settled = performance.now() + 15000;
   })();
 
   let builtFor = 0;
@@ -532,23 +565,31 @@ export function createAir(viewer) {
         u_haze: () => u.haze, u_steps: () => steps, u_lid: () => u.lid,
       },
     });
+    const airSize = () => {
+      const t = march.outputTexture;
+      if (t) { u.size.x = t.width; u.size.y = t.height; }
+      return u.size;
+    };
+    const soft = new PostProcessStage({
+      name: 'opengeo_air_soft',
+      fragmentShader: SOFT,
+      textureScale: builtFor,
+      pixelDatatype: march.pixelDatatype,
+      uniforms: { ...shared, u_air: 'opengeo_air', u_airSize: airSize },
+    });
     const mix = new PostProcessStage({
       name: 'opengeo_air_mix',
       fragmentShader: MIX,
       sampleMode: PostProcessStageSampleMode.NEAREST,
       uniforms: {
         ...shared,
-        u_air: 'opengeo_air',
-        u_airSize: () => {
-          const t = march.outputTexture;
-          if (t) { u.size.x = t.width; u.size.y = t.height; }
-          return u.size;
-        },
+        u_air: 'opengeo_air_soft',
+        u_airSize: airSize,
         u_sunDisc: () => u.disc, u_shade: () => u.shade, u_warm: () => u.warm,
       },
     });
     stage = new PostProcessStageComposite({
-      name: 'opengeo_air_all', stages: [march, mix], inputPreviousStageTexture: false,
+      name: 'opengeo_air_all', stages: [march, soft, mix], inputPreviousStageTexture: false,
     });
     stage.enabled = enabled;
     scene.postProcessStages.add(stage);
@@ -724,14 +765,21 @@ export function createAir(viewer) {
       u.shade.x = 0.52 * smooth(2, 12, sunDeg) * (1 - 0.75 * under);
 
       // Too slow for this machine: fewer steps, not a slideshow.
-      if (dt > 0 && dt < 1 && !high && !software) {
+      // Not while loading: everything is slow then, and what is given up here
+      // used to be given up for the whole flight.
+      if (dt > 0 && dt < 1 && !high && !software && now > settled) {
         slow = slow * 0.97 + (dt > 0.036 ? 1 : dt < 0.022 ? -1 : 0) * 0.03;
         if (slow > 0.7) {
           slow = 0;
           if (steps > 28) steps -= 8;
           else if (budget > 9e4) { budget *= 0.7; build(); }
         }
-        if (slow < -0.9 && steps < (phone ? 40 : 64)) { steps += 4; slow = 0; }
+        if (slow < -0.9) {
+          if (steps < (phone ? 40 : 64)) steps += 4;
+          // Try the finer picture again, but do not keep hopping.
+          else if (budget < full && retries > 0) { retries -= 1; budget = Math.min(full, budget / 0.7); build(); }
+          slow = 0;
+        }
       }
     },
 
