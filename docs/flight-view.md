@@ -4294,8 +4294,8 @@ number for two different things.
 Reported by Joris after a December morning out of Brussels and Paris: the
 weather is still very artificial. Measured at Paris with the camera pinned,
 same hour and the same 40 km visibility, a clear sky against a solid deck at
-1,300 ft (`?cloud=OVC1300` — the parameter wants feet, not a METAR's
-hundreds, and writing `OVC013` here costs you a measurement):
+1,300 ft (`?cloud=OVC1300`; since then `?cloud=OVC013` reads as a METAR
+and means the same deck — three digits are hundreds, four or more are feet):
 
 | | ground | looking up |
 | --- | --- | --- |
@@ -4705,7 +4705,9 @@ a quarter moon gives, because a photograph turned to zero is a hole in the
 world — you lose the coastline, the lake, the shape of the hill against the
 sky, which are the things a pilot actually has between the lit places.
 
-`?time=22:30` for that time this evening, `?time=now` for the real moment,
+`?time=22:30` for that time today on the field's own clock (its zone asked of
+Open-Meteo, the nautical zone if that does not answer), `?time=22:30Z` for
+that time in UTC, `?time=now` for the real moment,
 `?time=2026-06-21T20:10:00Z` for a particular instant. The default is still
 the September morning, and it stays there until the night has something lit in
 it: a world with the sun down and no street below it is a black screen, which

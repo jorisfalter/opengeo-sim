@@ -1,0 +1,112 @@
+// The clock and the sky the way a pilot writes them in a URL.
+//
+// `?time=22:30` is half past ten at the field, not in whatever zone the
+// browser happens to be in: a link to a night approach at Jackson Hole opened
+// in Amsterdam used to land at half past two in the afternoon. `?time=22:30Z`
+// is that time in UTC, which is how a flight plan or a METAR states it.
+//
+// The field's zone is a real civil zone — daylight saving, Spain an hour
+// ahead of its sun, India on the half hour — looked up once from Open-Meteo,
+// which the weather already uses and which answers any coordinate with its
+// IANA name. The browser's own Intl does the arithmetic. When that answer
+// does not come, the clock falls back to the nautical zone, longitude over
+// fifteen, which is never more than an hour or two off and is the honest
+// guess for a point at sea.
+//
+// No Cesium in here, so `npm run test:pilotparams` runs it under node.
+
+const OPEN_METEO = 'https://api.open-meteo.com/v1/forecast';
+const MINUTE = 60 * 1000;
+
+/**
+ * `22:30` or `22:30Z` as hours and minutes, or null for anything else (an
+ * ISO instant, `now`, `default`, nonsense).
+ */
+export function parseClock(value) {
+  const match = /^(\d{1,2}):(\d{2})(Z?)$/i.exec(String(value ?? '').trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  return { hours, minutes, utc: match[3] !== '' };
+}
+
+/** The nautical zone at a longitude, in minutes east of UTC. */
+export const nauticalOffset = (lon) => (Number.isFinite(lon) ? Math.round(lon / 15) * 60 : 0);
+
+/**
+ * How far an IANA zone is ahead of UTC at an instant, in minutes, or null if
+ * the browser does not know the zone.
+ */
+export function zoneOffset(zone, ms) {
+  if (!zone) return null;
+  try {
+    const text = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' })
+      .formatToParts(new Date(ms))
+      .find((part) => part.type === 'timeZoneName')?.value;
+    if (text === 'GMT' || text === 'UTC') return 0;
+    const match = /^(?:GMT|UTC)([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(text ?? '');
+    if (!match) return null;
+    return (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The instant, in milliseconds, at which a field's clock reads `clock` today
+ * — today as the field counts it.
+ *
+ * `field` is `{ zone, lon }`; the zone wins when the browser knows it, the
+ * longitude is the fallback. A clock time on the morning the clocks change is
+ * read with the offset in force at that time, not the one in force now.
+ */
+export function fieldInstant(clock, field = {}, now = Date.now()) {
+  const offsetAt = (ms) =>
+    clock.utc ? 0 : (zoneOffset(field.zone, ms) ?? nauticalOffset(field.lon));
+  const here = new Date(now + offsetAt(now) * MINUTE);
+  const wall = Date.UTC(here.getUTCFullYear(), here.getUTCMonth(), here.getUTCDate(), clock.hours, clock.minutes);
+  const first = wall - offsetAt(now) * MINUTE;
+  return wall - offsetAt(first) * MINUTE;
+}
+
+/**
+ * The IANA zone at a point, or null. One small request; never throws, never
+ * waits longer than `timeoutMs`.
+ */
+export async function askZone(lat, lon, { fetch: get = globalThis.fetch, timeoutMs = 4000 } = {}) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || typeof get !== 'function') return null;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = setTimeout(() => controller?.abort(), timeoutMs);
+  try {
+    const query = `?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&timezone=auto&forecast_days=1`;
+    const response = await get(OPEN_METEO + query, { signal: controller?.signal });
+    if (!response.ok) return null;
+    const zone = (await response.json())?.timezone;
+    return typeof zone === 'string' && zoneOffset(zone, Date.now()) !== null ? zone : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * `?cloud=` as layers: `BKN013,OVC030` or `SCT2500,OVC28000`.
+ *
+ * Three digits is a METAR: hundreds of feet, so `OVC013` is thirteen hundred
+ * feet above the field. Four or more is feet written out, which is what this
+ * parameter always read and what every documented link uses — no METAR base
+ * has four digits, so the two never collide. One or two digits is the spoken
+ * short form ("broken two-five") and also hundreds.
+ */
+export function cloudsFromParam(value) {
+  return String(value ?? '')
+    .split(',')
+    .map((part) => /^(FEW|SCT|BKN|OVC)(\d+)$/.exec(part.trim().toUpperCase()))
+    .filter(Boolean)
+    .map((match) => ({
+      cover: match[1],
+      baseFt: Number(match[2]) * (match[2].length <= 3 ? 100 : 1),
+    }));
+}
