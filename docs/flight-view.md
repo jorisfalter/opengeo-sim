@@ -3595,6 +3595,91 @@ And touchdown is one bang, as loud as the arrival was firm — the gain is set
 at the moment the wheels arrive and left to decay through the ramps that were
 already there, which is roughly what a wheel spinning up does.
 
+## The cabin, recorded
+
+Eight sounds generated with OpenAI's sound generation and edited (see
+ATTRIBUTION.md — they are not field recordings) now sit around the
+synthesised engine: the cockpit's own hum, the wind over the nose, rain on the
+windscreen, the runway joints, the touchdown, the reversers, the gear coming
+down and the flaps running. The engine stays synthesised because it follows
+the lever every frame; everything else is a file in `public/sounds/`, tied in
+`src/fly/sound.js` to what the aeroplane is really doing.
+
+**What each one follows.**
+
+| Sound | Plays when | Level |
+| --- | --- | --- |
+| cockpit | sound is on | constant |
+| approach-wind | always, replaces the synthesised airflow band | (KIAS/250)², capped, × the density ratio JSBSim reports (`atmosphere/sigma`, floor 0.35); playback rate 0.85–1.15 with speed |
+| windscreen-rain | it is raining (not snowing) and the aeroplane is airborne or moving over 3 kt | √(mm/h ÷ 8), louder with airspeed |
+| runway-joints | on the ground above 2 kt, replaces the synthesised roll and rattle | ground speed ÷ 90 kt; playback rate 0.7–1.15 with ground speed |
+| touchdown | the wheels arrive with more than 0.18 m/s of sink | (sink ÷ 2.2 m/s)^0.7; replaces the synthesised bang |
+| reverse-thrust | the reverser buckets start to move | bucket position × (0.45 + 0.55 × throttle); faded out when they stow |
+| gear-down | `gear/gear-pos-norm` starts to increase | once; a retraction starting stops it |
+| flaps | `fcs/flap-pos-deg` is moving | while it moves, in both directions |
+
+Gear and flaps go by the *position* JSBSim reports and not by the lever, so a
+gear lever pulled with weight on the wheels makes no sound, and a position
+that jumps in one frame — a teleport arriving with the gear down — is not a
+gear coming down. There is no gear-up recording, so a retraction is silent.
+
+**Which aeroplane gets which.** `kitFor(type)` decides, and a file that is not
+in the kit is never downloaded. The PC-24 has no thrust reverser, so no
+reverser sound; the Concorde has no flaps, so no flap motor. All four types
+are jets with retractable gear. A type marked `propeller: true` loses the
+airliner's cockpit hum, reversers, gear and flaps; `fixedGear: true` loses
+the gear.
+
+**Nothing before the tap.** The files (2.36 MB) are fetched on the tap that
+switches sound on, never before, and a visitor who never does downloads
+nothing. Until a file has arrived — and for good if it does not — its
+synthesised counterpart plays, so a failed file sounds like the simulator
+before this change, not like silence.
+
+**Loops.** An mp3 carries about 1,100 samples of encoder priming in front and
+padding at the end, and whether the decoder removes them depends on the
+browser. So each loop is trimmed of near-silence at both ends after decoding
+and its last 0.25 s is crossfaded (equal power) into its first; the loop is
+then 0.25 s shorter than the file and wraps between two samples that were
+neighbours in the recording. Measured on the four beds, with and without the
+priming put back: identical result either way, and the step across the wrap
+0.9–3.2 times the median sample step, inside the 99th percentile of steps
+within the file (3.8–4.4).
+
+**Levels.** The files are levelled on integrated loudness (ebur128) to −21
+LUFS before any mix applies: the gear is −28.1 LUFS (−32.6 dB mean, because
+most of it is silence between thumps) and gets +7.1 dB, the flaps +5 dB, the
+beds within ±3 dB. Then each sits against the engine, measured in the
+browser by `scripts/lib/sound-check.mjs` on the master bus:
+
+Each voice on its own analyser, A380 voice, headless Chrome:
+
+| Voice | Against | Measured |
+| --- | --- | --- |
+| approach-wind at 250 KIAS, sea level | the synthesised airflow it replaces | −0.7 dB |
+| runway-joints at 51 kt over the ground | the synthesised roll and rattle it replaces | +0.5 dB |
+| cockpit, parked | the engines at idle | −12.1 dB |
+| windscreen-rain, 6 mm/h at 140 KIAS | the engines at half throttle | −9.0 dB |
+| touchdown at 2.2 m/s sink, loudest ¼ s | the engines | +6.7 dB |
+| gear-down, loudest ¼ s | the engines at 180 KIAS | +0.1 dB |
+| flaps, loudest ¼ s | the engines at 180 KIAS | −6.2 dB |
+| reverse-thrust, buckets out at 0.8 throttle | the engines | +0.2 dB |
+
+The two replacements are held to ±4 dB and the rest to a window of −20 to
++8 dB by the check; the first attempt measured each voice as the difference it
+made to the whole mix and scattered by ±4 dB from run to run, which is why the
+voices now have analysers of their own (`probe({ voice })`).
+
+The radio's duck still takes everything down by 15.9 dB, recorded sounds
+included, because they go through the same master bus, limiter and duck as
+the engine; the limiter keeps a firm landing with full reverse, rain and the
+wind together under 0 dBFS.
+
+**Memory.** Decoded, the eight files are about 40 MB of 32-bit stereo at
+48 kHz. That is the price of stereo beds on a tablet; a mono downmix would
+halve it, and the stereo was kept because the beds are genuinely wide
+(left–right correlation 0.1–0.5).
+
 ## The dice, rolled before you press them
 
 *"kunnen we misschien op voorhand altijd een lijst van de next 5 random

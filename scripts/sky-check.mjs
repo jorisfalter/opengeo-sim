@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks the sky in a real browser: three etages drawn three ways, and water
-// on the windscreen.
+// Checks the sky in a real browser: three etages drawn three ways, water on
+// the windscreen, and the cockpit sounds (scripts/lib/sound-check.mjs).
 //
 //   node scripts/sky-check.mjs
 //
@@ -18,6 +18,7 @@ import { once } from 'node:events';
 import {
   sheetLight, nightLight, shadingOf, aboveOf, opacityOf, UNDERSIDE_DARKEN,
 } from '../src/fly/sky.js';
+import { pureSoundChecks, browserSoundChecks } from './lib/sound-check.mjs';
 
 // How bright a cloud sheet is needs no browser: it is arithmetic, and the
 // one thing a photograph cannot tell you is whether the rule is right or
@@ -109,6 +110,9 @@ import {
     (n) => [-3, 0, 0.5, 1, 7].every((u) => sheetLight(n, u) >= 0 && sheetLight(n, u) <= 1)),
     `ook bij onzin erin, verduistering ${UNDERSIDE_DARKEN}`);
 
+  // And the cockpit sounds' arithmetic: the seam, the levels, the kit.
+  pureSoundChecks(want);
+
   if (pure.length) {
     console.log(`\n${pure.length} fout in de wolkhelderheid: ${pure.join(', ')}`);
     process.exit(1);
@@ -125,7 +129,9 @@ const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory',
 const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
-    '--window-size=1280,800', 'about:blank',
+    '--window-size=1280,800',
+    // The sound check switches sound on without a tap; see sound-check.mjs.
+    '--autoplay-policy=no-user-gesture-required', 'about:blank',
   ],
   { stdio: 'ignore' },
 );
@@ -185,6 +191,10 @@ const evaluate = async (expression) => {
 await send('Runtime.enable');
 await send('Page.enable');
 // Start dry even if live rain would have left drops on the glass before setRain(0).
+// The browser remembers 250 downloads and then stops counting. A field full of
+// map tiles is past that before the sound check begins, which then read "0
+// mp3" with all eight loaded, and would have passed "none before" blind.
+await send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(20000)' });
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim&rain=0&air=0&tower=0` });
 
 for (let i = 0; i < 120; i += 1) {
@@ -385,6 +395,10 @@ if (rain.wet.kias > 5) {
 }
 check('het droogt weer op', rain.drying.intensity < rain.wet.intensity,
   `${rain.wet.intensity} -> ${rain.drying.intensity}`);
+
+// The cockpit sounds, last: they make their own AudioContexts and leave the
+// page's own sound off, so nothing above heard them.
+await browserSoundChecks(evaluate, check);
 
 if (run.live) {
   console.log(

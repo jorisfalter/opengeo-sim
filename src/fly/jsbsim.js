@@ -333,6 +333,14 @@ class Fdm {
     // A380's lever reads 0, 1, 2, 3, FULL, and printing "flaps 4" for the
     // last one would be the simulator's bookkeeping leaking into the cockpit.
     a.flapLabel = this.type.flapNames?.[a.flaps] ?? String(a.flaps);
+    // Where the gear and the flaps actually are, as against where the lever
+    // is: both travel on a timer in the FCS, and the sound of them running is
+    // heard while they travel and not when the lever is moved.
+    a.gearPos = this.get('gear/gear-pos-norm');
+    a.flapDeg = this.get('fcs/flap-pos-deg');
+    // The air's density against the standard sea-level day, from the real
+    // temperature and pressure once setAir has been given them.
+    a.sigma = this.get('atmosphere/sigma');
     a.brakes = this.get('fcs/left-brake-cmd-norm') > 0.5;
     // Any wheel on the ground is on the ground. Reading only the nose and the
     // left main was enough for a light jet put down on both mains at once; an
