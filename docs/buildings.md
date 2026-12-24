@@ -91,8 +91,25 @@ floating.
 
 ## Numbers in the browser
 
-See the report of the change that introduced this, and run
-`npm run test:buildings:sky` for the current ones.
+`npm run test:buildings:sky`, 2026-12-24, headless Chrome on SwiftShader on a
+shared, busy server, flying at 160 kt about 500 m up. "Up" is the moment
+the cell underneath stood at full detail and nothing was in flight.
+
+| Place | Buildings standing | Tiles | Up after |
+| --- | --- | --- | --- |
+| Lagos | 12,000 | 6 | 20 s |
+| Nairobi | 16,000 | 8 | 24 s |
+| São Paulo | 24,700 | 13 | 26 s |
+| Tokyo | 15,530 | 11 | 28 s |
+| Reykjavík | 3,220–4,190 | 4–7 | 15–23 s |
+| Gap | 11,443 | 16 | 28 s |
+
+Left to settle, Lagos reached 29,663 buildings in 22 tiles (4 near cells
+and 9 far ones) with no failures. The JS heap on a fresh page with the
+stream up was 88 MB at Gap and 71 MB at Reykjavík; figures taken after
+several navigations in one tab include the previous pages and say nothing.
+Over Brooklyn the baked box is built, 10,154 streamed buildings stand
+around it and none inside it; with `?buildings=0` nothing is fetched.
 
 ## Next
 

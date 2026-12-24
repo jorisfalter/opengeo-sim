@@ -4,8 +4,10 @@
 //
 //   npm run build && flock /var/lib/quota-worker/ports.lock node scripts/test-buildings-sky.mjs [--shots /tmp/buildings]
 //
-// For each place the page starts in the air over it, the aeroplane is held
-// still, and the test waits for the cell underneath to stand at full detail.
+// For each place the page starts in the air over it and the test waits for
+// the cell underneath to stand at full detail. The aeroplane keeps flying —
+// pausing the simulator pauses the scenery as well — so this is also the
+// stream following a moving aeroplane, at 160 kt.
 // It prints how long that took, how many buildings and tiles are up, and the
 // JS heap; with --shots it saves a photograph of each, because "the town is
 // there" is in the end something to look at.
@@ -24,6 +26,10 @@ const PORT = 4531;
 const CDP = 9841;
 const shotsAt = process.argv.indexOf('--shots');
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
+// `--only gap` runs one place and skips the controls, for chasing one city;
+// `--only controls` runs the controls alone.
+const onlyAt = process.argv.indexOf('--only');
+const only = onlyAt > 0 ? process.argv[onlyAt + 1] : null;
 
 const PLACES = [
   // name, lat, lon, heading the camera looks along
@@ -103,9 +109,8 @@ await send('Runtime.enable');
 if (shots) await mkdir(shots, { recursive: true });
 
 const COMMON = 'alt=1800&speed=160&fdm=simple&traffic=0&tower=0&time=13:00&sw=0&cloud=0';
-for (const [name, lat, lon, hdg] of PLACES) {
+for (const [name, lat, lon, hdg] of PLACES.filter(([n]) => !only || n === only)) {
   await open(`lat=${lat}&lon=${lon}&hdg=${hdg}&${COMMON}`);
-  await evaluate('window.__fly.pause?.(true), true');
   const t0 = Date.now();
   let s = await streamState();
   // Full detail underneath, and everything that was asked for has landed.
@@ -118,7 +123,26 @@ for (const [name, lat, lon, hdg] of PLACES) {
   check(`${name}: ${s.buildings} buildings in ${s.shownTiles} tiles, ${s.near} near + ${s.far} far of ${s.cells} cells, ${s.failed} failed, heap ${heap} MB, ${seconds} s`,
     s.buildings, s.buildings > 500 && s.near >= 1 && !s.dead);
   if (shots) {
-    await sleep(4000);
+    // Behind and above the aeroplane, looking down along its track, pinned
+    // so the cockpit view does not decide what is in the picture.
+    await evaluate(`(() => {
+      const f = window.__fly;
+      const cam = f.viewer.scene.camera;
+      const a = f.aircraft;
+      const d2r = Math.PI / 180;
+      const back = 2500;
+      const h = a.heading;
+      const lat = a.lat - (Math.cos(h) * back) / 111320;
+      const lon = a.lon - (Math.sin(h) * back) / (111320 * Math.cos(a.lat * d2r));
+      const at = f.viewer.scene.globe.ellipsoid.cartographicToCartesian({ longitude: lon * d2r, latitude: lat * d2r, height: a.alt + 600 });
+      // The flight loop sets the camera every frame; take that away from it.
+      const setView = cam.setView.bind(cam);
+      cam.setView = () => {};
+      const pin = () => setView({ destination: at, orientation: { heading: h, pitch: -22 * d2r, roll: 0 } });
+      f.viewer.scene.preRender.addEventListener(pin);
+      return true;
+    })()`);
+    await sleep(8000);
     const { data } = (await send('Page.captureScreenshot', { format: 'png' })).result;
     await writeFile(`${shots}/${name}.png`, Buffer.from(data, 'base64'));
   }
@@ -126,8 +150,8 @@ for (const [name, lat, lon, hdg] of PLACES) {
 
 // A baked box keeps its own buildings: over Brooklyn the stream may stand
 // around the box but not in it.
+if (only && only !== 'controls') { stop(); process.exit(fails.length ? 1 : 0); }
 await open(`lat=40.66&lon=-73.95&hdg=0&${COMMON}`);
-await evaluate('window.__fly.pause?.(true), true');
 let baked = null;
 let s = null;
 for (let i = 0; i < 240; i += 1) {
@@ -149,7 +173,8 @@ check(`brooklyn: the stream fills around it (${s.buildings} buildings)`, s.build
 await open(`lat=6.5244&lon=3.3792&hdg=20&buildings=0&${COMMON}`);
 await sleep(8000);
 s = await streamState();
-check('?buildings=0 streams nothing', s.buildings, s.buildings === 0 && s.tiles === 0);
+const heapOff = await evaluate('performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : -1');
+check(`?buildings=0 streams nothing (heap ${heapOff} MB over Lagos without it)`, s.buildings, s.buildings === 0 && s.tiles === 0);
 
 stop();
 if (fails.length) {
