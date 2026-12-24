@@ -5570,8 +5570,9 @@ aeroplane at a time and you count as one: `npm run test:veld` runs two hours
 of a busy field and fails if two are ever on it. With an airport code it does
 the same on that field's real layout.
 
-What it does not do: other aircraft fly straight in and straight out, there
-are no SIDs or STARs, and the controller only knows the field you are at.
+What it does not do: there are no published SIDs or STARs, and the
+controller only knows the field you are at. (Until 24 December the other
+aircraft also flew straight in and straight out; see below.)
 
 **Towers in the sea.** The global terrain has four places round Corsica where
 points stand hundreds of metres above open water. `spikes.js` flattens them as
@@ -5592,3 +5593,64 @@ when more than four knots end up behind it.
 its own pixels before enlarging (`SOFT` in `air.js`). The quality governor
 starts counting fifteen seconds after the clouds are ready, and may climb
 back three times.
+
+## Ways in, ways out, and one taxiway (24 December 2026)
+
+**Arrivals come from somewhere.** An arrival used to appear 17 km out on the
+extended centreline. Now it comes from the bearing of the other end of its
+route in the route table (random when there is none) and flies a path made of
+the runway alone (`approachRoute` in `aerodrome.js`). Seen from the threshold,
+anything within 40° of the final gets a straight-in. Anything further round
+whose entry lies behind the base turn flies to that side's base. Everything
+else joins the downwind on its own side and flies it down past the field.
+Airliners are vectored: entry 26 km out at 4000 ft, downwind 6 km to the side,
+final from 11 km. Light aircraft fly a circuit: entry 9 km out at 1500 ft,
+downwind 1.4 km out, final from 2.4 km. Every corner is an arc sized for
+25° of bank at the speed the aircraft has there. They stay level until they
+meet the 3° path, then descend on it. Speed depends only on the distance
+left, so two of a kind never overtake. A new arrival is let in only if it
+crosses the threshold 110 s after everyone already inbound.
+
+**Departures go somewhere.** They fly runway heading to 1000 ft, then turn
+toward their destination's bearing (before, they turned after 5.5 km by a
+random 30–140°). A departure within 10 km of an arrival is held 300 m below it
+until clear. A go-around flies runway heading and gives up its stand.
+Departures line up only when the next arrival is more than 120 s away
+(before: 7.5 km), and do not roll under a go-around.
+
+**One-way zones on the ground.** At Eindhoven every departure and every
+arrival shares the one taxiway beside the runway, in opposite directions. The
+old rule had the lower-numbered aircraft drive on, so it drove through the
+other. Now `plan()` marks each stretch that some arrival drives one way and
+some departure the other. Stretches that touch, or come within 80 m of each
+other, join into one zone. A zone belongs to one direction at a time: an
+aircraft claims it 45–125 m before it and keeps the claim until it has left
+the last stretch of it. Others wait 45 m short. Arrivals come first (an
+arrival is given its stand when it spawns, so ground knows its way in). After
+90 s of waiting, a departure is next. A wait can last at most 420 s; then it
+goes anyway, which the test would show as a touch. Queueing behind someone
+who is waiting their turn no longer counts toward the 90 s "squeeze by" rule.
+That rule had merged two departures into one.
+
+`npm run test:veld [ICAO]`, two simulated hours at 36 movements an hour, summed
+over seeds 1–7 (`SEED=n`), old code against new with the same test:
+
+| field | taxi touches s | in the air within 2.4 km/150 m, s | go-arounds | landed | departed |
+|---|---|---|---|---|---|
+| drawn | 36.0 → 0 | 0 → 0 | 0 → 0 | 218 → 183 | 149 → 156 |
+| EHEH | 286.5 → 0 | 0 → 0 | 0 → 0 | 226 → 174 | 140 → 120 |
+| LSGG | 24.0 → 6.0 | 1036 → 5.0 | 33 → 7 | 214 → 184 | 171 → 172 |
+| EHAM | 44.0 → 2.5 | 0 → 0 | 0 → 0 | 251 → 191 | 138 → 180 |
+| LFLB | 3.5 → 0 | 0 → 2.5 | 4 → 0 | 229 → 193 | 168 → 163 |
+| EHRD | 0 → 0 | 0 → 0 | 0 → 1 | 203 → 187 | 104 → 124 |
+
+Fewer landings is the 110 s spacing at the threshold. The old 8 km between two
+straight-ins was about the same distance, but arrivals now spend six to eleven
+minutes flying in, and a stand must be free when they start. The longest wait
+for a zone was 290 s at Eindhoven and 361 s once at Schiphol. The new test
+checks also cover the routes from every degree of the compass: at most 28.3°
+of bank for airliners and 25.1° for light aircraft, and the last 2 km on the
+centreline. On a real field, the 80 m grid that merges zones keeps
+`createAerodrome` at Schiphol at about the old 220 ms; Geneva went from 60 to
+about 130 ms.
+

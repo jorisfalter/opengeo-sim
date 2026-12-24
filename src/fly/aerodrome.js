@@ -22,10 +22,110 @@ const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-export const FINAL_M = 17000;
 const TAXI = 8.5; // m/s, about sixteen knots
 const MOST_STANDS = 60;
 const GAP_M = 30; // nose to tail on a taxiway, on top of a fuselage
+const GIVE_UP_S = 420; // longer than anybody waits for a one-way zone; then it goes anyway
+const GIVE_WAY_M = 45; // where to wait for somebody coming the other way
+const SPACING_S = 110; // between two arrivals over the threshold
+const LINE_UP_S = 120; // the least time to the next arrival that a departure lines up in
+const G = 9.81;
+
+/** Anything small enough to fly a circuit rather than be vectored. */
+const light = (type) => /^(CNJ|CN|BE)/.test(String(type ?? ''));
+
+/**
+ * Speed on the way in, by how far there is still to fly: two hundred knots
+ * out at the entry, a hundred and forty on a ten-mile final, a hundred and
+ * thirty over the fence. Light aircraft fly the same shape at six tenths of
+ * it. Because the speed depends on nothing but the distance left, two of the
+ * same kind on the same profile can never overtake each other.
+ */
+export const inbound = (out, scale = 1) => scale * (out < 10000
+  ? mix(68, 75, clamp((out - 2000) / 8000, 0, 1))
+  : mix(75, 105, clamp((out - 10000) / 15000, 0, 1)));
+/** Seconds from this far out to the threshold, on that profile. */
+function eta(out, scale = 1) {
+  let t = 0;
+  for (let d = 0; d < out; d += 250) t += Math.min(250, out - d) / inbound(d + 125, scale);
+  return t;
+}
+
+/**
+ * The way in from wherever an arrival comes from, made of the runway alone.
+ *
+ * Seen from the threshold, somebody behind the final within forty degrees of
+ * it is given a straight-in; somebody off to one side flies to that side's
+ * base turn; anybody else joins the downwind on the side they come from and
+ * flies it down past the field. Airliners do it on vectors, ten kilometres
+ * out and six to the side; a light aircraft flies the circuit, a mile and a
+ * half out and under a mile to the side. Every corner is an arc at
+ * twenty-five degrees of bank, so the turn is one a pilot would fly.
+ *
+ * Returns points in metres, x to the right of the runway and y along it from
+ * the threshold, with the curvature of the stretch that ends at each one.
+ */
+export function approachRoute(end, from, small) {
+  const join = small ? 2400 : 11000; // where the final begins
+  const side = small ? 1400 : 6000; // how far out the downwind is
+  const base = join + (small ? 700 : 4000); // where the base turn is
+  const reach = small ? 9000 : 26000; // where it comes in from
+  const rel = wrap(from - end.course - 180); // 0 is straight behind the final
+  const e = { x: Math.sin(rel * DEG) * -reach, y: -Math.cos(rel * DEG) * reach };
+  // Which side it is on, and the side of the runway the circuit is flown on.
+  const s = e.x >= 0 ? 1 : -1;
+  const corners = [e];
+  let kind = 'straight';
+  if (Math.abs(rel) < 40) corners.push({ x: 0, y: -(join + 5000 * (small ? 0.3 : 1)) });
+  else {
+    kind = e.y < -base + (small ? 1200 : 4000) ? 'base' : 'downwind';
+    // At least a few kilometres of downwind, so the turns onto it and off it
+    // each have room.
+    if (kind === 'downwind') corners.push({ x: s * side, y: clamp(e.y, -base + (small ? 1500 : 6000), end.lengthM + (small ? 1200 : 6000)) });
+    corners.push({ x: s * side, y: -base });
+    corners.push({ x: 0, y: -join });
+  }
+  corners.push({ x: 0, y: 0 });
+  // Each corner as wide as the speed there wants at twenty-five degrees.
+  let left = 0;
+  const radii = corners.map(() => 0);
+  for (let i = corners.length - 2; i >= 0; i -= 1) {
+    left += Math.hypot(corners[i + 1].x - corners[i].x, corners[i + 1].y - corners[i].y);
+    const v = inbound(left, small ? 0.62 : 1);
+    radii[i] = (v * v) / (G * Math.tan(25 * DEG));
+  }
+  return { kind, ...fillet(corners, radii) };
+}
+
+/** A polyline with every corner rounded into an arc, as dense points. */
+function fillet(corners, radii) {
+  const pts = [{ x: corners[0].x, y: corners[0].y, k: 0 }];
+  for (let i = 1; i < corners.length - 1; i += 1) {
+    const [a, p, b] = [corners[i - 1], corners[i], corners[i + 1]];
+    const la = Math.hypot(p.x - a.x, p.y - a.y); const lb = Math.hypot(b.x - p.x, b.y - p.y);
+    const u = { x: (p.x - a.x) / la, y: (p.y - a.y) / la }; const w = { x: (b.x - p.x) / lb, y: (b.y - p.y) / lb };
+    const turn = wrap((Math.atan2(w.x, w.y) - Math.atan2(u.x, u.y)) / DEG) * DEG; // + is to the right
+    if (Math.abs(turn) < 0.5 * DEG) { pts.push({ x: p.x, y: p.y, k: 0 }); continue; }
+    // As tight as the legs allow, and never tighter than asked.
+    const t = Math.min(radii[i] * Math.tan(Math.abs(turn) / 2), la * 0.5, lb * 0.5);
+    const r = t / Math.tan(Math.abs(turn) / 2);
+    const start = { x: p.x - u.x * t, y: p.y - u.y * t };
+    const n = turn > 0 ? { x: u.y, y: -u.x } : { x: -u.y, y: u.x };
+    const centre = { x: start.x + n.x * r, y: start.y + n.y * r };
+    const phi = Math.atan2(start.x - centre.x, start.y - centre.y);
+    pts.push({ ...start, k: 0 });
+    const steps = Math.ceil(Math.abs(turn) / (2 * DEG));
+    for (let j = 1; j <= steps; j += 1) {
+      const f = phi + (turn * j) / steps;
+      pts.push({ x: centre.x + r * Math.sin(f), y: centre.y + r * Math.cos(f), k: Math.sign(turn) / r });
+    }
+  }
+  const last = corners[corners.length - 1];
+  pts.push({ x: last.x, y: last.y, k: 0 });
+  const at = [0];
+  for (let i = 1; i < pts.length; i += 1) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  return { pts, at, length: at[at.length - 1] };
+}
 
 const bearingOf = (a, b) => Math.atan2((b.lon - a.lon) * Math.cos(a.lat * DEG), b.lat - a.lat) / DEG;
 
@@ -67,6 +167,22 @@ export function track(points) {
   const at = [0];
   for (let i = 1; i < line.length; i += 1) at.push(at[i - 1] + metres(line[i - 1], line[i]));
   return { line, at, length: at[at.length - 1] };
+}
+/**
+ * The stretches of taxiway a track runs over, node to node, each with the
+ * part of the track it is and the one-way zone it belongs to, if any.
+ */
+function lane(made, points, number, zoneOf) {
+  const raw = [0];
+  for (let i = 1; i < points.length; i += 1) raw.push(raw[i - 1] + metres(points[i - 1], points[i]));
+  const k = raw[raw.length - 1] > 0 ? made.length / raw[raw.length - 1] : 1;
+  made.edges = [];
+  for (let i = 1; i < points.length; i += 1) {
+    if (raw[i] - raw[i - 1] < 0.5) continue;
+    const a = number(points[i - 1]); const b = number(points[i]);
+    made.edges.push({ from: raw[i - 1] * k, to: raw[i] * k, zone: zoneOf(a, b) });
+  }
+  return made;
 }
 export function on({ line, at, length }, s) {
   const d = clamp(s, 0, length);
@@ -146,6 +262,14 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     const hold = holds[0] ?? near(start, clearOf);
     if (!hold) return null;
     const out = dijkstra(dear, hold.id);
+    // Every node gets a number, so that a line can say which stretches of
+    // taxiway it runs over and in which direction.
+    const numbers = new Map();
+    const number = (p) => { let k = numbers.get(p); if (k === undefined) numbers.set(p, (k = numbers.size)); return k; };
+    const both = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+    const zones = new Map(); // stretch to zone
+    const zoneOf = (a, b) => zones.get(both(a, b)) ?? -1;
+    const drawn = []; // every line, as nodes, for finding the zones
     const walk = (prev, from) => {
       const path = [];
       for (let id = from; id !== undefined; id = prev.get(id)) path.push(graph.nodes.get(id));
@@ -160,8 +284,9 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     // The line a stand uses is only drawn when somebody needs it.
     const lazily = (stand, key, points) => {
       points.forEach((p) => used.add(p));
+      drawn.push({ key, points });
       let made = null;
-      Object.defineProperty(stand, key, { get: () => (made ??= track(points)) });
+      Object.defineProperty(stand, key, { get: () => (made ??= lane(track(points), points, number, zoneOf)) });
     };
     for (const stand of some) {
       const via = out.cost.has(stand.id) ? { id: stand.id, d: 0 } : near(stand, reach);
@@ -195,6 +320,45 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
         stand.canArrive = true;
       }
     }
+    // The one-way zones: every stretch that some arrival drives one way and
+    // some departure the other, joined into one zone where they touch or
+    // come within eighty metres of each other — so that nobody can wait for
+    // a zone while still standing in the last one.
+    const seen = { in: new Set(), out: new Set() };
+    for (const { key, points } of drawn) {
+      for (let i = 1; i < points.length; i += 1) seen[key].add(`${number(points[i - 1])}>${number(points[i])}`);
+    }
+    const parent = new Map();
+    const root = (n) => {
+      while (parent.get(n) !== n) { parent.set(n, parent.get(parent.get(n))); n = parent.get(n); }
+      return n;
+    };
+    const shared = [];
+    for (const d of seen.in) {
+      const [a, b] = d.split('>').map(Number);
+      if (a === b || !seen.out.has(`${b}>${a}`) || zones.has(both(a, b))) continue;
+      zones.set(both(a, b), -1);
+      shared.push([a, b]);
+      for (const n of [a, b]) if (!parent.has(n)) parent.set(n, n);
+      parent.set(root(a), root(b));
+    }
+    // Near is looked up in eighty-metre squares, not between every two.
+    const where = new Map([...numbers].map(([p, k]) => [k, p]));
+    const square = (p) => [Math.floor((p.lat * M) / 80), Math.floor((p.lon * M * Math.cos(landing.lat * DEG)) / 80)];
+    const grid = new Map();
+    for (const n of parent.keys()) {
+      const [i, j] = square(where.get(n));
+      for (let di = -1; di <= 1; di += 1) {
+        for (let dj = -1; dj <= 1; dj += 1) {
+          for (const m of grid.get(`${i + di},${j + dj}`) ?? []) {
+            if (root(m) !== root(n) && metres(where.get(m), where.get(n)) < 80) parent.set(root(m), root(n));
+          }
+        }
+      }
+      if (!grid.has(`${i},${j}`)) grid.set(`${i},${j}`, []);
+      grid.get(`${i},${j}`).push(n);
+    }
+    for (const [a, b] of shared) zones.set(both(a, b), root(a));
     // From the hold round onto the centreline.
     const entry = [graph.nodes.get(hold.id), offset(departing, Math.max(30, place(departing, graph.nodes.get(hold.id)).along)), offset(departing, Math.max(30, place(departing, graph.nodes.get(hold.id)).along) + 90)];
     entry.forEach((p) => used.add(p));
@@ -203,11 +367,11 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
   }
 
   const make = (phase, more) => {
-    const craft = { id: (serial += 1), phase, since: clock, speed: 0, alt: 0, pitch: 0, gear: 1, bank: 0, ...name(), ...more };
+    const craft = { id: (serial += 1), phase, since: clock, speed: 0, alt: 0, pitch: 0, gear: 1, bank: 0, ...(more.sign ? {} : name()), ...more };
     crafts.push(craft);
     return craft;
   };
-  const enter = (craft, phase) => { craft.phase = phase; craft.since = clock; };
+  const enter = (craft, phase) => { craft.phase = phase; craft.since = clock; craft.claim = null; };
   const gone = (craft) => { if (craft.stand) craft.stand.taken = null; craft.dead = true; };
 
   // Half the stands are full when you arrive, which is what an apron is.
@@ -220,22 +384,101 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
 
   const holding = () => crafts.filter((c) => c.phase === 'hold').sort((a, b) => a.since - b.since);
   /** Who has the runway: rolling out, taking off, or lined up on it. */
-  const using = (end) => crafts.find((c) => ['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase)
-    && (same || c.end.pair === end.pair)) ?? null;
+  const using = (end) => crafts.find((c) => (['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase)
+    && (same || c.end.pair === end.pair)) || (c.phase === 'taxiIn' && onStrip(c))) ?? null;
+  /** Off the runway it landed on, or not yet: an arrival waiting at its exit still has it. */
+  const onStrip = (c) => c.s < 400 && Math.abs(place(landing, c).right) < landing.widthM / 2 + 30;
   const nextIn = () => crafts.filter((c) => c.phase === 'final').sort((a, b) => a.out - b.out)[0] ?? null;
+
+  /** Where an arrival is on its way in, from how far it still has to go. */
+  function fly(c, dt) {
+    const way = c.route;
+    if (!way || c.out <= 0) {
+      Object.assign(c, offset(landing, -c.out), { heading: landing.course });
+      c.bank = 0;
+      return;
+    }
+    const s = clamp(way.length - c.out, 0, way.length);
+    let i = c.ri ?? 1;
+    while (i < way.pts.length - 1 && way.at[i] < s) i += 1;
+    c.ri = i;
+    const a = way.pts[i - 1]; const b = way.pts[i];
+    const t = way.at[i] > way.at[i - 1] ? (s - way.at[i - 1]) / (way.at[i] - way.at[i - 1]) : 0;
+    Object.assign(c, offset(landing, mix(a.y, b.y, t), mix(a.x, b.x, t)));
+    // The heading turns smoothly from the middle of one piece to the next.
+    const towards = (j) => (j < 1 || j >= way.pts.length ? null
+      : Math.atan2(way.pts[j].x - way.pts[j - 1].x, way.pts[j].y - way.pts[j - 1].y) / DEG);
+    const here = towards(i);
+    const other = t < 0.5 ? towards(i - 1) : towards(i + 1);
+    c.heading = landing.course + here + (other === null ? 0 : wrap(other - here) * Math.abs(t - 0.5));
+    // Rolled into the turn the way the turn needs, at a few degrees a second.
+    const bank = clamp(Math.atan((c.speed * c.speed * b.k) / G) / DEG, -30, 30);
+    c.bank += clamp(bank - (c.bank ?? 0), -6 * dt, 6 * dt);
+  }
+
+  /** The next one-way zone on this one's way, and where on its line it begins. */
+  function nextZone(c) {
+    const e = c.path?.edges?.find((x) => x.to > c.s && x.zone >= 0);
+    return e ? { zone: e.zone, at: e.from, out: c.path.edges.findLast((x) => x.zone === e.zone).to } : null;
+  }
+
+  /**
+   * Who this one has to give way to before it enters a one-way zone, or null.
+   *
+   * Most fields have one taxiway beside the runway and everybody uses it,
+   * arrivals one way and departures the other. A zone belongs to one
+   * direction at a time: whoever has claimed it keeps it until through, and
+   * the others wait short of it. Between the two, the arrival has it, since
+   * it is coming off a runway that somebody else wants: a departure also
+   * waits for an arrival that has not got there yet, or not landed yet, when
+   * it would meet it inside. For a minute and a half: on a field with the
+   * stands at one end and the holding point at the other the arrivals never
+   * stop coming, so after that the departure is next: the arrivals still in
+   * the zone finish, and the ones that have not got there yet wait for it.
+   */
+  function giveWay(c, zone) {
+    const patient = (c.waiting ?? 0) < 90;
+    const through = (nextZone(c).out - c.s) / TAXI + 30;
+    for (const o of crafts) {
+      if (o === c) continue;
+      const taxiing = o.phase === 'taxiIn' || o.phase === 'taxiOut';
+      if (taxiing && o.claim === zone && o.phase !== c.phase) return o.id;
+      // A departure that has waited its minute and a half is next, and the
+      // arrivals behind it let it through.
+      if (taxiing && o.phase !== c.phase && o.yieldTo != null && (o.waiting ?? 0) >= 90 && c.phase === 'taxiIn' && nextZone(o)?.zone === zone) return o.id;
+      if (!patient || c.phase !== 'taxiOut') continue;
+      if (o.phase === 'taxiIn') {
+        const n = nextZone(o);
+        if (n?.zone === zone && n.at - o.s < 300) return o.id;
+      } else if ((o.phase === 'final' || o.phase === 'landing') && o.stand?.canArrive) {
+        const e = o.stand.in.edges.find((x) => x.zone === zone);
+        const exit = routes?.exit?.along ?? landing.lengthM;
+        const there = e && (o.phase === 'final' ? eta(o.out, o.scale) + exit / 30 : (exit - o.at) / 20) + e.from / TAXI;
+        if (e && there < through) return o.id;
+      }
+    }
+    return null;
+  }
 
   function step(c, dt) {
     const t = clock - c.since;
     if (c.phase === 'final') {
-      // A hundred and forty knots, bleeding off to a hundred and thirty.
-      c.speed = mix(68, 75, clamp((c.out - 2000) / 8000, 0, 1));
+      c.speed = inbound(c.out, c.scale);
       c.out -= c.speed * dt;
-      c.alt = Math.max(0, (c.out + 300) * Math.tan(3 * DEG));
-      c.pitch = 2.5;
-      Object.assign(c, offset(landing, -c.out), { heading: landing.course });
+      // On the glide path from wherever it is, and level until it meets it.
+      const glide = Math.max(0, (c.out + 300) * Math.tan(3 * DEG));
+      c.alt = Math.min(c.top, glide);
+      c.pitch = c.alt < glide - 1 ? 1 : 2.5;
+      fly(c, dt);
       if (c.out < 900 && !c.cleared && !c.around) {
         const busy = using(landing) ?? (playerOn === 'runway' ? 'player' : null);
-        if (busy) { say('goAround', c, { busy }); c.around = true; enter(c, 'climb'); c.climb = 0; c.from = -c.out; c.end = landing; return; }
+        if (busy) {
+          say('goAround', c, { busy }); c.around = true; enter(c, 'climb'); c.climb = 0; c.from = -c.out; c.end = landing;
+          // Straight ahead on the runway's heading, and the stand is somebody else's.
+          c.away = null; c.turn = 0;
+          if (c.stand) { c.stand.taken = null; c.stand = null; }
+          return;
+        }
       }
       if (c.out < 5500 && !c.cleared && !using(landing) && playerOn !== 'runway' && nextIn() === c) {
         c.cleared = true;
@@ -255,10 +498,12 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
       c.pitch = Math.max(0, 4 - t * 1.6);
       Object.assign(c, offset(landing, c.at), { heading: landing.course });
       if (c.at >= exit) {
-        const free = routes?.stands.filter((s) => !s.taken && s.canArrive) ?? [];
-        if (!free.length) { gone(c); return; }
-        c.stand = free[Math.floor(random() * free.length)];
-        c.stand.taken = c;
+        if (!c.stand?.canArrive) {
+          const free = routes?.stands.filter((s) => !s.taken && s.canArrive) ?? [];
+          if (!free.length) { gone(c); return; }
+          c.stand = free[Math.floor(random() * free.length)];
+          c.stand.taken = c;
+        }
         c.path = c.stand.in; c.s = 0;
         enter(c, 'taxiIn');
         say('vacated', c);
@@ -271,8 +516,25 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
       const here = on(c.path, c.s); const ahead = on(c.path, c.s + 26);
       const bend = Math.abs(wrap(ahead.heading - here.heading));
       let want = Math.min(TAXI * (1 - clamp(bend / 110, 0, 0.6)), Math.sqrt(2 * 0.6 * Math.max(0, left)) + 0.35);
-      const blocked = [...crafts, ...(player ? [player] : [])].some((o) => {
+      // A one-way zone ahead: claim it, or wait short of it for whoever has it.
+      const next = nextZone(c);
+      // Kept until the last of that zone is behind, gaps included.
+      if (c.claim != null && next?.zone !== c.claim) c.claim = null;
+      c.yieldTo = null;
+      if (next && c.claim !== next.zone && c.s > next.at - GIVE_WAY_M - 80) {
+        c.yieldTo = (c.waiting ?? 0) < GIVE_UP_S ? giveWay(c, next.zone) : null;
+        if (c.yieldTo === null) c.claim = next.zone;
+      }
+      if (c.yieldTo !== null) {
+        c.waiting = (c.waiting ?? 0) + dt;
+        want = Math.min(want, Math.sqrt(2 * 0.6 * Math.max(0, next.at - GIVE_WAY_M - c.s)));
+      } else if (c.speed > 2) c.waiting = 0;
+      const blocked = [...crafts, ...(player ? [player] : [])].find((o) => {
         if (o === c || o.alt > 20 || o.phase === 'final') return false;
+        // Waiting short of a junction for somebody to go by is waiting off
+        // to one side of whoever is going by — unless it is ahead of us on
+        // our own way, facing where we are going.
+        if (o.yieldTo && Math.abs(wrap((o.heading ?? 0) - here.heading)) > 60) return false;
         const d = metres(here, o);
         if (d > 95) return false;
         const off = Math.abs(wrap(bearingOf(here, o) - here.heading));
@@ -283,7 +545,8 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
         if (o.phase === 'parked' && d > 45) return false;
         return d < 40 + GAP_M;
       });
-      c.stuck = blocked ? (c.stuck ?? 0) + dt : 0;
+      // Queueing behind somebody who is waiting their turn is not being stuck.
+      c.stuck = !blocked ? 0 : blocked.yieldTo != null ? c.stuck ?? 0 : (c.stuck ?? 0) + dt;
       if (blocked && c.stuck < 90) want = 0;
       c.speed += clamp(want - c.speed, -1.4 * dt, 0.6 * dt);
       c.s += Math.max(0, c.speed) * dt;
@@ -330,7 +593,9 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     }
     if (c.phase === 'ready') {
       const other = same ? nextIn() : null;
-      const clear = !crafts.some((o) => o !== c && ['landing', 'takeoff'].includes(o.phase) && (same || o.end.pair === departing.pair) && !(o.phase === 'takeoff' && o.alt > 60));
+      const clear = !crafts.some((o) => o !== c && ((['landing', 'takeoff'].includes(o.phase) && (same || o.end.pair === departing.pair) && !(o.phase === 'takeoff' && o.alt > 60))
+        // Nor under somebody who has just gone around.
+        || (o.phase === 'climb' && o.around && o.climb < 5000)));
       if (clear && playerOn !== 'runway' && (t > 4 || (other && other.out < 6000))) { say('clearedTakeoff', c); enter(c, 'takeoff'); }
       return;
     }
@@ -349,11 +614,19 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
       c.climb += c.speed * dt;
       c.speed = Math.min(125, c.speed + 0.9 * dt);
       c.pitch = clamp(c.pitch + 3 * dt, 0, 11);
-      c.alt += c.speed * Math.sin(7.5 * DEG) * dt;
+      // "Climb to three thousand feet": kept a thousand feet under anybody
+      // coming in within ten kilometres until clear of them, as a controller
+      // would. Already level with them or above, it climbs on and away.
+      let ceiling = Infinity;
+      for (const o of crafts) {
+        if (o.phase === 'final' && o.alt > c.alt + 150 && metres(o, c) < 10000) ceiling = Math.min(ceiling, o.alt - 300);
+      }
+      if (c.alt < ceiling) c.alt = Math.min(Math.max(c.alt, ceiling), c.alt + c.speed * Math.sin(7.5 * DEG) * dt);
       if (t > 6) c.gear = 0;
-      // Out along the runway, then a rate-one turn to wherever it is going.
-      const want = c.climb > 5500 ? c.turn ?? 0 : 0;
-      const target = c.end.course + want;
+      // Out along the runway to a thousand feet, then round to wherever it is
+      // going: the destination's bearing when the route table knows it.
+      const high = c.alt > 300;
+      const target = !high ? c.end.course : Number.isFinite(c.away) ? c.away : c.end.course + (c.turn ?? 0);
       const off = wrap(target - c.heading);
       c.bank = clamp(off * 1.2, -22, 22);
       c.heading += clamp(off, -2.2 * dt, 2.2 * dt);
@@ -364,14 +637,31 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
   }
 
   let player = null;
+  let queued = null; // the next arrival, until there is room for it
   function control() {
-    // Arrivals, each given room behind the last one and round you.
+    // Arrivals, from where they come from, each given room behind the last
+    // one and round you: two minutes apart over the threshold.
     if (clock > nextArrival) {
-      const last = crafts.filter((c) => c.phase === 'final').sort((a, b) => b.out - a.out)[0];
-      const room = (!last || last.out < FINAL_M - 8000) && !(playerOn === 'final' && playerOut > FINAL_M - 7000 && playerOut < FINAL_M + 7000);
-      const space = !routes || routes.stands.some((s) => !s.taken && s.canArrive);
-      if (room && space) {
-        const c = make('final', { out: FINAL_M, end: landing, heading: landing.course, ...offset(landing, -FINAL_M), alt: FINAL_M * 0.0524 });
+      // Decided once and kept until there is room: asking again every twenty
+      // seconds would let the long ways in through and never the short ones.
+      if (!queued) {
+        const who = name();
+        const small = light(who.type);
+        const from = Number.isFinite(who.away) ? who.away : random() * 360;
+        queued = { who, small, scale: small ? 0.62 : 1, route: approachRoute(landing, from, small) };
+      }
+      const { who, small, scale, route } = queued;
+      const when = eta(route.length, scale);
+      const room = crafts.every((c) => c.phase !== 'final' || eta(c.out, c.scale) < when - SPACING_S)
+        && !(playerOn === 'final' && playerOut / 70 > when - SPACING_S);
+      const free = routes ? routes.stands.filter((s) => !s.taken && s.canArrive) : [];
+      if (room && (!routes || free.length)) {
+        const c = make('final', { ...who, out: route.length, route, scale, end: landing, top: small ? 460 : 1220, bank: 0 });
+        // The stand is known before it lands, so ground knows where it will taxi.
+        if (free.length) { c.stand = free[Math.floor(random() * free.length)]; c.stand.taken = c; }
+        c.alt = Math.min(c.top, (c.out + 300) * Math.tan(3 * DEG));
+        fly(c, 0);
+        queued = null;
         say('inbound', c);
         nextArrival = clock + (7200 / perHour) * (0.6 + random() * 0.8);
       } else nextArrival = clock + 20;
@@ -392,8 +682,10 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     }
     const first = holding()[0];
     if (first && !using(departing) && playerOn !== 'runway' && !playerCleared) {
-      const inbound = same ? Math.min(nextIn()?.out ?? Infinity, playerOn === 'final' ? playerOut : Infinity) : Infinity;
-      if (inbound > 7500) { first.s = 0; enter(first, 'lineup'); say('lineUp', first); }
+      // Two minutes before the next one is over the fence: line up, roll, go.
+      const next = same ? nextIn() : null;
+      const inbound = Math.min(next ? eta(next.out, next.scale) : Infinity, same && playerOn === 'final' ? playerOut / 70 : Infinity);
+      if (inbound > LINE_UP_S) { first.s = 0; enter(first, 'lineup'); say('lineUp', first); }
     }
   }
 

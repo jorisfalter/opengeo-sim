@@ -2,14 +2,33 @@
 //
 //   npm run test:veld                  a field drawn here, no network
 //   node scripts/test-aerodrome.mjs LSGG   the real taxiways, from Overpass
+//   SEED=3 node scripts/test-aerodrome.mjs EHEH   another two hours of it
+//
+// A real field is fetched once and kept in data/ground/ (not in git).
 //
 // The one promise is that a runway belongs to one aeroplane at a time. The
 // rest is what a person at the window would notice: nobody drives through
 // anybody, nobody jumps, nobody is stuck, and both directions keep moving.
-import { readFileSync } from 'node:fs';
-import { createAerodrome, offset, place } from '../src/fly/aerodrome.js';
-import { approachEnds } from '../src/fly/approach.js';
-import { groundAt, metres } from '../src/fly/ground.js';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+// ground.js keeps what Overpass said in localStorage. Node has none, so give it
+// one on disk: a real field is asked for once, not on every run.
+if (!globalThis.localStorage) {
+  const file = 'data/ground/store.json';
+  const kept = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  const save = () => { mkdirSync('data/ground', { recursive: true }); writeFileSync(file, JSON.stringify(kept)); };
+  globalThis.localStorage = {
+    getItem: (k) => kept[k] ?? null,
+    setItem: (k, v) => { kept[k] = String(v); save(); },
+    removeItem: (k) => { delete kept[k]; save(); },
+  };
+}
+// And say who is asking, as the build scripts do; a bare Node fetch gets 406.
+const bare = globalThis.fetch;
+globalThis.fetch = (url, init = {}) => bare(url, { ...init, headers: { 'User-Agent': 'opengeo-sim/1.0', ...(init.headers ?? {}) } });
+const { approachRoute, createAerodrome, inbound, offset, place } = await import('../src/fly/aerodrome.js');
+const { approachEnds } = await import('../src/fly/approach.js');
+const { groundAt, metres } = await import('../src/fly/ground.js');
 
 let bad = 0;
 const check = (what, ok, detail = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${detail ? ` — ${detail}` : ''}`); };
@@ -45,17 +64,39 @@ async function real(ident) {
   return { landing: ends[0], departures: [...alike, ends[0], ...ends.slice(1)], graph };
 }
 
+// The ways in, from every degree of the compass, before anything flies them.
+{
+  const end = { lat: 50, lon: 5, course: 90, lengthM: 2800 };
+  let worst = 0; let off = 0; const kinds = new Set();
+  for (const small of [false, true]) {
+    for (let from = 0; from < 360; from += 1) {
+      const way = approachRoute(end, from, small);
+      kinds.add(way.kind);
+      for (let i = 1; i < way.pts.length; i += 1) {
+        const v = inbound(way.length - way.at[i], small ? 0.62 : 1);
+        worst = Math.max(worst, Math.atan((v * v * Math.abs(way.pts[i].k)) / 9.81) / (Math.PI / 180));
+        // The last two kilometres are the runway's centreline.
+        if (way.length - way.at[i] < 2000 && Math.abs(way.pts[i].x) > 0.5) off += 1;
+      }
+    }
+  }
+  check('elke route vraagt hooguit 30° helling', worst <= 30, `${worst.toFixed(1)}°`);
+  check('elke route eindigt recht op de as', off === 0, `${off} punten ernaast`);
+  check('rechtdoor, via base en via downwind', kinds.size === 3, [...kinds].join(', '));
+}
+
 const want = process.argv[2];
 const { landing, departures, graph } = want ? await real(want) : drawn();
 const said = {};
 let n = 0;
 const field = createAerodrome({
-  landing, departures, graph, perHour: 36, random: seeded(7), name: () => ({ sign: `T${(n += 1)}` }),
+  landing, departures, graph, perHour: 36, random: seeded(Number(process.env.SEED ?? 7)), name: () => ({ sign: `T${(n += 1)}`, type: n % 4 ? 'A320' : 'CNJ' }),
   say: (kind, craft) => { said[kind] = (said[kind] ?? 0) + 1; if (process.env.LOG) console.log(kind, craft.sign, craft.stand?.ref ?? ''); },
 });
 check('er staan toestellen op het platform', field.crafts.length > 2, `${field.crafts.length} op ${field.stands.length} plaatsen`);
 
-let two = 0; let touch = 0; let jump = 0; let worst = 0; let stuck = 0;
+let maxWait = 0; let two = 0; let close = 0; let touch = 0; let steep = 0; let climbs = 0; let skew = 0; let swing = 0;
+const joins = {}; const turned = new Set(); const kinds = new Map(); let jump = 0; let worst = 0; let stuck = 0;
 const last = new Map();
 for (let t = 0; t < 7200; t += 0.5) {
   field.update(0.5);
@@ -65,16 +106,42 @@ for (let t = 0; t < 7200; t += 0.5) {
   for (const c of field.crafts) {
     const was = last.get(c.id);
     if (was) { const d = metres(was, c); if (d > 80) { jump += 1; worst = Math.max(worst, d); } }
-    last.set(c.id, { lat: c.lat, lon: c.lon });
-    if ((c.stuck ?? 0) > 240) stuck += 1;
+    last.set(c.id, { lat: c.lat, lon: c.lon, alt: c.alt, heading: c.heading });
+    if ((c.stuck ?? 0) > 240 || (c.waiting ?? 0) > 400) stuck += 1; maxWait = Math.max(maxWait, c.waiting ?? 0);
+    // The way in: banked like an aeroplane, never climbing, lined up at the end.
+    if (c.phase === 'final' && c.route) {
+      if (!kinds.has(c.id)) { kinds.set(c.id, c.route.kind); joins[c.route.kind] = (joins[c.route.kind] ?? 0) + 1; }
+      if (Math.abs(c.bank) > 30) steep += 1;
+      if (was?.alt !== undefined && c.alt > was.alt + 0.01) climbs += 1;
+      // As fast as thirty degrees of bank turns it at this speed, and no faster.
+      const most = ((9.81 * Math.tan(30 * Math.PI / 180)) / Math.max(30, c.speed)) * (180 / Math.PI) * 0.5 + 0.2;
+      if (was?.heading !== undefined && Math.abs(((c.heading - was.heading + 540) % 360) - 180) > most) swing += 1;
+      if (c.out < 2000 && c.out > 0 && (Math.abs(((c.heading - landing.course + 540) % 360) - 180) > 1 || Math.abs(place(landing, c).right) > 5)) skew += 1;
+    }
+    // The way out: round to somewhere else once it is up.
+    if (c.phase === 'climb' && !c.around && Math.abs(((c.heading - c.end.course + 540) % 360) - 180) > 20) turned.add(c.id);
     if (!Number.isFinite(c.lat + c.lon + c.alt + c.heading)) { check('elk toestel heeft een plaats', false, `${c.phase}`); process.exit(1); }
+  }
+  // In the air: two closer than a mile and a half and five hundred feet.
+  const flying = field.crafts.filter((c) => c.alt > 30);
+  for (let i = 0; i < flying.length; i += 1) for (let k = i + 1; k < flying.length; k += 1) {
+    if (metres(flying[i], flying[k]) < 2400 && Math.abs(flying[i].alt - flying[k].alt) < 150) close += 1;
   }
   const moving = field.crafts.filter((c) => c.phase.startsWith('taxi') && c.speed > 1);
   for (let i = 0; i < moving.length; i += 1) for (let k = i + 1; k < moving.length; k += 1) if (metres(moving[i], moving[k]) < 18) touch += 1;
 }
 console.log('  ', JSON.stringify(said));
 check('nooit twee op de baan', two === 0, `${two / 2} s`);
-check('niemand rijdt door een ander heen', touch < 40, `${touch / 2} s`);
+check('niemand rijdt door een ander heen', touch < 20, `${touch / 2} s`);
+check('in de lucht komt niemand dichtbij', close < 60, `${close / 2} s binnen 2,4 km en 150 m`);
+console.log('   langste wachttijd', Math.round(maxWait), 's');
+console.log('   aanvliegen:', JSON.stringify(joins), `— ${turned.size} vertrekkers draaiden weg van de baan`);
+check('de aanvliegroutes komen van alle kanten', Object.keys(joins).length === 3, JSON.stringify(joins));
+check('een lander helt niet verder dan 30°', steep === 0, `${steep / 2} s`);
+check('een lander klimt nooit', climbs === 0, `${climbs / 2} s`);
+check('een lander draait niet sneller dan 30° helling toelaat', swing === 0, `${swing / 2} s`);
+check('de laatste 2 km op de as van de baan', skew === 0, `${skew / 2} s`);
+check('vertrekkers draaien naar hun bestemming', turned.size > (said.airborne ?? 0) / 2, `${turned.size} van ${said.airborne}`);
 check('niemand verspringt', jump === 0, `${jump} keer, tot ${Math.round(worst)} m`);
 check('niemand staat eeuwig vast', stuck === 0, `${stuck / 2} s`);
 check('er wordt geland', (said.clearedLand ?? 0) > 15, `${said.clearedLand} in twee uur`);
@@ -83,7 +150,7 @@ check('en vertrokken', (said.clearedTakeoff ?? 0) > 10, `${said.clearedTakeoff} 
 // You, parked on the runway: whoever is coming goes around.
 const before = said.goAround ?? 0;
 const me = { ...offset(landing, 500), aglM: 0, onGround: true, heading: landing.course };
-for (let t = 0; t < 900; t += 0.5) field.update(0.5, me);
+for (let t = 0; t < 1500; t += 0.5) field.update(0.5, me);
 check('sta jij op de baan, dan maakt een lander een doorstart', (said.goAround ?? 0) > before, `${(said.goAround ?? 0) - before} keer`);
 console.log(bad ? `${bad} fout` : 'Alles goed.');
 process.exit(bad ? 1 : 0);
