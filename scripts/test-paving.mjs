@@ -463,6 +463,15 @@ console.log('Elk veld, op aanvraag');
   let third = 'nee';
   await broke.get(second).catch((error) => { third = error.message; });
   check(third === 'asked recently', 'en na twee mislukkingen deze bladzijde niet meer', third);
+  // A prefetch leaves the last few questions of the page for the field you are at.
+  const spend = createPavingSource({ baked: async () => null, ask: async () => answer });
+  let warmed = 0;
+  for (let i = 0; i < 30; i += 1) {
+    if (spend.warm({ ...field, ident: `W${i}` })) warmed += 1;
+    await new Promise((done) => setTimeout(done, 0));
+  }
+  const here = await spend.get({ ...field, ident: 'HERE' }).catch(() => null);
+  check(warmed === 20 && here?.from === 'network', 'vooruit ophalen laat vier vragen over voor het veld waar je bent', `${warmed}`);
   let calls = 0;
   const shy = createPavingSource({ baked: async () => null, ask: async () => { calls += 1; return answer; } });
   let why = null;

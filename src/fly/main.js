@@ -2614,8 +2614,12 @@ async function main() {
     };
     const fit = (field) => field && field !== here && !airports[field.ident.toLowerCase()]
       && withDrawnRunways([], field).length > 0;
+    // The field ahead only once you are coming down to fields: at cruise a
+    // new one comes into the cone every few minutes, and warming each would
+    // spend the page's budget on fields overflown before the one landed at.
+    const low = (aircraft.agl ?? 0) < 3000;
     const next = (fit(dest.field) ? dest.field : null)
-      ?? nearestAirports(aircraft.lat, aircraft.lon, 12, 40).find((field) => fit(field) && ahead(field));
+      ?? (low ? nearestAirports(aircraft.lat, aircraft.lon, 12, 40).find((field) => fit(field) && ahead(field)) : null);
     if (next) pavingSource.warm(next);
   }
 

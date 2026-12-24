@@ -200,7 +200,14 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Verharding (2026-12-04)
 
+- [x] **Verharding op elk veld, op aanvraag** (2026-12-24)
+  `src/fly/osmpaving.js` stelt de vraag van de bakker vanuit de browser: voor het veld waar je bent (op de grond of onder 1.500 m) en voor het veld vooruit (bestemming, anders onder 3.000 m het dichtstbijzijnde veld binnen 40 km voor de neus). Een maand bewaard in IndexedDB. Tot het antwoord er is, en waar OSM geen baan heeft, tekent hij de verharde banen uit de index. Eén vraag tegelijk, max 24 per pagina, waarvan vooruit ophalen de laatste vier niet mag gebruiken; niets voor grasveldjes. `?paving=baked` is het oude gedrag.
+  Nagemeten bij review met `node scripts/paving-survey.mjs` (30 willekeurige velden, 5 per continent): goede verharding 0/30 → 25/30, enige baan 0/30 → 28/30 (de twee zonder zijn onverhard), indexlijn op OSM-baan 36/36.
+- [ ] **randomlander: pavement.js is veranderd**: achterwaarts compatibel (optionele `source`, `state.from`/`drawn`), maar hun kopie loopt achter. Melden + `npm run check:vendor ../randomlander`.
+- [ ] **Verharding op aanvraag op een tablet meten**: grote OSM-velden (YPDN: 260 taxibanen) tekenen nu net zoveel als een gebakken showcaseveld; niet op echte hardware gemeten.
+- [ ] **Indexoppervlak `CON` valt in `other`**: `build-airport-index.mjs` herkent `CON` niet als beton (KLAX, LSZH zijn `other`); osmpaving.js vangt het op met `other` ≥ 4.000 ft.
 - [ ] **Verf die over de rand van een smalle baan hangt**
+  Weegt zwaarder sinds de verharding op elk veld: een getekende indexbaan zonder breedte onder 1.200 m is 18 m breed.
   Ouder dan de touchdownzone en bij die review gevonden, dus apart gezet in plaats van stilletjes meegefixt. Het richtpunt staat op elf meter van de hartlijn en de drempelbalken reiken tot vijftien; op een baan van achttien meter breed liggen die allebei in het gras. `runwayPaint` zou net als de touchdownzone moeten weten hoe breed de baan onder de verf is. Gemeten op 2.000 m bij 18 en bij 15 m.
 ## Korrel (2026-12-04)
 

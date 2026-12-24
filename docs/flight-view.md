@@ -5667,7 +5667,8 @@ nothing, and the runway was the orthophoto — a smear at eye height, sand where
 the photo is Sentinel-2. `osmpaving.js` now asks the baker's own Overpass
 question from the browser for the field you are at (on the ground or below
 1,500 m) and for the field ahead (the plan's destination, else the nearest
-field within 40 km of the nose), converts the answer with the same function
+field within 40 km of the nose, once below 3,000 m; a prefetch never spends
+the page's last four questions), converts the answer with the same function
 the baker uses — the sixteen baked files rebuild byte for byte from it — and
 keeps it in IndexedDB for a month (a week for an empty answer). One question
 at a time, at most 24 a page, none for a field without a paved runway or one

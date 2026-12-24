@@ -339,6 +339,9 @@ const MAX_TRIES = 2;
 // A hard ceiling on how often one page asks Overpass for pavement, prefetch
 // and all. A two-hour cross-country passes perhaps a dozen fields.
 const PAGE_BUDGET = 24;
+// Of which a prefetch may not spend the last few: those are for the field
+// you are actually at.
+const WARM_RESERVE = 4;
 // What the browser store may hold, roughly: Charles de Gaulle is 324 kB, a
 // regional field 10 to 40.
 const STORE_BUDGET = 25_000_000;
@@ -524,7 +527,7 @@ export function createPavingSource({ baked, ask, shelf = null, now = () => Date.
      * field you are actually at.
      */
     warm(airport) {
-      if (!airport || busy || issued >= PAGE_BUDGET) return false;
+      if (!airport || busy || issued >= PAGE_BUDGET - WARM_RESERVE) return false;
       const icao = airport.ident.toUpperCase();
       if (memory.has(icao) || refused(icao)) return false;
       get(airport).catch(() => {});
