@@ -1,0 +1,243 @@
+// Is the other traffic the traffic a place really has? Counted, not looked at.
+//
+//   node scripts/test-traffic.mjs            (part of npm run test:veld)
+//
+// No network and no browser: the route table and the airport index are in
+// public/airports/, and movements.js and aerodrome.js have no Cesium in them.
+//
+// Five fields that are nothing alike — Schiphol, Lilongwe, Denver, Haneda and
+// the grass at Hoogeveen — and for each: how many movements in a day against
+// what the airport reports, how the day is shaped, which types and airlines,
+// from which directions, which runway the wind gives, and a day of the field
+// flown to see that the simulation delivers the rate it was asked for. Then
+// the sky between fields: how full it is by hour, the semicircle rule, the
+// climb and descent, and how often two aeroplanes at cruise are closer than
+// a controller would let them be.
+import { readFileSync } from 'node:fs';
+
+const M = await import('../src/fly/movements.js');
+const { createAerodrome, offset } = await import('../src/fly/aerodrome.js');
+const { windRunways } = await import('../src/fly/approach.js');
+const { metres } = await import('../src/fly/ground.js');
+
+let bad = 0;
+const check = (what, ok, detail = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${detail ? ` — ${detail}` : ''}`); };
+const pct = (x) => `${Math.round(x * 100)} %`;
+function seeded(n) { let s = n; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+const table = JSON.parse(readFileSync('public/airports/routes.json', 'utf8'));
+const raw = JSON.parse(readFileSync('public/airports/index.json', 'utf8'));
+function field(ident) {
+  const [id, name, lat, lon, elevationFt, country, rows] = raw.airports.find(([code]) => code === ident);
+  const runways = rows.map(([leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId, leDisp, heDisp, leElev, heElev]) => (
+    { leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId, leDisplacedFt: leDisp ?? 0, heDisplacedFt: heDisp ?? 0, leElevationFt: leElev, heElevationFt: heElev }));
+  return { ident: id, name, lat, lon, elevationFt, country, runways };
+}
+
+// Movements a year in 2019, rounded, as the airports and their operators
+// report them; Lilongwe's is an estimate from its timetable. What the fit in
+// movements.js was made against.
+const REAL = {
+  KATL: 904e3, KORD: 920e3, KDFW: 720e3, KDEN: 631e3, KLAX: 691e3, KSEA: 438e3, EGLL: 476e3, EGKK: 285e3,
+  LFPG: 498e3, EHAM: 497e3, EDDF: 514e3, EDDM: 417e3, EBBR: 235e3, LSZH: 275e3, LOWW: 266e3, LPPT: 218e3,
+  LEMD: 426e3, LEBL: 344e3, RJTT: 458e3, RJAA: 264e3, WSSS: 382e3, OMDB: 373e3, VIDP: 480e3, YSSY: 330e3,
+  SBGR: 290e3, FAOR: 200e3, HKJK: 95e3, HAAB: 120e3, FWKI: 9e3,
+};
+
+console.log('Movements a day, model against the airport');
+{
+  const logs = [];
+  for (const [ident, year] of Object.entries(REAL)) {
+    const got = M.fieldTraffic(table, { ident }).daily;
+    const real = year / 365;
+    logs.push(Math.log(got / real));
+    if (['EHAM', 'FWKI', 'KDEN', 'RJTT'].includes(ident) || Math.abs(Math.log(got / real)) > 0.4) {
+      console.log(`       ${ident} ${String(Math.round(got)).padStart(5)} against ${String(Math.round(real)).padStart(5)}`);
+    }
+  }
+  const mean = logs.reduce((a, b) => a + b, 0) / logs.length;
+  const sd = Math.sqrt(logs.reduce((a, b) => a + (b - mean) ** 2, 0) / logs.length);
+  const worst = Math.max(...logs.map(Math.abs));
+  check(`${logs.length} airports, spread ${(sd * 100).toFixed(0)} % in log, no bias`, sd < 0.26 && Math.abs(mean) < 0.1, `mean ${mean.toFixed(3)}`);
+  check('none of them off by more than a factor 1.8', worst < Math.log(1.8), `worst ${Math.exp(worst).toFixed(2)}×`);
+}
+
+const FIELDS = [
+  { ident: 'EHAM', real: 1362, top: ['KLM'] },
+  { ident: 'FWKI', real: 25, top: ['ETH', 'KQA', 'SAA', 'MAW', 'RWD', 'PFZ', 'LNK'] },
+  { ident: 'KDEN', real: 1729, top: ['UAL', 'SWA', 'FFT', 'SKW'] },
+  { ident: 'RJTT', real: 1255, top: ['JAL', 'ANA'] },
+  { ident: 'EHHO', real: null, top: [] },
+];
+
+for (const spec of FIELDS) {
+  const f = field(spec.ident);
+  const busy = M.fieldTraffic(table, f);
+  console.log(`\n${f.ident} ${f.name}`);
+  const hours = Array.from({ length: 24 }, (_, h) => M.perHour(busy, h + 0.5));
+  const peak = Math.max(...hours);
+  console.log(`       ${Math.round(busy.daily)} a day (${Math.round(busy.airline)} airline, ${busy.light} light), ${busy.routes.length} routes; `
+    + `an hour at 03 ${hours[3].toFixed(1)}, 09 ${hours[9].toFixed(1)}, 15 ${hours[15].toFixed(1)}, 23 ${hours[23].toFixed(1)}`);
+  if (spec.real) check('a day within a factor 1.6 of the airport\'s own count', Math.abs(Math.log(busy.daily / spec.real)) < Math.log(1.6), `${Math.round(busy.daily)} against ${spec.real}`);
+  else check('a grass field: no airline, a handful of light aircraft a day', busy.airline === 0 && busy.light > 0 && busy.light <= 20, `${busy.light}`);
+  check('the night is quiet', hours[3] < peak * 0.06, `${hours[3].toFixed(2)} against a peak of ${peak.toFixed(1)}`);
+
+  // Who: types and airlines, each as often as the timetable has them.
+  if (busy.routes.length) {
+    const kinds = {}; const airlines = {}; const sectors = new Array(8).fill(0);
+    const N = 4000;
+    for (let i = 0; i < N; i += 1) {
+      const { route } = M.pickRoute(busy, (i + 0.5) / N);
+      const kind = M.kindOf(table.equipment[route[3]]);
+      kinds[kind] = (kinds[kind] ?? 0) + 1;
+      const icao = table.airlines[route[0]][0];
+      airlines[icao] = (airlines[icao] ?? 0) + 1;
+      const other = table.airports[route[1] === busy.at ? route[2] : route[1]];
+      sectors[Math.floor(M.courseDeg(f.lat, f.lon, other[1], other[2]) / 45) % 8] += 1;
+    }
+    const top = Object.entries(airlines).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    console.log(`       types ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${pct(v / N)}`).join(', ')}`);
+    console.log(`       airlines ${top.map(([k, v]) => `${k} ${pct(v / N)}`).join(', ')}`);
+    console.log(`       from N NE E SE S SW W NW: ${sectors.map((v) => pct(v / N)).join(' ')}`);
+    check('the biggest airline is the one that lives here', spec.top.includes(top[0][0]), top[0][0]);
+    check('no light aircraft in an airline\'s timetable', !kinds.light);
+  }
+  // A registration from the country the field is in.
+  const reg = M.registration(f.country, 7);
+  check('a light aircraft is registered here', f.country !== 'NL' || reg.startsWith('PH-'), reg);
+
+  // The runway the wind gives: the end with the most headwind, from all four sides.
+  let right = 0;
+  for (const windDeg of [0, 90, 180, 270]) {
+    const ends = windRunways(f, { windDeg, windKt: 15 }, 0).filter((e) => e.usable);
+    const off = Math.abs(((((ends[0].end.course - windDeg) % 360) + 540) % 360) - 180);
+    if (off <= 90) right += 1;
+  }
+  check('the wind picks a runway into it from every side', right === 4, `${right} of 4`);
+
+  // A day of it flown, on a drawn field, from local midnight: does the
+  // simulation deliver what it was asked for, hour by hour?
+  const drawnField = drawn();
+  let clock = 0;
+  const startUtc = (0 - f.lon / 15) * 3600; // local midnight, as the sun has it
+  const rate = (ahead = 0) => Math.min(44, M.perHour(busy, M.localHour(f.lon, startUtc + clock + ahead)));
+  const byHour = new Array(24).fill(0);
+  let n = 0;
+  const sim = createAerodrome({
+    ...drawnField, perHour: rate, parked: Math.min(22, Math.max(busy.light ? 3 : 1, Math.round(busy.daily * 0.052))),
+    random: seeded(11), name: () => ({ sign: `T${(n += 1)}`, type: busy.routes.length ? 'A320' : 'CNA' }),
+    say: (kind) => { if (kind === 'inbound' || kind === 'airborne') byHour[Math.floor(clock / 3600) % 24] += 1; },
+  });
+  while (clock < 86400) { sim.update(5, null); clock += 5; }
+  const asked = hours.reduce((sum, v) => sum + Math.min(44, v), 0);
+  const flown = byHour.reduce((a, b) => a + b, 0);
+  const night = byHour.slice(0, 5).reduce((a, b) => a + b, 0);
+  const askedNight = hours.slice(0, 5).reduce((sum, v) => sum + Math.min(44, v), 0);
+  console.log(`       flown in a day ${flown} (asked ${Math.round(asked)}), 00-05 ${night}, by hour ${byHour.join(' ')}`);
+  // The drawn field has ten stands, which caps a hub; below that it should deliver.
+  if (asked < 300) check('a day flown delivers the rate', Math.abs(flown - asked) <= Math.max(6, asked * 0.25), `${flown} of ${Math.round(asked)}`);
+  // Denver at midnight is not quiet in real life either; what matters is that
+  // the night flown is the night asked for, and not the day.
+  check('and the night flown is the night asked for', night <= askedNight * 1.5 + 3, `${night} flown, ${askedNight.toFixed(1)} asked`);
+}
+
+// --- The sky between fields --------------------------------------------------
+
+/** A runway, a parallel taxiway and ten stands, as in test-aerodrome.mjs. */
+function drawn() {
+  const end = { ident: 'TEST', runway: '09', pair: 0, lat: 50, lon: 5, course: 90, lengthM: 2800, widthM: 45, elevFt: 0 };
+  const nodes = new Map(); const adj = new Map(); const onRunway = new Set();
+  const put = (id, a, r) => { nodes.set(id, offset(end, a, r)); adj.set(id, []); return id; };
+  const join = (a, b) => { const cost = metres(nodes.get(a), nodes.get(b)); adj.get(a).push({ to: b, cost }); adj.get(b).push({ to: a, cost }); };
+  const xs = [0, 700, 1400, 2100, 2780];
+  xs.forEach((x, i) => { onRunway.add(put(`r${i}`, x, 0)); put(`h${i}`, x, 90); put(`t${i}`, x, 180); join(`r${i}`, `h${i}`); join(`h${i}`, `t${i}`); });
+  for (let i = 1; i < 5; i += 1) { join(`r${i - 1}`, `r${i}`); join(`t${i - 1}`, `t${i}`); }
+  put('a0', 1400, 300); join('t2', 'a0');
+  const stands = [];
+  for (let i = 0; i < 10; i += 1) {
+    put(`a${i + 1}`, 1400 + (i + 1) * 60, 300); join(`a${i}`, `a${i + 1}`);
+    put(`s${i}`, 1400 + (i + 1) * 60, 370); join(`a${i + 1}`, `s${i}`);
+    stands.push({ id: `s${i}`, ...nodes.get(`s${i}`), ref: `A${i + 1}` });
+  }
+  return { landing: end, graph: { nodes, adj, onRunway, stands, holds: [{ id: 'h0', ...nodes.get('h0'), runways: ['09'] }], taxiways: 1 } };
+}
+
+const RANGE_KM = 130;
+/** What traffic.js would have in range here: every route, every flight. */
+function sky(lat, lon) {
+  const out = [];
+  for (let i = 0; i < table.routes.length; i += 1) {
+    const route = table.routes[i];
+    const a = table.airports[route[1]];
+    const b = table.airports[route[2]];
+    const steps = Math.max(8, Math.min(64, Math.ceil(route[4] / 60)));
+    let first = -1; let last = -1;
+    for (let s = 0; s <= steps; s += 1) {
+      const [pLat, pLon] = M.along(a[1], a[2], b[1], b[2], s / steps);
+      if (M.distanceKm(lat, lon, pLat, pLon) > RANGE_KM) continue;
+      if (first < 0) first = s;
+      last = s;
+    }
+    if (first < 0) continue;
+    const entry = M.routeSchedule(table, i);
+    entry.window = [Math.max(entry.window[0], (first - 1) / steps), Math.min(entry.window[1], (last + 1) / steps)];
+    if (entry.window[0] <= entry.window[1]) out.push(entry);
+  }
+  return out;
+}
+
+const DAY0 = Date.parse('2026-09-30T00:00:00Z') / 1000;
+console.log('\nThe sky between fields');
+for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 33.78], ['Denver', 39.86, -104.67], ['Haneda', 35.55, 139.78], ['Hoogeveen', 52.73, 6.52], ['over Kassel at cruise', 51.3, 9.5]]) {
+  const routes = sky(lat, lon);
+  const counts = [];
+  let wrongSide = 0; let level = 0; let near = 0; let steep = 0; let close = 0; let pairs = 0;
+  for (let h = 0; h < 24; h += 1) {
+    const now = DAY0 + (h - lon / 15) * 3600; // this local hour
+    const here = [];
+    for (const entry of routes) {
+      for (const flight of M.flightsOn(table, entry, now)) {
+        const w = M.flightState(table, flight);
+        if (M.distanceKm(lat, lon, w.lat, w.lon) > RANGE_KM) continue;
+        here.push({ flight, w });
+        const a = table.airports[flight.route[1]]; const b = table.airports[flight.route[2]];
+        if (Math.min(M.distanceKm(a[1], a[2], w.lat, w.lon), M.distanceKm(b[1], b[2], w.lat, w.lon)) < M.FIELD_KM - 1) near += 1;
+        if (Math.abs(w.vsFt) > 4000) steep += 1;
+        if (w.vsFt === 0) {
+          level += 1;
+          if ((Math.round(w.ft / 1000) % 2 === 1) !== (flight.course < 180)) wrongSide += 1;
+        }
+      }
+    }
+    counts.push(here.length);
+    // Two level aeroplanes inside five miles and a thousand feet of each other.
+    const cruising = here.filter((x) => x.w.vsFt === 0);
+    for (let i = 0; i < cruising.length; i += 1) {
+      for (let j = i + 1; j < cruising.length; j += 1) {
+        pairs += 1;
+        const a = cruising[i].w; const b = cruising[j].w;
+        if (Math.abs(a.ft - b.ft) < 1000 && M.distanceKm(a.lat, a.lon, b.lat, b.lon) < 9.26) close += 1;
+      }
+    }
+  }
+  console.log(`  ${name}: in the air within 130 km by local hour ${counts.join(' ')}`);
+  console.log(`       at cruise ${level}, on the wrong side of the semicircle ${wrongSide}; level pairs inside 5 NM and 1000 ft ${close} of ${pairs}`);
+  check(`${name}: every level aeroplane on its side of the semicircle`, wrongSide === 0);
+  check(`${name}: nobody drawn within ${M.FIELD_KM} km of its own field`, near === 0, `${near}`);
+  check(`${name}: no climb or descent steeper than 4000 ft a minute`, steep === 0, `${steep}`);
+  check(`${name}: three in the morning is quieter than three in the afternoon`, counts[3] <= counts[15] * 0.5 || counts[15] === 0, `${counts[3]} against ${counts[15]}`);
+}
+
+// The profile itself, against the rules of thumb.
+{
+  const ft = (fromKm, toKm) => M.profileFt(fromKm, toKm, 37000, 0, 0);
+  check('10,000 ft about 35 km after take-off', Math.abs(ft(35, 1000) - 10000) < 500, `${Math.round(ft(35, 1000))}`);
+  check('top of climb to FL370 inside 250 km', ft(250, 1000) === 37000, `${Math.round(ft(200, 1000))} ft at 200 km`);
+  check('three degrees down: 10,000 ft about 58 km out', Math.abs(ft(1000, 58) - 10000) < 400, `${Math.round(ft(1000, 58))}`);
+  const odd = M.cruiseLevel(1500, 90, 'narrowbody', 0.5); const even = M.cruiseLevel(1500, 270, 'narrowbody', 0.5);
+  check('east odd, west even', (odd / 1000) % 2 === 1 && (even / 1000) % 2 === 0, `${odd} / ${even}`);
+  check('a turboprop stays under FL250', M.cruiseLevel(900, 90, 'turboprop', 1) <= 25000, `${M.cruiseLevel(900, 90, 'turboprop', 1)}`);
+}
+
+console.log(bad ? `\n${bad} wrong` : '\nall good');
+process.exit(bad ? 1 : 0);

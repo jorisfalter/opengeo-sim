@@ -203,17 +203,40 @@ export function on({ line, at, length }, s) {
  *   that can be taxied to is used: nobody has ever departed from 18R at
  *   Schiphol, because there is no way to get to that end of it.
  * @param {object|null} o.graph the ground, from groundAt(); null flies only
- * @param {number} o.perHour    movements an hour
+ * @param {number|(ahead: number) => number} o.perHour  movements an hour; or
+ *   what it is this many seconds from now, for a field whose day goes by
+ * @param {number} o.parked     the most aeroplanes on the stands at the start
  * @param {() => number} o.random
  * @param {(kind: string, craft: object, extra?: object) => void} o.say
  * @param {() => object} o.name  a callsign for the next aeroplane
  */
-export function createAerodrome({ landing, departures = [landing], graph = null, perHour = 24, random = Math.random, say = () => {}, name }) {
+export function createAerodrome({ landing, departures = [landing], graph = null, perHour = 24, parked = 22, random = Math.random, say = () => {}, name }) {
   const crafts = [];
   let serial = 0;
   let clock = 0;
-  let nextArrival = 25 + random() * 40;
-  let nextDeparture = 20 + random() * 30;
+  /**
+   * Seconds until this many average gaps between two arrivals (or two
+   * departures) have gone by. At a steady rate that is a multiplication; for
+   * a day that goes by it is walked in five-minute steps, so that a gap
+   * drawn at two in the morning ends when the first bank of the day begins
+   * rather than forty hours later.
+   */
+  const gap = (need) => {
+    if (typeof perHour !== 'function') return (7200 / perHour) * need;
+    let t = 0;
+    let left = need;
+    while (t < 86400) {
+      const step = (Math.max(0, perHour(t)) / 7200) * 300;
+      if (step >= left) return t + (left / step) * 300;
+      left -= step;
+      t += 300;
+    }
+    return t;
+  };
+  // Something soon at a steady field, which is what the tests fly; somewhere
+  // within the first gap at a real one, which at Lilongwe can be an hour.
+  let nextArrival = typeof perHour === 'function' ? gap(random()) : 25 + random() * 40;
+  let nextDeparture = typeof perHour === 'function' ? gap(random()) : 20 + random() * 30;
   let playerOn = null; // 'runway' | 'final' | null
   let playerOut = Infinity; // metres to the threshold, if on final
   let playerCleared = false;
@@ -377,7 +400,7 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
   // Half the stands are full when you arrive, which is what an apron is.
   if (routes) {
     for (const stand of routes.stands) {
-      if (crafts.length >= 22) break;
+      if (crafts.length >= parked) break;
       if (random() < 0.55) stand.taken = make('parked', { stand, until: 60 + random() * 1500 });
     }
   }
@@ -665,7 +688,7 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
         fly(c, 0);
         queued = null;
         say('inbound', c);
-        nextArrival = clock + (7200 / perHour) * (0.6 + random() * 0.8);
+        nextArrival = clock + gap(0.6 + random() * 0.8);
       } else nextArrival = clock + 20;
     }
     if (routes && clock > nextDeparture) {
@@ -680,7 +703,7 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
         say('push', ready);
       }
       if (coming) nextDeparture = clock + 12;
-      else nextDeparture = clock + (7200 / perHour) * (0.6 + random() * 0.8);
+      else nextDeparture = clock + gap(0.6 + random() * 0.8);
     }
     const first = holding()[0];
     if (first && !using(departing) && playerOn !== 'runway' && !playerCleared) {
