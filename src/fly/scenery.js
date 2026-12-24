@@ -276,7 +276,11 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
    * twenty-one kilometres from the runway at JFK, so a box may ask for its
    * own radius and keep its buildings while you taxi.
    *
-   * @param {{near?: number, far?: number}} [range]
+   * `data` is for a box that is not a file of ours: `{buildings, forest}` as
+   * a bake has them, or a function that returns it, or a promise of it. The
+   * function is asked each time the box comes near, not when it registers.
+   *
+   * @param {{near?: number, far?: number, data?: object|(() => object|Promise<object>)}} [range]
    */
   function registerBox(id, bbox, range = {}) {
     if (areas.has(id)) return;
@@ -286,10 +290,19 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       bbox,
       near,
       far: range.far ?? Math.max(near + 10000, FAR),
+      data: range.data ?? null,
       primitive: null,
       loading: false,
       failed: false,
     });
+  }
+
+  /** What stands in a box: handed over when it registered, or ours to fetch. */
+  async function read({ id, data }) {
+    if (data) return typeof data === 'function' ? data() : data;
+    const res = await fetch(asset(`scenery/${id}.json`));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
   }
 
   return {
@@ -421,8 +434,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         if (distance < area.near && !area.primitive && !area.loading && !area.failed) {
           area.loading = true;
           onStatus?.(`Loading buildings for ${area.id}…`);
-          fetch(asset(`scenery/${area.id}.json`))
-            .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+          read(area)
             .then((data) => {
               // A box is fetched because it was near. Two megabytes later the
               // aeroplane may be somewhere else entirely, and until this
