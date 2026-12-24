@@ -11,7 +11,9 @@
 // dirty lens and not as a bug.
 import { Cartesian3 } from 'cesium';
 
-import { wrapOrigin, COARSE_M, FINE_M, REACH_M, WRAP_CELLS } from '../src/fly/detail.js';
+import {
+  wrapOrigin, COARSE_M, FINE_M, FS, PERIOD_M, REACH_M, WRAP_CELLS,
+} from '../src/fly/detail.js';
 
 let bad = 0;
 const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
@@ -99,8 +101,117 @@ console.log('De maten');
     `${(period / FINE_M).toFixed(6)}`);
   check(whole(period / COARSE_M), 'en een heel aantal grove',
     `${(period / COARSE_M).toFixed(6)}`);
-  check(period > REACH_M / 4, 'en hij is groot genoeg om niet binnen een blik te herhalen',
-    `${period.toFixed(1)} m tegen ${REACH_M} m zicht`);
+}
+
+console.log('Over een omwikkelvlak heen');
+{
+  // The wrap keeps the pattern aligned to the ground, but that alone is not
+  // enough: crossing a wrap plane drops the origin by a whole period, so the
+  // noise is then asked about a lattice index a whole number of cells away.
+  // Unless the noise repeats at exactly that period, the cells under the
+  // aeroplane get other numbers in one frame. That was the case until
+  // 2026-12-24, once every 198 m. Found by review, by the same bug in
+  // concrete.js.
+  //
+  // The GPU cannot be asked from here, so this is the shader's noise written
+  // out again in float32, and the checks after it hold the shader text to
+  // the same construction.
+  const f = Math.fround;
+  const fract = (x) => f(x - Math.floor(x));
+  const hash = ([x, y, z]) => {
+    let px = f(fract(f(f(x * f(0.3183099)) + f(0.71))) * 17);
+    let py = f(fract(f(f(y * f(0.3183099)) + f(0.113))) * 17);
+    let pz = f(fract(f(f(z * f(0.3183099)) + f(0.419))) * 17);
+    return fract(f(f(f(px * py) * pz) * f(f(px + py) + pz)));
+  };
+  const mix = (a, b, t) => f(a + f(f(b - a) * t));
+  const mod = (x, y) => f(x - f(y * Math.floor(f(x / y))));
+  // cells === null is the noise as it was: the index straight into the hash.
+  const noise = (p, cells) => {
+    const i = p.map((v) => Math.floor(v));
+    const t = p.map((v, k) => { const r = f(v - i[k]); return f(r * f(r * f(3 - 2 * r))); });
+    const wrap = (v) => (cells === null ? v : Math.floor(mod(f(v + 0.5), cells)));
+    const a = i.map(wrap);
+    const b = i.map((v) => wrap(v + 1));
+    const h = (x, y, z) => hash([x ? b[0] : a[0], y ? b[1] : a[1], z ? b[2] : a[2]]);
+    return mix(
+      mix(mix(h(0, 0, 0), h(1, 0, 0), t[0]), mix(h(0, 1, 0), h(1, 1, 0), t[0]), t[1]),
+      mix(mix(h(0, 0, 1), h(1, 0, 1), t[0]), mix(h(0, 1, 1), h(1, 1, 1), t[0]), t[1]),
+      t[2],
+    );
+  };
+  // What the shader does with one ground point seen from one camera:
+  // at = origin + toPoint, in float32, and both layers of grain.
+  const grainAt = (ground, camera, period, wrapped) => {
+    const at = ['x', 'y', 'z'].map((k) => {
+      const rest = camera[k] % period;
+      const origin = rest < 0 ? rest + period : rest;
+      return f(f(origin) + f(ground[k] - camera[k]));
+    });
+    const cellsFine = wrapped ? Math.round(period / FINE_M) : null;
+    const cellsCoarse = wrapped ? Math.round(period / COARSE_M) : null;
+    return f(noise(at.map((v) => f(v / f(FINE_M))), cellsFine) - 0.5)
+      + f(noise(at.map((v) => f(v / f(COARSE_M))), cellsCoarse) - 0.5) * 1.3;
+  };
+
+  // Schiphol again, with the camera put two centimetres either side of a
+  // wrap plane in x and the same ground points looked at from both.
+  const near = { x: 3899225.2, y: 316566.4, z: 5033447.1 };
+  const crossing = (period) => {
+    const plane = Math.ceil(near.x / period) * period;
+    return [
+      { ...near, x: plane - 0.02 },
+      { ...near, x: plane + 0.02 },
+    ];
+  };
+  let seed = 7;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const points = Array.from({ length: 2000 }, () => {
+    const r = REACH_M * Math.sqrt(random());
+    const a = random() * 2 * Math.PI;
+    const up = (random() - 0.5) * 20;
+    return { dx: r * Math.cos(a), dy: r * Math.sin(a), dz: up };
+  });
+  const jumps = (period, wrapped) => {
+    const [before, after] = crossing(period);
+    let moved = 0;
+    let worst = 0;
+    for (const { dx, dy, dz } of points) {
+      const ground = { x: before.x + dx, y: before.y + dy, z: before.z + dz };
+      const d = Math.abs(grainAt(ground, before, period, wrapped) - grainAt(ground, after, period, wrapped));
+      worst = Math.max(worst, d);
+      if (d > 0.01) moved += 1;
+    }
+    return { moved, worst };
+  };
+
+  const old = jumps(198, false);
+  check(old.moved > points.length / 2,
+    'zo was het: de oude ruis springt bij het passeren van een vlak (controle van de meting)',
+    `${old.moved} van ${points.length} punten, tot ${old.worst.toFixed(3)}`);
+  const now = jumps(PERIOD_M, true);
+  check(now.moved === 0 && now.worst < 1e-3,
+    'en de omwikkelde ruis springt nergens',
+    `${now.moved} van ${points.length} punten, hoogstens ${now.worst.toExponential(1)}`);
+
+  // Held to the shader text, so that the copy above cannot be right while
+  // the shader is not.
+  check(/vec3 a = wrapCell\(i, cells\);/.test(FS) && /vec3 b = wrapCell\(i \+ 1\.0, cells\);/.test(FS)
+    && /floor\(mod\(i \+ 0\.5, cells\)\)/.test(FS),
+    'de shader omwikkelt de roosterindex, op dezelfde manier');
+  check(!/hash\(i \+/.test(FS), 'en geeft de kale index nergens meer aan de hash');
+  const fineCells = Number(FS.match(/const float FINE_CELLS = ([\d.]+);/)?.[1]);
+  const coarseCells = Number(FS.match(/const float COARSE_CELLS = ([\d.]+);/)?.[1]);
+  check(Math.abs(fineCells * FINE_M - PERIOD_M) < 1e-9 && Math.abs(coarseCells * COARSE_M - PERIOD_M) < 1e-9,
+    'met per laag precies de cellen van een periode', `${fineCells} fijn, ${coarseCells} grof`);
+  check(/noise\(at \/ fine, FINE_CELLS\)/.test(FS) && /noise\(at \/ coarse, COARSE_CELLS\)/.test(FS),
+    'en elke laag krijgt zijn eigen aantal');
+  check(Math.abs(wrapOrigin({ x: PERIOD_M * 3 + 1, y: 0, z: 0 }).x - 1) < 1e-6,
+    'en de oorsprong wordt naar diezelfde periode omgewikkeld');
+  // Now that the noise repeats, the repeat must not be visible: the grain
+  // covers a disc of twice the reach, and the period has to be longer.
+  check(PERIOD_M > 2 * REACH_M, 'de herhaling past niet binnen het stuk grond met korrel',
+    `${PERIOD_M.toFixed(0)} m tegen ${2 * REACH_M} m`);
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);

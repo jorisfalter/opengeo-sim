@@ -49,14 +49,24 @@ import { Cartesian3, PostProcessStage } from 'cesium';
 // true by construction whatever the numbers are.
 export const FINE_M = 2.2;
 export const COARSE_M = FINE_M * 9;      // 19.8 m
-// How many fine cells the noise is wrapped to. Ninety is 198 m: a whole
-// number of both scales, and far enough apart that the repeat is never two
-// visible patches of the same ground at once inside the 420 m reach.
-export const WRAP_CELLS = 90;
+// How many fine cells the noise is wrapped to. It has to be a whole number
+// of both scales (450 is 990 m, fifty coarse cells), and since the noise
+// itself repeats at this period — see noise() below — it has to be longer
+// than the whole patch of ground the grain is drawn on, twice the reach, so
+// that the same patch is never visible twice at once. It was 198 m, which
+// was fine only while the noise did not repeat at all.
+export const WRAP_CELLS = 450;
+export const PERIOD_M = FINE_M * WRAP_CELLS; // 990 m
 // Beyond this the photograph is not stretched enough to need help.
 export const REACH_M = 420;
 
-const FS = `
+// Cells per period, as exact whole numbers written into the shader rather
+// than divided out on the GPU, where 990 / 2.2 need not come to 450.
+const COARSE_CELLS = Math.round(PERIOD_M / COARSE_M); // 50
+
+export const FS = `
+const float FINE_CELLS = ${WRAP_CELLS}.0;
+const float COARSE_CELLS = ${COARSE_CELLS}.0;
 uniform sampler2D colorTexture;
 uniform sampler2D groundDepth;  // the globe's depth, or a 1x1 stand-in
 uniform float haveDepth;        // 1 when groundDepth is the real thing
@@ -74,15 +84,37 @@ float hash(vec3 p) {
 }
 
 // Value noise: eight corners of a cell, smoothed between.
-float noise(vec3 p) {
+//
+// 'cells' is how many cells there are in one wrap of the origin, and the
+// lattice index is taken modulo it. Without that the noise jumped: the
+// origin is wrapped to the period, so when the camera crosses a wrap plane
+// the origin drops by a whole period and 'at' shifts by a whole number of
+// cells. The pattern stays aligned to the ground, but the hash is not
+// periodic, so every cell under you got a different number in one frame —
+// once every 198 m of flying, as it was then. Wrapping the index makes the
+// noise periodic, so the shift lands on the numbers it left. The same fix
+// as flyNoise in concrete.js, which modulates the same ground.
+//
+// The index is wrapped as floor(mod(i + 0.5, cells)) rather than
+// mod(i, cells). The two are the same in exact arithmetic, but a GPU may
+// divide as a multiply by the reciprocal, and then mod(180.0, 90.0) can come
+// out as 90 instead of 0: a different hash, a seam along a cell edge.
+// Half a cell off the multiple, the floor cannot fall the wrong way.
+vec3 wrapCell(vec3 i, float cells) {
+  return floor(mod(i + 0.5, cells));
+}
+
+float noise(vec3 p, float cells) {
   vec3 i = floor(p);
   vec3 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
+  vec3 a = wrapCell(i, cells);
+  vec3 b = wrapCell(i + 1.0, cells);
   return mix(
-    mix(mix(hash(i + vec3(0, 0, 0)), hash(i + vec3(1, 0, 0)), f.x),
-        mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
-        mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
+    mix(mix(hash(vec3(a.x, a.y, a.z)), hash(vec3(b.x, a.y, a.z)), f.x),
+        mix(hash(vec3(a.x, b.y, a.z)), hash(vec3(b.x, b.y, a.z)), f.x), f.y),
+    mix(mix(hash(vec3(a.x, a.y, b.z)), hash(vec3(b.x, a.y, b.z)), f.x),
+        mix(hash(vec3(a.x, b.y, b.z)), hash(vec3(b.x, b.y, b.z)), f.x), f.y),
     f.z);
 }
 
@@ -151,8 +183,8 @@ void main() {
     return;
   }
 
-  float grain = noise(at / fine) - 0.5;
-  grain += (noise(at / coarse) - 0.5) * 1.3;
+  float grain = noise(at / fine, FINE_CELLS) - 0.5;
+  grain += (noise(at / coarse, COARSE_CELLS) - 0.5) * 1.3;
   // Multiplied rather than added, so that dark ground stays dark: grain is
   // a property of the surface catching the light, not a layer of fog over
   // it. Nothing is lifted out of black.
