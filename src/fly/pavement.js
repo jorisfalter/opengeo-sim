@@ -51,6 +51,7 @@ import {
   jointsFor,
   ribbon,
   runwayPaint,
+  runwaysOf,
   shadeFor,
   sortSurfaces,
   widthOf,
@@ -66,42 +67,6 @@ const PAINT = Color.fromCssColorString('#e8e7e2');
 const TAXI_PAINT = Color.fromCssColorString('#d8b23a');
 
 const shadeOf = (surface) => Color.fromCssColorString(shadeFor(surface));
-
-/**
- * The axis of a runway, from the pavement itself.
- *
- * The two points furthest apart in the whole of one runway's centreline — all
- * its pieces together, because OpenStreetMap splits a runway wherever a
- * taxiway meets it and each piece on its own would lay its rubber at its own
- * ends. n is a few dozen, so the pair is found by looking at all of them.
- *
- * What this cannot see is a displaced threshold: it finds the ends of the
- * asphalt, and at a field with four hundred metres of displacement the paint
- * is somewhere else. The index knows those numbers and this module does not
- * take the index, by design — it draws randomlander's payload as well as
- * ours. Worth revisiting; wrong by less than the length of the touchdown
- * zone it is placing.
- */
-function axisOf(points) {
-  let best = 0;
-  let from = points[0];
-  let to = points[0];
-  for (let i = 0; i < points.length; i += 1) {
-    for (let j = i + 1; j < points.length; j += 1) {
-      const dx = points[j][0] - points[i][0];
-      const dy = points[j][1] - points[i][1];
-      const d = dx * dx + dy * dy;
-      if (d > best) { best = d; from = points[i]; to = points[j]; }
-    }
-  }
-  const dx = to[0] - from[0];
-  const dy = to[1] - from[1];
-  return {
-    headingDeg: (Math.atan2(dx, dy) * 180) / Math.PI,
-    lengthM: Math.hypot(dx, dy),
-    centre: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
-  };
-}
 
 /** The baked file for a field, which is all this module fetched by itself. */
 async function bakedOnly(icao, show) {
@@ -242,7 +207,11 @@ export function createPavement(viewer, { source = null } = {}) {
     /**
      * Lay one aerodrome's concrete.
      *
-     * @param {object} data  randomlander's /api/paving payload, or null
+     * @param {object} data  randomlander's /api/paving payload, or null.
+     *   It may carry `displaced`, metres of displaced threshold per runway
+     *   end (`{ '18R': 270 }`, from the index), and then the rubber is laid
+     *   from the real thresholds rather than from the ends of the pavement.
+     *   This module still does not read the index itself.
      */
     set(data) {
       drop();
@@ -257,6 +226,10 @@ export function createPavement(viewer, { source = null } = {}) {
       const [lat0, lon0] = surfaces[0].points[0];
       const { to, from } = frameAt(lat0, lon0);
 
+      // Each runway's axis and thresholds, from all its pieces at once, and
+      // which pieces without a ref belong to it: see runwaysOf.
+      const { runways, runwayOf } = runwaysOf(surfaces, to, data.displaced ?? null);
+
       // White and yellow paint in separate primitives. In one, where the two
       // overlap (a taxiway line run onto the runway) the shadow volumes mixed
       // and half a threshold came out yellow, seen at LIRF 16L.
@@ -269,12 +242,16 @@ export function createPavement(viewer, { source = null } = {}) {
         // which is the only thing the shader asks of them.
         const buckets = new Map();
         const bucketFor = (surface) => {
-          const key = surface.kind === 'runway' && !surface.area && surface.ref
-            ? `runway:${surface.ref}`
+          const ref = surface.kind === 'runway' && !surface.area
+            ? surface.ref || runwayOf.get(surface) || null
+            : null;
+          const key = ref && runways.has(ref)
+            ? `runway:${ref}`
             : `material:${kind}:${surface.surface ?? 'default'}`;
           if (!buckets.has(key)) {
             buckets.set(key, {
               key,
+              ref,
               index: [...buckets.values()].filter((b) => b.runway).length,
               runway: key.startsWith('runway:'),
               colour: shadeOf(surface),
@@ -282,7 +259,6 @@ export function createPavement(viewer, { source = null } = {}) {
               bays: baysFor(surface),
               width: widthOf(surface),
               batch: [],
-              points: [],
             });
           }
           return buckets.get(key);
@@ -305,16 +281,10 @@ export function createPavement(viewer, { source = null } = {}) {
                 .map((hole) => ringToPositions(hole.map(to), from))
                 .filter((hole) => hole.length >= 3),
             ));
-            // After the instance, never before: a ring that degenerates is
-            // never drawn, and a surface that is not drawn must not be
-            // allowed to decide where the runway's middle is. Found by
-            // review.
-            bucket.points.push(...xy);
           } else {
             const ring = ribbon(xy, widthOf(surface));
             if (ring.length < 3) continue;
             batch.push(instance(ringToPositions(ring, from), colour));
-            bucket.points.push(...xy);
             if (kind === 'taxiway' || kind === 'taxilane') {
               const line = ribbon(xy, TAXI_LINE_M);
               if (line.length >= 3) {
@@ -353,11 +323,10 @@ export function createPavement(viewer, { source = null } = {}) {
           // here and at the next field, and the programme is compiled once
           // for the whole session rather than once per landing.
           const slot = bucket.runway ? `runway:${bucket.index}` : bucket.key;
-          // A runway knows which way it runs; nothing else here does. The
-          // axis is taken from the pavement's own points — all the pieces of
-          // one runway together, because OpenStreetMap splits a runway
-          // wherever a taxiway meets it.
-          const axis = bucket.runway ? axisOf(bucket.points) : null;
+          // A runway knows which way it runs; nothing else here does. See
+          // above for where the axis and the thresholds come from.
+          const runway = bucket.runway ? runways.get(bucket.ref) : null;
+          const axis = runway?.axis ?? null;
           let centre = null;
           let along = null;
           let across = null;
@@ -397,6 +366,7 @@ export function createPavement(viewer, { source = null } = {}) {
             alongWC: along,
             acrossWC: across,
             lengthM: axis ? axis.lengthM : 0,
+            thresholdsM: runway ? new Cartesian2(...runway.thresholds) : null,
             halfWidthM: axis ? bucket.width / 2 : 0,
             joints: axis ? bucket.joints : 0,
             bayM: new Cartesian2(bucket.bays[0], bucket.bays[1]),

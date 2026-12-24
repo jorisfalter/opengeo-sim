@@ -605,3 +605,174 @@ export function sortSurfaces(surfaces) {
     .filter((s) => rank(s) >= 0 && Array.isArray(s.points) && s.points.length >= 2)
     .sort((a, b) => rank(a) - rank(b));
 }
+
+// ---- where a runway's thresholds are --------------------------------------
+
+/**
+ * The axis of a runway: the two points furthest apart in all of one
+ * runway's centreline pieces, in metres. n is a few dozen, so the pair is
+ * found by looking at all of them.
+ *
+ * @returns {{centre: [number, number], unit: [number, number], lengthM: number, headingDeg: number}}
+ */
+export function axisOf(points) {
+  let best = 0;
+  let from = points[0];
+  let to = points[0];
+  for (let i = 0; i < points.length; i += 1) {
+    for (let j = i + 1; j < points.length; j += 1) {
+      const dx = points[j][0] - points[i][0];
+      const dy = points[j][1] - points[i][1];
+      const d = dx * dx + dy * dy;
+      if (d > best) { best = d; from = points[i]; to = points[j]; }
+    }
+  }
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const lengthM = Math.hypot(dx, dy);
+  return {
+    headingDeg: (Math.atan2(dx, dy) * 180) / Math.PI,
+    lengthM,
+    centre: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+    unit: lengthM > 0 ? [dx / lengthM, dy / lengthM] : [0, 1],
+  };
+}
+
+// How far off a runway's axis a piece without a ref may lie and still be
+// part of that runway, and how big a gap along it still joins two pieces.
+// Parallel runways are at least 120 m apart; a crossing taxiway leaves the
+// axis within a few metres of where it meets it.
+const SAME_RUNWAY_M = 20;
+const PIECE_GAP_M = 30;
+
+/** '09' and '9' are the same end. */
+export const endName = (name) => String(name ?? '').trim().toUpperCase().replace(/^0+(?=\d)/, '');
+
+/**
+ * The pieces without a ref that continue a runway, and where its pavement
+ * really ends.
+ *
+ * OpenStreetMap often maps the displaced part of a runway as a way of its
+ * own, without the ref: Delhi's 11R/29L is 2,328 m of ref and 4,426 m of
+ * pavement, Le Bourget's 07/25 is 1,799 and 2,997. Measured over the baked
+ * fields, the ref'd pieces plus the ones lying on their axis come to the
+ * published length within ten metres almost everywhere; the ref'd pieces
+ * alone are short by up to two kilometres.
+ *
+ * @param {object} axis  from axisOf, over the ref'd pieces only
+ * @param {Array<Array<[number, number]>>} loose  runway centrelines with no ref, in metres
+ * @returns {{lo: number, hi: number, joined: number[]}}  along the axis from its centre
+ */
+export function runwayEnds(axis, loose) {
+  let lo = -axis.lengthM / 2;
+  let hi = axis.lengthM / 2;
+  const joined = [];
+  const [ux, uy] = axis.unit;
+  const [cx, cy] = axis.centre;
+  const spans = loose.map((xy) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const [x, y] of xy) {
+      if (Math.abs(-(x - cx) * uy + (y - cy) * ux) > SAME_RUNWAY_M) return null;
+      const along = (x - cx) * ux + (y - cy) * uy;
+      min = Math.min(min, along);
+      max = Math.max(max, along);
+    }
+    return xy.length ? [min, max] : null;
+  });
+  // Chained: the piece beyond a piece is joined once the first one is.
+  for (let changed = true; changed;) {
+    changed = false;
+    spans.forEach((span, i) => {
+      if (!span || joined.includes(i)) return;
+      if (span[0] > hi + PIECE_GAP_M || span[1] < lo - PIECE_GAP_M) return;
+      joined.push(i);
+      lo = Math.min(lo, span[0]);
+      hi = Math.max(hi, span[1]);
+      changed = true;
+    });
+  }
+  return { lo, hi, joined };
+}
+
+/**
+ * Where a runway's two thresholds are, along its axis from the centre: the
+ * one at the start of the axis first.
+ *
+ * That is where landing starts, so it is where the rubber is measured from.
+ * Without the displacements this is the two ends of the ref'd pieces, which
+ * is what it always was. With them — `displaced` is metres per runway end,
+ * from the index — it is the end of the pavement plus the displacement.
+ * Neither alone is right: at Schiphol 18R the ref'd way carries its 270 m
+ * of displacement, at Delhi 11R the 645 m are a way of their own.
+ *
+ * @param {object} axis  from axisOf
+ * @param {{lo: number, hi: number}} ends  from runwayEnds
+ * @param {string|null} ref
+ * @param {Object<string, number>|null} displaced  keyed by endName
+ * @returns {[number, number]}
+ */
+export function thresholdsOf(axis, ends, ref, displaced) {
+  const plain = [-axis.lengthM / 2, axis.lengthM / 2];
+  const names = designators(ref, axis.headingDeg);
+  if (!displaced || !names) return plain;
+  const at = (name) => {
+    const m = Number(displaced[endName(name)]);
+    return Number.isFinite(m) && m >= 0 ? m : null;
+  };
+  const first = at(names[0]);
+  const second = at(names[1]);
+  const lo = first === null ? plain[0] : ends.lo + first;
+  const hi = second === null ? plain[1] : ends.hi - second;
+  // A displacement that leaves less than half the pavement between the two
+  // thresholds is a row of the index that does not describe this runway.
+  return hi - lo >= (ends.hi - ends.lo) / 2 ? [lo, hi] : plain;
+}
+
+/**
+ * Every runway at a field, from all its pieces at once.
+ *
+ * The axis is the ref'd pieces': OpenStreetMap splits a runway wherever a
+ * taxiway meets it, and each piece on its own would lay its rubber at its
+ * own ends. The thresholds are where the rubber is counted from, and
+ * OpenStreetMap does not say where they are. Where the payload carries the
+ * index's displacements they are the end of the pavement plus that, and the
+ * end of the pavement includes the pieces without a ref that continue the
+ * runway — which is how Delhi and Le Bourget map their displaced parts.
+ * Without, they are the ends of the ref'd pieces, as before.
+ *
+ * A continuing piece of the same surface and width also belongs to the
+ * runway (`runwayOf`), so that it is drawn with the runway's joints, rubber
+ * and edge instead of as a plain slab: at Delhi 29L that is 1,191 m of
+ * asphalt, and most of 29L's touchdown zone lies on it.
+ *
+ * @param {Array<object>} surfaces  the payload's
+ * @param {Function} to  [lat, lon] to metres, frameAt's
+ * @param {Object<string, number>|null} displaced  metres per runway end
+ * @returns {{runways: Map<string, {axis: object, ends: object, thresholds: [number, number]}>,
+ *   runwayOf: Map<object, string>}}
+ */
+export function runwaysOf(surfaces, to, displaced = null) {
+  // Only what is drawn: a piece whose ribbon degenerates must not be allowed
+  // to decide where the runway's middle is. Found by review, when this was
+  // still worked out from the drawn instances.
+  const lines = surfaces.filter((s) => s.kind === 'runway' && !s.area
+    && Array.isArray(s.points) && ribbon(s.points.map(to), widthOf(s)).length >= 3);
+  const loose = lines.filter((s) => !s.ref);
+  const looseXY = loose.map((s) => s.points.map(to));
+  const runways = new Map();
+  const runwayOf = new Map();
+  for (const ref of new Set(lines.filter((s) => s.ref).map((s) => s.ref))) {
+    const own = lines.filter((s) => s.ref === ref);
+    const axis = axisOf(own.flatMap((s) => s.points.map(to)));
+    const ends = runwayEnds(axis, looseXY);
+    for (const i of ends.joined) {
+      const piece = loose[i];
+      // One primitive has one colour and one edge.
+      if (!runwayOf.has(piece) && piece.surface === own[0].surface
+        && widthOf(piece) === widthOf(own[0])) runwayOf.set(piece, ref);
+    }
+    runways.set(ref, { axis, ends, thresholds: thresholdsOf(axis, ends, ref, displaced) });
+  }
+  return { runways, runwayOf };
+}

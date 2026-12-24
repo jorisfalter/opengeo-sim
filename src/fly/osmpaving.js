@@ -26,6 +26,7 @@
 // agreement. Nothing in this file needs Cesium; scripts/test-paving.mjs runs
 // it in node.
 import { plainLine, runwayLine } from './airports.js';
+import { endName } from './paving.js';
 
 const M_PER_DEG = 111320;
 const FT = 0.3048;
@@ -224,6 +225,22 @@ export function drawnRunways(airport) {
       ],
     });
   });
+  return out;
+}
+
+/**
+ * How far each runway end's threshold is displaced, in metres, from the
+ * index: `{ '18R': 270, '36L': 0, ... }`. pavement.js counts the rubber from
+ * the threshold, and OpenStreetMap does not say where that is.
+ */
+export function displacedEnds(airport) {
+  const out = {};
+  for (const rw of airport?.runways ?? []) {
+    for (const [name, ft] of [[rw.leId, rw.leDisplacedFt], [rw.heId, rw.heDisplacedFt]]) {
+      const key = endName(name);
+      if (key && Number.isFinite(ft) && !(key in out)) out[key] = Math.round(ft * FT);
+    }
+  }
   return out;
 }
 

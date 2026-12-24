@@ -25,7 +25,7 @@ import { createMinimap } from './minimap.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
-import { createPavingSource, idbShelf, withDrawnRunways } from './osmpaving.js';
+import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
@@ -1271,7 +1271,10 @@ async function main() {
   const lowEnough = () => aircraft.onGround || (aircraft.agl ?? 0) < 1500;
   const pavingFrom = async (icao, show, airport) => {
     if (!airport) throw new Error('no field');
-    const draw = (data) => show({ ...data, surfaces: withDrawnRunways(data.surfaces, airport) });
+    // The displacements go along, because pavement.js counts the rubber
+    // from the threshold and OpenStreetMap does not say where that is.
+    const displaced = displacedEnds(airport);
+    const draw = (data) => show({ ...data, displaced, surfaces: withDrawnRunways(data.surfaces, airport) });
     // What costs nobody anything first: the baked file, or the shelf. Only
     // once both are known to be empty is the index's runway drawn — at a
     // baked field a drawn runway shown for a second and then replaced costs
@@ -1283,7 +1286,7 @@ async function main() {
       return;
     }
     const drawn = withDrawnRunways([], airport);
-    if (drawn.length) show({ icao, surfaces: drawn, from: 'index' });
+    if (drawn.length) show({ icao, displaced, surfaces: drawn, from: 'index' });
     // Then wait until the aeroplane is low enough to ask, for as long as
     // this is still the field being drawn.
     while (!lowEnough()) {
