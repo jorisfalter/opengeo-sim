@@ -224,6 +224,24 @@ export function inNetherlands(lat, lon) {
 }
 
 /**
+ * Whether the baked world already has every building a tile could hold:
+ * the tile lies inside one box, or (sampled on a 5 × 5 lattice) inside the
+ * Netherlands while PDOK stands. Such a tile is not fetched at all — over
+ * Schiphol that is forty tiles, megabytes, downloaded only to be thrown away.
+ */
+export function tileOwned(z, x, y, { boxes = [], netherlands = false } = {}) {
+  const [south, west, north, east] = tileBounds(z, x, y);
+  if (boxes.some(([s, w, n, e]) => south >= s && north <= n && west >= w && east <= e)) return true;
+  if (!netherlands) return false;
+  for (let r = 0; r <= 4; r += 1) {
+    for (let c = 0; c <= 4; c += 1) {
+      if (!inNetherlands(south + ((north - south) * r) / 4, west + ((east - west) * c) / 4)) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Fetching and decoding, without the drawing: what the worker runs.
  *
  * The archive is found once (two small requests: the release list and the

@@ -32,7 +32,7 @@ import {
   sampleTerrain,
   sampleTerrainMostDetailed,
 } from 'cesium';
-import { createLoader, plan, tilesOf } from './buildingtiles.js';
+import { createLoader, plan, tileOwned, tilesOf } from './buildingtiles.js';
 import { tileBounds } from './vectortile.js';
 import { pick, wallAppearance } from './facade.js';
 
@@ -221,10 +221,16 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
   }
 
   function request(tile) {
+    const { boxes, netherlands } = owned();
+    if (tileOwned(tile.z, tile.x, tile.y, { boxes, netherlands })) {
+      // Nothing of ours could stand here: done, and empty, without asking.
+      tile.status = 'built';
+      tile.count = 0;
+      return;
+    }
     tile.status = 'loading';
     tile.control = new AbortController();
     const signal = tile.control.signal;
-    const { boxes, netherlands } = owned();
     source ??= loader ?? startLoader();
     source.load({ z: tile.z, x: tile.x, y: tile.y, cap: tile.z >= 14 ? budget.nearCap : budget.farCap, boxes, netherlands }, signal)
       .then(async (buildings) => {

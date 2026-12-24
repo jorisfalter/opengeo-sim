@@ -2,7 +2,7 @@
 // Buildings everywhere, in a real browser: does the stream fill places that
 // were never baked, and does it leave a baked one alone?
 //
-//   npm run build && flock /var/lib/quota-worker/ports.lock node scripts/test-buildings-sky.mjs [--shots /tmp/buildings]
+//   npm run build && node scripts/test-buildings-sky.mjs [--shots /tmp/buildings]
 //
 // For each place the page starts in the air over it and the test waits for
 // the cell underneath to stand at full detail. The aeroplane keeps flying —

@@ -344,10 +344,13 @@ export function openPMTiles(url, { fetchImpl = (...a) => fetch(...a), maxLeaves 
     header.catch(() => { header = null; });
     return header;
   };
-  const leaf = (h, offset, length, signal) => {
+  // A leaf is shared by every tile in its region, so it is fetched without
+  // the asking tile's signal: that tile being let go must not fail the
+  // others waiting on the same directory.
+  const leaf = (h, offset, length) => {
     const key = offset;
     if (!leaves.has(key)) {
-      const p = range(h.leafOffset + offset, length, signal).then((b) => decompress(b, h.internal)).then(readDirectory);
+      const p = range(h.leafOffset + offset, length).then((b) => decompress(b, h.internal)).then(readDirectory);
       p.catch(() => leaves.delete(key));
       leaves.set(key, p);
       while (leaves.size > maxLeaves) leaves.delete(leaves.keys().next().value);
@@ -366,7 +369,8 @@ export function openPMTiles(url, { fetchImpl = (...a) => fetch(...a), maxLeaves 
         const e = findEntry(dir, id);
         if (!e) return null;
         if (e.run > 0) return decompress(await range(h.dataOffset + e.offset, e.length, signal), h.compression);
-        dir = await leaf(h, e.offset, e.length, signal);
+        dir = await leaf(h, e.offset, e.length);
+        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
       }
       return null;
     },

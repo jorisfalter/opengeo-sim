@@ -280,6 +280,29 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
   });
   stream.destroy();
   check('stream: destroy leaves nothing standing', () => assert.equal(standing.size, 0));
+
+  // Over Schiphol, with PDOK standing, nothing is downloaded: every tile in
+  // reach is the Netherlands', and fetching it only to drop every building
+  // in it is megabytes for nothing. Over Brussels the tiles are asked for.
+  const dutch = createBuildingStream(viewer, { owned: () => ({ boxes: [], netherlands: true }), loader });
+  const ask = asked.length;
+  for (let i = 0; i < 20; i += 1) {
+    clock += 150;
+    dutch.update(52.31, 4.76, 0, 300);
+    await settle();
+  }
+  check('stream: over Schiphol no tile is fetched, and the cells still settle', () => {
+    assert.equal(asked.length, ask);
+    const s = dutch.state();
+    assert.ok(s.cells > 0 && s.near + s.far === s.cells && s.buildings === 0, JSON.stringify(s));
+  });
+  for (let i = 0; i < 5; i += 1) {
+    clock += 150;
+    dutch.update(50.85, 4.35, 0, 300);
+    await settle();
+  }
+  check('stream: ... and over Brussels they are', () => assert.ok(asked.length > ask));
+  dutch.destroy();
 }
 
 // ---- The real archive, at six very different places.

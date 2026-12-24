@@ -270,8 +270,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **`?time=22:30` is browsertijd, niet veldtijd**
   Op een Amerikaans veld geeft `?time=22:00` dus twee uur 's middags lokaal. Een ISO-tijd werkt wel. Zou de tijdzone van het veld moeten gebruiken.
 
-- [ ] **Gebouwen schalen niet wereldwijd**
-  `scenery.js` bakt 1,5 tot 2 MB per stad. Voor randomlander's dertig velden is dat tientallen MB en wereldwijd honderden. Voorgesteld aan randomlander: een Overpass-proxy met schijfcache in hun finder, die bij het kiezen van een landing de gebouwen binnen 4 km ophaalt — zij hebben 45 seconden voorsprong en een backend, ik niet. Mijn `scenery.js` kan de tekenkant doen zodra het JSON dezelfde vorm heeft.
+- [x] **Gebouwen schalen niet wereldwijd** (2026-12-24, eerste stap gebouwd)
+  Buiten de vakken en Nederland komen de gebouwen nu op aanvraag uit Overture Maps' gebouwenarchief (PMTiles, range requests, CORS open, ODbL); de release wordt bij het starten in de STAC-lijst opgezocht, want Overture bewaart er maar twee. Overture boven OpenFreeMap gekozen: 33-47 % meer gebouwen in Lagos en Nairobi en tien keer meer rond Kumasi (zie `docs/buildings.md`). `src/fly/buildingstream.js`: binnen 1,5 km elke voetafdruk met hoogte (zoom 14), tot 6,5 km de grotere zonder hoogte (zoom 13); een cel wisselt pas als het nieuwe niveau compleet is. Begrensd: 40 cellen, 2.000/700 gebouwen per tegel (tablet 800/250), drie verzoeken tegelijk, decoderen in een worker, niets boven 4.500 m AGL. `?buildings=0` zet het uit; `npm run test:buildings` en `test:buildings:sky`. São Paulo nagemeten in de review: 24.000 gebouwen in 26 s.
+- [ ] **Hoogte op afstand**: de zoom-13-tegel heeft geen hoogtes, dus voorbij 1,5 km zijn de torens van São Paulo dozen van 9 m. Volgende stap: een eigen klein skyline-archief (gebouwen boven ~20 m, met hoogte). Bak-taak.
+- [ ] **Ramen 's nachts** op gestreamde gebouwen, en binnen een vak de kleine huizen uit de stroom aanvullen.
+- [ ] randomlander: `scenery.js` haalt palet en gevelshader nu uit `facade.js` (samen synchroniseren); melden met `bot-msg`.
+- [ ] `npm run test:buildings` (offline, seconden) in de `build`-job van CI zetten (`.github/`, wacht op Joris).
 
 - [x] **Lichten op ander verkeer zijn van randomlander** (2026-12-03, bij hen gebouwd)
   De lampenset is naar ze toe gestuurd — rood bakboord / groen stuurboord over 110°, wit achter over 140°, rood baken 45 flitsen/min vanaf motor aan, witte strobes 60-90/min op de baan en in de lucht maar uit op het platform — en staat sinds hun PR #6 in `src/trafficlights.js`, op `sky.state.night`. Zij tekenen ander verkeer ook in 3D, niet alleen op de kaart, dus de lampen zitten op de modellen. Grondverkeer tekenen ze al: model op de grond geklemd, koers uit de beweging als de transponder er geen stuurt.
