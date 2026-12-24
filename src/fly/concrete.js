@@ -220,7 +220,16 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
     //    this surface, and from the air the one that says "runway" before
     //    anything else does — so it carries more weight than the arithmetic
     //    of one landing would suggest, and reaches further across.
-    float fromEnd = flyLength * 0.5 - abs(along);
+    //
+    //    From the thresholds and not from the ends of the strip, which is
+    //    what this used to measure. At Schiphol 18R the strip includes 270 m
+    //    of displaced threshold, so the rubber began 10 m past the paint
+    //    instead of 280 m — right under the start, which is why Schiphol
+    //    measured five times stronger than Delhi from the same place: at
+    //    Delhi the displaced part is a way of its own and the strip began
+    //    at the threshold. flyThresholds is where the two are along the
+    //    strip, from its middle; see thresholdsOf in paving.js.
+    float fromEnd = min(along - flyThresholds.x, flyThresholds.y - along);
     float band = smoothstep(${RUBBER_FROM_M.toFixed(1)}, ${(RUBBER_FROM_M + 160).toFixed(1)}, fromEnd)
       * (1.0 - smoothstep(${(RUBBER_TO_M - 240).toFixed(1)}, ${RUBBER_TO_M.toFixed(1)}, fromEnd));
     // Across the strip: strongest on the centreline, gone by the edges. Two
@@ -297,7 +306,9 @@ const poolFor = (scene) => {
  *
  * `alongWC` and `acrossWC` are the strip's own axes in world coordinates.
  * `lengthM` is nought for anything that is not a runway, and then the
- * joints, the rubber and the edge are all switched off with it. The
+ * joints, the rubber and the edge are all switched off with it.
+ * `thresholdsM` is where the two thresholds are along the strip, from its
+ * middle; without it they are its two ends. The
  * per-frame half of these numbers is set by `aimPavement` below.
  */
 export function pavedAppearance({
@@ -307,6 +318,7 @@ export function pavedAppearance({
   alongWC = null,
   acrossWC = null,
   lengthM = 0,
+  thresholdsM = null,
   halfWidthM = 0,
   joints = 0,
   bayM = new Cartesian2(0, 0),
@@ -328,6 +340,7 @@ export function pavedAppearance({
           flyAlong: new Cartesian3(0, 0, 1),
           flyAcross: new Cartesian3(0, 1, 0),
           flyLength: 0,
+          flyThresholds: new Cartesian2(0, 0),
           flyHalfWidth: 0,
           flyJoints: 0,
           flyBay: new Cartesian2(0, 0),
@@ -357,6 +370,9 @@ export function pavedAppearance({
   u.flyAlong = Cartesian3.clone(alongWC ?? Cartesian3.UNIT_Z);
   u.flyAcross = Cartesian3.clone(acrossWC ?? Cartesian3.UNIT_Y);
   u.flyLength = lengthM;
+  u.flyThresholds = thresholdsM
+    ? Cartesian2.clone(thresholdsM)
+    : new Cartesian2(-lengthM / 2, lengthM / 2);
   u.flyHalfWidth = halfWidthM;
   u.flyJoints = joints;
   u.flyBay = Cartesian2.clone(bayM);

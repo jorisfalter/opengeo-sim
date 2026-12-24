@@ -36,12 +36,14 @@ import {
   patch,
   ribbon,
   runwayPaint,
+  runwaysOf,
   sortSurfaces,
   widthOf,
 } from '../src/fly/paving.js';
 import {
   covered,
   createPavingSource,
+  displacedEnds,
   drawnRunways,
   pavingBox,
   pavingGrade,
@@ -335,6 +337,111 @@ console.log('Baannummers en touchdownzone');
   });
   check(noBay.length === 0, 'en elk soort beton een raster in twee richtingen',
     noBay.length ? noBay.join(' ') : 'alle');
+}
+
+console.log('Waar de drempels liggen, en dus het rubber');
+{
+  // Delhi mat vijf keer zwakker dan Schiphol op dezelfde plek op de baan
+  // (TODO, 2026-12-08). Het verschil was het rubber: dat telde vanaf het
+  // eind van de ref'de stukken, en OSM tekent een verlegde drempel soms ín
+  // dat stuk (Schiphol 18R, 270 m) en soms als een eigen stuk zonder ref
+  // (Delhi 11R, 645 m; Le Bourget 07, 300 m). Op Schiphol lag het rubber dus
+  // 270 m te vroeg, precies onder de startplek, en op Delhi niet.
+  // Gemeten met scripts/measure-concrete.mjs op een GPU, korrel aan tegen
+  // uit op 80 m voor de camera: Schiphol 29,0 → 6,3, Delhi 4,6 → 4,6,
+  // Le Bourget 4,5 → 4,5, ruis onder 0,02.
+  const index = JSON.parse(readFileSync('public/airports/index.json', 'utf8'));
+  const airportOf = (icao) => {
+    const row = index.airports.find((a) => a[0] === icao);
+    return {
+      ident: icao,
+      runways: row[6].map((r) => ({ leId: r[7], heId: r[8], lengthFt: r[4], leDisplacedFt: r[9] ?? 0, heDisplacedFt: r[10] ?? 0 })),
+    };
+  };
+  const look = (icao) => {
+    const data = JSON.parse(readFileSync(`public/fly/paving/${icao}.json`, 'utf8'));
+    const surfaces = sortSurfaces(data.surfaces);
+    const { to } = frameAt(...surfaces[0].points[0]);
+    const airport = airportOf(icao);
+    return {
+      surfaces,
+      airport,
+      plain: runwaysOf(surfaces, to, null),
+      shown: runwaysOf(surfaces, to, displacedEnds(airport)),
+    };
+  };
+  const near = (a, b, m) => Math.abs(a - b) <= m;
+  const r = (x) => Math.round(x);
+
+  const eham = look('EHAM');
+  check(eham.airport && displacedEnds(eham.airport)['18R'] === 270, 'de index kent Schipholds 18R: 270 m verlegd');
+  {
+    const rw = eham.shown.runways.get('18R/36L');
+    const half = rw.axis.lengthM / 2;
+    // 18R/36L loopt in OSM van zuid naar noord: 36L aan het begin, 18R aan het eind.
+    check(near(rw.thresholds[1], half - 270, 1) && near(rw.thresholds[0], -half, 1),
+      'Schiphol 18R: drempel 270 m binnen het eind van de ref, 36L op het eind',
+      `${r(rw.thresholds[0])} .. ${r(rw.thresholds[1])} van ±${r(half)}`);
+  }
+  {
+    const rw = eham.shown.runways.get('18L/36R');
+    check(near(rw.ends.hi - rw.ends.lo, 3400, 15), 'Schiphol 18L/36R: ref plus los stuk is de gepubliceerde lengte',
+      `${r(rw.ends.hi - rw.ends.lo)} m, ref alleen ${r(rw.axis.lengthM)}`);
+  }
+
+  const vidp = look('VIDP');
+  {
+    const rw = vidp.shown.runways.get('11R/29L');
+    const half = rw.axis.lengthM / 2;
+    check(near(rw.ends.hi - rw.ends.lo, 4430, 15), 'Delhi 11R/29L: ref plus losse stukken is 4.430 m',
+      `${r(rw.ends.hi - rw.ends.lo)} m, ref alleen ${r(rw.axis.lengthM)}`);
+    // 29L aan het begin (oost), 11R aan het eind (west).
+    check(near(rw.thresholds[1], half, 15), 'Delhi 11R: de 645 m verlegd zijn het losse stuk, de drempel blijft waar de ref begint',
+      `${r(rw.thresholds[1])} tegen ${r(half)}`);
+    check(near(rw.thresholds[0], rw.ends.lo + 650, 1) && rw.thresholds[0] < -half - 700,
+      'Delhi 29L: de drempel ligt 650 m binnen de verharding, en 800 m vóór het begin van de ref',
+      `${r(rw.thresholds[0])} tegen ref ${r(-half)}`);
+    const joined = [...vidp.shown.runwayOf].filter(([, ref]) => ref === '11R/29L').map(([s]) => s.surface);
+    check(joined.length === 2 && joined.every((s) => s === 'asphalt'),
+      'en de twee losse asfaltstukken horen bij de baan, het plaatbeton niet', joined.join(' '));
+  }
+
+  const lfpb = look('LFPB');
+  {
+    const rw = lfpb.shown.runways.get('07/25');
+    const half = rw.axis.lengthM / 2;
+    check(near(rw.ends.hi - rw.ends.lo, 3000, 15), 'Le Bourget 07/25: ref plus losse stukken is 3.000 m',
+      `${r(rw.ends.hi - rw.ends.lo)} m, ref alleen ${r(rw.axis.lengthM)}`);
+    check(near(rw.thresholds[0], -half, 15) && near(rw.thresholds[1], half, 15),
+      'Le Bourget 07 en 25: de 300 en 900 m verlegd zijn de losse stukken, de drempels blijven op de ref',
+      `${r(rw.thresholds[0])} .. ${r(rw.thresholds[1])} van ±${r(half)}`);
+    check(lfpb.shown.runwayOf.size === 0, 'en die losse stukken zijn ander materiaal (paved), dus blijven apart');
+  }
+
+  // Zonder verlegging (randomlander's payload) is het wat het altijd was:
+  // de uiteinden van de ref, op elk gebakken veld.
+  let moved = 0;
+  let runwaysSeen = 0;
+  let lengthOk = 0;
+  for (const file of readdirSync('public/fly/paving').filter((f) => f.endsWith('.json'))) {
+    const icao = file.replace('.json', '');
+    const one = look(icao);
+    for (const [, rw] of one.plain.runways) {
+      runwaysSeen += 1;
+      const half = rw.axis.lengthM / 2;
+      if (!near(rw.thresholds[0], -half, 0.01) || !near(rw.thresholds[1], half, 0.01)) moved += 1;
+    }
+    for (const [ref, rw] of one.shown.runways) {
+      const ends = ref.split('/');
+      const row = one.airport.runways.find((x) => ends.includes(x.leId) || ends.includes(x.heId));
+      if (row && near(rw.ends.hi - rw.ends.lo, row.lengthFt * 0.3048, 0.02 * row.lengthFt * 0.3048)) lengthOk += 1;
+      check(rw.thresholds[1] - rw.thresholds[0] > 0, `${icao} ${ref}: de drempels liggen in de goede volgorde`,
+        `${r(rw.thresholds[0])} .. ${r(rw.thresholds[1])}`);
+    }
+  }
+  check(moved === 0, `zonder verlegging liggen de drempels op de uiteinden, ${runwaysSeen} banen`, `${moved} anders`);
+  check(lengthOk >= runwaysSeen * 0.85, 'en de verharding van een baan is de gepubliceerde lengte, op 2 %',
+    `${lengthOk} van ${runwaysSeen}`);
 }
 
 console.log('Elk veld, op aanvraag');
