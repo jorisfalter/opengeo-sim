@@ -113,7 +113,7 @@ export async function browserSoundChecks(evaluate, check) {
     const settle = (ms) => new Promise((done) => setTimeout(done, ms));
     const mp3s = () => performance.getEntriesByType('resource')
       .filter((e) => e.name.endsWith('.mp3')).map((e) => e.name.split('/').pop());
-    const out = { before: mp3s() };
+    const out = { before: mp3s(), counted: performance.getEntriesByType('resource').length };
 
     // Hold a state for a while, the way the frame loop would: every 50 ms.
     const hold = async (s, a, ms, air = {}) => {
@@ -304,7 +304,7 @@ export async function browserSoundChecks(evaluate, check) {
   }
 
   const all = Object.keys(RECORDED);
-  check('geen mp3 voordat het geluid aan gaat', r.before.length === 0, `${r.before.length} opgehaald`);
+  check('geen mp3 voordat het geluid aan gaat', r.before.length === 0, `${r.before.length} van ${r.counted} downloads`);
   if (r.state !== 'running') {
     // A headless browser with no audio device may refuse, and then there is
     // nothing more to measure. Said, not hidden: the loading checks below

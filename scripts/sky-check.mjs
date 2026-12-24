@@ -191,6 +191,10 @@ const evaluate = async (expression) => {
 await send('Runtime.enable');
 await send('Page.enable');
 // Start dry even if live rain would have left drops on the glass before setRain(0).
+// The browser remembers 250 downloads and then stops counting. A field full of
+// map tiles is past that before the sound check begins, which then read "0
+// mp3" with all eight loaded, and would have passed "none before" blind.
+await send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(20000)' });
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim&rain=0&air=0&tower=0` });
 
 for (let i = 0; i < 120; i += 1) {
