@@ -50,6 +50,7 @@ arises.
 | **OpenFlights** routes and airlines | The robot traffic's airlines and city pairs | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
 | **EOX Sentinel-2 cloudless** | Global base imagery in the flight view | CC BY 4.0 | Attribution |
 | **Natural Earth** (vectors and populated places) | Africa base map, rivers, city populations | Public domain | Nothing |
+| **Overture Maps Foundation** buildings (PMTiles, `tiles.overturemaps.org`) — OpenStreetMap, Google Open Buildings, Microsoft ML Buildings and others | Buildings streamed around the aeroplane outside the baked boxes (`src/fly/buildingstream.js`) | ODbL 1.0 (the buildings theme) | Attribution: "© OpenStreetMap contributors, Overture Maps Foundation"; read live, nothing is redistributed |
 
 ## What this means in practice
 

@@ -28,6 +28,8 @@ import { chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
 import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
+import { createBuildingStream } from './buildingstream.js';
+import { BUILDINGS_CREDIT } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
@@ -776,7 +778,7 @@ async function main() {
   // ---- the glass ----------------------------------------------------------
   const panel = createPanel(document.querySelector('#hud'), {
     title: type.title,
-    attribution: ATTRIBUTION,
+    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT}`,
     // The speeds the airframe says no at, so the glass can say it first.
     limits: {
       vle: type.vle,
@@ -1093,7 +1095,19 @@ async function main() {
   // building, so ours would stand inside it. Not switched off for good,
   // though — the block further down registers them after all if Google's
   // tiles turn out not to arrive.
-  if (!googleMode) scenery.registerAll();
+  // The buildings everywhere else: streamed from Overture around the
+  // aeroplane (buildingstream.js), kept out of every box above. It waits for
+  // the box list, or the first tiles would draw a second copy of a baked
+  // town. `?buildings=0` switches it off.
+  let boxesRegistered;
+  const boxesReady = new Promise((resolve) => { boxesRegistered = resolve; });
+  if (!googleMode) scenery.registerAll().finally(boxesRegistered);
+  const buildings = createBuildingStream(viewer, {
+    owned: scenery.owned,
+    ready: boxesReady,
+    onStatus: (message) => panel.notice(message),
+  });
+  if (params.get('buildings') === '0') buildings.toggle(false);
 
   const mapRoot = document.createElement('div');
   mapRoot.className = 'fly-map';
@@ -1356,7 +1370,7 @@ async function main() {
       console.warn(startupNotice);
       // Skipped where the other boxes are registered, so this is the first
       // call and not a second one.
-      scenery.registerAll();
+      scenery.registerAll().finally(boxesRegistered);
     }
   }
   // The aeroplane around the picture, which comes with ?film= because
@@ -2869,7 +2883,10 @@ async function main() {
 
       lowFlying = (aircraft.agl ?? 1e9) < 150;
       updateClipping(aircraft.lat, aircraft.lon);
-      if (!params.has('bare') && !googleWorld) scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
+      if (!params.has('bare') && !googleWorld) {
+        scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
+        buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+      }
       detailFor(aircraft);
       lookahead.update(aircraft);
       // Below five thousand feet there is a field worth having a runway at.
@@ -3693,6 +3710,7 @@ async function main() {
     groundHeight,
     terrainService,
     scenery,
+    buildings,
     sound,
     traffic,
     goTo,
