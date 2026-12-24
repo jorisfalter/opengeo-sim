@@ -176,6 +176,28 @@ check('en na de gestaakte vlucht nog steeds niets', after.built, 0);
 check('en nog steeds geen gebouwen', after.buildings, 0);
 check('en niets gaf een fout', after.failed, 0);
 
+// 3. A box that brings its own buildings, asked for by randomlander: as an
+//    object, and as a function that is only asked once the box is near.
+await open('lat=25.0&lon=10.0&alt=3000&fdm=simple');
+const own = JSON.parse(await evaluate(`(async () => {
+  const sc = window.__fly.scenery;
+  const house = (lat, lon) => ({ p: [[lat, lon], [lat, lon + 2e-4], [lat + 2e-4, lon + 2e-4], [lat + 2e-4, lon]], h: 12, g: 300 });
+  const asked = [];
+  const real = window.fetch;
+  window.fetch = (url, ...rest) => { if (/scenery\\/eigen/.test(String(url))) asked.push(url); return real(url, ...rest); };
+  let calls = 0;
+  sc.register('eigen-data', [25.0, 10.0, 25.01, 10.01], { data: { buildings: [house(25.001, 10.001)] } });
+  sc.register('eigen-functie', [25.0, 10.0, 25.01, 10.01], { data: async () => { calls += 1; return { buildings: [house(25.002, 10.002), house(25.003, 10.003)], forest: [] }; } });
+  sc.register('eigen-ver', [-25.0, 10.0, -24.9, 10.1], { data: () => { calls += 100; return { buildings: [] }; } });
+  for (let i = 0; i < 60 && sc.state().buildings < 3; i += 1) { sc.update(25.0, 10.0, 0); await new Promise((r) => setTimeout(r, 250)); }
+  return JSON.stringify({ ...sc.state(), calls, asked: asked.length });
+})()`));
+check('eigen data gebouwd', own.built, 2);
+check('met alle drie de gebouwen', own.buildings, 3);
+check('de functie is een keer gevraagd, de verre niet', own.calls, 1);
+check('en niets opgehaald', own.asked, 0);
+check('en niets mislukt', own.failed, 0);
+
 stop();
 if (fails.length) {
   console.error(`\n${fails.length} van de controles faalde.`);
