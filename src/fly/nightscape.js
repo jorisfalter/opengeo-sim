@@ -34,6 +34,7 @@
 // with a lamp every so many metres, and the line is a twentieth of the size.
 import { asset } from '../base.js';
 import { murkRange } from './runwaylamps.js';
+import { planGround } from './nightground.js';
 import {
   Cartesian3,
   Cartographic,
@@ -68,18 +69,7 @@ const MAST_HEIGHT_M = 28;
 const POOL_RADIUS_M = 95;
 const TERMINAL_STEP_M = 22;
 const LAMP_HEIGHT_M = 0.35;
-// The ground surface the lamps stand on (see surfaceFor): probes this far
-// apart at the least, no more than this many cells a side, and this much
-// margin round the outermost lamp.
-const SURFACE_CELL_M = 250;
-const SURFACE_MAX_CELLS = 48;
-const SURFACE_PAD_M = 300;
-// The terrain that is drawn is not the terrain that was probed: it is a
-// coarser tile, and the elevation model has a metre of noise either way.
-// Measured at Barajas, a fifth of the lamps within 2.5 km stood just under
-// the drawn ground and vanished. A metre up, they are a metre up, which
-// from a cockpit five metres off the ground is nothing you can see.
-const SURFACE_SLACK_M = 1;
+// The ground all of these stand on, and its metre of slack: nightground.js.
 
 // How far each kind of lamp carries.
 //
@@ -250,123 +240,39 @@ export function createNightscape(viewer, terrain) {
   };
 
   /**
-   * The height of the ground under the field, as a gently curved surface.
+   * The ground under the field and the town round it, in one terrain round.
    *
-   * Not one height for the whole field. That was the first idea — an
-   * aerodrome is flat, very nearly by definition — and it holds for
-   * Schiphol, but not for Madrid: Barajas runs from 1876 ft at the 32R
-   * threshold to 1998 ft at the top of 18R, thirty-seven metres, and with
-   * one median height the taxiway lamps at the low end stood twenty metres
-   * up in the air, a blue and green galaxy above the runway you had just
-   * rolled out on. Nor one probe per lamp, which is the other way to get it
-   * wrong: four thousand terrain requests, and a taxiway that undulates
-   * because the 30 m elevation model does. In between: a grid of probes a
-   * few hundred metres apart over everything this file draws, and every lamp
-   * read off it by bilinear interpolation. That follows a slope of a few
-   * metres per kilometre, and it is too coarse to follow the noise.
+   * The aerodrome is read off a grid of probes a few hundred metres apart,
+   * bilinearly: that follows Barajas' 37 m slope, which one median height
+   * for the whole field did not, and not the metre of noise in the 30 m
+   * elevation model, which a probe per taxiway lamp would. The town is not
+   * levelled ground, so its street lamps, obstructions, beacons and roads
+   * are each probed where they are. See nightground.js for the numbers.
    */
   async function surfaceFor(data, lat, lon) {
-    // The grid has to cover everything this file draws, town and all. The
-    // one number reported afterwards is about the aerodrome alone, and it is
-    // measured at the aerodrome's own points rather than over a box round
-    // them: a box round Madrid's two crossing pairs is nine kilometres
-    // across and its corners fall in the Jarama valley, which reads 152 m
-    // for a field that moves 37; a box round Chambéry or Annecy reaches into
-    // a massif and reads five hundred. Found by review.
-    const all = { south: lat, north: lat, west: lon, east: lon };
-    const widen = ([y, x]) => {
-      if (y < all.south) all.south = y;
-      if (y > all.north) all.north = y;
-      if (x < all.west) all.west = x;
-      if (x > all.east) all.east = x;
-    };
-    const onField = [];
-    const aerodrome = (point) => { widen(point); onField.push(point); };
-    for (const line of data.taxiways ?? []) line.forEach(aerodrome);
-    for (const ring of data.terminals ?? []) ring.forEach(aerodrome);
-    (data.holds ?? []).forEach(aerodrome);
-    (data.floods ?? []).forEach(aerodrome);
-    for (const road of data.roads ?? []) road.line.forEach(widen);
-    (data.lamps ?? []).forEach(widen);
-    (data.obstructions ?? []).forEach(widen);
-    // The beacons as well. There is one today and it happens to stand inside
-    // Las Vegas' box, but a landmark is placed by hand and the next one may
-    // be a few hundred metres beyond the mapped ground; it would then be
-    // given the height of the edge of the box, and the foot of a four
-    // kilometre beam would float or bury. Found by review.
-    for (const beacon of BEACONS[data.icao] ?? []) widen([beacon.lat, beacon.lon]);
-    const pad = SURFACE_PAD_M / M_PER_DEG;
-    const south = all.south - pad;
-    const north = all.north + pad;
-    const west = all.west - pad / Math.cos(lat * DEG);
-    const east = all.east + pad / Math.cos(lat * DEG);
-    const spanN = (north - south) * M_PER_DEG;
-    const spanE = (east - west) * metresPerLon(lat);
-    const cell = Math.max(SURFACE_CELL_M, spanN / SURFACE_MAX_CELLS, spanE / SURFACE_MAX_CELLS);
-    const rows = Math.max(1, Math.ceil(spanN / cell));
-    const cols = Math.max(1, Math.ceil(spanE / cell));
-    const probes = [];
-    for (let r = 0; r <= rows; r += 1) {
-      for (let c = 0; c <= cols; c += 1) {
-        probes.push(Cartographic.fromDegrees(
-          west + ((east - west) * c) / cols,
-          south + ((north - south) * r) / rows));
-      }
-    }
+    const { spots, finish } = planGround(data, lat, lon, {
+      roads: (data.roads ?? []).filter((road) => TRAFFIC[road.kind]),
+      beacons: BEACONS[data.icao] ?? [],
+    });
+    const probes = spots.map(([y, x]) => Cartographic.fromDegrees(x, y));
     try {
       await sampleTerrainMostDetailed(terrain, probes);
     } catch {
       return null;
     }
-    const found = probes.map((p) => p.height).filter(Number.isFinite).sort((a, b) => a - b);
-    if (found.length < probes.length / 2) return null;
-    const median = found[Math.floor(found.length / 2)];
-    const h = probes.map((p) => (Number.isFinite(p.height) ? p.height : median));
-    // `rows` and `cols` are at least one and `r0`, `c0` are clamped into
-    // [0, rows-1] and [0, cols-1], so `r0 + 1` and `c0 + 1` are always inside
-    // the grid: the second clamp and the Math.max in the lookup were dead.
-    // `k` is lifted out because `drive` asks for a height per car per frame,
-    // which at Las Vegas is 1,395 closures sixty times a second for nothing.
-    const k = (r, c) => h[r * (cols + 1) + c];
-    const raw = (y, x) => {
-      const fr = Math.min(rows, Math.max(0, ((y - south) / (north - south)) * rows));
-      const fc = Math.min(cols, Math.max(0, ((x - west) / (east - west)) * cols));
-      const r0 = Math.min(rows - 1, Math.floor(fr));
-      const c0 = Math.min(cols - 1, Math.floor(fc));
-      const ty = fr - r0;
-      const tx = fc - c0;
-      const lower = k(r0, c0) + (k(r0, c0 + 1) - k(r0, c0)) * tx;
-      const upper = k(r0 + 1, c0) + (k(r0 + 1, c0 + 1) - k(r0 + 1, c0)) * tx;
-      return lower + (upper - lower) * ty;
-    };
-    // How much the ground moves under the aerodrome: the surface read at
-    // every taxiway vertex, hold, flood and terminal corner, once.
-    let low = Infinity;
-    let high = -Infinity;
-    for (const [y, x] of onField) {
-      const v = raw(y, x);
-      if (v < low) low = v;
-      if (v > high) high = v;
-    }
-    const at = (y, x) => raw(y, x) + SURFACE_SLACK_M;
-    // The slack is for the drawn position, not for the telemetry: reported
-    // with it, the field's height reads a metre above what the terrain
-    // actually said, and that number is what the checks in scripts/ print.
-    // Found by review.
-    at.centre = raw(lat, lon);
-    at.probes = probes.length;
-    at.range = onField.length ? high - low : 0;
-    return at;
+    return finish(probes.map((p) => p.height));
   }
 
   function lay(data, base) {
-    // `base(lat, lon)` is the ground there, metres above the ellipsoid.
+    // `base(lat, lon)` is the aerodrome's ground there, metres above the
+    // ellipsoid; the town's things carry their own (see nightground.js).
     const lat0 = data.lat;
-    const add = (lat, lon, colour, size, height = LAMP_HEIGHT_M, range = EDGE_RANGE_M) => {
+    const add = (lat, lon, colour, size, height = LAMP_HEIGHT_M, range = EDGE_RANGE_M,
+      foot = base(lat, lon)) => {
       shades.push(colour);
       reaches.push(range);
       points.add({
-        position: Cartesian3.fromDegrees(lon, lat, base(lat, lon) + height),
+        position: Cartesian3.fromDegrees(lon, lat, foot + height),
         color: colour,
         pixelSize: size,
         outlineWidth: 0,
@@ -435,12 +341,12 @@ export function createNightscape(viewer, terrain) {
     // Whatever is tall enough to hit, with the light that says so. These are
     // the ones you see standing clear of a town, and the only lamps here that
     // are not about the aerodrome at all.
-    for (const [lat, lon, height] of data.obstructions ?? []) {
+    (data.obstructions ?? []).forEach(([lat, lon, height], i) => {
       shades.push(OBSTACLE);
       reaches.push(OBSTACLE_RANGE_M);
       const index = points.length;
       points.add({
-        position: Cartesian3.fromDegrees(lon, lat, base(lat, lon) + height),
+        position: Cartesian3.fromDegrees(lon, lat, base.obstructions[i] + height),
         color: OBSTACLE,
         pixelSize: 5,
         outlineWidth: 0,
@@ -449,11 +355,11 @@ export function createNightscape(viewer, terrain) {
       });
       if (height >= FLASH_ABOVE_M) flashers.push(index);
       counts.obstacle += 1;
-    }
+    });
 
     // And the one or two things worth recognising, where there are any.
-    for (const beacon of BEACONS[data.icao] ?? []) {
-      const foot = base(beacon.lat, beacon.lon);
+    (BEACONS[data.icao] ?? []).forEach((beacon, i) => {
+      const foot = base.beacons[i];
       const beam = viewer.scene.primitives.add(new Primitive({
         geometryInstances: new GeometryInstance({
           geometry: new PolylineGeometry({
@@ -476,21 +382,22 @@ export function createNightscape(viewer, terrain) {
       }));
       beams.push(beam);
       counts.beacon += 1;
-    }
+    });
 
-    for (const [lat, lon] of data.lamps ?? []) {
-      add(lat, lon, STREET, 3, STREET_HEIGHT_M, LAMP_RANGE_M);
+    (data.lamps ?? []).forEach(([lat, lon], i) => {
+      add(lat, lon, STREET, 3, STREET_HEIGHT_M, LAMP_RANGE_M, base.lamps[i]);
       counts.lamp += 1;
-    }
+    });
 
     // And the traffic on the roads that still have any at this hour. A car is
     // placed every so many metres and then simply driven along the polyline;
     // nothing about it is clever, and it does not need to be, because what
     // you recognise from the air is not a car. It is two rivers of light
     // running in opposite directions, one white and one red.
-    for (const road of data.roads ?? []) {
+    // The roads come from the surface, a vertex every fifty metres with the
+    // ground at each, and only those with traffic: see surfaceFor.
+    for (const road of base.roads) {
       const rate = TRAFFIC[road.kind];
-      if (!rate) continue;
       const line = road.line;
       const steps = [0];
       for (let i = 0; i < line.length - 1; i += 1) {
@@ -512,7 +419,7 @@ export function createNightscape(viewer, terrain) {
           index: movers.length,
         });
         movers.add({
-          position: Cartesian3.fromDegrees(line[0][1], line[0][0], base(line[0][0], line[0][1]) + CAR_HEIGHT_M),
+          position: Cartesian3.fromDegrees(line[0][1], line[0][0], line[0][2] + CAR_HEIGHT_M),
           color: HEADLIGHT,
           pixelSize: 3,
           outlineWidth: 0,
@@ -633,7 +540,11 @@ export function createNightscape(viewer, terrain) {
       const lat = a[0] + (b[0] - a[0]) * t;
       const lon = a[1] + (b[1] - a[1]) * t;
       const point = movers.get(car.index);
-      point.position = Cartesian3.fromDegrees(lon, lat, ground(lat, lon) + CAR_HEIGHT_M);
+      // The road's own ground, probed every fifty metres, and not the
+      // aerodrome grid: on a hillside that drove a fifth of the cars
+      // underground.
+      const h = a[2] + (b[2] - a[2]) * t;
+      point.position = Cartesian3.fromDegrees(lon, lat, h + CAR_HEIGHT_M);
       const mx = metresPerLon(lat);
       const headNorth = (b[0] - a[0]) * car.dir;
       const headEast = (b[1] - a[1]) * mx * car.dir;

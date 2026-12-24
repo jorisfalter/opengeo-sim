@@ -9,8 +9,14 @@
 // This is the cheap half of checking that — no network, no WebGL, no terrain,
 // so it runs in CI in under a second. The other half, whether the lamps look
 // like lamps, is `scripts/shot.mjs` and a pair of eyes.
+//
+// The ground they are laid on is checked here too, against a made-up
+// hillside rather than the terrain service: folds a few hundred metres long
+// and thirty high, which is Annemasse, and which a 250 m grid cannot follow.
+// Whether the real terrain agrees is `scripts/surface-check.mjs`.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { planGround, ROAD_STEP_M, SURFACE_SLACK_M } from '../src/fly/nightground.js';
 
 const DIR = 'public/fly/nightscape';
 const KINDS = new Set(['motorway', 'trunk', 'primary', 'secondary']);
@@ -84,6 +90,83 @@ for (const name of files) {
 
   check(typeof data.source === 'string' && /ODbL/.test(data.source),
     'de licentie staat erin', data.source);
+}
+
+// The ground. A hillside with folds of about a kilometre and thirty metres
+// high, the same everywhere, so each field is tested on relief the grid
+// cannot see.
+const CAR_ABOVE_M = 0.8;
+const STREET_ABOVE_M = 8;
+const hill = (lat, lon) => {
+  const n = lat * M_PER_DEG;
+  const e = lon * M_PER_DEG * Math.cos((lat * Math.PI) / 180);
+  return 450 + 30 * Math.sin(n / 150) * Math.cos(e / 170);
+};
+console.log('De grond onder de lampen');
+for (const name of files) {
+  const data = JSON.parse(readFileSync(join(DIR, name), 'utf8'));
+  const roads = (data.roads ?? []).filter((road) => KINDS.has(road.kind));
+  const { spots, finish } = planGround(data, data.lat, data.lon, { roads });
+  const at = finish(spots.map(([y, x]) => hill(y, x)));
+  if (!at) {
+    fail(`${data.icao}: alles heeft een grond`, 'geen oppervlak');
+    continue;
+  }
+  const off = (list, ground) => list.reduce((most, p, i) => Math.max(most,
+    Math.abs(ground(i) - SURFACE_SLACK_M - hill(p[0], p[1]))), 0);
+  const lampOff = off(data.lamps ?? [], (i) => at.lamps[i]);
+  const obstacleOff = off(data.obstructions ?? [], (i) => at.obstructions[i]);
+  // A car is read between two road vertices; half way is where that is
+  // worst, and it has to stay above the ground it drives on.
+  let longest = 0;
+  let carLow = Infinity;
+  let vertexOff = 0;
+  for (const road of at.roads) {
+    for (let i = 0; i < road.line.length; i += 1) {
+      const [y, x, h] = road.line[i];
+      vertexOff = Math.max(vertexOff, Math.abs(h - SURFACE_SLACK_M - hill(y, x)));
+      const b = road.line[i + 1];
+      if (!b) continue;
+      longest = Math.max(longest, Math.hypot((b[0] - y) * M_PER_DEG,
+        (b[1] - x) * M_PER_DEG * Math.cos((data.lat * Math.PI) / 180)));
+      const my = (y + b[0]) / 2;
+      const mx = (x + b[1]) / 2;
+      carLow = Math.min(carLow, (h + b[2]) / 2 + CAR_ABOVE_M - hill(my, mx));
+    }
+  }
+  check(at.roads.length === roads.length && at.lamps.length === (data.lamps ?? []).length,
+    `${data.icao}: alles heeft een grond`, `${at.probes} probes, raster ${at.gridProbes}`);
+  check(lampOff < 1e-6 && obstacleOff < 1e-6,
+    `${data.icao}: lantaarns en obstakels staan op hun eigen grond`,
+    `${(data.lamps ?? []).length} lantaarns, ${(data.obstructions ?? []).length} obstakels`);
+  check(vertexOff < 1e-6 && longest <= ROAD_STEP_M + 0.01 && (!at.roads.length || carLow > 0),
+    `${data.icao}: geen auto in de grond`,
+    `${at.roads.length} wegen, punten hoogstens ${longest.toFixed(1)} m uit elkaar, `
+    + `laagste auto ${Number.isFinite(carLow) ? carLow.toFixed(2) : '-'} m boven de grond`);
+}
+
+// And that the hillside is a real test: read off the grid alone, as the town
+// was until 24 December 2026, Annemasse's lamps are not on it.
+{
+  const data = JSON.parse(readFileSync(join(DIR, 'LFLI.json'), 'utf8'));
+  const town = [...data.floods, ...data.lamps, ...data.obstructions, ...data.roads.flatMap((r) => r.line)];
+  const old = planGround({ ...data, floods: town, lamps: [], obstructions: [] }, data.lat, data.lon, { roads: [] });
+  const grid = old.finish(old.spots.map(([y, x]) => hill(y, x)));
+  const gone = data.lamps.filter(([y, x]) => grid(y, x) + STREET_ABOVE_M < hill(y, x)).length;
+  check(gone > 0, 'het oude raster zou op deze heuvel lantaarns begraven', `${gone} van ${data.lamps.length}`);
+  const now = planGround(data, data.lat, data.lon, { roads: data.roads });
+  const fresh = now.finish(now.spots.map(([y, x]) => hill(y, x)));
+  check(fresh.gridProbes < grid.gridProbes, 'het raster ligt alleen nog over het veld',
+    `raster ${grid.gridProbes} → ${fresh.gridProbes} probes`);
+
+  // A probe that failed — its tile did not come — falls back to the grid; and
+  // too few answers is no surface at all, so the caller tries again.
+  const heights = now.spots.map(([y, x], i) => (i % 7 === 0 ? undefined : hill(y, x)));
+  const patchy = now.finish(heights);
+  check(patchy !== null && patchy.lamps.every(Number.isFinite)
+    && patchy.roads.every((road) => road.line.every(([, , h]) => Number.isFinite(h))),
+    'een mislukte probe valt terug op het raster');
+  check(now.finish(now.spots.map(() => undefined)) === null, 'en zonder antwoord geen grond');
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);

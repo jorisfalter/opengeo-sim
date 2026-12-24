@@ -77,6 +77,8 @@ const PUBLISHED = [
   ['src/fly/concrete.js', 'src/vendor/opengeo/concrete.js'],
   // What is lit after dark: the aerodrome, the town and the traffic.
   ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],
+  // The ground it is laid on: nightscape.js imports it, same rule as sun.js.
+  ['src/fly/nightground.js', 'src/vendor/opengeo/nightground.js'],
   // The moving map, which is the same world seen from above.
   ['src/fly/minimap.js', 'src/vendor/opengeo/minimap.js'],
   // What stands on the ground. scenery.js imports trees.js, same rule as

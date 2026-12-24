@@ -4898,6 +4898,47 @@ corners fall in the Jarama valley, and it reads 152 m for a field that moves
 60. Around Chambéry or Annecy the box reaches into a massif and reads five
 hundred metres for an apron that is flat to four.
 
+**The town on its own ground (24 December 2026).** The table above measures
+the surface, not the light: a street lamp is drawn eight metres up its pole,
+so a surface 4.8 m too low still leaves it above the ground. Counted with the
+pole, the lamps that actually vanished were 2.2 % at Annemasse and none at
+Chambéry or Schiphol. The cars were the real casualty. They drive 80 cm up on
+the same grid, and on Annemasse's hillside 18.5 % of the road length had them
+underground, 21.5 % at Chambéry and 23.7 % at Schiphol. There it was the noise
+in the model, not hills.
+
+The grid was there to save terrain requests, and it did not save any.
+`sampleTerrainMostDetailed` fetches tiles, not points, and the town lies in
+tiles the grid fetched anyway. So `nightground.js` now probes every street
+lamp, obstruction and beacon at its own spot, and every road every 50 m.
+Cars are read between those points. The grid stays for the aerodrome, whose
+lamps come in rows that should not wobble with the noise, and it covers only
+the aerodrome now. Measured with `node scripts/surface-check.mjs [--before]`,
+in one run against the same terrain:
+
+| | probes | tiles | lamps in the ground | cars in the ground | worst car |
+| --- | --- | --- | --- | --- | --- |
+| LFLI Annemasse, before | 1,521 | 108 | 2.2 % | 18.5 % | 30.8 m off |
+| LFLI Annemasse, after | 5,492 (56 grid) | 65 | 0 | 0.5 % | 8.9 m |
+| LFLB Chambéry, before | 1,260 | 81 | 0 | 21.5 % | 39.4 m |
+| LFLB Chambéry, after | 3,814 (60 grid) | 54 | 0 | 0.3 % | 6.3 m |
+| EHAM Schiphol, before | 1,482 | 117 | 0 | 23.7 % | −9.8 m |
+| EHAM Schiphol, after | 6,754 (868 grid) | 86 | 0 | 0.2 % | 4.7 m |
+
+Every street lamp now stands exactly on the metre of slack. The stop bars
+have not changed, because they are still on the grid. The extra probes cost
+CPU, not network: with the tiles in hand, the round takes 56 to 206 ms on a
+desktop where it took 25 to 63. That happens once per field. The cars left
+in the ground stand where a road crosses a fold shorter than 50 m, such as an
+embankment, a cutting or a bridge. A bridge is a road the elevation model
+does not know about, so probing more often would not fix it.
+
+The field.js platform (25 m, smoothed, over the pavement) is a second grid
+over the same aerodrome. Re:Earth sends its tiles with a month of
+`max-age`, so it adds no download; it only waits on the same tiles, and it is
+built only for flights that start on the ground. Reading the aerodrome's lamps
+off it would leave this grid covering the same place for every other flight.
+
 ### Lit windows, and what is tall enough to hit
 
 A town from a cockpit at a thousand feet is not buildings; it is a carpet of
