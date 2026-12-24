@@ -5659,3 +5659,36 @@ centreline. On a real field, the 80 m grid that merges zones keeps
 `createAerodrome` at Schiphol at about the old 220 ms; Geneva went from 60 to
 about 130 ms.
 
+## Pavement at any airport (24 December 2026)
+
+**Concrete at every field, not sixteen.** `public/fly/paving/` holds sixteen
+baked aerodromes; at the other twenty-nine thousand `pavement.js` drew
+nothing, and the runway was the orthophoto — a smear at eye height, sand where
+the photo is Sentinel-2. `osmpaving.js` now asks the baker's own Overpass
+question from the browser for the field you are at (on the ground or below
+1,500 m) and for the field ahead (the plan's destination, else the nearest
+field within 40 km of the nose), converts the answer with the same function
+the baker uses — the sixteen baked files rebuild byte for byte from it — and
+keeps it in IndexedDB for a month (a week for an empty answer). One question
+at a time, at most 24 a page, none for a field without a paved runway or one
+of 3,000 ft, and no second retry for a field that failed twice. Until the
+answer is in, and wherever OpenStreetMap has no runway, the index's paved
+runways are drawn on the line the start uses: `runwayLine` for the first,
+`plainLine` for the rest, nothing for a line laid out from its number or more
+than 5 km from the airport point (Laboulaye's row carries Jujuy's runway,
+1,300 km north). "Paved" is `hard`, plus `other` of 4,000 ft or more, because
+the index's surface collapse misses OurAirports' `CON`: Los Angeles and Zürich
+are `other`. 15,895 of the index's 15,997 paved runways can be drawn that way.
+`?paving=baked` is the old behaviour; `__fly.pavement.state.from` says which
+source a field's concrete came from (`baked`, `shelf`, `network`, `index`).
+
+Measured with `node scripts/paving-survey.mjs`: thirty airports drawn at
+random with a fixed seed, five per continent, two large, two medium and one
+small each. Before: none of the thirty had any drawn pavement. After: 25 have
+OpenStreetMap's runways with its taxiways or aprons, 3 have its runways alone,
+and 2 have nothing — both unpaved strips (AYOB, YBVL). Without OpenStreetMap
+at all, 27 of the 30 would still get a drawn runway from the index. Where both
+exist, the index line lies on OpenStreetMap's runway within 80 m at a quarter,
+half and three quarters of its length on 36 runways out of 36. The baked
+fields are unchanged: at all sixteen, the index adds no runway OpenStreetMap
+does not already have.

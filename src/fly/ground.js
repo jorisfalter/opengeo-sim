@@ -77,10 +77,15 @@ const why = (error) =>
     ? "that server is busy"
     : `that server said ${error.message}`;
 
-function ask(lat, lon, onNotice) {
+/**
+ * One Overpass question, hedged across the mirrors as described above.
+ * Exported because osmpaving.js asks its own question of the same servers
+ * and should be exactly as patient with them as this is.
+ */
+export function askOverpass(query, onNotice) {
   // Chrome controls User-Agent. Identify the client in a QL comment on
   // browser requests without adding a non-simple CORS header.
-  const body = `/* ${USER_AGENT} */\n${QUERY(lat, lon)}`;
+  const body = `/* ${USER_AGENT} */\n${query}`;
   const stops = MIRRORS.map(() => new AbortController());
   const timers = [];
   const reasons = [];
@@ -692,7 +697,7 @@ export function groundAt(lat, lon, { onNotice } = {}) {
       return Promise.resolve(graph);
     }
   }
-  const job = ask(lat, lon, onNotice)
+  const job = askOverpass(QUERY(lat, lon), onNotice)
     .then((data) => {
       const graph = buildGraph(data);
       cache.set(key, graph);

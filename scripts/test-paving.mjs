@@ -39,6 +39,16 @@ import {
   sortSurfaces,
   widthOf,
 } from '../src/fly/paving.js';
+import {
+  covered,
+  createPavingSource,
+  drawnRunways,
+  pavingBox,
+  pavingGrade,
+  pavingQuery,
+  surfacesFromOverpass,
+  withDrawnRunways,
+} from '../src/fly/osmpaving.js';
 
 let bad = 0;
 const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
@@ -325,6 +335,143 @@ console.log('Baannummers en touchdownzone');
   });
   check(noBay.length === 0, 'en elk soort beton een raster in twee richtingen',
     noBay.length ? noBay.join(' ') : 'alle');
+}
+
+console.log('Elk veld, op aanvraag');
+{
+  // A made-up field at 45 N 5 E: one paved runway 09/27 of 2,000 m and 45 m,
+  // a grass strip beside it, and a short `other` strip that may be sand.
+  const M = 111320;
+  const lat0 = 45;
+  const lon0 = 5;
+  const ew = M * Math.cos((lat0 * Math.PI) / 180);
+  const at = (east, north) => [lat0 + north / M, lon0 + east / ew];
+  const end = (east, north) => { const [la, lo] = at(east, north); return { la, lo }; };
+  const runway = (from, to, extra) => ({
+    leLat: from.la, leLon: from.lo, heLat: to.la, heLon: to.lo,
+    leDisplacedFt: 0, heDisplacedFt: 0, ...extra,
+  });
+  const field = {
+    ident: 'ZZZZ', name: 'Proefveld', lat: lat0, lon: lon0,
+    runways: [
+      runway(end(-1000, 0), end(1000, 0), { lengthFt: 2000 / 0.3048, widthFt: 148, surface: 'hard', leId: '09', heId: '27' }),
+      runway(end(-400, 300), end(400, 300), { lengthFt: 800 / 0.3048, widthFt: 0, surface: 'soft', leId: '09G', heId: '27G' }),
+      runway(end(0, -500), end(0, 400), { lengthFt: 900 / 0.3048, widthFt: 0, surface: 'other', leId: '18', heId: '36' }),
+    ],
+  };
+
+  const drawn = drawnRunways(field);
+  check(drawn.length === 1, 'alleen de verharde baan wordt uit de index getekend', `${drawn.length}`);
+  const [rw] = drawn;
+  const { to } = frameAt(lat0, lon0);
+  const [a, b] = rw.points.map(to);
+  check(Math.abs(Math.hypot(b[0] - a[0], b[1] - a[1]) - 2000) < 1, 'op zijn gepubliceerde lengte',
+    `${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(1)} m`);
+  check(Math.abs(a[1]) < 0.5 && Math.abs(b[1]) < 0.5, 'op de lijn van de index');
+  check(rw.width === 45 && rw.ref === '09/27' && rw.kind === 'runway' && rw.drawn === true,
+    'met de gepubliceerde breedte en de nummers', `${rw.width} m, ${rw.ref}`);
+  check(runwayPaint(rw.points.map(to), rw.width, rw.ref).length > 20, 'en er komt verf op');
+  const long = { ...field, runways: [runway(end(0, -762), end(0, 762), { lengthFt: 5000, widthFt: 0, surface: 'other', leId: '18', heId: '36' })] };
+  check(drawnRunways(long).length === 1, 'een lange `other` is beton (OurAirports schrijft CON)');
+  const lost = { ...field, runways: [{ ...field.runways[0], heLat: field.runways[0].leLat, heLon: field.runways[0].leLon }] };
+  check(drawnRunways(lost).length === 0, 'een baan die alleen uit zijn nummer is uitgezet wordt niet getekend');
+  const elsewhere = { ...field, lat: lat0 - 12 };
+  check(drawnRunways(elsewhere).length === 0, 'een baan ver van het veld is van een ander veld (SASQ)');
+
+  // OpenStreetMap's answer, in the shape Overpass gives it.
+  const geom = (...pts) => pts.map(([east, north]) => { const [la, lo] = at(east, north); return { lat: la, lon: lo }; });
+  const answer = { elements: [
+    { type: 'way', id: 1, tags: { aeroway: 'runway', ref: '09/27', surface: 'asphalt' }, geometry: geom([-1010, 4], [0, 4], [1010, 4]) },
+    { type: 'way', id: 2, tags: { aeroway: 'taxiway', ref: 'A' }, geometry: geom([-900, 0], [-900, 150], [900, 150]) },
+    { type: 'relation', id: 3, tags: { aeroway: 'apron' }, members: [
+      { role: 'outer', geometry: geom([-200, 150], [200, 150], [200, 300], [-200, 300], [-200, 150]) },
+      { role: 'inner', geometry: geom([-50, 200], [50, 200], [50, 250], [-50, 200]) },
+    ] },
+    { type: 'way', id: 4, tags: { building: 'yes' }, geometry: geom([0, 0], [1, 1]) },
+  ] };
+  const osm = surfacesFromOverpass(answer, field);
+  check(osm.length === 3, 'drie vlakken uit het antwoord, het gebouw niet', `${osm.length}`);
+  const osmRunway = osm.find((x) => x.kind === 'runway');
+  check(osmRunway?.width === 45 && !osmRunway.area, 'de baan krijgt de breedte uit de index', `${osmRunway?.width}`);
+  const apron = osm.find((x) => x.kind === 'apron');
+  check(apron?.area && apron.holes?.length === 1 && apron.id === 'r3', 'het platform is een vlak met een gat');
+  check(covered(rw, osm), 'de getekende baan ligt onder die van OpenStreetMap');
+  check(withDrawnRunways(osm, field).length === osm.length, 'en wordt dan niet nog eens getekend');
+  check(pavingGrade(withDrawnRunways(osm, field)) === 'full', 'een veld met baan en taxibanen is af');
+  check(pavingGrade(withDrawnRunways([], field)) === 'drawn', 'zonder OpenStreetMap is het de getekende baan');
+  check(pavingGrade([]) === 'none', 'en zonder baan niets');
+
+  // Covered by lying along it, by name, and not by crossing it.
+  const along = (dx, dy, ref = null, deg = 0) => {
+    const r = (deg * Math.PI) / 180;
+    const p = (s) => [dx + s * Math.cos(r), dy + s * Math.sin(r)];
+    return { kind: 'runway', ref, width: 45, area: false, points: [p(-1000), p(1000)].map(([e, n]) => at(e, n)) };
+  };
+  check(covered(rw, [along(0, 30)]), 'een baan 30 m opzij zonder nummer is dezelfde baan');
+  check(!covered(rw, [along(0, 250)]), 'een parallelle baan op 250 m is een andere');
+  check(!covered(rw, [along(0, 0, null, 90)]), 'een kruisende baan is een andere');
+  check(covered(rw, [along(550, 0, '9/27')]), 'een baan met hetzelfde nummer is hem, ook 550 m verderop (LICP)');
+  check(withDrawnRunways([along(0, 0, null, 90)], field).length === 2, 'dus naast een kruisende baan komt de getekende erbij');
+
+  const box = pavingBox(field);
+  check(box[0] < lat0 - 0.013 && box[2] > lat0 + 0.013, 'het vak loopt anderhalve kilometer voorbij de banen');
+  const far = { ...field, runways: [...field.runways, runway(end(0, 0), { la: 10, lo: 80 }, { lengthFt: 1, surface: 'soft' })] };
+  check(pavingBox(far)[2] - pavingBox(far)[0] < 0.1, 'een baan met een eind op een ander continent maakt het vak niet zo groot');
+  check(/\(\s*way\["aeroway"/.test(pavingQuery(box)) && pavingQuery(box, 60).includes('[timeout:60]'),
+    'de vraag is die van de bakker');
+
+  // The source: baked first, then the shelf, then the network, one at a time.
+  let clock = 0;
+  const asked = [];
+  const kept = new Map();
+  const shelf = {
+    get: async (k) => kept.get(k) ?? null,
+    put: async (k, v) => { kept.set(k, v); },
+  };
+  let release;
+  const source = createPavingSource({
+    baked: async (icao) => (icao === 'BAKE' ? { icao, surfaces: [osmRunway] } : null),
+    ask: (query) => { asked.push(query); return new Promise((done) => { release = () => done(answer); }); },
+    shelf,
+    now: () => clock,
+  });
+  const bake = await source.get({ ...field, ident: 'BAKE' });
+  check(bake.from === 'baked' && asked.length === 0, 'een gebakken veld vraagt Overpass niets');
+  const first = source.get(field);
+  const second = { ...field, ident: 'YYYY' };
+  await new Promise((done) => setTimeout(done, 0));
+  check(!source.warm(second), 'zolang er een vraag uitstaat haalt warm niets op');
+  check(asked.length === 1, 'een vraag tegelijk', `${asked.length}`);
+  release();
+  const got = await first;
+  check(got.from === 'network' && got.surfaces.length === 3 && got.icao === 'ZZZZ', 'het antwoord heeft de vorm van een gebakken bestand');
+  await new Promise((done) => setTimeout(done, 0));
+  check(kept.get('ZZZZ')?.data?.surfaces?.length === 3, 'en staat op de plank');
+  const fresh = createPavingSource({ baked: async () => null, ask: () => { throw new Error('mag niet'); }, shelf, now: () => clock });
+  check((await fresh.get(field)).from === 'shelf', 'een volgende bladzijde haalt het van de plank');
+  clock += 31 * 24 * 3600 * 1000;
+  const stale = createPavingSource({ baked: async () => null, ask: async () => answer, shelf, now: () => clock });
+  check((await stale.get(field)).from === 'network', 'na een maand wordt het opnieuw gevraagd');
+  const broke = createPavingSource({ baked: async () => null, ask: async () => { throw new Error('502'); }, now: () => clock });
+  await broke.get(second).catch(() => {});
+  let again = 'nee';
+  await broke.get(second).catch((error) => { again = error.message; });
+  check(again === 'asked recently', 'een mislukte vraag wordt niet meteen herhaald', again);
+  clock += 5 * 60000;
+  await broke.get(second).catch(() => {});
+  clock += 5 * 60000;
+  let third = 'nee';
+  await broke.get(second).catch((error) => { third = error.message; });
+  check(third === 'asked recently', 'en na twee mislukkingen deze bladzijde niet meer', third);
+  let calls = 0;
+  const shy = createPavingSource({ baked: async () => null, ask: async () => { calls += 1; return answer; } });
+  let why = null;
+  await shy.get(field, { network: false }).catch((error) => { why = error; });
+  check(why?.deferred && calls === 0, 'zonder netwerk wordt er niets gevraagd, en het is uitgesteld');
+  check((await shy.get(field)).from === 'network' && calls === 1, 'en daarna mag het gewoon');
+  const grass = { ...field, ident: 'GRAS', runways: [field.runways[1]] };
+  const polite = createPavingSource({ baked: async () => null, ask: () => { throw new Error('mag niet'); } });
+  check((await polite.get(grass)).from === 'skipped', 'een grasveldje is geen vraag aan Overpass waard');
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
