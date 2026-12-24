@@ -166,6 +166,23 @@ export function approachEnds(airport, floorM = MIN_LENGTH_M) {
 }
 
 /**
+ * The first field in a nearest-first list that has a runway an approach can
+ * be hung on, or null.
+ *
+ * "The nearest aerodrome" was the answer for the field you are flying over,
+ * and the nearest is often a strip nobody can land on: climbing out of Dole
+ * to the north-east it is Sermange (400 m) and then Vigearde (220 m), and from
+ * 17 km out the ATC panel named itself after them and said it had no runway,
+ * while the weather block in the same panel was reading Dole's METAR. The test is the
+ * one the panel's runway list already makes — `approachEnds` — so a real
+ * small field (600 m of grass with ends the index can place) still counts,
+ * and a field the panel would have nothing to say about does not.
+ */
+export function landableField(fields, floorM = MIN_LENGTH_M) {
+  return fields.find((field) => approachEnds(field, floorM).length > 0) ?? null;
+}
+
+/**
  * The runway a field is using, in the order a controller would read them out.
  *
  * Takeoff and landing are the same question — which way is the wind — so this

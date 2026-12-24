@@ -36,7 +36,7 @@ import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
 import { createSound } from './sound.js';
 import {
-  approachEnds, departureEnd, deviation, pickEnd, windRunways,
+  approachEnds, departureEnd, deviation, landableField, pickEnd, windRunways,
   MIN_LENGTH_M, RANGE_M, STEEP_PCT,
 } from './approach.js';
 import { createPapi } from './papi.js';
@@ -1818,10 +1818,21 @@ async function main() {
   // Where the plan ends and which way they are landing there; see updateDest.
   const dest = { ident: null, field: null, report: null, asked: 0, end: null, head: 0, told: null };
 
-  /** The field the panel is about: the one being approached, or the nearest. */
-  const atcFieldNow = () =>
-    appField ??
-    (!aircraft.onGround ? dest.field : null) ?? (airportsReady() ? nearestAirports(aircraft.lat, aircraft.lon, 1, 40)[0] ?? null : null);
+  /**
+   * The field the panel is about: the one being approached, or the nearest.
+   * In the air, the nearest one you could land on: the panel and the weather
+   * it asks for (`prefer` below) should be about a runway, not about a strip
+   * the list beneath the title would have to call empty. On the wheels it is
+   * simply where you are, strip or not. Only when there is nothing landable
+   * within forty kilometres does the plain nearest come back, as before.
+   */
+  const atcFieldNow = () => {
+    if (appField) return appField;
+    if (!aircraft.onGround && dest.field) return dest.field;
+    if (!airportsReady()) return null;
+    const near = nearestAirports(aircraft.lat, aircraft.lon, 12, 40);
+    return (aircraft.onGround ? null : landableField(near)) ?? near[0] ?? null;
+  };
 
   /**
    * Every landable direction at a field, with what the wind is doing to it.
@@ -2491,7 +2502,10 @@ async function main() {
         if (found && found.ident.toUpperCase() === ident) return found;
       }
     }
-    return nearestAirports(aircraft.lat, aircraft.lon, 1, 15)[0] ?? null;
+    // The nearest field with a runway to approach, not the nearest field: a
+    // 220 m strip between you and the airport you just left has no glide path
+    // to offer and used to take the panel's title anyway. See landableField.
+    return landableField(nearestAirports(aircraft.lat, aircraft.lon, 12, 15));
   }
 
   /**
