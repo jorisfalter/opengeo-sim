@@ -32,7 +32,7 @@ import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
-import { BUILDINGS_CREDIT } from './buildingtiles.js';
+import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
@@ -1126,7 +1126,16 @@ async function main() {
   if (!googleMode) scenery.registerAll().finally(boxesRegistered);
   const buildings = createBuildingStream(viewer, {
     owned: scenery.owned,
-    ready: boxesReady,
+    // The runways near a tile, so that a runway marking traced as a roof is
+    // not stood on the runway (see TRACED in buildingtiles.js). Every runway
+    // within 15 km of the tile's middle: a zoom-13 tile is under 5 km across
+    // and the longest runways are 5 km, measured from the airport's point.
+    runways: ([south, west, north, east]) => (airportsReady()
+      ? runwayStrips(nearestAirports((south + north) / 2, (west + east) / 2, 40, 15), [south, west, north, east])
+      : []),
+    // And not before the index is there, or the first tiles under the start
+    // would be built before anyone knew where its runway was.
+    ready: Promise.all([boxesReady, loadAirports().catch(() => null)]),
     onStatus: (message) => panel.notice(message),
   });
   if (params.get('buildings') === '0') buildings.toggle(false);

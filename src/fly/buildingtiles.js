@@ -133,6 +133,81 @@ export function heightOf(props, area) {
 const MIN_FOOTPRINT = 30; // m²: below this it is a shed or a tracing error
 
 /**
+ * Footprints that a model traced off a photograph rather than a person drew.
+ *
+ * Overture fills the gaps in OSM with Google's and Microsoft's machine-traced
+ * buildings, which is what puts Kumasi on the map — and what puts a 5,000 m²
+ * nine-metre block on runway 11 at George, 260 m past the threshold, where
+ * you start: a model looking at piano keys, runway numbers and touchdown
+ * marks from above sees roofs.
+ * Measured 2026-12-24 at 90 hard-runway fields drawn at random, fifteen a
+ * continent (`npm run test:buildings -- --runways 15 11`): 86 footprints
+ * with their middle on a runway strip, at 28 of the 90 fields, and 82 of
+ * them traced. A person mapping in OSM does not put a house on a runway —
+ * the four that are left are OSM's, at two fields, and more likely a runway
+ * OurAirports plotted a little off than a roof — so only these two sources
+ * are thrown off it.
+ */
+const TRACED = new Set(['Google Open Buildings', 'Microsoft ML Buildings']);
+
+// How far past its declared edges and ends a runway keeps a traced
+// footprint off: OurAirports' ends are hand-plotted, and the threshold bars
+// and the runway number are what gets traced. Twenty metres beyond the edge
+// is still inside the runway strip ICAO keeps clear: at least 40 m either
+// side of the centreline on the smallest paved runway, 75 m or more on an
+// instrument runway. The width is capped at 100 m against a typo.
+const STRIP_SIDE = 20;
+const STRIP_END = 30;
+
+/**
+ * The runways that could reach into a tile, as strips to keep clear.
+ *
+ * `airports` are airports.js' records. A runway whose two plotted ends do not
+ * measure its declared length is not trusted to say where it lies — the same
+ * rule as `plainLine` — and keeps nothing clear. Grass, water and gravel
+ * strips are not drawn as pavement and are not where the traced roofs are.
+ *
+ * @returns {{lat1: number, lon1: number, lat2: number, lon2: number, half: number}[]}
+ *   `half` is half the width plus the margin, in metres
+ */
+export function runwayStrips(airports, [south, west, north, east]) {
+  const out = [];
+  const pad = 0.05; // degrees: a strip whose ends are outside the tile can still cross it
+  for (const airport of airports ?? []) {
+    for (const r of airport.runways ?? []) {
+      if (r.surface !== 'hard' && r.surface !== 'other') continue;
+      const { leLat: lat1, leLon: lon1, heLat: lat2, heLon: lon2 } = r;
+      if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) continue;
+      if (Math.max(lat1, lat2) < south - pad || Math.min(lat1, lat2) > north + pad) continue;
+      if (Math.max(lon1, lon2) < west - pad || Math.min(lon1, lon2) > east + pad) continue;
+      const k = Math.cos((((lat1 + lat2) / 2) * Math.PI) / 180);
+      const span = Math.hypot((lat2 - lat1) * METERS_PER_DEGREE, (lon2 - lon1) * METERS_PER_DEGREE * k);
+      const length = (r.lengthFt ?? 0) * 0.3048;
+      if (!(span > 100) || !(length > 0) || Math.abs(span - length) > Math.max(150, length * 0.35)) continue;
+      const width = Number.isFinite(r.widthFt) && r.widthFt > 0 ? r.widthFt * 0.3048 : 30;
+      out.push({ lat1, lon1, lat2, lon2, half: Math.min(width, 100) / 2 + STRIP_SIDE });
+    }
+  }
+  return out;
+}
+
+/** Whether a point is on any of `runwayStrips`' strips. Exported for the test. */
+export function onRunway(lat, lon, strips) {
+  for (const { lat1, lon1, lat2, lon2, half } of strips) {
+    const k = Math.cos((lat1 * Math.PI) / 180);
+    const ax = (lon2 - lon1) * k;
+    const ay = lat2 - lat1;
+    const px = (lon - lon1) * k;
+    const py = lat - lat1;
+    const length = Math.hypot(ax, ay) * METERS_PER_DEGREE;
+    const along = ((px * ax + py * ay) / Math.hypot(ax, ay)) * METERS_PER_DEGREE;
+    const across = (Math.abs(px * ay - py * ax) / Math.hypot(ax, ay)) * METERS_PER_DEGREE;
+    if (along > -STRIP_END && along < length + STRIP_END && across < half) return true;
+  }
+  return false;
+}
+
+/**
  * The buildings of one tile, ready to extrude.
  *
  * Rings are cut at the tile edge (a tile carries a buffer, and a building
@@ -141,11 +216,13 @@ const MIN_FOOTPRINT = 30; // m²: below this it is a shed or a tracing error
  *
  * `skip(lat, lon)` drops a building by its centroid: that is how a baked
  * box keeps its own buildings and the stream does not add a second copy.
+ * `runways` (from `runwayStrips`) drops a traced footprint whose centroid is
+ * on a runway, before the cap, so the cap is not spent on them.
  *
  * @returns {{lat: number, lon: number, h: number, area: number, rings: number[][]}[]}
  *   rings flat [lon, lat, lon, lat, ...], outer first
  */
-export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT, skip = null } = {}) {
+export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT, skip = null, runways = [] } = {}) {
   const features = decodeTile(bytes, ['building']);
   const [south, , north] = tileBounds(z, x, y);
   const midLat = (south + north) / 2;
@@ -164,6 +241,7 @@ export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT
       for (const [u, v] of outer) { cu += u; cv += v; }
       const [lon, lat] = tileToLonLat(z, x, y, cu / outer.length, cv / outer.length, f.extent);
       if (skip?.(lat, lon)) continue;
+      if (runways.length && TRACED.has(p['@geometry_source']) && onRunway(lat, lon, runways)) continue;
       // Holes are courtyards; a sliver of one left over from the cut is not.
       const holes = polygon.slice(1).map((r) => clipRing(r, f.extent))
         .filter((r) => r.length >= 3 && Math.abs(ringArea(r)) * unit * unit >= minArea);
@@ -273,7 +351,7 @@ export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = nul
     return reader;
   };
   return {
-    async load({ z, x, y, cap, boxes = [], netherlands = false }, signal) {
+    async load({ z, x, y, cap, boxes = [], netherlands = false, runways = [] }, signal) {
       let archive;
       try {
         archive = await source();
@@ -284,7 +362,7 @@ export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = nul
       const bytes = await archive.tile(z, x, y, signal);
       if (!bytes) return [];
       const skip = (lat, lon) => insideAny(boxes, lat, lon) || (netherlands && inNetherlands(lat, lon));
-      return footprints(bytes, z, x, y, { cap, skip });
+      return footprints(bytes, z, x, y, { cap, skip, runways });
     },
   };
 }

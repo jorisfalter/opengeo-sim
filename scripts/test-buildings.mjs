@@ -20,8 +20,10 @@
 // and the share of real heights. Twelve range requests and the release list;
 // it reads, it does not crawl.
 import assert from 'node:assert/strict';
-import { clipRing, decodeTile, ringArea, tileAt, tileBounds, tileId } from '../src/fly/vectortile.js';
-import { createLoader, footprints, heightOf, inNetherlands, plan, tilesOf } from '../src/fly/buildingtiles.js';
+import { clipRing, decodeTile, ringArea, tileAt, tileBounds, tileId, tileToLonLat } from '../src/fly/vectortile.js';
+import {
+  createLoader, footprints, heightOf, inNetherlands, onRunway, plan, runwayStrips, tilesOf,
+} from '../src/fly/buildingtiles.js';
 
 let failures = 0;
 const check = (name, fn) => {
@@ -149,6 +151,76 @@ check('heights: tag, then storeys, then type, then a guess from the footprint', 
   assert.equal(heightOf({}, 2000), 9);
 });
 
+// ---- Runway markings traced as roofs.
+// A tile with three buildings in a row, each tagged with where its outline
+// came from: traced by Google, drawn in OSM, traced by Microsoft.
+function sourcedTile(rows) {
+  const layer = [];
+  bytesOf(1, str('building'), layer);
+  rows.forEach(([, ring], i) => bytesOf(2, feature([0, i], [ring]), layer));
+  bytesOf(3, str('@geometry_source'), layer);
+  for (const [source] of rows) { const v = []; bytesOf(1, str(source), v); bytesOf(4, v, layer); }
+  field(5, 0, layer); varint(4096, layer);
+  field(15, 0, layer); varint(2, layer);
+  const out = [];
+  bytesOf(3, layer, out);
+  return new Uint8Array(out);
+}
+const box = (u, v) => [[u, v], [u + 100, v], [u + 100, v + 100], [u, v + 100]];
+
+check('onRunway: the runway and twenty metres either side, thirty past the ends', () => {
+  // A 2,000 m runway due east from 0,0 on the equator, 45 m wide.
+  const m = 1 / 111320;
+  const [strip] = runwayStrips([{ runways: [{ leLat: 0, leLon: 0, heLat: 0, heLon: 2000 * m, lengthFt: 2000 / 0.3048, widthFt: 45 / 0.3048, surface: 'hard' }] }], [-0.1, -0.1, 0.1, 0.1]);
+  assert.ok(Math.abs(strip.half - 42.5) < 1e-9, `${strip.half}`);
+  assert.ok(onRunway(0, 1000 * m, [strip]), 'the middle');
+  assert.ok(onRunway(40 * m, 1000 * m, [strip]), '40 m off the centreline');
+  assert.ok(!onRunway(45 * m, 1000 * m, [strip]), '45 m off it');
+  assert.ok(!onRunway(-120 * m, 1000 * m, [strip]), 'the apron');
+  assert.ok(onRunway(0, -25 * m, [strip]) && onRunway(0, 2025 * m, [strip]), '25 m past either end');
+  assert.ok(!onRunway(0, -35 * m, [strip]) && !onRunway(0, 2035 * m, [strip]), '35 m past either end');
+  assert.ok(!onRunway(0, 1000 * m, []));
+});
+
+check('runwayStrips: only runways that can say where they are, and only near the tile', () => {
+  const m = 1 / 111320;
+  const rw = (over) => ({ leLat: 0, leLon: 0, heLat: 0, heLon: 2000 * m, lengthFt: 6562, widthFt: 148, surface: 'hard', ...over });
+  const strips = (r, bounds = [-0.1, -0.1, 0.1, 0.1]) => runwayStrips([{ runways: [r] }], bounds).length;
+  assert.equal(strips(rw({})), 1);
+  assert.equal(strips(rw({ surface: 'other' })), 1, 'concrete the index files as other');
+  assert.equal(strips(rw({ surface: 'soft' })), 0, 'grass');
+  assert.equal(strips(rw({ heLon: 70 })), 0, 'two ends on two continents');
+  assert.equal(strips(rw({ heLon: 0 })), 0, 'one end twice');
+  assert.equal(strips(rw({ lengthFt: 16000 })), 0, 'ends that do not measure the declared length');
+  assert.equal(strips(rw({ leLat: NaN })), 0);
+  assert.equal(strips(rw({}), [1, 1, 1.1, 1.1]), 0, 'a tile a hundred kilometres away');
+  assert.equal(runwayStrips([{ runways: [rw({ widthFt: 0 })] }], [-0.1, -0.1, 0.1, 0.1])[0].half, 35, 'no width: 30 m');
+  assert.deepEqual(runwayStrips(null, [0, 0, 1, 1]), []);
+});
+
+check('footprints: a traced roof on a runway goes, a mapped one and one beside it stay', () => {
+  const { x, y } = tileAt(-34.0056, 22.3789, 14);
+  const bytes = sourcedTile([
+    ['Google Open Buildings', box(1000, 2000)],
+    ['OpenStreetMap', box(1500, 2000)],
+    ['Microsoft ML Buildings', box(2000, 2000)],
+    ['Microsoft ML Buildings', box(2000, 3000)],
+  ]);
+  // A runway through the middle of the first three, east-west.
+  const [w] = tileToLonLat(14, x, y, 500, 2050, 4096);
+  const [e, lat] = tileToLonLat(14, x, y, 2500, 2050, 4096);
+  const length = (e - w) * 111320 * Math.cos((lat * Math.PI) / 180);
+  const strips = runwayStrips([{ runways: [{ leLat: lat, leLon: w, heLat: lat, heLon: e, lengthFt: length / 0.3048, widthFt: 148, surface: 'hard' }] }], tileBounds(14, x, y));
+  assert.equal(strips.length, 1);
+  assert.equal(footprints(bytes, 14, x, y).length, 4, 'without runways, all four');
+  const kept = footprints(bytes, 14, x, y, { runways: strips });
+  assert.equal(kept.length, 2, 'the OSM one on the runway and the traced one beside it');
+  assert.ok(kept.some((b) => onRunway(b.lat, b.lon, strips)), 'the OSM one is still on it');
+  assert.equal(kept.filter((b) => !onRunway(b.lat, b.lon, strips)).length, 1);
+  // Dropped before the cap: the cap is not spent on markings.
+  assert.equal(footprints(bytes, 14, x, y, { runways: strips, cap: 2 }).length, 2);
+});
+
 check('the Netherlands is PDOK\'s, Brussels and Cologne are not', () => {
   for (const [lat, lon] of [[52.37, 4.9], [50.85, 5.69], [53.22, 6.57], [51.44, 3.57]]) assert.ok(inNetherlands(lat, lon), `${lat},${lon}`);
   for (const [lat, lon] of [[50.85, 4.35], [51.22, 4.4], [50.94, 6.96], [50.776, 6.083], [51.23, 6.78]]) assert.ok(!inNetherlands(lat, lon), `${lat},${lon}`);
@@ -201,8 +273,8 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
   const asked = [];
   let failing = 0;
   const loader = {
-    async load({ z, x, y, boxes }) {
-      asked.push({ z, x, y, boxes });
+    async load({ z, x, y, boxes, runways }) {
+      asked.push({ z, x, y, boxes, runways });
       if (failing > 0) {
         failing -= 1;
         const error = new Error('archive down');
@@ -220,7 +292,10 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
     },
   };
   const owned = () => ({ boxes: [[0, 0, 0.001, 0.001]], netherlands: false });
-  const stream = createBuildingStream(viewer, { owned, loader });
+  // The runways near a tile, asked for with the tile's bounds.
+  const bounded = [];
+  const runways = (bounds) => { bounded.push(bounds); return [{ lat1: 0, lon1: 0, lat2: 0, lon2: 0.01, half: 42 }]; };
+  const stream = createBuildingStream(viewer, { owned, runways, loader });
   const settle = () => new Promise((r) => setTimeout(r, 0));
   const step = async (lat, lon, agl = 300, rounds = 3) => {
     for (let i = 0; i < rounds; i += 1) {
@@ -252,6 +327,11 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
   });
   check('stream: the baked boxes are passed to every request', () => {
     assert.ok(asked.length > 0 && asked.every((a) => a.boxes.length === 1));
+  });
+  check('stream: ... and the runways near each tile, asked for with its bounds', () => {
+    assert.ok(asked.every((a) => a.runways?.length === 1 && a.runways[0].half === 42));
+    assert.equal(bounded.length, asked.length);
+    for (const [i, a] of asked.entries()) assert.deepEqual(bounded[i], tileBounds(a.z, a.x, a.y));
   });
 
   // Out of reach: everything goes, nothing is asked for.
@@ -342,6 +422,80 @@ if (process.argv.includes('--live')) {
     }
     console.log(`  ${name.padEnd(20)} ${row.join(' | ')}`);
   }
+}
+
+// ---- How many footprints stand on runways, at ordinary fields everywhere.
+//
+//   npm run test:buildings -- --runways [per continent, default 6] [seed]
+//
+// A seeded draw of hard-runway fields of 4,000 ft or more from the index, the
+// same number on each continent, and every zoom-14 tile a runway crosses
+// read once (tens of range requests, not a crawl). It counts the footprints
+// whose middle is on a runway strip, with and without the runway filter;
+// what is left after it is what OSM mappers put there.
+if (process.argv.includes('--runways')) {
+  const at = process.argv.indexOf('--runways');
+  const per = Number(process.argv[at + 1]) || 6;
+  const seed0 = Number(process.argv[at + 2]) || 11;
+  const { readFileSync } = await import('node:fs');
+  const index = JSON.parse(readFileSync(new URL('../public/airports/index.json', import.meta.url), 'utf8'));
+  const airports = index.airports.map(([ident, name, lat, lon, , country, rows]) => ({
+    ident, name, lat, lon, country,
+    runways: rows.map(([leLat, leLon, heLat, heLon, lengthFt, widthFt, surface]) => ({ leLat, leLon, heLat, heLon, lengthFt, widthFt, surface })),
+  }));
+  const continent = ({ lat, lon }) => {
+    if (lon < -30) return lat > 13 ? 'N America' : 'S America';
+    if (lon > 110 && lat < -10) return 'Oceania';
+    if (lat < 35 && lon < 52 && lon > -20) return 'Africa';
+    if (lon > 40 || lat < 35) return 'Asia';
+    return 'Europe';
+  };
+  const pools = {};
+  for (const a of airports) {
+    if (!a.runways.some((r) => r.surface === 'hard' && r.lengthFt >= 4000)) continue;
+    (pools[continent(a)] ??= []).push(a);
+  }
+  let seed = seed0;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const draw = Object.entries(pools).sort().flatMap(([c, list]) => Array.from({ length: per }, () => [c, list[Math.floor(rnd() * list.length)]]));
+  const { findArchives } = await import('../src/fly/buildingtiles.js');
+  const { openPMTiles } = await import('../src/fly/vectortile.js');
+  const archive = openPMTiles((await findArchives())[0]);
+  const totals = {};
+  let fieldsBefore = 0;
+  let fieldsAfter = 0;
+  console.log(`\nlive, footprints on runways, ${per} fields a continent, seed ${seed0}:`);
+  for (const [c, a] of draw) {
+    const all = runwayStrips([a], [-90, -180, 90, 180]);
+    const tiles = new Set();
+    for (const s of all) for (let t = 0; t <= 20; t += 1) {
+      const { x, y } = tileAt(s.lat1 + ((s.lat2 - s.lat1) * t) / 20, s.lon1 + ((s.lon2 - s.lon1) * t) / 20, 14);
+      tiles.add(`${x}/${y}`);
+    }
+    let before = 0;
+    let after = 0;
+    for (const key of tiles) {
+      const [x, y] = key.split('/').map(Number);
+      const strips = runwayStrips([a], tileBounds(14, x, y));
+      const bytes = await archive.tile(14, x, y);
+      if (!bytes) continue;
+      const plain = footprints(bytes, 14, x, y, { cap: 1e6 });
+      const kept = footprints(bytes, 14, x, y, { cap: 1e6, runways: strips });
+      before += plain.filter((b) => onRunway(b.lat, b.lon, strips)).length;
+      after += kept.filter((b) => onRunway(b.lat, b.lon, strips)).length;
+    }
+    totals[c] ??= { fields: 0, before: 0, after: 0, hit: 0 };
+    totals[c].fields += 1;
+    totals[c].before += before;
+    totals[c].after += after;
+    if (before) { totals[c].hit += 1; fieldsBefore += 1; }
+    if (after) fieldsAfter += 1;
+    if (before) console.log(`  ${c.padEnd(10)} ${a.ident.padEnd(8)} ${a.name.slice(0, 34).padEnd(34)} ${before} on the runway, ${after} after`);
+  }
+  for (const [c, t] of Object.entries(totals)) console.log(`  ${c.padEnd(10)} ${t.hit} of ${t.fields} fields, ${t.before} footprints on a runway, ${t.after} after`);
+  const before = Object.values(totals).reduce((n, t) => n + t.before, 0);
+  const after = Object.values(totals).reduce((n, t) => n + t.after, 0);
+  console.log(`  all        ${fieldsBefore} of ${draw.length} fields, ${before} footprints on a runway; after: ${fieldsAfter} fields, ${after}`);
 }
 
 if (failures) {
