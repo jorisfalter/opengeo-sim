@@ -1825,9 +1825,25 @@ async function main() {
    * the list beneath the title would have to call empty. On the wheels it is
    * simply where you are, strip or not. Only when there is nothing landable
    * within forty kilometres does the plain nearest come back, as before.
+   *
+   * The approached field is not cleared at touchdown, and in the air it is
+   * now the nearest *landable* field — so after landing on a 400 m strip it
+   * would still be the airport ten kilometres away. On the wheels it only
+   * counts while you are on or beside one of its runways.
    */
+  const besideRunway = (field, m = 1000) => {
+    const scale = METERS_PER_DEGREE * Math.cos(aircraft.lat * DEG);
+    return (field.runways ?? []).some((r) => {
+      const ax = (r.leLon - aircraft.lon) * scale, ay = (r.leLat - aircraft.lat) * METERS_PER_DEGREE;
+      const bx = (r.heLon - aircraft.lon) * scale, by = (r.heLat - aircraft.lat) * METERS_PER_DEGREE;
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      if (!Number.isFinite(len2)) return false;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      return Math.hypot(ax + t * dx, ay + t * dy) < m;
+    });
+  };
   const atcFieldNow = () => {
-    if (appField) return appField;
+    if (appField && (!aircraft.onGround || besideRunway(appField))) return appField;
     if (!aircraft.onGround && dest.field) return dest.field;
     if (!airportsReady()) return null;
     const near = nearestAirports(aircraft.lat, aircraft.lon, 12, 40);
