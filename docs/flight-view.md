@@ -4995,6 +4995,67 @@ next forty kilometres of itself with it, and the traffic ran off into a valley
 nobody was looking at. Ways are clipped to the box now, and a road that leaves
 and comes back is two roads, which is true enough for putting headlights on.
 
+### Night everywhere
+
+Until 2026-12-24 a night anywhere but the 44 baked fields was the runway
+lights and NASA's glow from above: the town under the approach was dark, the
+taxiways were dark, and the streamed buildings dimmed with the dusk but had no
+windows. Three things now light it, each from data that is already in the
+browser or costs a few hundred kilobytes, and none of them by day:
+
+- **Windows on the streamed buildings** (`src/fly/buildingstream.js`). The
+  baked towns' rule, moved to `src/fly/windowspots.js` so both use it: one
+  window per eight metres of frontage per floor, a quarter of them on, which
+  ones decided by a hash of the position. Kept as numbers when a tile is
+  built and made into points only after dark, one tile per tick, at most
+  1,800 per near tile and 500 per far one (500 / 120 on a touch screen).
+- **Street lamps** (`src/fly/streettiles.js`, `streetlights.js`,
+  `streetworker.js`). OpenFreeMap's zoom-13 vector tiles (OpenMapTiles
+  schema, OSM data, no key, open CORS, cached by the browser for years)
+  carry every residential street and the land use. A lamp every 40 m along
+  `minor` to `motorway` roads, but only where the road runs through built-up
+  land (`residential`, `commercial`, `industrial`, `retail` and the like):
+  a street in a town is lit and a lane between farms is not, which is most
+  of what a Black Marble photograph shows. Not service roads, paths or
+  tunnels. A third LED-white, the rest sodium. The cells are the building
+  stream's, within 2.8 km of the aeroplane (1.8 on a touch screen), at most
+  8 cells of 4,000 lamps (4 of 1,500), laid in a worker, nothing above
+  3,000 m AGL. Inside the box of a baked field that has its own mapped lamps
+  none are laid, so a showcase field looks as it did. `?streets=0`.
+- **Any field's taxiways and aprons** (`src/fly/nightfield.js`). A field
+  without a baked file is lit from the OpenStreetMap pavement osmpaving.js
+  fetches for the concrete anyway: blue edges, green centrelines at a big
+  field, floodlit aprons. The same question, asked once for both, and only
+  as low as the concrete would ask it. No stop bars or terminals: those are
+  not in the pavement answer. The baker uses the same simplify and
+  floodlight grid; rebaking 13 fields from cache gave byte-identical files.
+
+Measured (2026-12-24):
+
+| | before | after |
+| --- | --- | --- |
+| Lyon-Bron (LFLY, no baked file), 23:00, camera 400 m over Bron looking west | 28.1 of 255, field dark | 36.1; 680 taxiway edge lamps, 18 masts, 11,555 street lamps over 462 km of lit street (6 cells), 22,973 windows on 19,294 buildings |
+| Schiphol from its pavement against its baked file | — | 87.1 km of lit taxiway against 86.6, 59 masts against 64 |
+
+Street tiles, one zoom-13 tile each (`npm run test:streets -- --live`):
+
+| Place | Lamps (cap 4,000) | Street lit | On the wire |
+| --- | --- | --- | --- |
+| Gap | 1,189 | 48 km | 30 kB |
+| Lagos | 4,000 | 223 km | 104 kB |
+| Reykjavík | 1,435 | 57 km | 44 kB |
+| Tokyo | 4,000 | 218 km | 181 kB |
+| Nairobi | 1,895 | 76 km | 99 kB |
+
+All the cells round Lyon-Bron are 359 kB on a desktop and 188 kB on a touch
+screen, once per night per town. Decoding a tile took 4 to 56 ms in node,
+which is why it is in a worker.
+
+What it does not do yet: no cars on the streamed roads (the baked fields
+keep theirs); a town whose land use nobody has mapped stays dark apart from
+its windows; the lamps stand on a 300 m ground lattice, so on steep streets
+some sink into the drawn terrain, the same limit the baked lamps have.
+
 ## Google's photogrammetry, behind a flag
 
 The world this simulator draws is assembled: a 30 m DEM, twelve national

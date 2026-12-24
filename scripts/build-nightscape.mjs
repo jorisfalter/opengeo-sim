@@ -27,6 +27,7 @@ import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { cachedOverpass } from './overpass.mjs';
 import { obstacleHeight } from './lib/obstacle-height.mjs';
+import { SIMPLIFY_M, floodsFor as floodsOf, simplify as simplifyPairs } from '../src/fly/nightfield.js';
 
 const RADIUS_M = 4000; // half the box around the field
 // Which roads carry light at night. A motorway at midnight still has traffic
@@ -34,8 +35,6 @@ const RADIUS_M = 4000; // half the box around the field
 // taken and the small ones are left to the street lighting.
 const DRIVEN = '^(motorway|trunk|primary|secondary|motorway_link|trunk_link)$';
 const ROAD_SIMPLIFY_M = 8;
-const SIMPLIFY_M = 2; // Douglas-Peucker tolerance along a taxiway
-const FLOOD_SPACING_M = 180; // apron floodlight masts, which stand about this far apart
 const M_PER_DEG = 111320;
 
 const round6 = (value) => Math.round(value * 1e6) / 1e6;
@@ -54,24 +53,13 @@ function offLine(point, a, b, lat0) {
   return Math.hypot(px - bx * t, py - by * t);
 }
 
-/** Douglas-Peucker: keep the corners, drop the points that lie on the line. */
-function simplify(points, tolerance, lat0) {
-  if (points.length < 3) return points;
-  let worst = 0;
-  let at = 0;
-  for (let i = 1; i < points.length - 1; i += 1) {
-    const d = offLine(points[i], points[0], points[points.length - 1], lat0);
-    if (d > worst) {
-      worst = d;
-      at = i;
-    }
-  }
-  if (worst <= tolerance) return [points[0], points[points.length - 1]];
-  return [
-    ...simplify(points.slice(0, at + 1), tolerance, lat0).slice(0, -1),
-    ...simplify(points.slice(at), tolerance, lat0),
-  ];
-}
+/**
+ * Douglas-Peucker on {lat, lon} points, through the viewer's own one
+ * (src/fly/nightfield.js), so a baked field and a field lit from its fetched
+ * pavement are simplified alike.
+ */
+const simplify = (points, tolerance, lat0) => simplifyPairs(points.map((p) => [p.lat, p.lon]), tolerance, lat0)
+  .map(([lat, lon]) => ({ lat, lon }));
 
 /**
  * Cut a way down to the box that was asked for.
@@ -125,46 +113,8 @@ const bearingOf = (a, b) => {
   return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
 };
 
-/**
- * Where to stand the floodlight masts over an apron.
- *
- * A real apron is lit from masts around its edge, thirty metres up, throwing
- * overlapping pools across the stands. Rather than model that, the polygon is
- * covered with a grid at the spacing masts actually use and the points that
- * fall inside it are kept. On a long narrow apron that gives a row; on a
- * square one, a square — which is what is there.
- */
-function floodsFor(ring) {
-  const lats = ring.map((p) => p.lat);
-  const lons = ring.map((p) => p.lon);
-  const [south, north] = [Math.min(...lats), Math.max(...lats)];
-  const [west, east] = [Math.min(...lons), Math.max(...lons)];
-  const lat0 = (south + north) / 2;
-  const stepLat = FLOOD_SPACING_M / M_PER_DEG;
-  const stepLon = FLOOD_SPACING_M / metresPerLon(lat0);
-  const inside = (lat, lon) => {
-    let hit = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-      const a = ring[i];
-      const b = ring[j];
-      if ((a.lat > lat) !== (b.lat > lat)
-        && lon < ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat) + a.lon) hit = !hit;
-    }
-    return hit;
-  };
-  const out = [];
-  for (let lat = south + stepLat / 2; lat < north; lat += stepLat) {
-    for (let lon = west + stepLon / 2; lon < east; lon += stepLon) {
-      if (inside(lat, lon)) out.push([round6(lat), round6(lon)]);
-    }
-  }
-  // A small apron falls through the grid entirely; it still has lights on it.
-  if (!out.length && ring.length) {
-    out.push([round6(lats.reduce((a, b) => a + b) / lats.length),
-      round6(lons.reduce((a, b) => a + b) / lons.length)]);
-  }
-  return out;
-}
+/** Floodlight masts over an apron ring of {lat, lon}: nightfield.js' grid. */
+const floodsFor = (ring) => floodsOf(ring.map((p) => [p.lat, p.lon]));
 
 async function build(field) {
   const { icao, lat, lon } = field;

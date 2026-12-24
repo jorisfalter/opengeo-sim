@@ -47,6 +47,8 @@ import {
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createNightscape } from './nightscape.js';
+import { createStreetLights } from './streetlights.js';
+import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
@@ -794,7 +796,7 @@ async function main() {
   // ---- the glass ----------------------------------------------------------
   const panel = createPanel(document.querySelector('#hud'), {
     title: type.title,
-    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT}`,
+    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT}`,
     // The speeds the airframe says no at, so the glass can say it first.
     limits: {
       vle: type.vle,
@@ -1236,8 +1238,26 @@ async function main() {
   // And the rest of the field after dark: blue taxiways, red stop bars, the
   // floodlit apron, the terminal. Nothing is fetched or built by day.
   // `?field=0` keeps the aerodrome dark.
-  const nightscape = createNightscape(viewer, terrain);
+  //
+  // A field with no baked file is lit from the taxiways and aprons the
+  // concrete below already asks OpenStreetMap for: the same question, asked
+  // once for both, and only as low as the concrete would ask it.
+  // `?paving=baked` asks nothing new for either.
+  const nightscape = createNightscape(viewer, terrain, {
+    fallback: (airport) => pavingSource.get(airport, {
+      network: params.get('paving') !== 'baked' && lowEnough(),
+    }),
+  });
   if (params.get('field') === '0') nightscape.toggle(false);
+  // And the streets of any town, after dark and below three thousand
+  // metres: lamps along the roads OpenFreeMap's tiles put in built-up land,
+  // around the aeroplane, except where a baked field has its own mapped
+  // ones. `?streets=0` keeps them dark.
+  const streets = createStreetLights(viewer, {
+    owned: () => nightscape.owned(),
+    onStatus: (message) => panel.notice(message),
+  });
+  if (params.get('streets') === '0') streets.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
   // from the lamps that are placed one by one. `?glow=0` turns it off.
@@ -3002,6 +3022,8 @@ async function main() {
       if (!params.has('bare') && !googleWorld) {
         scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
         buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+        streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
+          sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       }
       detailFor(aircraft);
       lookahead.update(aircraft);
@@ -3312,6 +3334,7 @@ async function main() {
       // by then, and the lamps have to be told the same thing, or `?sky=0`
       // in fog leaves the field murked away under a perfectly clear sky.
       sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
+      atField,
     );
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
@@ -3745,6 +3768,7 @@ async function main() {
     papi,
     lights,
     nightscape,
+    streets,
     nightglow,
     sky,
     rain,

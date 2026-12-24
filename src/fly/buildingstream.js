@@ -24,17 +24,22 @@ import {
   Cartesian3,
   Cartographic,
   ColorGeometryInstanceAttribute,
+  DistanceDisplayCondition,
   GeometryInstance,
+  NearFarScalar,
   PerInstanceColorAppearance,
   PolygonGeometry,
   PolygonHierarchy,
+  PointPrimitiveCollection,
   Primitive,
   sampleTerrain,
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { createLoader, plan, tileOwned, tilesOf } from './buildingtiles.js';
 import { tileBounds } from './vectortile.js';
-import { pick, wallAppearance } from './facade.js';
+import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
+import { windowSpots } from './windowspots.js';
+import { startLoader } from './tileworker.js';
 
 const GRID = 9; // ground samples per tile side
 const RETRY_MS = 30000;
@@ -44,60 +49,10 @@ const TICK_MS = 100;
 // Above this a 9 m house is under a pixel even straight down, and at 450 kt
 // a new cell comes into reach every half minute: megabytes for nothing.
 const HIGH_AGL_M = 4500;
-
-/**
- * A worker if the page can have one, the same loader in this thread if not
- * — including when the worker starts and then cannot load its script, which
- * is what a copy of this file without buildingworker.js next to it does.
- */
-function startLoader() {
-  let fallback = null;
-  const here = () => (fallback ??= createLoader());
-  try {
-    const worker = new Worker(new URL('./buildingworker.js', import.meta.url), { type: 'module' });
-    const waiting = new Map();
-    let next = 0;
-    worker.onmessage = ({ data }) => {
-      const done = waiting.get(data.id);
-      if (!done) return;
-      waiting.delete(data.id);
-      if (data.error) {
-        const error = new Error(data.error);
-        error.fatal = data.fatal;
-        done.reject(error);
-      } else done.resolve(data.buildings);
-    };
-    // A worker that cannot load its script fails every request rather than
-    // none. Those few are failed (and retried later); everything after goes
-    // through the same loader in this thread.
-    worker.onerror = (event) => {
-      event.preventDefault?.();
-      here();
-      worker.terminate();
-      for (const done of waiting.values()) done.reject(new Error('building worker failed'));
-      waiting.clear();
-    };
-    return {
-      load(request, signal) {
-        if (fallback) return fallback.load(request, signal);
-        const id = next++;
-        return new Promise((resolve, reject) => {
-          waiting.set(id, { resolve, reject });
-          signal?.addEventListener('abort', () => {
-            if (!waiting.has(id)) return;
-            waiting.delete(id);
-            worker.postMessage({ abort: id });
-            reject(new DOMException('aborted', 'AbortError'));
-          });
-          worker.postMessage({ id, ...request });
-        });
-      },
-      stop: () => worker.terminate(),
-    };
-  } catch {
-    return { load: (request, signal) => here().load(request, signal), stop() {} };
-  }
-}
+// Lit windows, the same points the baked towns have (windowspots.js). The
+// near ring is within 1.5 km and the far ring within 6.5, so this is well
+// inside the range the baked windows are drawn to.
+const WINDOW_RANGE_M = 9000;
 
 /**
  * @param {object} viewer
@@ -113,8 +68,8 @@ function startLoader() {
 export function createBuildingStream(viewer, { owned = () => ({ boxes: [], netherlands: false }), runways = () => [], ready = Promise.resolve(), onStatus, loader = null } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const budget = phone
-    ? { near: 1200, far: 4500, maxCells: 24, nearCap: 800, farCap: 250 }
-    : { near: 1500, far: 6500, maxCells: 40, nearCap: 2000, farCap: 700 };
+    ? { near: 1200, far: 4500, maxCells: 24, nearCap: 800, farCap: 250, nearWindows: 500, farWindows: 120 }
+    : { near: 1500, far: 6500, maxCells: 40, nearCap: 2000, farCap: 700, nearWindows: 1800, farWindows: 500 };
   const walls = { wallLight: 1 };
   const appearance = wallAppearance(walls);
   const tiles = new Map(); // 'z/x/y' -> tile
@@ -138,6 +93,8 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     tile.control?.abort();
     if (tile.primitive) scene()?.primitives.remove(tile.primitive);
     tile.primitive = null;
+    if (tile.windows?.points) scene()?.primitives.remove(tile.windows.points);
+    tile.windows = null;
     tiles.delete(tile.key);
   };
 
@@ -190,8 +147,84 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     };
   };
 
+  /**
+   * Where one tile's lit windows are, kept as plain numbers: the points
+   * themselves are only made after dark (lightUp), so a flight by day pays
+   * a few typed arrays for them and no primitives. Thinned evenly to the tile's share, so a dense block
+   * does not spend the whole budget on its first street.
+   */
+  function windowsOf(tile, ground, cap) {
+    const lat = [];
+    const lon = [];
+    const height = [];
+    const tone = [];
+    for (const b of tile.buildings) {
+      const flat = b.rings[0];
+      // The ring as [lat, lon], closed: a cut footprint comes back open.
+      const ring = [];
+      for (let i = 0; i < flat.length; i += 2) ring.push([flat[i + 1], flat[i]]);
+      if (ring.length > 2) ring.push(ring[0]);
+      const base = groundAt(ground, b.lat, b.lon).h;
+      windowSpots(ring, b.h, base, (la, lo, h, t) => {
+        lat.push(la); lon.push(lo); height.push(h); tone.push(t);
+      });
+    }
+    const stride = lat.length > cap ? lat.length / cap : 1;
+    const n = Math.min(lat.length, cap);
+    const spots = new Float64Array(n * 3);
+    const tones = new Uint8Array(n);
+    for (let k = 0; k < n; k += 1) {
+      const i = Math.floor(k * stride);
+      spots[k * 3] = lat[i];
+      spots[k * 3 + 1] = lon[i];
+      spots[k * 3 + 2] = height[i];
+      tones[k] = tone[i];
+    }
+    return n ? { spots, tones, points: null, alpha: -1 } : null;
+  }
+
+  /** Make one tile's window points, once, after dark. */
+  function lightUp(tile) {
+    const w = tile.windows;
+    const points = new PointPrimitiveCollection();
+    const see = new DistanceDisplayCondition(0, WINDOW_RANGE_M);
+    const scale = new NearFarScalar(300, 2, 5000, 1);
+    for (let k = 0; k < w.tones.length; k += 1) {
+      points.add({
+        position: Cartesian3.fromDegrees(w.spots[k * 3 + 1], w.spots[k * 3], w.spots[k * 3 + 2]),
+        color: WINDOW_COLOURS[w.tones[k]],
+        pixelSize: 2.5,
+        outlineWidth: 0,
+        distanceDisplayCondition: see,
+        scaleByDistance: scale,
+      });
+    }
+    points.show = false;
+    w.points = points;
+    scene()?.primitives.add(points);
+  }
+
+  /** Fade a tile's windows to the hour, and show them with their buildings. */
+  function shine(tile) {
+    const w = tile.windows;
+    if (!w?.points) return;
+    const on = lit > 0.04 && Boolean(tile.primitive?.show);
+    w.points.show = on;
+    if (!on) return;
+    // A window comes on earlier than a street lamp does, as in scenery.js.
+    const alpha = Math.min(1, lit * 1.8);
+    if (Math.abs(alpha - w.alpha) < 0.01) return;
+    w.alpha = alpha;
+    for (let k = 0; k < w.points.length; k += 1) {
+      w.points.get(k).color = WINDOW_COLOURS[w.tones[k]].withAlpha(alpha);
+    }
+  }
+
   function build(tile) {
     const instances = [];
+    tile.windows = tile.buildings.length
+      ? windowsOf(tile, tile.ground, tile.z >= 14 ? budget.nearWindows : budget.farWindows)
+      : null;
     for (const b of tile.buildings) {
       const ground = groundAt(tile.ground, b.lat, b.lon);
       const [outer, ...holes] = b.rings.map((flat) => Cartesian3.fromDegreesArray(flat));
@@ -234,7 +267,10 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     tile.status = 'loading';
     tile.control = new AbortController();
     const signal = tile.control.signal;
-    source ??= loader ?? startLoader();
+    source ??= loader ?? startLoader(
+      () => new Worker(new URL('./buildingworker.js', import.meta.url), { type: 'module' }),
+      createLoader,
+    );
     let strips = [];
     try {
       strips = runways(tileBounds(tile.z, tile.x, tile.y)) ?? [];
@@ -354,6 +390,17 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         nearest.status = 'built';
       }
 
+      // After dark, the windows of one standing tile a tick, nearest first;
+      // and every tile's windows follow its buildings and the hour.
+      if (lit > 0.04) {
+        let dark = null;
+        for (const tile of tiles.values()) {
+          if (tile.windows && !tile.windows.points && tile.primitive?.show
+            && (!dark || tile.distance < dark.distance)) dark = tile;
+        }
+        if (dark) lightUp(dark);
+      }
+
       // Swap a cell to its wanted mode only once all of that mode is there,
       // and then hide the other mode in the same frame: never both at once.
       for (const [key, cell] of wanted) {
@@ -370,6 +417,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         showCell(cell, cell.mode, true);
         state.shown = cell.mode;
       }
+      for (const tile of tiles.values()) shine(tile);
     },
 
     /** For a test or the console: what is wanted, loaded and standing. */
@@ -377,8 +425,10 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       const all = [...tiles.values()];
       let shownTiles = 0;
       let buildings = 0;
+      let windows = 0;
       for (const tile of all) {
         if (tile.primitive?.show) { shownTiles += 1; buildings += tile.count ?? 0; }
+        if (tile.windows?.points?.show) windows += tile.windows.points.length;
       }
       const near = [...cells.entries()].filter(([, c]) => c.shown === 'near').length;
       return {
@@ -392,6 +442,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         failed: all.filter((t) => t.status === 'failed').length,
         shownTiles,
         buildings,
+        windows,
       };
     },
 

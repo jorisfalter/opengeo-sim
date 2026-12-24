@@ -114,13 +114,11 @@ export function ringArea(ring) {
 }
 
 /**
- * The polygon features of the named layers of one tile.
- *
- * @returns {{layer: string, extent: number, props: object, polygons: number[][][][]}[]}
- *   each polygon is [outer, ...holes], each ring a list of [x, y] tile units
+ * Every feature of one geometry type in the named layers of a tile, with its
+ * tags, handed to `emit(layer, extent, props, geometry)` where `geometry`
+ * is a reader over the command stream.
  */
-export function decodeTile(bytes, wanted = null) {
-  const out = [];
+function eachFeature(bytes, wanted, wantType, emit) {
   const tile = new Reader(bytes);
   while (tile.pos < tile.end) {
     const tag = tile.varint();
@@ -158,23 +156,77 @@ export function decodeTile(bytes, wanted = null) {
         else if (field === 4) geometry = f.sub();
         else f.skip(t & 7);
       }
-      if (type !== 3 || !geometry) continue;
+      if (type !== wantType || !geometry) continue;
       const props = {};
       while (tags && tags.pos < tags.end) {
         const k = tags.varint();
         const v = tags.varint();
         props[keys[k]] = values[v];
       }
-      // Group rings into polygons: an outer ring opens one, holes follow it.
-      const polygons = [];
-      for (const ring of readRings(geometry)) {
-        const area = ringArea(ring);
-        if (area > 0) polygons.push([ring]);
-        else if (area < 0 && polygons.length) polygons[polygons.length - 1].push(ring);
-      }
-      if (polygons.length) out.push({ layer: name, extent, props, polygons });
+      emit(name, extent, props, geometry);
     }
   }
+}
+
+/**
+ * The polygon features of the named layers of one tile.
+ *
+ * @returns {{layer: string, extent: number, props: object, polygons: number[][][][]}[]}
+ *   each polygon is [outer, ...holes], each ring a list of [x, y] tile units
+ */
+export function decodeTile(bytes, wanted = null) {
+  const out = [];
+  eachFeature(bytes, wanted, 3, (layer, extent, props, geometry) => {
+    // Group rings into polygons: an outer ring opens one, holes follow it.
+    const polygons = [];
+    for (const ring of readRings(geometry)) {
+      const area = ringArea(ring);
+      if (area > 0) polygons.push([ring]);
+      else if (area < 0 && polygons.length) polygons[polygons.length - 1].push(ring);
+    }
+    if (polygons.length) out.push({ layer, extent, props, polygons });
+  });
+  return out;
+}
+
+/** Line strings in tile units, from an MVT geometry command stream. */
+function readLines(r) {
+  const lines = [];
+  let x = 0;
+  let y = 0;
+  let line = null;
+  while (r.pos < r.end) {
+    const command = r.varint();
+    const id = command & 7;
+    const count = command >>> 3;
+    if (id === 7) continue;
+    for (let i = 0; i < count; i += 1) {
+      x += zigzag(r.varint());
+      y += zigzag(r.varint());
+      if (id === 1) {
+        if (line && line.length >= 2) lines.push(line);
+        line = [];
+      }
+      line?.push([x, y]);
+    }
+  }
+  if (line && line.length >= 2) lines.push(line);
+  return lines;
+}
+
+/**
+ * The line features of the named layers of one tile: the roads
+ * streettiles.js puts lamps along.
+ *
+ * @returns {{layer: string, extent: number, props: object, lines: number[][][]}[]}
+ *   each line a list of [x, y] tile units
+ */
+export function decodeLines(bytes, wanted = null) {
+  const out = [];
+  eachFeature(bytes, wanted, 2, (layer, extent, props, geometry) => {
+    const lines = readLines(geometry);
+    if (lines.length) out.push({ layer, extent, props, lines });
+  });
   return out;
 }
 
