@@ -103,7 +103,19 @@ function axisOf(points) {
   };
 }
 
-export function createPavement(viewer) {
+/** The baked file for a field, which is all this module fetched by itself. */
+async function bakedOnly(icao, show) {
+  const response = await fetch(asset(`fly/paving/${icao}.json`));
+  if (!response.ok) throw new Error(String(response.status));
+  show(await response.json());
+}
+
+/**
+ * @param {object} viewer
+ * @param {object} [options]
+ * @param {Function} [options.source]  where a field's payload comes from; see update()
+ */
+export function createPavement(viewer, { source = null } = {}) {
   const scene = viewer.scene;
   let layers = [];
   let icao = null;
@@ -117,15 +129,20 @@ export function createPavement(viewer) {
   // batched together — so both numbers have to be rewritten every frame, in
   // double precision, before they are handed over small.
   let aimed = [];
-  let loading = null;
   let retryAt = 0;
-  let counts = { surfaces: 0, paint: 0 };
+  // The field that last came back empty: only that one waits before it is
+  // asked again, not the next field along.
+  let retryFor = null;
+  let counts = { surfaces: 0, paint: 0, drawn: 0 };
+  // Where the payload came from, when the source says: baked, shelf,
+  // network, or index for the drawn runway alone.
+  let origin = null;
 
   const drop = () => {
     for (const layer of layers) scene.primitives.remove(layer);
     layers = [];
     aimed = [];
-    counts = { surfaces: 0, paint: 0 };
+    counts = { surfaces: 0, paint: 0, drawn: 0 };
   };
 
   /**
@@ -184,6 +201,7 @@ export function createPavement(viewer) {
     get state() {
       return {
         icao,
+        from: origin,
         ...counts,
         layers: layers.length,
         detail,
@@ -218,6 +236,7 @@ export function createPavement(viewer) {
     clear() {
       drop();
       icao = null;
+      origin = null;
     },
 
     /**
@@ -228,6 +247,7 @@ export function createPavement(viewer) {
     set(data) {
       drop();
       icao = data?.icao ?? null;
+      origin = data?.from ?? null;
       if (!data?.surfaces?.length) return this.state;
       aimed = [];
       const surfaces = sortSurfaces(data.surfaces);
@@ -308,6 +328,7 @@ export function createPavement(viewer) {
             }
           }
           counts.surfaces += 1;
+          if (surface.drawn) counts.drawn += 1;
         }
         // Runways last within their own kind, and that is not a detail.
         //
@@ -410,33 +431,48 @@ export function createPavement(viewer) {
      * this can be left alone. Called every frame; it does nothing until the
      * field changes.
      *
+     * Where the payload comes from is `source`, given to createPavement:
+     * `(icao, show, context) => Promise`, which may call `show(payload)` more
+     * than once — a drawn runway at once, then OpenStreetMap's when it
+     * arrives. Without one it is the baked file and nothing else, which is
+     * what this module always did. `context` is passed through untouched.
+     *
      * @param {string|null} wanted
+     * @param {*} [context]
      */
-    update(wanted) {
+    update(wanted, context) {
       if (!wanted) {
         if (icao) this.clear();
         return;
       }
-      if (wanted === icao || loading || performance.now() < retryAt) return;
+      // Not held up by a field still loading: a source can take most of a
+      // minute when Overpass is busy, and the field you have flown on to
+      // must not wait for it. A late answer for the old field is dropped by
+      // `show`, which knows which field it was asked for.
+      if (wanted === icao || (wanted === retryFor && performance.now() < retryAt)) return;
       const was = wanted;
       icao = wanted;
-      loading = (async () => {
+      let shown = false;
+      const show = (data) => {
+        if (icao !== was || !data) return;
+        shown = true;
+        this.set({ ...data, icao: was });
+      };
+      (async () => {
         try {
-          const response = await fetch(asset(`fly/paving/${was}.json`));
-          if (!response.ok) throw new Error(String(response.status));
-          const data = await response.json();
-          if (icao === was) this.set(data);
+          await (source ?? bakedOnly)(was, show, context);
+          if (!shown) throw new Error('nothing to draw');
         } catch {
           // Most aerodromes have no file, and that is not a failure: it is a
-          // field nobody has baked yet. Do not ask again every frame.
-          if (icao === was) {
+          // field nobody has baked yet. Do not ask again every frame. A
+          // source that already drew something keeps it.
+          if (icao === was && !shown) {
             icao = null;
+            retryFor = was;
             retryAt = performance.now() + 30000;
           }
         }
-      })().finally(() => {
-        loading = null;
-      });
+      })();
     },
 
     destroy() {

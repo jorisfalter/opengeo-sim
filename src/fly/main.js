@@ -24,7 +24,8 @@ import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
-import { chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
+import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
+import { createPavingSource, idbShelf, withDrawnRunways } from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
@@ -1237,7 +1238,52 @@ async function main() {
   const optics = createOptics(viewer, Number(params.get('film')) || 0, params.get('hdr') === '1');
   // The concrete, drawn rather than photographed. `?paving=0` gives back the
   // orthophoto, which at eye height is the smear this exists to replace.
-  const pavement = createPavement(viewer);
+  //
+  // Every other field gets its concrete the same way, fetched: the baked
+  // file when there is one, else OpenStreetMap's answer to the same
+  // question (kept in the browser for a month), and until that arrives, or
+  // where OpenStreetMap has none, the index's paved runways drawn on their
+  // published line. `?paving=baked` is the old behaviour: baked files only.
+  const pavingSource = createPavingSource({
+    baked: async (icao) => {
+      const response = await fetch(asset(`fly/paving/${icao}.json`));
+      return response.ok ? response.json() : null;
+    },
+    ask: (query) => askOverpass(query),
+    shelf: idbShelf(),
+  });
+  // Low enough for the concrete to matter. Higher up the drawn runway is
+  // plenty, and a cross-country at eight thousand feet passes a field every
+  // few minutes: asking Overpass about each would spend the page's budget on
+  // fields nobody lands at. The field ahead is warmed separately.
+  const lowEnough = () => aircraft.onGround || (aircraft.agl ?? 0) < 1500;
+  const pavingFrom = async (icao, show, airport) => {
+    if (!airport) throw new Error('no field');
+    const draw = (data) => show({ ...data, surfaces: withDrawnRunways(data.surfaces, airport) });
+    // What costs nobody anything first: the baked file, or the shelf. Only
+    // once both are known to be empty is the index's runway drawn — at a
+    // baked field a drawn runway shown for a second and then replaced costs
+    // a rebuild and a handful of shaders at the moment of arrival, which
+    // test:beton counts.
+    const near = await pavingSource.get(airport, { network: false }).catch(() => null);
+    if (near) {
+      draw(near);
+      return;
+    }
+    const drawn = withDrawnRunways([], airport);
+    if (drawn.length) show({ icao, surfaces: drawn, from: 'index' });
+    // Then wait until the aeroplane is low enough to ask, for as long as
+    // this is still the field being drawn.
+    while (!lowEnough()) {
+      await new Promise((done) => setTimeout(done, 5000));
+      if (pavement.state.icao !== icao) return;
+    }
+    const data = await pavingSource.get(airport);
+    if (data.surfaces.length || !drawn.length) draw(data);
+  };
+  const pavement = createPavement(viewer, {
+    source: params.get('paving') === 'baked' ? null : pavingFrom,
+  });
   if (params.get('paving') === '0') pavement.toggle(false);
   // `?paving=plain` keeps the concrete and takes the grain off it, which is
   // the setting for a device that cannot afford the shader. randomlander
@@ -2546,6 +2592,37 @@ async function main() {
    * the destination's own weather, not the wind where the aeroplane is.
    */
 
+  /**
+   * Ask for the concrete of the field ahead before you get there, so that it
+   * is on the shelf when pavement.update wants it. The destination when
+   * there is a plan, else the nearest field within forty kilometres that
+   * lies ahead of the nose. Once every five seconds, airborne, and never
+   * while another question is out: see createPavingSource.warm.
+   */
+  let warmedAt = 0;
+  function warmPaving(here) {
+    const now = performance.now();
+    if (now - warmedAt < 5000 || aircraft.onGround || !airportsReady()) return;
+    warmedAt = now;
+    if (params.get('paving') === 'baked' || !pavement.enabled) return;
+    const heading = (((aircraft.heading ?? 0) / DEG) % 360 + 360) % 360;
+    const ahead = (field) => {
+      const east = (field.lon - aircraft.lon) * Math.cos((aircraft.lat * Math.PI) / 180);
+      const bearing = ((Math.atan2(east, field.lat - aircraft.lat) * 180) / Math.PI + 360) % 360;
+      const off = Math.abs(((bearing - heading + 540) % 360) - 180);
+      return off < 40;
+    };
+    const fit = (field) => field && field !== here && !airports[field.ident.toLowerCase()]
+      && withDrawnRunways([], field).length > 0;
+    // The field ahead only once you are coming down to fields: at cruise a
+    // new one comes into the cone every few minutes, and warming each would
+    // spend the page's budget on fields overflown before the one landed at.
+    const low = (aircraft.agl ?? 0) < 3000;
+    const next = (fit(dest.field) ? dest.field : null)
+      ?? (low ? nearestAirports(aircraft.lat, aircraft.lon, 12, 40).find((field) => fit(field) && ahead(field)) : null);
+    if (next) pavingSource.warm(next);
+  }
+
   function destIdent(target) {
     const name = target?.last?.name;
     return name ? String(name).trim().split(/\s+/)[0].toUpperCase() : null;
@@ -3175,7 +3252,9 @@ async function main() {
       ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
     // A surveyed field has its own slabs; paving laid over them shows through
     // in patches wherever the two disagree by a centimetre.
-    pavement.update(atField && !airports[atField.ident.toLowerCase()] ? atField.ident : null);
+    const atPaved = atField && !airports[atField.ident.toLowerCase()] ? atField : null;
+    pavement.update(atPaved?.ident ?? null, atPaved);
+    warmPaving(atPaved);
     landmarks.update(atField?.ident ?? null);
     // The concrete's grain is measured from the camera, so it has to be told
     // where the camera is before the frame is drawn, every frame.
@@ -3624,6 +3703,7 @@ async function main() {
     rain,
     optics,
     pavement,
+    pavingSource,
     landmarks,
     windows,
     detail,

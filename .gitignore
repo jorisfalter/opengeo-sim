@@ -4,6 +4,7 @@ dist/
 # Cached source data. Everything here is rebuilt by the scripts in scripts/;
 # the Overpass and DEM caches exist so a rebuild does not hammer public servers.
 data/*/*.json
+data/*/*.json.query
 data/dem/
 
 # Generated geometry. These are derivative databases of OpenStreetMap (ODbL);
