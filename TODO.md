@@ -1,5 +1,13 @@
 # TODO
 
+## Geluid (2026-12-24)
+
+- [x] **Opgenomen cockpitgeluiden** (2026-12-24)
+  Acht gegenereerde geluiden (ChatGPT, bewerkt — geen echte opnames, zie ATTRIBUTION.md) in `public/sounds`, 2,36 MB, pas opgehaald als het geluid aan gaat. Cockpit altijd, wind op KIAS² × dichtheid, regen alleen bij regen en in beweging, naden op grondsnelheid, touchdown naar daalsnelheid, reverse zolang de buckets uit zijn, gear en flaps zolang ze echt bewegen. De motor blijft synthetisch; wat niet laadt valt terug op het oude geluid. PC-24 geen reverse, Concorde geen flaps. Gemeten in sky-check: wind −0,8 dB en naden +0,8 dB t.o.v. wat ze vervangen, piek na de begrenzer 0,85.
+- [ ] Op een echte iPad (Safari) één keer geluid aanzetten en luisteren: laden, lussen zonder tik, niveaus. ~40 MB gedecodeerd — mono halveert dat als het krap is. Gemengd op meting, niet op het oor: Joris moet het horen.
+- [ ] Geen 'gear up'-geluid; intrekken is stil. Reverse is één opname van 12 s: blijven de buckets langer uit, dan is het daarna stil tot ze opgeborgen zijn.
+- [ ] `deploy-check.mjs` controleert `/sounds/*.mp3` nog niet (deploybestand).
+
 ## Lucht, zee en verkeer (2026-12-22)
 
 - [x] **Korrel in de wolken, motor over de radio, standje zonder klaring** (gemeld 2026-12-23 door Joris bij Paderborn, opgelost 2026-12-23)
