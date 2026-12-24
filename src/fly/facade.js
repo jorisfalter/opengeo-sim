@@ -12,6 +12,8 @@
 // Positions are taken relative to the camera, plus the low half of the
 // camera's own split position: whole coordinates from the centre of the
 // earth have half a metre of rounding in them, and a window is one metre.
+import { Color, PerInstanceColorAppearance } from 'cesium';
+
 export const FACADE = `
 float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float fNoise(vec2 p) {
@@ -68,3 +70,39 @@ vec3 facade(vec3 base, vec3 normalEC, vec3 positionEC) {
   return mix(wall * lit, dark * mix(0.75, 1.1, day), glass * mix(0.50, 0.72, seed));
 }
 `;
+
+// The rest of a wall's look, shared by scenery.js (the baked boxes) and
+// buildingstream.js (everywhere else), so a house is the same house on
+// either side of a box edge.
+
+// Alpine roofs and renders, muted enough not to look like a spreadsheet.
+const PALETTE = [
+  '#a39c91', '#8b857c', '#b5afa4', '#77726b', '#c2bcb1',
+  '#948a7e', '#aaa7a1', '#827a71', '#9d8f80', '#8f9294',
+].map((css) => Color.fromCssColorString(css));
+
+/** Stable per-building variation, so the same building is the same colour. */
+export const pick = (lat, lon) => {
+  const hash = Math.abs(Math.round(lat * 1e5) * 31 + Math.round(lon * 1e5) * 17);
+  return PALETTE[hash % PALETTE.length];
+};
+
+/** The facade shader on per-instance colours, dimmed by `uniforms.wallLight` at dusk. */
+export function wallAppearance(uniforms) {
+  const appearance = new PerInstanceColorAppearance({
+    translucent: false,
+    flat: false,
+    fragmentShaderSource: `
+      in vec3 v_positionEC;
+      in vec3 v_normalEC;
+      in vec4 v_color;
+      uniform float wallLight;
+      ${FACADE}
+      void main() {
+        out_FragColor = vec4(facade(v_color.rgb, normalize(v_normalEC), v_positionEC) * wallLight, 1.0);
+      }
+    `,
+  });
+  appearance.uniforms = uniforms;
+  return appearance;
+}

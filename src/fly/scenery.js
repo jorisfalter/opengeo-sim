@@ -9,7 +9,7 @@
 // is one, and Cesium builds it on a worker thread so the frame rate does not
 // notice it arriving.
 import { asset } from '../base.js';
-import { FACADE } from './facade.js';
+import { pick, wallAppearance } from './facade.js';
 import { plantTrees } from './trees.js';
 import { NETHERLANDS, dutchBuildings } from './providers.js';
 import {
@@ -30,18 +30,6 @@ import {
 const METERS_PER_DEGREE = 111320;
 const NEAR = 16000; // metres: build an area when the aeroplane is this close
 const FAR = 26000; // and let it go again beyond this
-
-// Alpine roofs and renders, muted enough not to look like a spreadsheet.
-const PALETTE = [
-  '#a39c91', '#8b857c', '#b5afa4', '#77726b', '#c2bcb1',
-  '#948a7e', '#aaa7a1', '#827a71', '#9d8f80', '#8f9294',
-].map((css) => Color.fromCssColorString(css));
-
-/** Stable per-building variation, so the same building is the same colour. */
-const pick = (lat, lon) => {
-  const hash = Math.abs(Math.round(lat * 1e5) * 31 + Math.round(lon * 1e5) * 17);
-  return PALETTE[hash % PALETTE.length];
-};
 
 // Lit windows.
 //
@@ -155,6 +143,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
   // are over it and off again when you are not.
   let dutch = null;
   let dutchPending = false;
+  let dutchFailed = false;
   function updateDutch(lat, lon) {
     const [south, west, north, east] = NETHERLANDS;
     const over = lat > south - 0.4 && lat < north + 0.4 && lon > west - 0.4 && lon < east + 0.4;
@@ -182,7 +171,9 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
           shadeDutch();
           viewer.scene.primitives.add(tileset);
         })
-        .catch(() => {})
+        .catch(() => {
+          dutchFailed = true;
+        })
         .finally(() => {
           dutchPending = false;
         });
@@ -209,24 +200,9 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         attributes: { color: ColorGeometryInstanceAttribute.fromColor(pick(b.p[0][0], b.p[0][1])) },
       });
     });
-    const options = { translucent: false, flat: false };
-    const appearance = new PerInstanceColorAppearance({
-      ...options,
-      fragmentShaderSource: `
-        in vec3 v_positionEC;
-        in vec3 v_normalEC;
-        in vec4 v_color;
-        uniform float wallLight;
-        ${FACADE}
-        void main() {
-          out_FragColor = vec4(facade(v_color.rgb, normalize(v_normalEC), v_positionEC) * wallLight, 1.0);
-        }
-      `,
-    });
-    appearance.uniforms = walls;
     return new Primitive({
       geometryInstances: instances,
-      appearance,
+      appearance: wallAppearance(walls),
       asynchronous: true,
       releaseGeometryInstances: true,
     });
@@ -318,6 +294,18 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
 
   return {
     register: registerBox,
+
+    /**
+     * Where the baked world already has the buildings: every registered box
+     * that has not failed, and the Netherlands while PDOK's stream has not
+     * failed. buildingstream.js leaves these alone, so a baked town is not
+     * drawn a second time on top of itself — and a box that could not be
+     * read is filled from the stream instead of staying flat.
+     */
+    owned: () => ({
+      boxes: [...areas.values()].filter((a) => !a.failed).map((a) => a.bbox),
+      netherlands: !dutchFailed,
+    }),
 
     /**
      * Throw this viewer's world away.
