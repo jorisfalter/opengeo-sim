@@ -5020,8 +5020,9 @@ browser or costs a few hundred kilobytes, and none of them by day:
   tunnels. A third LED-white, the rest sodium. The cells are the building
   stream's, within 2.8 km of the aeroplane (1.8 on a touch screen), at most
   8 cells of 4,000 lamps (4 of 1,500), laid in a worker, nothing above
-  3,000 m AGL. Inside the box of a baked field that has its own mapped lamps
-  none are laid, so a showcase field looks as it did. `?streets=0`.
+  3,000 m AGL. Round a baked field none is laid within 50 m of a lamp the
+  file stands as mapped, so its mapped streets look as they did and the
+  streets nobody mapped are lit as well. `?streets=0`.
 - **Any field's taxiways and aprons** (`src/fly/nightfield.js`). A field
   without a baked file is lit from the OpenStreetMap pavement osmpaving.js
   fetches for the concrete anyway: blue edges, green centrelines at a big
@@ -5035,6 +5036,7 @@ Measured (2026-12-24):
 | | before | after |
 | --- | --- | --- |
 | Lyon-Bron (LFLY, no baked file), 23:00, camera 400 m over Bron looking west | 28.1 of 255, field dark | 36.1; 680 taxiway edge lamps, 18 masts, 11,555 street lamps over 462 km of lit street (6 cells), 22,973 windows on 19,294 buildings |
+| Las Vegas (KLAS, baked), 23:00 local, camera 500 m up south-east of the field | 36.8; the baked lamps only | 41.9; the same baked counts (8,436 edge, 376 mapped street lamps, 1,395 cars) and 12,451 street lamps round them, none within 50 m of a mapped one |
 | Schiphol from its pavement against its baked file | — | 87.1 km of lit taxiway against 86.6, 59 masts against 64 |
 
 Street tiles, one zoom-13 tile each (`npm run test:streets -- --live`):

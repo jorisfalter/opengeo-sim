@@ -128,10 +128,11 @@ const FLASH_ON_S = 0.45;
 // after this long. The asking is osmpaving.js', which remembers its answers
 // and its failures, so a retry that has nothing new costs a lookup.
 const FALLBACK_RETRY_MS = 15000;
-// The half-width of the box a baked file holds its street lamps for
-// (scripts/build-nightscape.mjs, RADIUS_M): inside it the streets are the
-// file's, and streetlights.js lays none of its own.
-const BAKED_RADIUS_M = 4000;
+// How close a lamp laid by streetlights.js may come to one this file stands
+// as mapped. A mapped street is the file's; a street nobody has mapped lamps
+// on, inside the same four kilometres, is lit like any other street. Fifty
+// metres is a little more than the spacing of two lamps.
+const MAPPED_LAMP_M = 50;
 
 /**
  * The handful of things that are worth recognising from the air.
@@ -232,7 +233,7 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
   let murked = -1; // the visibility these ranges were last cut to
   let centre = null; // where the field is, for the one distance test below
   let from = null; // 'baked' or 'paving': where the lamps came from
-  let streets = null; // the box a baked file holds the street lamps for
+  let streets = null; // where this file stands mapped street lamps, as a grid
   const unbaked = new Set(); // fields known to have no file, so a retry does not ask again
   const shades = []; // each lamp's colour at full night, parallel to `points`
   const reaches = []; // and how far each one carries in clear air
@@ -542,13 +543,14 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     dropPools();
     centre = { lat: data.lat ?? lat, lon: data.lon ?? lon };
     from = data.from === 'paving' ? 'paving' : 'baked';
-    streets = from === 'baked' && (data.lamps ?? []).length ? {
-      key: `${wanted}:${centre.lat},${centre.lon}`,
-      dLat: BAKED_RADIUS_M / M_PER_DEG,
-      dLon: BAKED_RADIUS_M / (M_PER_DEG * Math.cos(centre.lat * DEG)),
-      lat: centre.lat,
-      lon: centre.lon,
-    } : null;
+    streets = null;
+    if (from === 'baked' && (data.lamps ?? []).length) {
+      const cells = new Set();
+      const sizeLat = MAPPED_LAMP_M / M_PER_DEG;
+      const sizeLon = MAPPED_LAMP_M / (M_PER_DEG * Math.cos(centre.lat * DEG));
+      for (const [la, lo] of data.lamps) cells.add(`${Math.floor(la / sizeLat)},${Math.floor(lo / sizeLon)}`);
+      streets = { key: `${wanted}:${data.lamps.length}`, cells, sizeLat, sizeLon };
+    }
     lay(data, base);
     apply();
     // Freshly laid lamps carry their clear-air ranges, so the weather has to
@@ -734,16 +736,23 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     },
 
     /**
-     * Where this file's street lamps are, for streetlights.js to leave
-     * alone: the box a baked file was cut to, or nothing. `key` changes when
-     * the box does.
+     * Where this file's mapped street lamps stand, for streetlights.js to
+     * leave alone: `has(lat, lon)` is true within about MAPPED_LAMP_M of one
+     * (the 3 × 3 grid cells round the point). `key` changes with the field.
      */
     owned() {
       if (!streets || !enabled) return { key: '', has: () => false };
-      const s = streets;
+      const { cells, sizeLat, sizeLon, key } = streets;
       return {
-        key: s.key,
-        has: (lat, lon) => Math.abs(lat - s.lat) <= s.dLat && Math.abs(lon - s.lon) <= s.dLon,
+        key,
+        has: (lat, lon) => {
+          const r = Math.floor(lat / sizeLat);
+          const c = Math.floor(lon / sizeLon);
+          for (let dr = -1; dr <= 1; dr += 1) {
+            for (let dc = -1; dc <= 1; dc += 1) if (cells.has(`${r + dr},${c + dc}`)) return true;
+          }
+          return false;
+        },
       };
     },
 

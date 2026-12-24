@@ -17,9 +17,10 @@
 //   tile set lives; a failed cell waits before it is asked again, and if the
 //   tile service cannot be found the stream stops asking for two minutes.
 //
-// Where a baked field already has its street lamps as OpenStreetMap maps
-// them (nightscape.js), `owned` says so and no lamp is laid there, so a
-// showcase field looks exactly as it did.
+// Where a baked field already stands its street lamps as OpenStreetMap maps
+// them (nightscape.js), `owned` says so and no lamp is laid within fifty
+// metres of one: a mapped street keeps exactly its mapped lamps, and the
+// streets nobody mapped lamps on are lit like any other.
 import {
   Cartesian3,
   Cartographic,
