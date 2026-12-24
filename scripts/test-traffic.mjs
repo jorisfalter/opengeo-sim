@@ -236,7 +236,7 @@ for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 
   check('three degrees down: 10,000 ft about 58 km out', Math.abs(ft(1000, 58) - 10000) < 400, `${Math.round(ft(1000, 58))}`);
   const odd = M.cruiseLevel(1500, 90, 'narrowbody', 0.5); const even = M.cruiseLevel(1500, 270, 'narrowbody', 0.5);
   check('east odd, west even', (odd / 1000) % 2 === 1 && (even / 1000) % 2 === 0, `${odd} / ${even}`);
-  check('a turboprop stays under FL250', M.cruiseLevel(900, 90, 'turboprop', 1) <= 25000, `${M.cruiseLevel(900, 90, 'turboprop', 1)}`);
+  check('a turboprop stays under FL250', [90, 270].every((c) => M.cruiseLevel(900, c, 'turboprop', 1) < 25000), `${M.cruiseLevel(900, 90, 'turboprop', 1)} / ${M.cruiseLevel(900, 270, 'turboprop', 1)}`);
 }
 
 console.log(bad ? `\n${bad} wrong` : '\nall good');

@@ -204,8 +204,10 @@ export function cruiseLevel(km, course, kind, spread = 0) {
   else if (km < 1200) top = 33000;
   else top = 37000;
   if (kind === 'turboprop') top = Math.min(top, 24000);
-  // Up to two thousand feet either way, within what the distance allows.
+  // Up to two thousand feet either way, within what the distance allows, and
+  // for a turboprop still under FL250.
   top += Math.round((spread - 0.5) * 4) * 1000;
+  if (kind === 'turboprop') top = Math.min(top, 24000);
   const east = course < 180;
   let level = Math.round(top / 1000);
   if ((level % 2 === 1) !== east) level += level * 1000 >= top ? -1 : 1;
