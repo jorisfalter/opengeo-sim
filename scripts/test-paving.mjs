@@ -8,6 +8,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import {
   AIMING_FROM_M,
   AIMING_MIN_RUNWAY_M,
+  AIMING_LENGTH_M,
+  AIMING_OFFSET_M,
+  PAINT_EDGE_M,
+  THRESHOLD_BAR_M,
   CENTRELINE_GAP_M,
   CENTRELINE_STRIPE_M,
   LAYERS,
@@ -233,11 +237,8 @@ console.log('Baannummers en touchdownzone');
   // inward on a narrow runway, and without a floor they cross the centreline:
   // at 18 m both innermost bars came out centred on zero — two identical
   // polygons in one primitive — and at 15 m the pair was inside out.
-  // Only the touchdown-zone bars are judged here, by their length. The
-  // aiming point at eleven metres and the threshold bars hang over the edge
-  // of an 18 m runway too, and that is older than this change: it is in
-  // TODO.md as its own line rather than fixed quietly inside somebody
-  // else's pull request.
+  // Only the touchdown-zone bars are judged here, by their length; the rest
+  // of the paint is held to the edge just below.
   const tdzOf = (marks) => marks.filter((ring) => {
     const v = ring.map((q) => q[1]);
     const run = Math.max(...v) - Math.min(...v);
@@ -251,6 +252,38 @@ console.log('Baannummers en touchdownzone');
     const widest = Math.max(...middles) + TDZ_BAR_M / 2;
     check(widest <= widthM / 2, `${widthM} m: en geen balk over de rand`, widest.toFixed(2));
   }
+
+  // No paint over the edge, at any width a runway is drawn at. Before
+  // PAINT_EDGE_M the aiming point stood at 11 m and reached 14, so on 15, 18
+  // and 23 m it lay in the grass, and the threshold bars passed the edge of
+  // a 15, 23 and 30 m runway: 8, 4, 8, 4 rings over the side at 2,000 m.
+  // What may not change is how the width reads: the bar count is the code.
+  const ringMiddle = (ring) => ring.reduce((sum, q) => sum + q[0], 0) / ring.length;
+  for (const [widthM, count] of [[45, 12], [30, 8], [23, 6], [18, 4], [15, 4]]) {
+    const marks = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27');
+    const far = Math.max(...marks.flat().map((q) => Math.abs(q[0])));
+    check(far <= widthM / 2 - PAINT_EDGE_M + 1e-9, `${widthM} m: alle verf een meter binnen de rand`,
+      `verst ${far.toFixed(2)} m van ${widthM / 2}`);
+    const low = marks.filter((m) => m.every((q) => q[1] < THRESHOLD_FROM_M + 31));
+    check(low.length === count, `${widthM} m: nog steeds ${count} drempelstrepen`, `${low.length}`);
+    const xs = low.map(ringMiddle).sort((a, b) => a - b);
+    const apart = xs.slice(1).map((x, i) => x - xs[i]);
+    check(Math.min(...apart) > THRESHOLD_BAR_M, `${widthM} m: en ze raken elkaar niet`,
+      `${Math.min(...apart).toFixed(2)} m hart op hart`);
+    const aim = marks.filter((m) => {
+      const v = m.map((q) => q[1]);
+      return Math.abs(Math.max(...v) - Math.min(...v) - AIMING_LENGTH_M) < 0.01;
+    });
+    check(aim.length === 4, `${widthM} m: een richtpunt aan elk einde`, `${aim.length}`);
+    const inner = Math.min(...aim.flat().map((q) => Math.abs(q[0])));
+    check(inner >= TDZ_INNER_MIN_M - 1e-9, `${widthM} m: en dat blijft van de hartlijn af`, inner.toFixed(2));
+  }
+  // And the wide runway keeps its aiming point where it was.
+  const wideAim = runwayPaint([[0, 0], [0, 2000]], 45).filter((m) => {
+    const v = m.map((q) => q[1]);
+    return Math.abs(Math.max(...v) - Math.min(...v) - AIMING_LENGTH_M) < 0.01;
+  }).map(ringMiddle).map(Math.abs);
+  check(wideAim.every((x) => Math.abs(x - AIMING_OFFSET_M) < 1e-9), '45 m: richtpunt nog op elf meter');
 
   // And no touchdown zone at all on a stub. OpenStreetMap cuts a runway into
   // pieces and tags every piece aeroway=runway; the 579 m and 451 m

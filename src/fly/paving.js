@@ -52,6 +52,17 @@ export const AIMING_LENGTH_M = 45;
 export const AIMING_WIDTH_M = 6;
 export const AIMING_OFFSET_M = 11;
 export const AIMING_MIN_RUNWAY_M = 1500;
+// How far inside the edge of the pavement paint stops. The bars above are
+// sized for a 45 m runway, and drawn as they are on a narrow one they hang
+// over the side: the aiming point stands eleven metres out and reaches
+// fourteen, so on 18 m of asphalt both blocks lay in the grass, and the
+// threshold bars of a 15, 23 or 30 m runway reached past the edge as well.
+// That is common since every field got pavement, because an index runway
+// with no width is drawn 18 m wide. The touchdown zone already stopped a
+// metre short; now everything does, by squeezing rather than by dropping,
+// since the threshold's bar count is the width code and the aiming point is
+// what you look at in the flare.
+export const PAINT_EDGE_M = 1;
 // Touchdown zone (Annex 14, pattern A): pairs of bar groups every 150 m from
 // the threshold, three bars, three, two, two, one, one, each 22.5 m long and
 // 3 m wide with 1.5 m between (5.2.6.7; 1.8 m is the threshold bar, not
@@ -502,30 +513,49 @@ export function runwayPaint(xy, widthM, ref = null) {
   // they are laid symmetrically about the centreline with a gap in the
   // middle, which is why the count is even and the centre is skipped.
   const bars = Math.max(4, Math.round(widthM / 3.75 / 2) * 2);
+  const edge = widthM / 2 - PAINT_EDGE_M;
+  // Where the outermost bar would pass the edge, the bars close up: the
+  // count stays, the gaps between them shrink. On 45 m that is 3.43 m from
+  // bar to bar instead of 3.6, on 15 m it is 2.8. Below 14.6 m the gaps
+  // would close, so from there they stay at half a bar and the bars
+  // themselves get thinner, rather than overlapping in one primitive.
+  let pitch = Math.min(
+    THRESHOLD_BAR_M + THRESHOLD_GAP_M,
+    (edge - THRESHOLD_BAR_M / 2) / (bars / 2),
+  );
+  let barWidth = THRESHOLD_BAR_M;
+  if (pitch - barWidth < THRESHOLD_BAR_M / 2) {
+    pitch = (edge + THRESHOLD_BAR_M / 4) / (bars / 2 + 0.5);
+    barWidth = pitch - THRESHOLD_BAR_M / 2;
+  }
+  // The aiming point moves in until its outer edge is on the paint edge,
+  // and narrows only once its inner edge would come closer to the
+  // centreline than a touchdown-zone bar may. 30 m and up are unchanged.
+  const aimWidth = Math.min(AIMING_WIDTH_M, edge - TDZ_INNER_MIN_M);
+  const aimOffset = Math.min(AIMING_OFFSET_M, edge - aimWidth / 2);
   const reversed = [...xy].reverse();
   const pairs = tdzPairs(total);
   // The bars stand outside the aiming point's inner edge, as far from the
   // centreline as the runway allows.
   const tdzInner = Math.max(
     TDZ_INNER_MIN_M,
-    Math.min(AIMING_OFFSET_M - AIMING_WIDTH_M / 2, widthM / 2 - 3 * (TDZ_BAR_M + TDZ_BAR_GAP_M)),
+    Math.min(aimOffset - aimWidth / 2, widthM / 2 - 3 * (TDZ_BAR_M + TDZ_BAR_GAP_M)),
   );
   for (const [end, line] of [xy, reversed].entries()) {
     const at = alongLine(line, THRESHOLD_FROM_M + THRESHOLD_LENGTH_M / 2);
     if (!at) continue;
-    const pitch = THRESHOLD_BAR_M + THRESHOLD_GAP_M;
     for (let i = 0; i < bars; i += 1) {
       // Half the bars either side, the innermost one standing clear of the
       // centreline by a bar's width.
       const rank = i < bars / 2 ? i - bars / 2 : i - bars / 2 + 1;
-      out.push(patch(at, THRESHOLD_LENGTH_M, THRESHOLD_BAR_M, rank * pitch));
+      if (barWidth > 0.3) out.push(patch(at, THRESHOLD_LENGTH_M, barWidth, rank * pitch));
     }
-    const aiming = total >= AIMING_MIN_RUNWAY_M;
+    const aiming = total >= AIMING_MIN_RUNWAY_M && aimWidth > 0;
     if (aiming) {
       const aim = alongLine(line, AIMING_FROM_M + AIMING_LENGTH_M / 2);
       if (aim) {
-        out.push(patch(aim, AIMING_LENGTH_M, AIMING_WIDTH_M, AIMING_OFFSET_M));
-        out.push(patch(aim, AIMING_LENGTH_M, AIMING_WIDTH_M, -AIMING_OFFSET_M));
+        out.push(patch(aim, AIMING_LENGTH_M, aimWidth, aimOffset));
+        out.push(patch(aim, AIMING_LENGTH_M, aimWidth, -aimOffset));
       }
     }
 
@@ -542,7 +572,7 @@ export function runwayPaint(xy, widthM, ref = null) {
         // A bar that would hang over the edge is not drawn. On a 45 m runway
         // nothing is cut; on an 18 m one the outermost of the three is, which
         // is the honest answer to a group that does not fit.
-        if (off + TDZ_BAR_M / 2 > widthM / 2 - 1) break;
+        if (off + TDZ_BAR_M / 2 > edge) break;
         out.push(patch(at, TDZ_BAR_LENGTH_M, TDZ_BAR_M, off));
         out.push(patch(at, TDZ_BAR_LENGTH_M, TDZ_BAR_M, -off));
       }
