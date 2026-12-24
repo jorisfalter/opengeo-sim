@@ -8,12 +8,14 @@ import { asset } from '../base.js';
 import {
   Cartesian3,
   Cartographic,
+  JulianDate,
   Math as CesiumMath,
   Matrix4,
   Transforms,
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { createScene } from './scene.js';
+import { askZone, cloudsFromParam, fieldInstant, parseClock } from './pilotparams.js';
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
@@ -79,18 +81,19 @@ const SUN_TIME = '2026-09-30T10:20:00+02:00';
  * black screen, which is accurate and useless.
  *
  *   ?time=now                    the real moment, wherever you are
- *   ?time=22:30                  that time this evening, local to the browser
+ *   ?time=22:30                  that time today on the field's own clock
+ *   ?time=22:30Z                 that time today in UTC
  *   ?time=2026-06-21T20:10:00Z   a particular instant
+ *
+ * A clock time needs to know where the field is, which is not known until the
+ * start has been resolved, so here it gives the UTC reading and the start
+ * moves the clock once it knows the zone (see `fieldClock` in main).
  */
 function clockFrom(value) {
   if (!value || value === 'default') return SUN_TIME;
   if (value === 'now') return new Date().toISOString();
-  const clock = /^(\d{1,2}):(\d{2})$/.exec(value);
-  if (clock) {
-    const when = new Date();
-    when.setHours(Number(clock[1]), Number(clock[2]), 0, 0);
-    return when.toISOString();
-  }
+  const clock = parseClock(value);
+  if (clock) return new Date(fieldInstant({ ...clock, utc: true })).toISOString();
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? SUN_TIME : new Date(parsed).toISOString();
 }
@@ -214,7 +217,7 @@ async function main() {
   const [lflb, lflj] = [loaded.lflb, loaded.lflj];
 
   status('Connecting terrain and aerial imagery…');
-  const sceneTime = clockFrom(params.get('time'));
+  let sceneTime = clockFrom(params.get('time'));
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
     time: sceneTime,
   });
@@ -695,6 +698,12 @@ async function main() {
     }
   }
 
+  // `?time=22:30` is half past ten at the field. Its zone is asked for as
+  // soon as there is a position, alongside the flight model's start, and the
+  // clock is moved once — before anything that keeps time reads it.
+  const fieldClock = parseClock(params.get('time'));
+  const zoneAnswer =
+    fieldClock && !fieldClock.utc && lineUp ? askZone(lineUp.lat, lineUp.lon) : null;
   status('Starting the flight model…');
   const start = await placeOnFeed(
     startPlace.terrainStart ? await resolveWorldPlace(startPlace) : resolvePlace(startPlace),
@@ -707,6 +716,11 @@ async function main() {
   // ??; this line did not, which is the whole difference between picking
   // Kiewit from the menu and starting there.
   start.groundHeight = start.groundHeight ?? groundHeight(start.lat, start.lon);
+  if (fieldClock && !fieldClock.utc) {
+    const zone = await (zoneAnswer ?? askZone(start.lat, start.lon));
+    sceneTime = new Date(fieldInstant(fieldClock, { zone, lon: start.lon })).toISOString();
+    viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
+  }
   if (start.elevationFt !== undefined && Number.isFinite(start.groundHeight)) {
     setDatum(start, start.groundHeight);
   } else if (Number.isFinite(datums[startPlace.airport])) {
@@ -1231,13 +1245,10 @@ async function main() {
   if (params.get('vol') === '0') sky.volume.toggle(false);
   // `?cloud=SCT2500,OVC28000` puts those layers in the sky whatever the
   // observation says, which is the only way to look at a cloud on a clear
-  // day and the way scripts/sky-check.mjs gets a deterministic one. Covers
-  // and bases, exactly as a METAR writes them: feet above the field.
-  const cloudForced = (params.get('cloud') ?? '')
-    .split(',')
-    .map((part) => /^(FEW|SCT|BKN|OVC)(\d+)$/.exec(part.trim().toUpperCase()))
-    .filter(Boolean)
-    .map((match) => ({ cover: match[1], baseFt: Number(match[2]) }));
+  // day and the way scripts/sky-check.mjs gets a deterministic one. Bases
+  // above the field: three digits as a METAR writes them (`OVC013` is 1,300
+  // ft), four or more as plain feet (`SCT2500`).
+  const cloudForced = cloudsFromParam(params.get('cloud'));
   // Water on the windscreen, from the same observation. `?rain=4` puts four
   // millimetres an hour on the glass whatever the weather says, which is the
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
