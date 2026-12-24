@@ -36,7 +36,7 @@ import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
 import { createSound } from './sound.js';
 import {
-  approachEnds, departureEnd, deviation, pickEnd, windRunways,
+  approachEnds, departureEnd, deviation, landableField, pickEnd, windRunways,
   MIN_LENGTH_M, RANGE_M, STEEP_PCT,
 } from './approach.js';
 import { createPapi } from './papi.js';
@@ -1818,10 +1818,37 @@ async function main() {
   // Where the plan ends and which way they are landing there; see updateDest.
   const dest = { ident: null, field: null, report: null, asked: 0, end: null, head: 0, told: null };
 
-  /** The field the panel is about: the one being approached, or the nearest. */
-  const atcFieldNow = () =>
-    appField ??
-    (!aircraft.onGround ? dest.field : null) ?? (airportsReady() ? nearestAirports(aircraft.lat, aircraft.lon, 1, 40)[0] ?? null : null);
+  /**
+   * The field the panel is about: the one being approached, or the nearest.
+   * In the air, the nearest one you could land on: the panel and the weather
+   * it asks for (`prefer` below) should be about a runway, not about a strip
+   * the list beneath the title would have to call empty. On the wheels it is
+   * simply where you are, strip or not. Only when there is nothing landable
+   * within forty kilometres does the plain nearest come back, as before.
+   *
+   * The approached field is not cleared at touchdown, and in the air it is
+   * now the nearest *landable* field — so after landing on a 400 m strip it
+   * would still be the airport ten kilometres away. On the wheels it only
+   * counts while you are on or beside one of its runways.
+   */
+  const besideRunway = (field, m = 1000) => {
+    const scale = METERS_PER_DEGREE * Math.cos(aircraft.lat * DEG);
+    return (field.runways ?? []).some((r) => {
+      const ax = (r.leLon - aircraft.lon) * scale, ay = (r.leLat - aircraft.lat) * METERS_PER_DEGREE;
+      const bx = (r.heLon - aircraft.lon) * scale, by = (r.heLat - aircraft.lat) * METERS_PER_DEGREE;
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      if (!Number.isFinite(len2)) return false;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      return Math.hypot(ax + t * dx, ay + t * dy) < m;
+    });
+  };
+  const atcFieldNow = () => {
+    if (appField && (!aircraft.onGround || besideRunway(appField))) return appField;
+    if (!aircraft.onGround && dest.field) return dest.field;
+    if (!airportsReady()) return null;
+    const near = nearestAirports(aircraft.lat, aircraft.lon, 12, 40);
+    return (aircraft.onGround ? null : landableField(near)) ?? near[0] ?? null;
+  };
 
   /**
    * Every landable direction at a field, with what the wind is doing to it.
@@ -2491,7 +2518,10 @@ async function main() {
         if (found && found.ident.toUpperCase() === ident) return found;
       }
     }
-    return nearestAirports(aircraft.lat, aircraft.lon, 1, 15)[0] ?? null;
+    // The nearest field with a runway to approach, not the nearest field: a
+    // 220 m strip between you and the airport you just left has no glide path
+    // to offer and used to take the panel's title anyway. See landableField.
+    return landableField(nearestAirports(aircraft.lat, aircraft.lon, 12, 15));
   }
 
   /**

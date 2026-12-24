@@ -4,7 +4,7 @@
 // 2.5°, which at 5 km is 218 m off the centreline. If the module and the
 // trigonometry disagree, one of them is wrong, and it is not the trigonometry.
 import {
-  approachEnds, pickEnd, deviation, papiColours, papiUnits,
+  approachEnds, landableField, pickEnd, deviation, papiColours, papiUnits,
   GLIDE_DEG, TCH_FT,
 } from '../src/fly/approach.js';
 
@@ -119,6 +119,27 @@ is('en dat wordt niet verzwegen', plain.surveyedEnd, false);
 console.log('Verlichting');
 is('onverlicht tenzij het in de index staat', plain.lighted, false);
 is('verlicht als het er wel in staat', low09.lighted, true);
+
+console.log('Welk veld het paneel noemt');
+// Four rows copied from public/airports/index.json, in the shape the loader
+// gives them. Joris at fly.html?start=LFGJ, climbing out over the Doubs: the
+// panel titled itself after a 220 m strip and said it had no runway, while
+// its own weather block read the Dole METAR. Nearest first, as
+// nearestAirports hands them over.
+const row = (ident, lat, lon, [leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId]) => ({
+  ident, name: ident, lat, lon, elevationFt: 0, country: 'FR',
+  runways: [{ leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId, leDisplacedFt: 0, heDisplacedFt: 0 }],
+});
+const vigearde = row('FR-0777', 47.21167, 5.71028, [47.21106, 5.70937, 47.21214, 5.71136, 722, 30, 'other', '05', '23']);
+const sermange = row('FR-0778', 47.18806, 5.6475, [47.18668, 5.64629, 47.18959, 5.64895, 1312, 164, 'other', '03', '21']);
+const dole = row('LFGJ', 47.03896, 5.42759, [47.0331, 5.41534, 47.0448, 5.43919, 7318, 148, 'hard', '05', '23']);
+// A real small field: 700 m of grass, ends where the length says.
+const meurthe = row('FR-0323', 48.54382, 6.44191, [48.54087, 6.44029, 48.54678, 6.44354, 2297, 82, 'other', '02', '20']);
+is('Vigearde heeft geen nadering', approachEnds(vigearde).length, 0);
+is('Sermange ook niet', approachEnds(sermange).length, 0);
+is('voorbij twee strips: Dole', landableField([vigearde, sermange, dole])?.ident, 'LFGJ');
+is('alleen strips: niets', landableField([vigearde, sermange]), null);
+is('een echt klein veld blijft het veld', landableField([meurthe, dole])?.ident, 'FR-0323');
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} fout(en).`);
 process.exit(bad === 0 ? 0 : 1);
