@@ -89,6 +89,24 @@ export function createPavement(viewer, { source = null } = {}) {
   // colour this module used to have. A dial rather than a switch, because
   // randomlander's tablets want it down and not off.
   let detail = 1;
+  // Whether the slabs are drawn at all. Off, only the paint is: the
+  // threshold bars, the centreline, the numbers and the yellow taxi lines,
+  // draped straight onto whatever photograph is under them. That is for a
+  // field where the photograph is sharp enough to be the concrete itself —
+  // 25 to 50 cm, a European national flight, GSI in Japan, randomlander's
+  // own NAIP — and where a drawn plate over it would hide real rubber and
+  // real repairs behind a guess at them.
+  let slabs = true;
+  // The payload this field was built from, so that changing either of the
+  // two above can rebuild it now rather than at the next aerodrome.
+  let shown = null;
+  // Only while it is still the field being asked for. Once update() has
+  // moved on to the next one, rebuilding the old would set `icao` back to
+  // it, and `show` would then drop the new field's answer as late; the new
+  // field is built in the new setting when it arrives anyway.
+  const rebuild = (self) => {
+    if (shown && (shown.icao ?? null) === icao) self.set(shown);
+  };
   // Which materials are in use and what each one is pointed at. The shader
   // works from the camera — that is how it gets metres right whatever is
   // batched together — so both numbers have to be rewritten every frame, in
@@ -170,6 +188,7 @@ export function createPavement(viewer, { source = null } = {}) {
         ...counts,
         layers: layers.length,
         detail,
+        slabs,
         shaders: materialCount(scene),
         // In the order they were handed to the scene, which is the order
         // they are stencilled in: a check that a runway's own shading is not
@@ -188,20 +207,38 @@ export function createPavement(viewer, { source = null } = {}) {
     /**
      * How much of the surface detail to draw, 0 to 1.
      *
-     * Takes effect at the next aerodrome rather than this one: the amount is
-     * a uniform on a shared material, and the materials this field is using
-     * are the ones it was built with. That is enough for the thing it is for
-     * — a light device deciding once what it can afford.
+     * Nought is the cheap setting, and cheap for real: the concrete is then
+     * drawn with the flat per-instance colour the paint already uses, so no
+     * pavement material is compiled, linked or run at all — not a material
+     * with its noise switched off by a uniform, which still read the depth
+     * buffer and still cost a program per kind of surface. randomlander set
+     * this to 1 on every tier because nought used to save nothing.
+     *
+     * Rebuilds the field being shown, so it takes effect now.
      */
     quality(amount) {
-      detail = Math.max(0, Math.min(1, Number(amount)));
+      const was = detail;
+      detail = Math.max(0, Math.min(1, Number(amount) || 0));
+      if (detail !== was) rebuild(this);
       return detail;
+    },
+
+    /**
+     * Draw the slabs (true, the default) or only the paint on them (false).
+     * No argument flips it. Rebuilds the field being shown.
+     */
+    slabs(on) {
+      const was = slabs;
+      slabs = on ?? !slabs;
+      if (slabs !== was) rebuild(this);
+      return slabs;
     },
 
     clear() {
       drop();
       icao = null;
       origin = null;
+      shown = null;
     },
 
     /**
@@ -217,6 +254,7 @@ export function createPavement(viewer, { source = null } = {}) {
       drop();
       icao = data?.icao ?? null;
       origin = data?.from ?? null;
+      shown = data ?? null;
       if (!data?.surfaces?.length) return this.state;
       aimed = [];
       const surfaces = sortSurfaces(data.surfaces);
@@ -317,7 +355,13 @@ export function createPavement(viewer, { source = null } = {}) {
           (a, b) => Number(a.runway) - Number(b.runway),
         );
         for (const bucket of ordered) {
-          if (!bucket.batch.length) continue;
+          if (!bucket.batch.length || !slabs) continue;
+          // The cheap setting: the flat colour each instance already
+          // carries, and the paint's own appearance. Nothing to aim.
+          if (detail <= 0) {
+            layer(bucket.batch);
+            continue;
+          }
           // The slot is what decides which shader this is, so it names the
           // kind of surface and never the aerodrome: a runway is "runway 0"
           // here and at the next field, and the programme is compiled once

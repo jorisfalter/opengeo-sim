@@ -139,8 +139,7 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
   // NORMAL_EC aan zodra de naam erin voorkomt; dan rekent Cesium per fragment
   // een normaal uit de dieptebuffer -- vier extra texture-ophalingen en twee
   // window-naar-oog-transformaties -- voor een normaal die dit vlakke
-  // materiaal nooit leest. Ook op ?paving=plain, want die kosten staan buiten
-  // dit materiaal. Gevonden door review.
+  // materiaal nooit leest. Gevonden door review.
   czm_material material;
   material.diffuse = flyBase.rgb;
   material.specular = 0.0;
@@ -152,7 +151,10 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
 
   // One dial, for a tablet. At nought this is the flat colour it used to be
   // and none of the noise is evaluated: a branch on a uniform is the same
-  // branch for every pixel of the draw, which is the cheap kind.
+  // branch for every pixel of the draw, which is the cheap kind. pavement.js
+  // does not come here at nought any more — it draws the per-instance colour
+  // and uses no material — but a consumer that hands this one a nought
+  // still gets the flat colour.
   if (flyDetail <= 0.0) {
     material.diffuse = tint;
     material.alpha = flyBase.a;
