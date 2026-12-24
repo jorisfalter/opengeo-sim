@@ -616,16 +616,18 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
       c.pitch = clamp(c.pitch + 3 * dt, 0, 11);
       // "Climb to three thousand feet": kept a thousand feet under anybody
       // coming in within ten kilometres until clear of them, as a controller
-      // would. Already level with them or above, it climbs on and away.
+      // would. Already level with them or above, it climbs on and away. Never
+      // below a thousand feet, though: held at four hundred it would fly on
+      // for kilometres just over the ground and never make its turn.
       let ceiling = Infinity;
       for (const o of crafts) {
-        if (o.phase === 'final' && o.alt > c.alt + 150 && metres(o, c) < 10000) ceiling = Math.min(ceiling, o.alt - 300);
+        if (o.phase === 'final' && o.alt > c.alt + 150 && metres(o, c) < 10000) ceiling = Math.min(ceiling, Math.max(300, o.alt - 300));
       }
       if (c.alt < ceiling) c.alt = Math.min(Math.max(c.alt, ceiling), c.alt + c.speed * Math.sin(7.5 * DEG) * dt);
       if (t > 6) c.gear = 0;
       // Out along the runway to a thousand feet, then round to wherever it is
       // going: the destination's bearing when the route table knows it.
-      const high = c.alt > 300;
+      const high = c.alt >= 300;
       const target = !high ? c.end.course : Number.isFinite(c.away) ? c.away : c.end.course + (c.turn ?? 0);
       const off = wrap(target - c.heading);
       c.bank = clamp(off * 1.2, -22, 22);

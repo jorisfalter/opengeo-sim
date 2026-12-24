@@ -96,7 +96,7 @@ const field = createAerodrome({
 check('er staan toestellen op het platform', field.crafts.length > 2, `${field.crafts.length} op ${field.stands.length} plaatsen`);
 
 let maxWait = 0; let two = 0; let close = 0; let touch = 0; let steep = 0; let climbs = 0; let skew = 0; let swing = 0;
-const joins = {}; const turned = new Set(); const kinds = new Map(); let jump = 0; let worst = 0; let stuck = 0;
+const joins = {}; const turned = new Set(); const low = new Map(); const kinds = new Map(); let jump = 0; let worst = 0; let stuck = 0;
 const last = new Map();
 for (let t = 0; t < 7200; t += 0.5) {
   field.update(0.5);
@@ -118,7 +118,9 @@ for (let t = 0; t < 7200; t += 0.5) {
       if (was?.heading !== undefined && Math.abs(((c.heading - was.heading + 540) % 360) - 180) > most) swing += 1;
       if (c.out < 2000 && c.out > 0 && (Math.abs(((c.heading - landing.course + 540) % 360) - 180) > 1 || Math.abs(place(landing, c).right) > 5)) skew += 1;
     }
-    // The way out: round to somewhere else once it is up.
+    // The way out: up through a thousand feet without hanging about, and
+    // round to somewhere else once it is up.
+    if (c.phase === 'climb' && !c.around && c.alt < 300) low.set(c.id, (low.get(c.id) ?? 0) + 0.5);
     if (c.phase === 'climb' && !c.around && Math.abs(((c.heading - c.end.course + 540) % 360) - 180) > 20) turned.add(c.id);
     if (!Number.isFinite(c.lat + c.lon + c.alt + c.heading)) { check('elk toestel heeft een plaats', false, `${c.phase}`); process.exit(1); }
   }
@@ -141,6 +143,7 @@ check('een lander helt niet verder dan 30°', steep === 0, `${steep / 2} s`);
 check('een lander klimt nooit', climbs === 0, `${climbs / 2} s`);
 check('een lander draait niet sneller dan 30° helling toelaat', swing === 0, `${swing / 2} s`);
 check('de laatste 2 km op de as van de baan', skew === 0, `${skew / 2} s`);
+check('een vertrekker blijft niet laag hangen', Math.max(0, ...low.values()) < 30, `tot ${Math.max(0, ...low.values())} s onder 1000 ft`);
 check('vertrekkers draaien naar hun bestemming', turned.size > (said.airborne ?? 0) / 2, `${turned.size} van ${said.airborne}`);
 check('niemand verspringt', jump === 0, `${jump} keer, tot ${Math.round(worst)} m`);
 check('niemand staat eeuwig vast', stuck === 0, `${stuck / 2} s`);

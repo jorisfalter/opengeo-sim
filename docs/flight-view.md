@@ -5614,7 +5614,12 @@ crosses the threshold 110 s after everyone already inbound.
 **Departures go somewhere.** They fly runway heading to 1000 ft, then turn
 toward their destination's bearing (before, they turned after 5.5 km by a
 random 30–140°). A departure within 10 km of an arrival is held 300 m below it
-until clear. A go-around flies runway heading and gives up its stand.
+until clear, but never below 1000 ft: without that floor an arrival on final
+at 1400 ft held departures at the 430 ft where they leave the runway, flying
+straight on for up to 100 s and 12 km (1 to 9 of every 16–25 departures in two
+hours, drawn field and EHEH). With it, every departure is through 1000 ft
+within 15 s; `test:veld` checks it (`een vertrekker blijft niet laag hangen`,
+under 30 s), and LSGG over seeds 1–4 still has at most 5 s of air proximity. A go-around flies runway heading and gives up its stand.
 Departures line up only when the next arrival is more than 120 s away
 (before: 7.5 km), and do not roll under a go-around.
 
