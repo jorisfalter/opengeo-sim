@@ -1,13 +1,24 @@
-// Engine and airflow, synthesised rather than sampled.
+// Engine and airflow, synthesised; the cabin around it, recorded.
 //
-// There is no audio file here for the same reason there is no downloaded
-// aircraft model: a jet is a low core rumble, a turbine whine an octave and a
-// half above it, and a hiss of air that rises with the square of the speed.
-// All three are a handful of oscillators and some filtered noise, and nothing
-// has to be licensed, shipped or cached.
+// The engine is synthesised and stays that way, because it has to follow the
+// throttle: a jet is a low core rumble, a turbine whine an octave and a half
+// above it, and both move with the lever every frame. A file cannot do that.
 //
-// A browser will not make a sound until somebody has tapped something, so this
-// is built on the first tap and not before.
+// Everything that is not the engine — the cockpit's own hum, the wind over
+// the nose, rain on the glass, the runway joints, the touchdown, the
+// reversers, the gear and the flaps — is a recording in public/sounds (see
+// RECORDED below and ATTRIBUTION.md for where they came from). Each one is
+// tied to the aeroplane's real state, and each one that has a synthesised
+// counterpart replaces it rather than playing on top of it: the noise-band
+// airflow goes quiet when the wind file is playing, the wheel rumble and
+// rattle when the runway joints are. If a file does not load, its
+// synthesised counterpart simply carries on, which is what the simulator
+// sounded like before the files existed.
+//
+// A browser will not make a sound until somebody has tapped something, so the
+// graph is built on the first tap and not before — and the files are fetched
+// on that tap and not before, so a visitor who never switches sound on never
+// downloads them.
 //
 // Which engine it is comes from `voice` in src/fly/fleet.js, and those numbers
 // are the engine's rather than a mixing desk's. A turbofan's tones are set by
@@ -23,6 +34,8 @@
 // sum of four nearly-equal tones, and that sum throbs. It is the sound of a
 // widebody taxiing past and of almost nothing else, and it costs one
 // oscillator at 0.6 Hz wired into the core's gain.
+import { asset } from '../base.js';
+
 const DEFAULT_VOICE = {
   core: 42,
   coreLow: 320,
@@ -64,8 +77,119 @@ const isApple = () =>
 // About a sixth: 16 dB under, which is where speech stops being a struggle.
 const DUCK = 0.16;
 
-export function createSound({ onNotice, voice } = {}) {
+// ---- the recordings -------------------------------------------------------
+//
+// Eight files, generated and edited rather than recorded (ATTRIBUTION.md).
+// `lufs` is each file's integrated loudness as ffmpeg's ebur128 filter reads
+// it, and is what puts them on one level before the mix does anything: the
+// gear is a few thumps in ten seconds of near-silence and averages -33 dB
+// against -21 for the beds, and played at the same gain it would be lost
+// under the engines. Loudness rather than the plain average because the
+// average counts the silence between the thumps, and nobody hears silence.
+// `mix` is then where each one sits against the synthesised engine, set by
+// ear and checked by scripts/lib/sound-check.mjs against the synthesised
+// sound it replaces where there is one.
+//
+// The four loops are beds that run all the time at a level the update sets;
+// the four others are events, started when the thing really happens.
+export const RECORDED = {
+  cockpit: { file: 'cockpit.mp3', loop: true, lufs: -20.9, mix: 0.55 },
+  wind: { file: 'approach-wind.mp3', loop: true, lufs: -18.6, mix: 2.2 },
+  rain: { file: 'windscreen-rain.mp3', loop: true, lufs: -18.1, mix: 1.6 },
+  joints: { file: 'runway-joints.mp3', loop: true, lufs: -21.4, mix: 0.45 },
+  touchdown: { file: 'touchdown.mp3', loop: false, lufs: -20.2, mix: 1.4 },
+  reverse: { file: 'reverse-thrust.mp3', loop: false, lufs: -19.4, mix: 1.8 },
+  gear: { file: 'gear-down.mp3', loop: false, lufs: -28.1, mix: 0.9 },
+  flaps: { file: 'flaps.mp3', loop: false, lufs: -26.0, mix: 0.7 },
+};
+
+// The loudness every file is brought to before its `mix` applies.
+const REFERENCE_LUFS = -21;
+
+/** The gain that brings a file to the reference loudness. */
+export const normalise = (lufs) => 10 ** ((REFERENCE_LUFS - lufs) / 20);
+
+/**
+ * Which of the recordings belong in this aeroplane.
+ *
+ * All four in the fleet today are jets with retractable gear, so the
+ * differences are the ones that exist: the PC-24 has no thrust reverser and
+ * the Concorde no flaps, and a sound for a thing the aeroplane does not have
+ * is never loaded, let alone played. `propeller` and `fixedGear` are not set
+ * on any type yet; they are here so that the first piston single to join the
+ * fleet does not get an airliner's cockpit hum, reversers, hydraulic gear and
+ * flap motors by default.
+ */
+export function kitFor(type = {}) {
+  const airliner = type.propeller !== true;
+  return {
+    cockpit: airliner,
+    wind: true,
+    rain: true,
+    joints: true,
+    touchdown: true,
+    reverse: airliner && (type.reverserEngines ?? []).length > 0,
+    gear: airliner && type.fixedGear !== true,
+    flaps: airliner && (type.flapDeg?.length ?? 2) > 1,
+  };
+}
+
+/**
+ * A loop with no gap and no click at the seam, from a decoded mp3.
+ *
+ * An mp3 does not start and end where its audio does: the encoder puts about
+ * a thousand samples of priming in front and pads the last frame out, and
+ * whether the decoder takes them off again depends on the browser. Chrome
+ * reads the gapless header; whether every Safari does is not something to
+ * bet a loop on. So both ends are trimmed here of anything that is near
+ * silence — a bed of cockpit noise has none of its own — and the last
+ * `fade` seconds are then crossfaded into the first, equal-power, so that
+ * the sample before the wrap and the sample after it are neighbours in the
+ * original. The result is `fade` shorter than the file and loops on its
+ * own, with `loop = true` and nothing else, in every browser.
+ *
+ * Pure: arrays in, arrays out, so it can be tested without a browser.
+ */
+export function seamlessLoop(channels, sampleRate, fade = 0.25) {
+  const n = channels[0].length;
+  const limit = Math.round(sampleRate * 0.1);
+  const loud = (i) => channels.some((c) => Math.abs(c[i]) > 1e-3);
+  let start = 0;
+  while (start < Math.min(limit, n - 1) && !loud(start)) start += 1;
+  let end = n;
+  while (end > Math.max(n - limit, start + 1) && !loud(end - 1)) end -= 1;
+  const length = end - start;
+  const x = Math.min(Math.round(sampleRate * fade), Math.floor(length / 3));
+  const out = length - x;
+  return channels.map((c) => {
+    const src = c.subarray(start, end);
+    const dst = new Float32Array(out);
+    dst.set(src.subarray(0, out));
+    for (let i = 0; i < x; i += 1) {
+      const t = (i + 0.5) / x;
+      dst[i] = src[i] * Math.sin((t * Math.PI) / 2) + src[out + i] * Math.cos((t * Math.PI) / 2);
+    }
+    return dst;
+  });
+}
+
+/** Old Safari only has the callback form; new everything has the promise. */
+const decode = (ctx, data) =>
+  new Promise((resolve, reject) => {
+    const promise = ctx.decodeAudioData(data, resolve, reject);
+    promise?.then?.(resolve, reject);
+  });
+
+/**
+ * @param {object} [options]
+ * @param {object} [options.voice]  the engine's numbers, from fleet.js
+ * @param {object} [options.kit]    which recordings belong in this aeroplane,
+ *   from kitFor(type); all of them when it is not given
+ * @param {string} [options.base]   where the files are, under the site's base
+ */
+export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
   const V = { ...DEFAULT_VOICE, ...(voice ?? {}) };
+  const KIT = kit ?? kitFor();
   let ctx = null;
   let parts = null;
   let on = false;
@@ -73,6 +197,19 @@ export function createSound({ onNotice, voice } = {}) {
   // Whether the wheels were down last frame, so that the moment they arrive
   // can be heard.
   let wasDown = true;
+  // One slot per recording this aeroplane has: its state ('loading',
+  // 'ready', 'failed'), its decoded buffer, the gain it plays through, and
+  // for the events the one that is sounding now.
+  const samples = {};
+  // What update() last asked of each voice, recorded and synthesised, so a
+  // test can read the decisions without having to hear them.
+  const levels = {};
+  // The previous frame's gear and flap positions, to tell motion from a
+  // teleport, and whether the gear and the reversers are mid-event.
+  let last = null;
+  let gearRunning = false;
+  let reverseOn = false;
+  let flapsMovedAt = -Infinity;
 
   function build() {
     ctx = new (window.AudioContext ?? window.webkitAudioContext)();
@@ -183,10 +320,99 @@ export function createSound({ onNotice, voice } = {}) {
       beat.start();
     }
 
+    // A gain per recording, at zero until its file is there. Into `master`
+    // like everything else, so the limiter and the radio's duck apply to
+    // them exactly as they do to the engines.
+    const recorded = {};
+    for (const name of Object.keys(RECORDED)) {
+      if (!KIT[name]) continue;
+      const gain = ctx.createGain();
+      // An event plays at its own gain under this one, so this one is only
+      // its level against the rest; a bed's level is set every frame.
+      gain.gain.value = RECORDED[name].loop ? 0 : normalise(RECORDED[name].lufs) * RECORDED[name].mix;
+      gain.connect(master);
+      recorded[name] = gain;
+    }
+
     parts = {
       duck, master, coreGain, coreFilter, oscillators, whine, whineGain, air, airGain,
-      roll, rollGain, rattle, rattleGain, shakeDepth, hornGain,
+      roll, rollGain, rattle, rattleGain, shakeDepth, hornGain, recorded,
     };
+  }
+
+  /**
+   * Fetch and decode this aeroplane's recordings, once, on the tap that
+   * switches sound on. Nothing waits for it: until a file is ready its
+   * synthesised counterpart plays, and a file that fails stays that way.
+   */
+  function load() {
+    for (const [name, spec] of Object.entries(RECORDED)) {
+      if (!KIT[name] || samples[name]) continue;
+      const slot = { state: 'loading', gain: parts.recorded[name], buffer: null, shot: null };
+      samples[name] = slot;
+      fetch(asset(`${base}${spec.file}`))
+        .then((response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.arrayBuffer();
+        })
+        .then((data) => decode(ctx, data))
+        .then((decoded) => {
+          if (spec.loop) {
+            const channels = [];
+            for (let c = 0; c < decoded.numberOfChannels; c += 1) channels.push(decoded.getChannelData(c));
+            const made = seamlessLoop(channels, decoded.sampleRate);
+            const buffer = ctx.createBuffer(made.length, made[0].length, decoded.sampleRate);
+            made.forEach((data, c) => buffer.getChannelData(c).set(data));
+            slot.buffer = buffer;
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.loop = true;
+            source.connect(slot.gain);
+            source.start();
+            slot.source = source;
+          } else {
+            slot.buffer = decoded;
+          }
+          slot.state = 'ready';
+        })
+        .catch((error) => {
+          slot.state = 'failed';
+          slot.error = String(error?.message ?? error);
+          console.warn(`sound: ${spec.file} did not load (${slot.error}); the synthesised sound stays`);
+        });
+    }
+  }
+
+  const ready = (name) => samples[name]?.state === 'ready';
+
+  /** Start an event from the top, at `level`; a previous one is let go. */
+  function fire(name, level) {
+    const slot = samples[name];
+    if (slot?.state !== 'ready') return false;
+    release(name, 0.05);
+    const source = ctx.createBufferSource();
+    source.buffer = slot.buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = level;
+    source.connect(gain).connect(slot.gain);
+    source.start();
+    const shot = { source, gain };
+    slot.shot = shot;
+    source.onended = () => {
+      if (slot.shot === shot) slot.shot = null;
+    };
+    return true;
+  }
+
+  /** Fade an event out over `time` seconds and stop it. */
+  function release(name, time = 0.3) {
+    const slot = samples[name];
+    if (!slot?.shot) return;
+    const { source, gain } = slot.shot;
+    const now = ctx.currentTime;
+    gain.gain.setTargetAtTime(0, now, time / 4);
+    source.stop(now + time);
+    slot.shot = null;
   }
 
   const ramp = (param, value, time = 0.08) =>
@@ -227,6 +453,32 @@ export function createSound({ onNotice, voice } = {}) {
 
     get ducked() { return ducked; },
 
+    /** Each recording's state: 'loading', 'ready' or 'failed'. */
+    get samples() {
+      return Object.fromEntries(
+        Object.entries(samples).map(([name, slot]) => [name, slot.error ? `${slot.state}: ${slot.error}` : slot.state]),
+      );
+    },
+
+    /** Which recordings this aeroplane has at all. */
+    get kit() {
+      return { ...KIT };
+    },
+
+    /**
+     * What the last update asked of every voice, 0 to about 1, and which
+     * events are sounding. For scripts/lib/sound-check.mjs and the console.
+     */
+    get levels() {
+      const playing = Object.keys(samples).filter((name) => samples[name].shot);
+      return { ...levels, playing };
+    },
+
+    /** The length of a loaded recording as it plays, in seconds, or null. */
+    duration(name) {
+      return samples[name]?.buffer?.duration ?? null;
+    },
+
     /** Engines down while the radio talks, and back up slowly after. */
     duck(yes) {
       ducked = yes;
@@ -243,6 +495,8 @@ export function createSound({ onNotice, voice } = {}) {
         return false;
       }
       if (!ctx) build();
+      // Fetched here, on the tap, and never before it.
+      load();
       await ctx.resume();
       on = true;
       ramp(parts.master.gain, 1.0, 0.25);
@@ -263,29 +517,63 @@ export function createSound({ onNotice, voice } = {}) {
       return true;
     },
 
-    /** An analyser on the master bus, so a test can prove sound comes out. */
-    probe() {
+    /**
+     * An analyser on the master bus, so a test can prove sound comes out —
+     * or, with `{ out: true }`, after the limiter and the radio's duck, which
+     * is what reaches the speaker; or, with `{ voice }`, on one voice alone:
+     * a recording by name, or 'engine', 'air' or 'wheels' for the
+     * synthesised ones.
+     */
+    probe({ out = false, voice = null } = {}) {
       if (!ctx || !parts) return null;
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 2048;
-      parts.master.connect(analyser);
+      const taps = {
+        engine: [parts.coreGain, parts.whineGain],
+        air: [parts.airGain],
+        wheels: [parts.rollGain, parts.rattleGain],
+      };
+      const from = voice
+        ? taps[voice] ?? [parts.recorded[voice]].filter(Boolean)
+        : [out ? parts.duck : parts.master];
+      if (!from.length) return null;
+      for (const node of from) node.connect(analyser);
+      const data = new Float32Array(analyser.fftSize);
       return {
         level() {
-          const data = new Float32Array(analyser.fftSize);
           analyser.getFloatTimeDomainData(data);
           let sum = 0;
           for (const sample of data) sum += sample * sample;
           return Math.sqrt(sum / data.length);
         },
+        peak() {
+          analyser.getFloatTimeDomainData(data);
+          let top = 0;
+          for (const sample of data) top = Math.max(top, Math.abs(sample));
+          return top;
+        },
       };
     },
 
-    /** Called every frame; everything follows the aeroplane's own state. */
-    update(aircraft) {
+    /**
+     * Called every frame; everything follows the aeroplane's own state.
+     *
+     * @param {object} aircraft  the flight model's state
+     * @param {object} [air]     what is falling out of the sky: `rainMmH` and
+     *   `frozen`, from the same observation the windscreen is wetted by
+     */
+    update(aircraft, air = {}) {
       if (!on || !parts) return;
       const throttle = aircraft.throttle ?? 0;
       const kias = aircraft.kias ?? 0;
       const altFt = (aircraft.alt ?? 0) / 0.3048;
+      const now = ctx.currentTime;
+      // Set a recorded bed to `level` of its full mix, and remember it.
+      const bed = (name, level, time) => {
+        levels[name] = level;
+        const gain = parts.recorded[name];
+        if (gain) ramp(gain.gain, level * normalise(RECORDED[name].lufs) * RECORDED[name].mix, time);
+      };
 
       // Spool speed follows the lever but lags it, the way a turbine does.
       const spool = 0.22 + throttle * 0.78;
@@ -298,10 +586,30 @@ export function createSound({ onNotice, voice } = {}) {
       ramp(parts.whine.frequency, V.whine[0] + spool * V.whine[1], 0.25);
       ramp(parts.whineGain.gain, V.whineGain[0] + spool * V.whineGain[1], 0.2);
 
-      // Airflow: roughly the square of the speed, thinner in thin air.
+      // The cockpit itself: fans, avionics, the air conditioning. Always,
+      // whenever the sound is on.
+      bed('cockpit', 1, 0.5);
+
+      // Airflow: roughly the square of the speed, thinner in thin air. The
+      // indicated airspeed already carries the density — it is what the
+      // dynamic pressure reads as — and `thin` is the quieter sound of a
+      // thinner medium on top of that: the density ratio JSBSim computes from
+      // the real temperature and pressure when there is one, and the
+      // altitude's rule of thumb when there is not.
       const q = (kias / 250) ** 2;
-      const thin = Math.max(0.35, 1 - altFt / 45000);
-      ramp(parts.airGain.gain, Math.min(V.airGain, q * V.airGain) * thin, 0.15);
+      const thin = Math.max(0.35, Number.isFinite(aircraft.sigma) ? aircraft.sigma : 1 - altFt / 45000);
+      const wind = Math.min(1, q) * thin;
+      if (ready('wind')) {
+        // The recording replaces the noise band; it does not join it.
+        bed('wind', wind, 0.15);
+        ramp(samples.wind.source.playbackRate, 0.85 + Math.min(1, kias / 300) * 0.3, 0.3);
+        levels.air = 0;
+        ramp(parts.airGain.gain, 0, 0.15);
+      } else {
+        bed('wind', 0, 0.15);
+        levels.air = Math.min(V.airGain, q * V.airGain) * thin;
+        ramp(parts.airGain.gain, levels.air, 0.15);
+      }
       ramp(parts.air.frequency, V.air[0] + Math.min(1, kias / 300) * V.air[1], 0.15);
 
       // The wheels. Speed over the ground and not indicated airspeed: with
@@ -309,32 +617,118 @@ export function createSound({ onNotice, voice } = {}) {
       // its wheels are not turning at all.
       const vg = ((aircraft.groundSpeed ?? aircraft.speed ?? 0) / 0.514444);
       const rolling = aircraft.onGround ? Math.min(1.3, vg / 70) : 0;
-      ramp(parts.rollGain.gain, rolling * 0.32, 0.08);
-      // And it gets brighter as it gets faster, instead of being the same
-      // rumble at taxi speed and at touchdown.
-      ramp(parts.roll.frequency, V.roll * (0.55 + Math.min(1.7, vg / 75)), 0.1);
-
       // The clatter starts where a taxi stops being a taxi and climbs all
       // the way to touchdown speed.
       const hard = aircraft.onGround ? Math.min(1, Math.max(0, (vg - 25) / 95)) : 0;
-      ramp(parts.rattleGain.gain, hard * 0.15, 0.12);
-      ramp(parts.shakeDepth.gain, hard * 0.14, 0.12);
+      const joints = ready('joints');
+      if (joints) {
+        // The recorded joints are both the rumble and the clatter, so both
+        // synthesised bands step aside. Faster over the ground is more
+        // joints a second, which is the playback rate, within the range
+        // where it still sounds like the same runway.
+        bed('joints', aircraft.onGround && vg > 2 ? Math.min(1.2, vg / 90) : 0, 0.1);
+        ramp(samples.joints.source.playbackRate, 0.7 + Math.min(1, vg / 140) * 0.45, 0.2);
+      } else {
+        bed('joints', 0, 0.1);
+      }
+      levels.roll = joints ? 0 : rolling * 0.32;
+      levels.rattle = joints ? 0 : hard * 0.15;
+      ramp(parts.rollGain.gain, levels.roll, 0.08);
+      // And it gets brighter as it gets faster, instead of being the same
+      // rumble at taxi speed and at touchdown.
+      ramp(parts.roll.frequency, V.roll * (0.55 + Math.min(1.7, vg / 75)), 0.1);
+      ramp(parts.rattleGain.gain, levels.rattle, 0.12);
+      ramp(parts.shakeDepth.gain, joints ? 0 : hard * 0.14, 0.12);
       ramp(parts.rattle.frequency, V.rattle[0] + hard * V.rattle[1], 0.12);
 
-      // Touchdown: one bang, as loud as the arrival was firm, left to decay
-      // through the ramps above rather than scheduled — which is what a
-      // wheel spinning up actually sounds like.
+      // Rain on the windscreen: only when it is raining — snow is soft and
+      // is not this sound — and only when the aeroplane is moving through
+      // it. Parked, the drops are falling on a roof you cannot hear from
+      // the cockpit over the fans. Harder with the speed, as it would be.
+      const mmH = air.frozen ? 0 : Math.max(0, Number(air.rainMmH) || 0);
+      const moving = !aircraft.onGround || vg > 3;
+      bed('rain', moving ? Math.min(1, Math.sqrt(mmH / 8)) * (0.55 + 0.45 * Math.min(1, kias / 160)) : 0, 1.2);
+
+      // Touchdown: one bang, as loud as the arrival was firm. The recording
+      // if there is one; otherwise the synthesised wheels are kicked and
+      // left to decay through the ramps above rather than scheduled — which
+      // is what a wheel spinning up actually sounds like.
       if (aircraft.onGround && !wasDown) {
         const firm = Math.min(1, Math.abs(aircraft.vs ?? 0) / 2.2);
         if (firm > 0.08) {
-          const now = ctx.currentTime;
-          parts.rollGain.gain.cancelScheduledValues(now);
-          parts.rollGain.gain.setValueAtTime(rolling * 0.32 + firm * 0.5, now);
-          parts.rattleGain.gain.cancelScheduledValues(now);
-          parts.rattleGain.gain.setValueAtTime(hard * 0.15 + firm * 0.22, now);
+          levels.touchdown = firm;
+          if (!fire('touchdown', firm ** 0.7)) {
+            parts.rollGain.gain.cancelScheduledValues(now);
+            parts.rollGain.gain.setValueAtTime(levels.roll + firm * 0.5, now);
+            parts.rattleGain.gain.cancelScheduledValues(now);
+            parts.rattleGain.gain.setValueAtTime(levels.rattle + firm * 0.22, now);
+          }
         }
       }
       wasDown = aircraft.onGround;
+
+      // The reversers: from the moment the buckets start to move, as loud
+      // as they are out and as the engines are pushing through them, and
+      // gone when they stow. Only in an aeroplane that has them; KIT knows.
+      const reverse = KIT.reverse ? aircraft.reverse ?? 0 : 0;
+      if (reverse > 0.05 && !reverseOn) {
+        reverseOn = true;
+        fire('reverse', 0);
+      }
+      if (reverseOn) {
+        levels.reverse = reverse * (0.45 + 0.55 * throttle);
+        if (samples.reverse?.shot) ramp(samples.reverse.shot.gain.gain, levels.reverse, 0.15);
+        if (reverse < 0.02) {
+          reverseOn = false;
+          levels.reverse = 0;
+          release('reverse', 0.8);
+        }
+      }
+
+      // Gear and flaps, when they really move. JSBSim moves both on a timer
+      // and reports where they are, so it is the position that is read and
+      // not the lever: a gear lever pulled with weight on the wheels does
+      // nothing, and makes no sound. A position that jumps in one frame is a
+      // teleport putting the aeroplane somewhere with its gear already down,
+      // not a gear coming down. The point-mass model has no travel at all,
+      // so there it is the lever after all.
+      const gearPos = Number.isFinite(aircraft.gearPos) ? aircraft.gearPos : null;
+      const flapPos = Number.isFinite(aircraft.flapDeg) ? aircraft.flapDeg : null;
+      if (last) {
+        if (gearPos !== null && last.gearPos !== null) {
+          const step = gearPos - last.gearPos;
+          if (Math.abs(step) < 0.3) {
+            // The recording is of the gear coming down, so it is played for
+            // that; a retraction starting mid-way stops it.
+            if (step > 1e-4 && !gearRunning) {
+              gearRunning = true;
+              fire('gear', 1);
+            }
+            if (step < -1e-4 && gearRunning) {
+              gearRunning = false;
+              release('gear', 0.6);
+            }
+          }
+          if (gearPos >= 1 || gearPos <= 0) gearRunning = false;
+        } else if (gearPos === null && aircraft.gear && !last.gear) {
+          fire('gear', 1);
+        }
+        if (flapPos !== null && last.flapPos !== null) {
+          const step = Math.abs(flapPos - last.flapPos);
+          if (step > 1e-3 && step < 8) flapsMovedAt = now;
+          // A flap motor runs as long as the flaps travel, in both
+          // directions: started when they start, begun again if they are
+          // still going when the recording runs out, and let go when they
+          // stop. Six-tenths of a second of stillness is "stopped", so that a
+          // slow frame does not cut it.
+          const travelling = now - flapsMovedAt < 0.6;
+          if (travelling && !samples.flaps?.shot) fire('flaps', 1);
+          if (!travelling && samples.flaps?.shot) release('flaps', 0.4);
+        } else if (flapPos === null && aircraft.flaps !== last.flaps) {
+          fire('flaps', 1);
+        }
+      }
+      last = { gearPos, flapPos, gear: aircraft.gear, flaps: aircraft.flaps };
 
       ramp(parts.hornGain.gain, aircraft.stall ? 0.10 : 0, 0.05);
     },

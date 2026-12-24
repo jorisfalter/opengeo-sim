@@ -37,7 +37,7 @@ import { components, coverText, createWeather, observationNear, windText } from 
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
-import { createSound } from './sound.js';
+import { createSound, kitFor } from './sound.js';
 import {
   approachEnds, departureEnd, deviation, landableField, pickEnd, windRunways,
   MIN_LENGTH_M, RANGE_M, STEEP_PCT,
@@ -1087,7 +1087,13 @@ async function main() {
   // screen stays up for as long as the flight model takes to come alive.
   let startupNotice = null;
   const scenery = createScenery(viewer, { datum });
-  const sound = createSound({ onNotice: (message) => panel.notice(message), voice: type.voice });
+  const sound = createSound({
+    onNotice: (message) => panel.notice(message),
+    voice: type.voice,
+    // Which of the recorded cockpit sounds this aeroplane has: no reversers
+    // in the PC-24, no flaps in the Concorde. See kitFor in sound.js.
+    kit: kitFor(type),
+  });
   // Buildings and villages, loaded as the aeroplane comes near them. The
   // boxes are whatever scripts/build-scenery.mjs has published in
   // scenery/boxes.json, so baking a city is all it takes to fly over it;
@@ -3383,7 +3389,11 @@ async function main() {
               ? 'PAUSED'
               : '',
     });
-    sound.update(aircraft);
+    // Rain on the glass is heard from the same rate the glass is wetted by.
+    sound.update(aircraft, {
+      rainMmH: rainForced ?? weather.report?.precipMmH ?? 0,
+      frozen: rainForced === null && Boolean(weather.report?.frozen),
+    });
     trafficClock += delta;
     traffic.update(aircraft, trafficClock);
     tower.update(delta, towerMe(), {
@@ -3707,6 +3717,10 @@ async function main() {
     nightglow,
     sky,
     rain,
+    // The sound, and the factory behind it so scripts/lib/sound-check.mjs
+    // can make its own instance and feed it states without the frame loop.
+    sound,
+    createSound,
     optics,
     pavement,
     pavingSource,

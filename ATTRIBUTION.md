@@ -33,6 +33,20 @@ same goes for the meshes in `src/fly/aircraft.js`: both aeroplanes are a few
 dozen numbers rather than a downloaded model, and the licence question never
 arises.
 
+## Sounds
+
+The engine is synthesised in the browser (`src/fly/sound.js`) and has no
+source to credit. The eight cockpit sounds in `public/sounds/` — `cockpit`,
+`approach-wind`, `windscreen-rain`, `runway-joints`, `touchdown`,
+`reverse-thrust`, `gear-down` and `flaps` — are **not recordings**. They were
+generated with OpenAI's sound generation in ChatGPT on 2026-12-24 and then
+edited. In the browser they are looped with a short crossfade and levelled
+against each other and the engine (see `RECORDED` in `src/fly/sound.js`).
+No real aircraft, airport or cockpit was recorded to make them, and they must
+not be presented as field recordings of any particular type. They are shipped
+as part of this repository; the simulator only downloads them after the
+visitor switches sound on.
+
 ## Geodata
 
 | Source | Used for | Licence | Requires |
