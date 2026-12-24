@@ -379,23 +379,33 @@ export function osmRunways(ground) {
 }
 
 /**
+ * The runway designators in a name, as numbers and sides: "09L/27R" and
+ * "RWY 09L" give 9 L and 27 R. Only words that are a designator count, so a
+ * ref such as "2700m" says nothing rather than something wrong.
+ */
+export function designators(text) {
+  return String(text ?? '').toUpperCase().split(/[\s/;,-]+/)
+    .map((word) => /^(\d{1,2})([LRC]?)$/.exec(word))
+    .filter((hit) => hit && Number(hit[1]) >= 1 && Number(hit[1]) <= 36)
+    .map(([, n, side]) => ({ n: Number(n), side }));
+}
+
+/**
  * Whether an OSM `ref` can be this runway's name. A runway number is a
- * magnetic heading in tens of degrees, so one step of difference is the same
- * strip renumbered as the pole moved; a different suffix is a different strip
- * — 09L is not 09R, however close and parallel. Both ends are compared, so
- * OSM's "27R" finds the index's "09L/27R". Without a number on either side
- * there is nothing to disagree about.
+ * magnetic heading in tens of degrees, so a step or two of difference is the
+ * same strip renumbered as the pole moved, or an OSM ref that has not caught
+ * up with it; a different side is a different strip — 09L is not 09R,
+ * however close and parallel. Both ends are compared, so OSM's "27R" finds
+ * the index's "09L/27R". Without a designator on either side there is
+ * nothing to disagree about.
  */
 function sameNumber(runway, ref) {
-  const read = (text) => [...String(text ?? '').toUpperCase().matchAll(/(\d{1,2})([LRC]?)/g)]
-    .map(([, n, side]) => ({ n: Number(n), side }))
-    .filter(({ n }) => n >= 1 && n <= 36);
-  const ours = read(`${runway.leId ?? ''} ${runway.heId ?? ''}`);
-  const theirs = read(ref);
+  const ours = designators(`${runway.leId ?? ''} ${runway.heId ?? ''}`);
+  const theirs = designators(ref);
   if (!ours.length || !theirs.length) return true;
   return ours.some((a) => theirs.some((b) => {
     const step = Math.abs(a.n - b.n) % 36;
-    return Math.min(step, 36 - step) <= 1 && (!a.side || !b.side || a.side === b.side);
+    return Math.min(step, 36 - step) <= 2 && (!a.side || !b.side || a.side === b.side);
   }));
 }
 
@@ -520,7 +530,7 @@ export function misplaced(found, { limit = 25, longer = 0.15 } = {}) {
   // down a line whose number is another runway's, but a line without a
   // number cannot disagree, and a field's strip and an unnamed farm strip
   // three hundred metres along have the same shape.
-  if (found.awayM > 300 && !/\d/.test(found.ref ?? '')) return null;
+  if (found.awayM > 300 && !designators(found.ref).length) return null;
   // Three ways for the index to be wrong about a runway, and they need
   // different tests; the third, along, is further down.
   //

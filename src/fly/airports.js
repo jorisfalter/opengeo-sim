@@ -221,7 +221,11 @@ function measuredFor(ident, leId) {
  * only applies while the index still carries those ends, so when OurAirports
  * corrects a record the row stops applying instead of moving it a second time.
  */
-export const endsPrint = (leLat, leLon, heLat, heLon) => Math.round((leLat + leLon + heLat + heLon) * 1e4);
+export const endsPrint = (...ends) =>
+  // Each coordinate to a tenth of a millidegree, mixed in turn rather than
+  // added up: a sum stays the same when a record is corrected by turning it,
+  // one end one way and the other end the other. Found by review.
+  ends.reduce((hash, value) => (Math.imul(hash, 0x01000193) ^ Math.round(value * 1e4)) | 0, 0x811c9dc5 | 0);
 
 function osmEndsFor(fixes, ident, leId, leLat, leLon, heLat, heLon) {
   const row = fixes?.[ident]?.[leId ?? ''];
@@ -251,8 +255,9 @@ export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runwa
         leDisp, heDisp, leElev, heElev, lighted,
       ]) => {
         // The index is a faithful copy of OurAirports; the handful of
-        // rows measured off an orthophoto are corrected here, on the way
-        // in, so that every reader of it sees the same runway.
+        // rows measured off an orthophoto by hand, and the rows OSM's
+        // asphalt puts somewhere else, are corrected here, on the way in,
+        // so that every reader of it sees the same runway. The hand wins.
         const measured = measuredFor(ident, leId);
         const fromOsm = measured ? null : osmEndsFor(fixes, ident, leId, leLat, leLon, heLat, heLon);
         const [a, b, c, d] = measured ?? fromOsm ?? [leLat, leLon, heLat, heLon];

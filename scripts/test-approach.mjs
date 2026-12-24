@@ -171,6 +171,10 @@ near('LICP: getekende drempel 17 tot het OSM-uiteinde (m)', metresTo(licpLe, osm
 near('LICP: getekende drempel 35 tot het OSM-uiteinde (m)', metresTo(licpHe, osm35), 0, 15);
 const stale = fromIndexRow(['LICP', ...LICP.slice(1, 6), [[38.117, ...LICP[6][0].slice(1)]]], fixes);
 is('een record dat OurAirports zelf verbeterde blijft van hen', stale.runways[0].fromOsm, false);
+// Corrected by turning it: one end north, the other end south by as much.
+const turned = fromIndexRow(['LICP', ...LICP.slice(1, 6),
+  [[38.11615, 13.3127, 38.10485, ...LICP[6][0].slice(3)]]], fixes);
+is('ook als OurAirports hem alleen draaide', turned.runways[0].fromOsm, false);
 const lero = fromIndexRow(['LERO', 'Rozas Airfield', 43.11598, -7.46364, 1444, 'ES',
   [[43.1126, -7.47457, 43.1213, -7.46599, 3937, 148, 'hard', '04', '22']]], fixes);
 is('een met de hand gemeten baan blijft de hand', lero.runways[0].fromOsm, false);
