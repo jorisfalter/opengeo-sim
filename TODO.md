@@ -230,9 +230,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **randomlander: pavement.js is veranderd**: achterwaarts compatibel (optionele `source`, `state.from`/`drawn`), maar hun kopie loopt achter. Melden + `npm run check:vendor ../randomlander`.
 - [ ] **Verharding op aanvraag op een tablet meten**: grote OSM-velden (YPDN: 260 taxibanen) tekenen nu net zoveel als een gebakken showcaseveld; niet op echte hardware gemeten.
 - [ ] **Indexoppervlak `CON` valt in `other`**: `build-airport-index.mjs` herkent `CON` niet als beton (KLAX, LSZH zijn `other`); osmpaving.js vangt het op met `other` ≥ 4.000 ft.
-- [ ] **Verf die over de rand van een smalle baan hangt**
-  Weegt zwaarder sinds de verharding op elk veld: een getekende indexbaan zonder breedte onder 1.200 m is 18 m breed.
-  Ouder dan de touchdownzone en bij die review gevonden, dus apart gezet in plaats van stilletjes meegefixt. Het richtpunt staat op elf meter van de hartlijn en de drempelbalken reiken tot vijftien; op een baan van achttien meter breed liggen die allebei in het gras. `runwayPaint` zou net als de touchdownzone moeten weten hoe breed de baan onder de verf is. Gemeten op 2.000 m bij 18 en bij 15 m.
+- [x] **Verf die over de rand van een smalle baan hangt** (gedaan 2026-12-24)
+  Alle verf blijft nu `PAINT_EDGE_M` = 1 m binnen de rand, net als de touchdownzone al deed. De drempel houdt zijn aantal strepen (de breedtecode) en schuift ze dichter op: 3,55 m hart op hart op 18 m, 2,8 m op 15 m, 3,43 m in plaats van 3,6 m op 45 m. Het richtpunt schuift naar binnen en wordt pas smaller als het dichter dan 1,5 m bij de hartlijn zou komen; vanaf 30 m staat het nog op elf meter. Verste verf op 2.000 m, voor/na: 15 m 14,0/6,5; 18 m 14,0/8,0; 23 m 14,0/10,5; 30 m 15,3/14,0; 45 m 22,5/21,5. Getest in `test:paving`; bij review nagerekend en gefotografeerd bij Casper 17/35 (dag en nacht: het richtpunt lag in het gras, nu op het asfalt) en Tingwall.
+- [ ] **randomlander: paving.js is veranderd** (smalle-baanverf): melden + `npm run check:vendor ../randomlander`.
+- [ ] **Baannummer op een baan smaller dan 13 m**: de cijfers worden niet versmald; een tweecijferig nummer reikt tot 5,45 m van de hartlijn en hangt daaronder over de rand. Alleen verharde banen van 10–13 m.
 ## Korrel (2026-12-04)
 
 - [x] **De korrelstage liet Cesium crashen op een beeld zonder globe-tegels** (gemeld 2026-12-04 door randomlander, gedaan 2026-12-04)
