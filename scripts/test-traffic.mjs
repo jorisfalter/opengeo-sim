@@ -239,5 +239,59 @@ for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 
   check('a turboprop stays under FL250', [90, 270].every((c) => M.cruiseLevel(900, c, 'turboprop', 1) < 25000), `${M.cruiseLevel(900, 90, 'turboprop', 1)} / ${M.cruiseLevel(900, 270, 'turboprop', 1)}`);
 }
 
+// Into the ground. Two ways, measured separately.
+//
+// The first is Cesium's: minimumPixelSize enlarges a distant model around its
+// origin, and the origin is not at the wheels, so an enlarged aeroplane sinks
+// by (origin to wheels) x (enlargement - 1). But it is only enlarged while it
+// is smaller than minimumPixelSize across its bounding sphere, so the sinking,
+// in pixels, can never be more than (origin to wheels) x minimumPixelSize /
+// (bounding diameter), however far away it is. That is computed here from the
+// models and the numbers the code draws them with.
+console.log('\nInto the ground');
+{
+  const box = (file) => {
+    const b = readFileSync(file);
+    const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
+    const min = [Infinity, Infinity, Infinity]; const max = [-Infinity, -Infinity, -Infinity];
+    for (const mesh of json.meshes) for (const prim of mesh.primitives) {
+      const a = json.accessors[prim.attributes.POSITION];
+      for (let i = 0; i < 3; i += 1) { min[i] = Math.min(min[i], a.min[i]); max[i] = Math.max(max[i], a.max[i]); }
+    }
+    // What Cesium's ModelSceneGraph takes as the radius: half the diagonal of the box.
+    return { wheels: -min[1], radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 };
+  };
+  const number = (file, pattern) => Number(readFileSync(file, 'utf8').match(pattern)?.[1]);
+  const liner = box('public/fly/liners/0.glb');
+  const linerPx = number('src/fly/tower.js', /liners\/\$\{livery\}\.glb`\),[^\n]*minimumPixelSize: ([\d.]+)/);
+  const towerWheels = number('src/fly/tower.js', /const WHEELS = ([\d.]+)/);
+  const groundSink = (towerWheels * linerPx) / (2 * liner.radius);
+  check('the field\'s aeroplanes stand where tower.js thinks their wheels are', Math.abs(towerWheels - liner.wheels) < 0.05, `WHEELS ${towerWheels} m, model ${liner.wheels.toFixed(2)} m`);
+  check('enlarged on the apron, they sink less than half a pixel', groundSink < 0.5, `at most ${groundSink.toFixed(2)} px (minimumPixelSize ${linerPx}, radius ${liner.radius.toFixed(1)} m)`);
+  const sky = box('public/fly/airliner.glb');
+  const skyPx = number('src/fly/traffic.js', /minimumPixelSize: ([\d.]+)/);
+  console.log(`       in the sky between fields at most ${((sky.wheels * skyPx) / (2 * sky.radius)).toFixed(2)} px of a ${skyPx} px aeroplane, and only if it is that low`);
+
+  // The second is ours: a cruise level is what a field at sea level climbs
+  // to, and from a field in the Andes that is under the runway. Every flight
+  // the sky draws, over the whole table, against the field it is nearer to.
+  let under = 0; let low = 0; let worst = Infinity; let where = '';
+  for (let i = 0; i < table.routes.length; i += 1) {
+    const entry = M.routeSchedule(table, i);
+    for (let k = 0; k < 24; k += 1) {
+      for (const flight of M.flightsOn(table, entry, DAY0 + k * 3600)) {
+        const w = M.flightState(table, flight);
+        const near = table.airports[flight.route[flight.progress < 0.5 ? 1 : 2]];
+        const above = (w.ft - near[3]) * 0.3048;
+        if (above < 0) under += 1;
+        if (above < 300) low += 1;
+        if (above < worst) { worst = above; where = `${table.airports[flight.route[1]][0]}-${table.airports[flight.route[2]][0]}`; }
+      }
+    }
+  }
+  check('no aeroplane in the sky is drawn below the field it is nearest to', under === 0, `${under} below, ${low} within 300 m, lowest ${Math.round(worst)} m (${where})`);
+  check('Juliaca to Cusco cruises above both', M.cruiseLevel(180, 300, 'narrowbody', 0, 12552 + M.FLOOR_ABOVE_FT) >= 18552);
+}
+
 console.log(bad ? `\n${bad} wrong` : '\nall good');
 process.exit(bad ? 1 : 0);
