@@ -1,0 +1,361 @@
+// How busy a field is, when, and with what: one answer for the whole world.
+//
+// The route table (scripts/build-routes.mjs) says who flies where, and nothing
+// about how often. Both kinds of other traffic need that number — tower.js for
+// the field you are at, traffic.js for the sky between fields — and they used
+// to guess it separately: the field from the number of routes, clamped to
+// between eight and forty-four an hour; the sky from a hash that flew every
+// route about five times a day. So Lilongwe, which sees two dozen movements on
+// a whole day, had ten an hour, and the airliner you met at cruise had no
+// relation to the ones taking off below it.
+//
+// Now one number per route, fitted to what real airports do. Over 29 fields,
+// from Atlanta to Lilongwe, with their 2019 movement counts as the airports
+// report them (rounded, and Lilongwe's an estimate), a route
+// record — one airline, one direction — is flown 1.76 times a day, and 2.65
+// times that when it is domestic. Domestic is what the fit could not do
+// without: Haneda and Denver have half the routes of Frankfurt and as many
+// flights, because Sapporo and Chicago are shuttles. Distance added nothing.
+// The fit is within 20 % (one standard deviation, in log) over all of them;
+// scripts/test-traffic.mjs prints the comparison.
+//
+// No Cesium, so the test can count a day of the world in a second.
+
+const DEG = Math.PI / 180;
+const EARTH_KM = 6371;
+
+/** A route record flown this many times a day, abroad and at home. */
+export const PER_ROUTE = 1.76;
+export const DOMESTIC = 2.65;
+
+/** A small deterministic hash: the same parts always give the same number in [0, 1]. */
+export function hash(...parts) {
+  let h = 0x811c9dc5;
+  for (const part of parts) {
+    const text = String(part);
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+  }
+  // FNV alone barely moves its top bits when only the last character
+  // changes, so flight 41 and flight 42 came out alike and every registration
+  // was PH-OOO. Murmur's finaliser spreads every bit over all of them.
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 0xffffffff;
+}
+
+// The country an ICAO ident belongs to, from its prefix. Two letters are a
+// country nearly everywhere; the big ones have one letter or several pairs.
+// Checked against the airport index's own country column over every route:
+// 98.4 % agree, and the misses are islands (Jersey and Guernsey counted as
+// British, which for a flight from Gatwick is the right answer anyway).
+const SAME = [
+  [/^(K|P[AHF])/, 'US'], [/^C/, 'CA'], [/^Y/, 'AU'], [/^U[EHILNORSUW]/, 'RU'],
+  [/^Z[BGHJLPSUWY]/, 'CN'], [/^S[BDINJSW]/, 'BR'], [/^V[AEIO]/, 'IN'], [/^R[JO]/, 'JP'],
+  [/^W[AIRQ]/, 'ID'], [/^W[BM]/, 'MY'], [/^(LE|GC)/, 'ES'],
+];
+export function region(ident) {
+  const id = String(ident ?? '');
+  for (const [test, name] of SAME) if (test.test(id)) return name;
+  return id.slice(0, 2);
+}
+
+/** Flights a day on one route record of the table. */
+export function routeDaily(table, index) {
+  const route = table.routes[index];
+  const home = region(table.airports[route[1]][0]) === region(table.airports[route[2]][0]);
+  // Spread over half to one and a half times the fitted figure, the same mean:
+  // an airline's route abroad from about once a day to two and a half times,
+  // a domestic one from twice to seven times.
+  return PER_ROUTE * (home ? DOMESTIC : 1) * (0.5 + hash('f', index));
+}
+
+// When in the day it happens, per local hour. An airline field's day, drawn
+// by hand rather than fitted to any one airport: almost nothing between
+// midnight and five, a bank of departures from six, a flat fifteen hours and a
+// tail after ten. The busiest hour is 6.4 % of the day, which gives Schiphol
+// 68 an hour at its peak, against a runway capacity of about a hundred.
+const AIRLINE_DAY = [0.5, 0.3, 0.2, 0.2, 0.4, 1.2, 3.2, 5.8, 6.4, 6.2, 6.0, 5.8, 5.8, 5.9, 6.0, 6.0, 6.1, 6.2, 6.2, 5.8, 5.2, 4.4, 3.2, 1.6];
+// Light aircraft fly in daylight and mostly in the middle of it.
+const LIGHT_DAY = [0, 0, 0, 0, 0, 0, 0.2, 1.5, 5, 9, 11, 11, 10, 10, 11, 11, 9, 6, 3.5, 1.5, 0.3, 0, 0, 0];
+const share = (day) => {
+  const sum = day.reduce((a, b) => a + b, 0);
+  return day.map((v) => v / sum);
+};
+export const DAY = { airline: share(AIRLINE_DAY), light: share(LIGHT_DAY) };
+export const PEAK = { airline: Math.max(...DAY.airline), light: Math.max(...DAY.light) };
+
+/**
+ * The local hour at a longitude, as the sun has it. Not the civil time zone,
+ * which needs a table of borders this project does not carry; the sun is
+ * within an hour of it nearly everywhere and is what the day is shaped by.
+ */
+export const localHour = (lon, utcSeconds) => ((((utcSeconds / 3600 + lon / 15) % 24) + 24) % 24);
+
+/** The share of a day's movements in the hour around this local time, smoothly. */
+export function hourShare(hour, kind = 'airline') {
+  const day = DAY[kind];
+  const h = hour - 0.5;
+  const i = Math.floor(h);
+  const t = h - i;
+  return day[((i % 24) + 24) % 24] * (1 - t) + day[(((i + 1) % 24) + 24) % 24] * t;
+}
+
+// A field with no airline is still flown from. Light aircraft movements a
+// day, by what the field is: a grass strip, a paved one, or something long
+// enough to be an airport that the route table simply does not list.
+const GA_DAILY = { grass: 10, paved: 24, long: 40 };
+
+/** What kind of light-aircraft field this is, from its index entry. */
+export function fieldKind(field) {
+  const runways = field?.runways ?? [];
+  const longest = runways.reduce((best, r) => Math.max(best, r.lengthFt ?? 0), 0);
+  // The index has OurAirports' surfaces folded into hard, soft and other;
+  // soft is grass, dirt and gravel.
+  const paved = runways.some((r) => r.surface === 'hard' && (r.lengthFt ?? 0) >= 1600);
+  if (!paved) return 'grass';
+  return longest >= 6000 ? 'long' : 'paved';
+}
+
+/**
+ * Everything that flies at one field: its routes with their daily frequency,
+ * the day's total, and how much of it is light aircraft.
+ */
+export function fieldTraffic(table, field) {
+  const ident = field?.ident;
+  const at = table ? table.airports.findIndex(([code]) => code === ident) : -1;
+  const routes = [];
+  if (at >= 0) {
+    for (let i = 0; i < table.routes.length; i += 1) {
+      const route = table.routes[i];
+      if (route[1] === at || route[2] === at) routes.push({ index: i, route, daily: routeDaily(table, i) });
+    }
+  }
+  const airline = routes.reduce((sum, r) => sum + r.daily, 0);
+  const light = routes.length ? 0 : GA_DAILY[fieldKind(field)];
+  return { at, routes, airline, light, daily: airline + light };
+}
+
+/** Movements in the hour at this local time. */
+export function perHour(traffic, hour) {
+  return traffic.airline * hourShare(hour, 'airline') + traffic.light * hourShare(hour, 'light');
+}
+
+/** One of a field's routes, picked as often as it is flown. */
+export function pickRoute(traffic, u) {
+  let left = u * traffic.airline;
+  for (const r of traffic.routes) {
+    left -= r.daily;
+    if (left <= 0) return r;
+  }
+  return traffic.routes[traffic.routes.length - 1] ?? null;
+}
+
+// Registration prefixes, for a light aircraft that is from somewhere. The
+// countries with the most light aircraft and the ones this project flies in;
+// the rest get their own two letters, which is wrong in an honest way.
+const REGISTRATION = {
+  US: 'N', NL: 'PH', BE: 'OO', DE: 'D', FR: 'F', GB: 'G', IT: 'I', ES: 'EC', PT: 'CS', CH: 'HB', AT: 'OE',
+  SE: 'SE', NO: 'LN', DK: 'OY', FI: 'OH', PL: 'SP', CZ: 'OK', IE: 'EI', CA: 'C', AU: 'VH', NZ: 'ZK',
+  JP: 'JA', ZA: 'ZS', MW: '7Q', KE: '5Y', BR: 'PP', AR: 'LV', MX: 'XB', IN: 'VT', CN: 'B', RU: 'RA',
+  LU: 'LX', GR: 'SX', HU: 'HA', SI: 'S5', HR: '9A',
+};
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/** A registration that fits the country: N123AB, PH-ABC, D-EABC, JA4123. */
+export function registration(country, n) {
+  const prefix = REGISTRATION[country] ?? (country ? String(country).toUpperCase() : 'N');
+  const letter = (k) => LETTERS[Math.floor(hash(n, k) * 26) % 26];
+  if (prefix === 'N') return `N${100 + Math.floor(hash(n, 'd') * 899)}${letter(1)}${letter(2)}`;
+  if (prefix === 'JA') return `JA${1000 + Math.floor(hash(n, 'd') * 8999)}`;
+  // Four letters after the prefix where the register has them.
+  if (['D', 'F', 'G', 'I', 'C'].includes(prefix)) return `${prefix}-${prefix === 'D' ? 'E' : letter(0)}${letter(1)}${letter(2)}${letter(3)}`;
+  return `${prefix}-${letter(1)}${letter(2)}${letter(3)}`;
+}
+
+// --- At cruise ------------------------------------------------------------
+
+/** Great-circle course from A to B, in degrees true. */
+export function courseDeg(aLat, aLon, bLat, bLon) {
+  const la = aLat * DEG;
+  const lb = bLat * DEG;
+  const dLon = (bLon - aLon) * DEG;
+  const c = Math.atan2(Math.sin(dLon) * Math.cos(lb), Math.cos(la) * Math.sin(lb) - Math.sin(la) * Math.cos(lb) * Math.cos(dLon)) / DEG;
+  return (c + 360) % 360;
+}
+
+/**
+ * The cruising level a flight plan would file: high enough for the distance,
+ * and on the side of the semicircle its course is on — odd thousands going
+ * east, even going west — so that two aeroplanes on the same airway in
+ * opposite directions are a thousand feet apart, which is the whole point of
+ * the rule. Turboprops stay under FL250. The hash spreads one city pair over
+ * two or three levels, the way a day's flights on it are.
+ */
+export function cruiseLevel(km, course, kind, spread = 0) {
+  let top;
+  if (km < 200) top = 11000;
+  else if (km < 500) top = 23000;
+  else if (km < 1200) top = 33000;
+  else top = 37000;
+  if (kind === 'turboprop') top = Math.min(top, 24000);
+  // Up to two thousand feet either way, within what the distance allows, and
+  // for a turboprop still under FL250.
+  top += Math.round((spread - 0.5) * 4) * 1000;
+  if (kind === 'turboprop') top = Math.min(top, 24000);
+  const east = course < 180;
+  let level = Math.round(top / 1000);
+  if ((level % 2 === 1) !== east) level += level * 1000 >= top ? -1 : 1;
+  return Math.min(east ? 41000 : 40000, Math.max(east ? 5000 : 6000, level * 1000));
+}
+
+// The profile, as a function of the distance flown and the distance left
+// rather than of the clock: climbing to ten thousand feet in the first 35 km
+// (a jet at 250 knots and 2,500 feet a minute), then at 150 feet per km to the
+// top, and coming down on three degrees, which is 172 feet per km and puts
+// the top of descent at the familiar three miles per thousand feet.
+const CLIMB_LOW_FT_PER_KM = 10000 / 35;
+const CLIMB_FT_PER_KM = 150;
+const DESCENT_FT_PER_KM = Math.tan(3 * DEG) * 3280.84;
+
+/** Feet above the sea, this far from the start and this far from the end. */
+export function profileFt(fromKm, toKm, top, fromFt = 0, toFt = 0) {
+  const low = fromFt + 10000;
+  const climbLow = fromFt + fromKm * CLIMB_LOW_FT_PER_KM;
+  const up = climbLow < low ? climbLow : low + (fromKm - 10000 / CLIMB_LOW_FT_PER_KM) * CLIMB_FT_PER_KM;
+  const down = toFt + toKm * DESCENT_FT_PER_KM;
+  return Math.max(Math.min(fromFt, toFt), Math.min(top, up, down));
+}
+
+/** The kind of aeroplane an IATA type code is, as far as three miles of air can tell. */
+const TURBOPROP = /^(DH[1-8]|AT[0-9]|ATR|SF3|JS[0-9]|EM2|BE[0-9]|D[HC]8|CNA|C(2|4|5|6)[0-9]|SH[0-9]|F50|DHT|DHC)/;
+const REGIONAL = /^(CR[0-9A-Z]|ER[0-9A-Z]|E7[0-9]|E9[0-9]|EM[0-9]|RJ[0-9]|F[0-9]{2}|AR[0-9]|SU9)/;
+const WIDEBODY = /^(7[4-8][0-9A-Z]|L10|D10|M11|3[3-5][0-9A-Z]|38[0-9A-Z]|IL9)/;
+export function kindOf(type) {
+  const t = String(type ?? '');
+  if (/^(CNA|CNJ)$/.test(t)) return 'light';
+  if (TURBOPROP.test(t)) return 'turboprop';
+  if (REGIONAL.test(t)) return 'regional';
+  if (WIDEBODY.test(t)) return 'widebody';
+  return 'narrowbody';
+}
+
+/** Great-circle distance in kilometres. */
+export function distanceKm(aLat, aLon, bLat, bLon) {
+  const dLat = (bLat - aLat) * DEG;
+  const dLon = (bLon - aLon) * DEG;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * DEG) * Math.cos(bLat * DEG) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// --- A route in the sky -----------------------------------------------------
+
+const KT = 0.514444;
+const SPEED = { light: 120 * KT, turboprop: 280 * KT, regional: 420 * KT, narrowbody: 460 * KT, widebody: 480 * KT };
+/** Where the sky's traffic stops and the field's begins, in km from either end. */
+export const FIELD_KM = 25;
+// What share of the evenly spaced candidate departures survive the night: the
+// mean of the day curve over its peak.
+const ACCEPT = 1 / 24 / PEAK.airline;
+
+/** A point a fraction of the way along the great circle from A to B. */
+export function along(aLat, aLon, bLat, bLon, f) {
+  const la = aLat * DEG;
+  const lo = aLon * DEG;
+  const lb = bLat * DEG;
+  const lp = bLon * DEG;
+  const d = 2 * Math.asin(Math.min(1, Math.sqrt(
+    Math.sin((lb - la) / 2) ** 2 + Math.cos(la) * Math.cos(lb) * Math.sin((lp - lo) / 2) ** 2,
+  )));
+  if (d < 1e-9) return [aLat, aLon];
+  const A = Math.sin((1 - f) * d) / Math.sin(d);
+  const B = Math.sin(f * d) / Math.sin(d);
+  const x = A * Math.cos(la) * Math.cos(lo) + B * Math.cos(lb) * Math.cos(lp);
+  const y = A * Math.cos(la) * Math.sin(lo) + B * Math.cos(lb) * Math.sin(lp);
+  const z = A * Math.sin(la) + B * Math.sin(lb);
+  return [Math.atan2(z, Math.hypot(x, y)) / DEG, Math.atan2(y, x) / DEG];
+}
+
+/**
+ * Everything a route needs to be flown, worked out once: how often, how long
+ * each flight takes, and which way it is going for the semicircle rule.
+ *
+ * The departures are candidates evenly spaced at a fraction of the daily
+ * interval, and each survives with the probability the day curve gives its
+ * local hour at the origin, from a hash, so the mean over a day is
+ * `routeDaily` and almost nothing leaves at three in the morning.
+ */
+export function routeSchedule(table, index) {
+  const route = table.routes[index];
+  const km = route[4];
+  const kind = kindOf(table.equipment[route[3]]);
+  const speed = SPEED[kind];
+  const from = table.airports[route[1]];
+  const to = table.airports[route[2]];
+  const period = (86400 * ACCEPT) / routeDaily(table, index);
+  return {
+    index,
+    route,
+    km,
+    kind,
+    speed,
+    course: courseDeg(from[1], from[2], to[1], to[2]),
+    duration: (km * 1000) / speed + 900, // plus a quarter hour of climb and descent
+    period,
+    offset: hash('o', index) * period,
+    // The part of the route that is the sky's: away from both fields.
+    window: [Math.max(0.02, FIELD_KM / km), Math.min(0.98, 1 - FIELD_KM / km)],
+  };
+}
+
+/** Whether candidate n on this route is flown at all, by the hour it leaves. */
+export function flown(table, entry, n) {
+  const start = entry.offset + n * entry.period;
+  const from = table.airports[entry.route[1]];
+  return hash('d', entry.index, n) < hourShare(localHour(from[2], start)) / PEAK.airline;
+}
+
+/** Every flight on one route that is in the air, inside a window of its progress, now. */
+export function flightsOn(table, entry, now, window = entry.window) {
+  const { duration, period, offset } = entry;
+  const out = [];
+  if (window[0] > window[1]) return out;
+  const first = Math.floor((now - duration - offset) / period) + 1;
+  const last = Math.floor((now - offset) / period);
+  for (let n = first; n <= last; n += 1) {
+    const progress = (now - (offset + n * period)) / duration;
+    if (progress < window[0] || progress > window[1]) continue;
+    if (!flown(table, entry, n)) continue;
+    out.push({ ...entry, n, progress, top: cruiseLevel(entry.km, entry.course, entry.kind, hash('l', entry.index, n)) });
+  }
+  return out;
+}
+
+/** Where that flight is, how high, and how it is sitting. */
+export function flightState(table, flight) {
+  const { route, progress, km, top } = flight;
+  const from = table.airports[route[1]];
+  const to = table.airports[route[2]];
+  const [lat, lon] = along(from[1], from[2], to[1], to[2], progress);
+  const ftAt = (p) => profileFt(p * km, (1 - p) * km, top, from[3], to[3]);
+  const ft = ftAt(progress);
+  // Feet a minute: the profile's slope times the distance covered in one.
+  const dp = 60 / flight.duration;
+  const rate = ftAt(Math.min(1, progress + dp / 2)) - ftAt(Math.max(0, progress - dp / 2));
+  const vsFt = Math.abs(rate) < 1 ? 0 : rate;
+  const ahead = along(from[1], from[2], to[1], to[2], Math.min(1, progress + 0.002));
+  return {
+    lat,
+    lon,
+    alt: ft * 0.3048,
+    ft,
+    vsFt,
+    heading: courseDeg(lat, lon, ahead[0], ahead[1]) * DEG,
+    pitch: Math.atan2((vsFt * 0.3048) / 60, flight.speed),
+  };
+}

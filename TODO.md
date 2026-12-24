@@ -12,6 +12,11 @@
   Landers komen uit de richting van hun herkomst en vliegen rechtdoor, via base of via downwind in, met bochten op 25° helling, 110 s uit elkaar over de drempel. Vertrekkers houden baankoers tot 1000 ft en draaien dan naar hun bestemming. Op de grond is een stuk taxibaan dat aankomst en vertrek in tegengestelde richting rijden één richting tegelijk. Eindhoven, seeds 1-3: 41-48 s door elkaar → 0. Wel ~25 % minder landingen.
 - [ ] **Eindhoven: één taxibaan bij 36 bewegingen per uur**: wachten tot bijna 5 min, en een lander die bij de afrit wacht houdt de baan bezet. Misschien minder bewegingen als de eenrichtingszone lang is.
 - [ ] **"Traffic on N mile final"** rekent met de afstand over de route; een licht toestel op base heet dan al "on final".
+- [x] **Verkeer zo druk als de plek en het uur** (2026-12-24)
+  Eén dienstregeling voor veld en lucht in `movements.js`: een route 1,76× per dag, binnenlands 2,65× zo vaak, gefit op 29 velden (2019, binnen 20 %). Schiphol 1069/dag (echt 1362), Denver 2055 (1729), Haneda 985 (1255), Lilongwe 32 (~25, was 233), grasveld 10 GA. Dagcurve per lokaal uur (zon), klok = scènetijd. Toren kiest maatschappijen naar frequentie (KLM 31 %), GA met landsregistratie (PH-…). Lucht: semicirkel (oneven oost, even west), klim/daling naar afstand, niets binnen 25 km van het eigen veld. Kassel 03:00 65 → 3 toestellen, verkeerde kant van de semicirkel 50 % → 0. `npm run test:traffic`.
+- [ ] **Grasvelden hebben de getallen maar geen verkeer**: de toren opent alleen bij een baan > 4600 ft. Hoe een veld zonder toren op de radio klinkt is een keuze voor Joris.
+- [ ] **Hubs getekend op max 44/uur** (één lander- en één vertrekbaan); echt ~100.
+- [ ] **Overdag iets leger dan het echt is** (Brussel 15:00: 60 binnen 130 km, was 86): zakenjets en vracht buiten de 2014-tabel ontbreken.
 
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.

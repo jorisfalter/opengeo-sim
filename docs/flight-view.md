@@ -2058,18 +2058,62 @@ two people flying the same minute over the same country see the same traffic
 with no server between them — which is also why this is the right thing to
 build before multiplayer rather than after it: other players are more of this.
 
-How often a pair is flown scales with how far it is: short-haul several times
-a day, long-haul once or twice. That is both how airlines work and what keeps
-the sky honest. Every route flying every hour or two put 358 aeroplanes inside
-130 km of Brussels, about three times the real thing on a busy afternoon; it
-is now 124 there, 64 over Chambéry, 33 over New York and 1 over the Sahara.
+How often a pair is flown, and at what hour, is `src/fly/movements.js`, and
+the field you are at (`tower.js`) uses the same numbers, so the airliner you
+meet at cruise and the ones taking off below you come out of one timetable.
+The route table says who flies where and nothing about how often, so the
+frequency is fitted: over 29 airports from Atlanta to Lilongwe, against their
+2019 movement counts, a route record (one airline, one direction) is flown
+1.76 times a day, and 2.65 times that when it is domestic. Domestic is the
+whole fit: Haneda and Denver have half Frankfurt's routes and as many flights,
+because Sapporo and Chicago are shuttles. Distance added nothing. Domestic is
+read off the ICAO prefix (`K` and `PH` are one country, `LE` and `GC` another),
+which agrees with the airport index's own country column on 98.4 % of routes.
+The fit is within 20 % in log over all 29, worst 1.55× (Gatwick):
 
-The flying is a point walked along a great circle with a climb, a cruise at a
-level chosen by distance, and a descent — not a flight model, and it does not
-pretend to be one. A flight is only drawn between the first and last fiftieth
-of its route, because the ground track is walked at a steady rate and an
-aeroplane at progress zero would be sitting on its departure airport doing 460
-knots across the grass.
+| | model a day | the airport's 2019 count a day |
+|---|---|---|
+| Schiphol | 1,069 | 1,362 |
+| Denver | 2,055 | 1,729 |
+| Haneda | 985 | 1,255 |
+| Lilongwe | 32 | about 25 (an estimate) |
+| Hoogeveen (grass, no airline) | 10 light aircraft | — |
+
+The day has a shape: a candidate departure every so often survives with the
+share of the day its local hour has, by the sun's time at the origin (no
+time-zone table, and the sun is within an hour of the civil clock nearly
+everywhere). Almost nothing between midnight and five, a bank from six, flat
+until nine at night. The clock is the scene's own time (`?time=`), so a night
+scene has a night sky. Counted within 130 km over a day, `npm run
+test:traffic`:
+
+| | 03:00 | 15:00 |
+|---|---|---|
+| Brussels | 7 (was 79) | 60 (was 86) |
+| Schiphol | 5 (was 44) | 36 (was 56) |
+| over Kassel at cruise | 3 (was 65) | 57 (was 72) |
+| Lilongwe | 0 | 2 |
+
+The daytime figure is lower than the real sky. The airports' own counts
+include their cargo, charter and business jets, so the fields are right; but a
+business jet between two fields the 2014 table does not list is in nobody's
+count, and that is a good part of what is over Belgium at three in the
+afternoon. Forty are drawn at most, so in daylight it does not show.
+
+The flying is a point walked along a great circle, with the profile as a
+function of distance flown and distance left rather than of the clock: ten
+thousand feet 35 km after take-off, then 150 ft a km to the top, and down on
+three degrees, which puts the top of descent at the familiar three miles per
+thousand feet. The cruising level is the semicircle rule — odd thousands
+going east, even going west — spread over two or three levels by the hash,
+and turboprops stay under FL250. With one level for everybody, half the level
+aeroplanes were on the wrong side of it and two airliners on one city pair in
+opposite directions met head-on at the same height; over Kassel, pairs of
+level traffic inside five miles and a thousand feet went from 55 in a day to
+6. Not a flight model, and it does not pretend to be one. A flight is only
+drawn more than 25 km from either end of its route: inside that it is in a
+circuit this file does not fly, and at the field you are at `tower.js` is
+already flying it.
 
 Three cadences keep it free:
 
@@ -5658,6 +5702,32 @@ of bank for airliners and 25.1° for light aircraft, and the last 2 km on the
 centreline. On a real field, the 80 m grid that merges zones keeps
 `createAerodrome` at Schiphol at about the old 220 ms; Geneva went from 60 to
 about 130 ms.
+
+**How busy, and when.** The field's rate used to be `8 + routes / 9` an hour,
+between 8 and 44, all day and all night: Lilongwe had ten an hour on a day
+it sees about twenty-five, and Schiphol at three in the morning was as busy as
+at noon. Now `tower.js` takes the day's movements from `movements.js` (the
+same fit the sky is flown with, above) and the share of them in the local
+hour, capped at 44, which is what one landing and one departure runway here
+can take. `createAerodrome` accepts the rate as a function of time ahead and
+walks a gap through it in five-minute steps, so an arrival drawn at two in the
+morning comes with the first bank and not forty hours later. Who comes is
+picked by how often each route is flown, so a field's airlines and types come
+in the proportions of its timetable (Schiphol: KLM 31 %, Transavia 18 %;
+Haneda: ANA 38 %, JAL 34 %). The apron starts with what lands in two and a
+half hours, at most 22: a hub's is full, Lilongwe's has one or two. A field
+with no airline gets light aircraft in daylight, 10 a day on grass, 24 on a
+paved strip, 40 on a long one, registered in the country the field is in
+(PH- at Hoogeveen, D-E at a German field, N in the US). `npm run test:traffic`
+flies a day of each of the five test fields on a drawn field: Lilongwe 34
+flown against 32 asked, two of them between midnight and five; Hoogeveen 11
+against 10, none before eight. A hub is capped by the drawn field's ten
+stands at about 26 an hour.
+
+Not done: field traffic still only opens at fields with a runway over 4,600
+ft, so a grass field like Hoogeveen has its numbers but nobody flying them —
+what a field without a tower sounds like on the radio is a decision, not a
+number.
 
 ## Pavement at any airport (24 December 2026)
 

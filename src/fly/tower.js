@@ -13,6 +13,7 @@ import {
 } from 'cesium';
 import { asset } from '../base.js';
 import { createAerodrome, offset, place } from './aerodrome.js';
+import { fieldKind, fieldTraffic, hash as unit, localHour, perHour, pickRoute, registration } from './movements.js';
 import { windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { phrase, windWords } from './radio.js';
@@ -27,7 +28,15 @@ const LET_GO_M = 45000;
 const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
-export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, minRunwayM = 0, max = 30 }) {
+// What one landing runway and one departure runway here can take, in
+// movements an hour: arrivals two minutes apart over the threshold, and the
+// departures in between. A field that is busier than that in real life — and
+// Schiphol, Denver and Haneda all are, on four and six runways — is drawn at
+// it, which is still the busiest hour this simulator can show without two
+// aeroplanes on one runway.
+const MOST_PER_HOUR = 44;
+
+export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30 }) {
   let sim = null;
   let field = null;
   let building = null;
@@ -51,17 +60,6 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
   const tell = (kind, extra = {}, options = {}) =>
     radio.transmit(phrase(kind, facts(extra)), { station: station(options.station), sign: sign(), mine: true, ...options });
 
-  /** Airlines that really fly here, by the route table; anybody otherwise. */
-  function airlines(ident) {
-    const { table } = traffic;
-    if (!table) return [];
-    const at = table.airports.findIndex(([code]) => code === ident);
-    if (at < 0) return [];
-    const found = [];
-    for (const route of table.routes) if (route[1] === at || route[2] === at) found.push(route);
-    return found;
-  }
-
   async function open(place_) {
     const [ground] = await Promise.all([
       groundAt(place_.lat, place_.lon).catch(() => null),
@@ -76,13 +74,18 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     const parallel = (e) => e.end.pair !== landing.pair && Math.abs(wrap(e.end.course - landing.course)) < 12;
     const departures = [...ends.filter(parallel), ends[0], ...ends.slice(1).filter((e) => !parallel(e) && e.head > -4 && Math.abs(e.cross ?? 0) < 20)]
       .map((e) => e.end);
-    const routes = airlines(place_.ident);
     const { table } = traffic;
+    // Who flies here and how often: movements.js, the same numbers the sky
+    // between fields is flown with.
+    const busy = fieldTraffic(table, place_);
     let n = Math.floor(Math.random() * 1000);
     const name = () => {
       n += 1;
-      if (table && routes.length) {
-        const route = routes[(n * 7919) % routes.length];
+      // Each airline as often as it really flies here, so a field's types
+      // and liveries come in the proportions its timetable has them.
+      const picked = table && busy.routes.length ? pickRoute(busy, unit('pick', place_.ident, n)) : null;
+      if (picked) {
+        const { route } = picked;
         const airline = table.airlines[route[0]];
         const number = 100 + (hash(`${n}/${route[0]}`) % 8900);
         const type = String(table.equipment[route[3]] ?? '');
@@ -92,16 +95,17 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
         const away = Math.atan2((lon - place_.lon) * Math.cos(place_.lat * DEG), lat - place_.lat) / DEG;
         return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type, away };
       }
-      const letters = 'ABCDEFGHJKLMNPRSTVWXYZ';
-      const pick = (k) => letters[hash(`${n}/${k}`) % letters.length];
-      return { sign: `N${100 + (n % 899)}${pick(1)}${pick(2)}`, airline: `ga${n % LIVERIES}`, type: 'CNJ' };
+      // Nobody's airline: a light aircraft registered where the field is.
+      return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: fieldKind(place_) === 'long' ? 'CNJ' : 'CNA' };
     };
-    const busy = clampRate(routes.length);
-    const made = createAerodrome({ landing, departures, graph: ground, perHour: busy, name, say: heard });
+    const rate = (ahead = 0) => Math.min(MOST_PER_HOUR, perHour(busy, localHour(place_.lon, when() + ahead)));
+    // On the stands to begin with: what lands in an hour stays about two and
+    // a half, so a hub's apron is full and Lilongwe's has one or two.
+    const parked = Math.min(22, Math.max(busy.light ? 3 : 1, Math.round(busy.daily * 0.052)));
+    const made = createAerodrome({ landing, departures, graph: ground, perHour: rate, parked, name, say: heard });
     await level(made);
     return made;
   }
-  const clampRate = (routes) => Math.min(44, Math.max(8, 8 + routes / 9));
 
   /**
    * Stands every point the traffic will use on the terrain under it. Asked

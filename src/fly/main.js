@@ -214,8 +214,9 @@ async function main() {
   const [lflb, lflj] = [loaded.lflb, loaded.lflj];
 
   status('Connecting terrain and aerial imagery…');
+  const sceneTime = clockFrom(params.get('time'));
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
-    time: clockFrom(params.get('time')),
+    time: sceneTime,
   });
 
   // IGN heights are above sea level, the terrain renders above the ellipsoid.
@@ -1142,6 +1143,7 @@ async function main() {
     report: () => (windOn ? weather.report : null),
     qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
     sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),
+    when: () => trafficClock,
     minRunwayM: 0,
     max: smallScreen ? 12 : 30,
   });
@@ -1153,7 +1155,11 @@ async function main() {
   function callTower() {
     if (tower.call(towerMe()) === 'taxi' && !taxi.active && !taxi.busy) askTaxi();
   }
-  let trafficClock = Date.now() / 1000;
+  // The clock the other traffic keeps, in seconds: the time of day the sky is
+  // lit for, so that the field is quiet when the scene is night and busy when
+  // it is ten in the morning, and the same for everybody who opens the same
+  // time. It runs on with the simulation.
+  let trafficClock = Date.parse(sceneTime) / 1000;
   // Seconds of simulated flight. The gusts are a function of it, so it has to
   // be the simulated clock and not the wall clock: at four times speed the
   // wind should gust four times as often, because everything else does.
