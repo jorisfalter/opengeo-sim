@@ -86,7 +86,11 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
         const airline = table.airlines[route[0]];
         const number = 100 + (hash(`${n}/${route[0]}`) % 8900);
         const type = String(table.equipment[route[3]] ?? '');
-        return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type };
+        // The other end of the route: where a departure turns to, and where
+        // an arrival comes in from.
+        const [, lat, lon] = table.airports[table.airports[route[1]][0] === place_.ident ? route[2] : route[1]];
+        const away = Math.atan2((lon - place_.lon) * Math.cos(place_.lat * DEG), lat - place_.lat) / DEG;
+        return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type, away };
       }
       const letters = 'ABCDEFGHJKLMNPRSTVWXYZ';
       const pick = (k) => letters[hash(`${n}/${k}`) % letters.length];

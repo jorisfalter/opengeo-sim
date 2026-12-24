@@ -8,8 +8,10 @@
   De luchtlaag is gebouwd en gefotografeerd op een server zonder GPU. Hij past zichzelf aan (eerst minder stappen, dan minder resolutie) boven 36 ms per beeld, maar hoeveel beelden per seconde Joris' laptop en telefoon halen is niet gemeten. `__fly.sky.air.state` zegt waar hij op uitkwam.
 - [x] **Het blauwe ding bij Figari** (gezien 2026-12-22 door Joris, opgelost 2026-12-22)
   Fout in de terreindata: vier plekken in zee rond Corsica met pieken tot 1600 m, een ervan in de haven van Ajaccio. `spikes.js` legt ze plat. Gezocht tussen 38,5-44,6 N en 6-13 O; de rest van de wereld niet.
-- [ ] **Ander verkeer vliegt recht naar binnen en recht naar buiten**
-  Geen SID's, STAR's of circuit. En op velden met een enkele taxibaan rijden twee toestellen soms door elkaar (Eindhoven: 36 s in twee uur).
+- [x] **Ander verkeer vliegt recht naar binnen en recht naar buiten** (2026-12-24)
+  Landers komen uit de richting van hun herkomst en vliegen rechtdoor, via base of via downwind in, met bochten op 25° helling, 110 s uit elkaar over de drempel. Vertrekkers houden baankoers tot 1000 ft en draaien dan naar hun bestemming. Op de grond is een stuk taxibaan dat aankomst en vertrek in tegengestelde richting rijden één richting tegelijk. Eindhoven, seeds 1-3: 41-48 s door elkaar → 0. Wel ~25 % minder landingen.
+- [ ] **Eindhoven: één taxibaan bij 36 bewegingen per uur**: wachten tot bijna 5 min, en een lander die bij de afrit wacht houdt de baan bezet. Misschien minder bewegingen als de eenrichtingszone lang is.
+- [ ] **"Traffic on N mile final"** rekent met de afstand over de route; een licht toestel op base heet dan al "on final".
 
 
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
