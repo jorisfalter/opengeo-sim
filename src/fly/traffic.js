@@ -53,6 +53,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
   const live = []; // { entity, flight }
   const pool = [];
   let list = []; // what the map is shown
+  let told = false; // "No traffic data" has been said
 
   function load() {
     if (table) return Promise.resolve(table);
@@ -71,7 +72,9 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
           return table;
         })
         .catch((error) => {
-          onNotice?.('No traffic data');
+          // Said once: the retry a minute later is not news to the pilot.
+          if (!told) onNotice?.('No traffic data');
+          told = true;
           console.warn('verkeer', error);
           // Not for good: update() asks again every frame there is no table,
           // and in a minute that question reaches the server again. Until

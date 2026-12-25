@@ -8,6 +8,16 @@
 - [ ] Coach op een echte telefoon en tablet proberen; alleen met aanraak-emulatie getest. Gamepad-tekst niet met een gamepad geprobeerd. Op touch wordt bij "gas" niets omrand (de schuif heeft geen `data-action`).
 - [ ] "Request take-off Y", "Map off (N)": toetsnamen op een aanraakscherm. De coach noemt de toren niet.
 - [ ] "no observation through (HTTP 404)" is geen tekst voor een bezoeker.
+## Eigen databestanden na een haperende verbinding (2026-12-25)
+
+- [x] **Eén weggevallen verzoek kostte de vlucht haar velden** (2026-12-25)
+  `airports/index.json`, de zestien gebakken velden en `routes.json` werden één keer gevraagd; de index bewaarde een mislukte poging voor de rest van de pagina. Nu `fetchData` in `src/base.js`: opnieuw na 0,4, 1,2 en 3,6 s bij een verbroken verbinding of 408/429/5xx; een 404 of niet-JSON is een antwoord. `loadAirports` vergeet een mislukking, de achtergrondlading blijft proberen (30 s, 60 s, daarna elke 2 min), `routes.json` na een minuut opnieuw ("No traffic data" wordt maar één keer gemeld, bij de review). `npm run test:data`.
+- [ ] **randomlander: `base.js` en `airports.js` samen meenemen** (`airports.js` importeert nu `fetchData` uit `base.js`; beide staan in vendor-sync). Melden + `npm run check:vendor ../randomlander`.
+- [ ] `test:data` ook in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] `jsbsim.js`: de XML-bestanden van het toestel via `fetchData(…, { as: 'text' })`, en de wasm-import opnieuw proberen.
+- [ ] `?to=EDDF` verliest het plan stil als de index vier keer mislukt.
+- [ ] Wat ziet een bezoeker als EOX (Sentinel-2) plat ligt? Niet gemeten.
+
 ## Opstarten (2026-12-25)
 
 - [x] **De opstart haalde 3 MB terrein voor zestien verre velden** (2026-12-25)
