@@ -900,6 +900,11 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       if (slot) slot.textContent = line;
     },
 
+    /** One more source for the list under Data, from a part that is switched on later. */
+    attribute(line) {
+      root.querySelector('.fly-hud__credit')?.append(` · ${line}`);
+    },
+
     notice(message) {
       if (!message) return;
       const last = waiting.length ? waiting[waiting.length - 1] : showing;

@@ -1381,6 +1381,84 @@ bocht van 90° klaar na 2.1 min, bank tot 66°, 249 KIAS
 The manual run drives the same axes the keyboard and the gamepad feed, so the
 path a person actually uses is the path that is tested.
 
+#### P, with the wheels just off
+
+The speed protection above had a hole exactly where a first-time visitor
+stands: full thrust, pull, and the moment the aeroplane is flying, **P**. Found
+on 2026-12-02 while building the climb test and left as a note; measured on
+2026-12-25 with `npm run test:autopilot`, which flies the browser's own `Fdm`
+and `holdAutopilot` in Node (`wrapFdm` in `jsbsim.js` exists so that it can).
+Every type, P at 40, 150 and 400 ft above the runway, gear down and gear up:
+twenty-four hand-overs, of which sixteen ended on the ground. Now none, and
+none with the stick held back all the way to the hand-over either.
+
+| | before | after |
+|---|---|---|
+| PC-24, P at 40 ft and 122 kt | back on the runway | never under 41 ft, level at 300 |
+| A320, P at 150 ft and 164 kt | lowest 81 ft, nose to −4.6° | never under 151 ft, level at 500 |
+| A380, P at 400 ft and 172 kt | into the ground at 1,123 fpm | lowest 271 ft, level at 500 |
+| Concorde, P at 150 ft and 217 kt | into the ground at 8,052 fpm, nose at −19.9° | lowest 134 ft, level at 600 |
+| Concorde, P at 60 ft, 5,000 ft selected | 6 ft, for two and a half minutes | 4,877 ft at 463 kt |
+
+Five things were wrong. The first three each put an aeroplane on the ground by
+themselves; the last two are why the big ones still nearly got there with the
+first three mended — in the page, with the up arrow held, the A380 came back
+down to 14 ft and the Concorde to 5.
+
+- **The protection dived.** Below the floor the nose comes down 0.4° of flight
+  path per knot short. The Concorde leaves the ground at 220 kt and its floor
+  is 250: twelve degrees of descent, asked for at sixty feet. Under 500 ft
+  above the ground the protection now stops at level flight — no climb until
+  the speed is there, no dive either — and it has all of its authority back by
+  2,000 ft (`floorPitch`).
+- **The lever was holding a speed the elevator would not fly.** P arms the
+  speed you have, and after take-off that is under the floor, so the
+  autothrottle held 110 kt while the elevator dived for 147. And because the
+  autothrottle works on total energy, an aeroplane handed over in a 2,800 fpm
+  climb had the levers closed on it: the A380 went from 171 to 151 kt in six
+  seconds against a floor of 180. While the autopilot has the height, the speed
+  it holds is now never under the floor plus three knots, the lever only goes
+  forward below the floor, and the panel is seeded with that number rather
+  than one it will not fly. With the height in the pilot's hands — the
+  autothrottle alone, on an approach — nothing has changed, and the number in
+  the box is the number flown.
+- **Forty feet is zero hundred feet.** The panel rounds the height to the
+  nearest hundred, so P at forty feet armed the runway's own elevation and the
+  PC-24 was flown gently back onto it. Under a thousand feet above the ground
+  the hundred is now the next one up (`apSeed`).
+- **The height armed was the one being passed.** Going up at 3,000 fpm the
+  aeroplane is three hundred feet higher before it can be level, and a hold
+  armed on the instant then brings it back down those three hundred feet —
+  towards a runway that is sixty feet below where it started. P now arms the
+  height it can level off at: where it is, plus what a tenth of a g takes to
+  stop the vertical speed. At altitude that is the same thing done more
+  politely; it works downwards as well.
+- **Level, in one frame.** The attitude loop under the autopilot trims with
+  an integrator, and a step winds one up. Handed an A380 at eighteen degrees
+  nose up and asked for level at once, it went through level to 3.4° nose down
+  and 2,100 fpm of descent with nobody asking for more than 600. The
+  autopilot's pitch command now moves at three degrees a second at most.
+
+Away from the ground the flying is the same to within a per cent. The same
+scripted flight before and after — hand over at 1,500 ft, hold 3,000 ft at
+250 kt for five minutes, then climb to 12,000 — has the PC-24 at 11,687 and
+11,670 ft three minutes into the climb, the A320 at 10,137 and 10,119, the
+A380 at 8,929 and 8,881, the Concorde at 11,839 and 11,830.
+
+`node scripts/fly-check.mjs eham 1 p a380` does it in the page with the key
+itself, which is the part the Node test cannot reach. All four types, P at
+sixty feet with the stick held back: the panel reads 300 or 400 ft and a speed
+the autopilot will fly, and none of them is ever lower than 71 ft again.
+
+What the test also shows and this did not touch: the A380 and the Concorde do
+not settle on a height. Level at 3,000 ft and 250 kt the A380 wanders between
+2,943 and 3,043 ft with the lever going from idle to full and back every
+twenty seconds; the Concorde 2,968 to 3,030. The PC-24 keeps within twenty
+feet and the A320 within ten. It is older than this change and the same after
+it. Giving the autothrottle less of the vertical-speed error did not cure it
+(A380 still 2,952–3,029 ft with 40 % of it), so it is in the height loop and
+the attitude loop under it, not only in the lever.
+
 ### Where you are going
 
 A simulator that drops you over Frankfurt with no destination is a view, not a
@@ -6102,3 +6180,75 @@ exist, the index line lies on OpenStreetMap's runway within 80 m at a quarter,
 half and three quarters of its length on 36 runways out of 36. The baked
 fields are unchanged: at all sixteen, the index adds no runway OpenStreetMap
 does not already have.
+
+## Roads on the ground (25 December 2026)
+
+Outside the countries that publish orthophotos the ground is Sentinel-2 at
+ten metres a pixel. A street is six metres wide, so it is not in the
+picture: over Lagos, Nairobi or São Paulo the streamed buildings stood on a
+soft smear with nothing between them, and from a thousand feet a town is
+read by its streets before anything else. A real photograph from the same
+window is mostly road pattern.
+
+`src/fly/roadtiles.js` and `roaddrape.js` draw them back in. The roads are
+OpenStreetMap's, read from OpenFreeMap's vector tiles (the OpenMapTiles
+schema, no key, open CORS), and they are not geometry: every imagery tile
+the globe asks for is painted on a 512-pixel transparent canvas and draped
+like a photograph. So they follow the terrain, go dark with the ground at
+night, fade into the haze with it, and cost no triangles.
+
+- **One layer, directly above Sentinel-2 and under every orthophoto.** Where
+  a national photograph has pixels it covers the drawn roads with the real
+  ones; where it has none, Sentinel shows through with the roads on it. No
+  code has to know where a coverage ends. Tiles inside the box of an
+  orthophoto layer are answered blank without a fetch, except in the foreign
+  corners of such a box (`UNCOVERED`: Wallonia, Ontario, Tijuana, Zagreb…);
+  a missing entry there costs that stretch its roads, a wide one costs a few
+  hidden tiles.
+- **Real widths, no map colours.** A road is its carriageway in metres (6 for
+  a street, 9 for a main road, 11 for each half of a motorway) in the grey
+  asphalt has from the air; `surface=unpaved` is the colour of soil, and a
+  back street nobody tagged is between the two. Narrower than a pixel it is
+  drawn fainter, not thinner, which is what a road does to a photograph —
+  drawn as hairlines a town at distance is a street map.
+- **Zoom 13 is the deepest tile read**, cut finer for imagery levels 14 and
+  15 (2.4 m a pixel at the equator, one level less on a touch screen).
+  OpenFreeMap has zoom 14, but a vector tile carries the whole map and not
+  only its roads: over São Paulo 392 kB on the wire at zoom 14 against 150 kB
+  for the zoom-13 tile that covers four times the ground. Zoom 13 has every
+  street and service road to 1.2 m; what it lacks is farm tracks. It is also
+  the tile the street lamps of the night branch read, so the two share the
+  browser's cache.
+
+Measured on the GPU, camera pinned (`--lock`), clear air forced:
+
+| Place | Vector tiles | Unpacked | Canvases painted | Painting |
+|---|---|---|---|---|
+| Lagos, 300 m, looking south to DNMM | 22 | 1.7 MB | 61 | 166 ms in all |
+| São Paulo, 540 m above Congonhas | 37 | 5.2 MB | 91 | 161 ms in all |
+| Nairobi, 400 m, at night | 39 | 1.8 MB | 155 | 119 ms in all |
+| Nairobi HKJK, on the runway | 13 | 0.5 MB | 32 | 15 ms in all |
+| São Paulo, 1,500 m above the ground | 38 | 5.0 MB | 62 | 36 ms in all |
+| São Paulo, cruising at 10 km, 30 s | 2 | 0.4 MB | 2 | 4 ms in all |
+| Chambéry, Schiphol (orthophoto) | 0 | 0 | 0 | — |
+
+With zoom 14 as the source the same Lagos view read 37 tiles and 3.7 MB.
+`npm run test:roads -- --live` gives the per-tile figures: decoding 1 to 23
+ms (São Paulo: 4,226 lines), painting one or two milliseconds a canvas.
+Between the same two frames with `?roads=0` and without, 11.9 % of the
+ground pixels at Lagos change by more than 8/255 and 6.9 % at Nairobi.
+`scripts/shot.mjs` prints the `wegen` line these come from, and
+`__fly.roads.state` holds it.
+
+Not done, and where it would go next:
+
+- No lane markings and no bridges standing up; a flyover is a line on the
+  ground. Rivers and railways of the same tile: rail is drawn, water is not.
+- A road that Sentinel does show (a motorway is two or three pixels of it)
+  is drawn over itself, a few metres off where the two disagree.
+- Not measured on a tablet. The layer is textures only and most tiles of
+  the world are the one-pixel blank, but a city view holds 60 to 150
+  canvases of 1 MB each until the globe lets them go, the same as an
+  orthophoto country does.
+- The service worker does not keep these tiles (`public/sw.js` lists hosts);
+  the browser's own cache does, for as long as OpenFreeMap's headers allow.

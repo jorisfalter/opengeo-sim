@@ -19,7 +19,7 @@ import { askZone, cloudsFromParam, fieldInstant, parseClock } from './pilotparam
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
-import { autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
+import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
@@ -29,9 +29,13 @@ import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
 import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
+import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
+import { createGroundPaint } from './groundpaintlayer.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
+import { createRoadDrape } from './roaddrape.js';
+import { ROADS_CREDIT } from './roadtiles.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
@@ -869,7 +873,7 @@ async function main() {
   // ---- the glass ----------------------------------------------------------
   const panel = createPanel(document.querySelector('#hud'), {
     title: type.title,
-    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT}`,
+    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT} · ${ROADS_CREDIT}`,
     // The speeds the airframe says no at, so the glass can say it first.
     limits: {
       vle: type.vle,
@@ -1215,6 +1219,15 @@ async function main() {
   });
   if (params.get('buildings') === '0') buildings.toggle(false);
 
+  // The roads everywhere the photograph is too coarse to show them
+  // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
+  // the Sentinel-2 base, so every national orthophoto still covers it.
+  // Google's photogrammetry is its own ground and hides the globe, so it
+  // gets none. `?roads=0` leaves it out — out of the globe altogether and
+  // not merely hidden, because a hidden layer is still asked for its tiles.
+  const roads = createRoadDrape(viewer, { coarse: window.matchMedia('(pointer: coarse)').matches });
+  if (!googleMode && params.get('roads') !== '0') viewer.imageryLayers.add(roads.layer, 1);
+
   const mapRoot = document.createElement('div');
   mapRoot.className = 'fly-map';
   document.body.append(mapRoot);
@@ -1551,6 +1564,15 @@ async function main() {
       scenery.registerAll().finally(boxesRegistered);
     }
   }
+  // Streets and railways painted onto the 10 m satellite ground, everywhere
+  // no national photograph covers it (groundpaint.js). `?roads=0` gives back
+  // the bare photograph.
+  const groundpaint = createGroundPaint(viewer, {
+    enabled: params.get('roads') !== '0',
+    onStatus: (message) => panel.notice(message),
+    finest: window.matchMedia('(pointer: coarse)').matches ? COVERED_LEVEL : MAX_LEVEL,
+  });
+  panel.attribute(PAINT_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -2888,9 +2910,10 @@ async function main() {
   function seedAp(force = false) {
     if (apSeeded && !force) return;
     apSeeded = true;
-    apSel.hdg = Math.round((((aircraft.heading / DEG) % 360) + 360) % 360);
-    apSel.alt = clampAlt(Math.round((aircraft.alt - datum) / FT / 100) * 100);
-    apSel.spd = clampSpd(Math.round(Math.max(80, aircraft.kias ?? 220) / 5) * 5);
+    const now = apSeed(aircraft, type, datum);
+    apSel.hdg = now.hdg;
+    apSel.alt = clampAlt(now.altFt);
+    apSel.spd = clampSpd(now.spd);
   }
 
   /** Writes the state onto the panel; `open` also shows or hides it. */
@@ -3875,6 +3898,7 @@ async function main() {
     controls,
     panel,
     scenery,
+    roads,
     // For scripts/shot.mjs. A photograph of the weather is worth nothing
     // unless it says which weather: a local `dist/` has no `/metar` proxy on
     // its origin, so the observation quietly fails there and the Open-Meteo
@@ -3899,6 +3923,7 @@ async function main() {
     sound,
     createSound,
     optics,
+    groundpaint,
     pavement,
     pavingSource,
     // The surveyed fields, for the checks in scripts/: `light`, and the
