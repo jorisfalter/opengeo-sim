@@ -19,7 +19,7 @@ import { askZone, cloudsFromParam, fieldInstant, parseClock } from './pilotparam
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
-import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
+import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot, warmFdm } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
@@ -183,6 +183,29 @@ let googleWorld = false;
 // goes to a different host anyway, so it never had this queue's problem.
 const keysReady = googleMode ? loadKeys().catch(() => ({})) : null;
 const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
+// The same reasoning as the key above, for the two large files of our own that
+// a flight waits for. Both used to be asked for at the point start-up needed
+// them, which is late and one after the other: the flight model after the
+// scene and the survey, the world index after that when the start is an
+// ident. Neither depends on anything in between, so they are asked for here
+// and are on their way while the scene is being built.
+//
+// The flight model always: with the menu up it is ready by the time a field
+// has been picked. The aeroplane is the one the URL names, or the menu's
+// default; if the menu changes it, createFdm fetches the right files as it
+// always did and these few kilobytes were the cost of guessing.
+//
+// The index only when this start needs it before the aeroplane can be
+// placed. A megabyte and a half that is not on the critical path should not
+// compete with what is: from Chambéry it is still fetched last, once you are
+// flying, and with the menu up the dice ask for it themselves.
+if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
+{
+  const named = params.get('start');
+  const place = named ? findPlace(named) : null;
+  const byIdent = place ? Boolean(place.icao) : /^[a-z0-9]{3,4}$/i.test(named ?? '');
+  if (byIdent && !(params.has('lat') && params.has('lon'))) loadAirports().catch(() => {});
+}
 const loading = document.querySelector('#loading');
 // The menu goes up first and reports the loading underneath itself, so the two
 // run at once: by the time the regions have been read the aeroplane is ready
@@ -2514,6 +2537,9 @@ async function main() {
   let view = params.get('view') ?? 'cockpit';
   let autoMode = 'off'; // off | hold | nav | route
   let navLeg = null;
+  // The speed the autopilot holds instead of the selected one, when the
+  // selected one is under what the aeroplane can fly as it is configured.
+  let apMinKias = null;
   const plan = createPlan({ onNotice: (message) => panel.notice(message) });
   // The glass has room for an identifier, not for "LFLJ Courchevel Altiport".
   const shortName = (name) =>
@@ -3109,6 +3135,7 @@ async function main() {
         // the rest — so the stick, the trim and the lever go in alongside it
         // and the flight model takes whichever of each pair is not null.
         const auto = sim.holdAutopilot(apTarget(), delta);
+        apMinKias = auto.minKias ?? null;
         input = {
           law: axes.law,
           handDt: wall,
@@ -3579,7 +3606,7 @@ async function main() {
             ? `AUTOPILOT · ${[
                 apArm.hdg ? `${apSel.hdg}°` : 'WINGS LEVEL',
                 apArm.alt ? `${apSel.alt} ft` : 'ALT HOLD',
-                apArm.spd ? `${apSel.spd} kt` : null,
+                apArm.spd ? (apMinKias ? `MIN ${Math.round(apMinKias)} kt` : `${apSel.spd} kt`) : null,
               ].filter(Boolean).join(' · ')}`
             : paused
               ? 'PAUSED'

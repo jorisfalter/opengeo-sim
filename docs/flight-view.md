@@ -1424,14 +1424,24 @@ itself, which is the part the Node test cannot reach. All four types, P at
 sixty feet with the stick held back: the panel reads 300 or 400 ft and a speed
 the autopilot will fly, and none of them is ever lower than 71 ft again.
 
-What the test also shows and this did not touch: the A380 and the Concorde do
-not settle on a height. Level at 3,000 ft and 250 kt the A380 wanders between
-2,943 and 3,043 ft with the lever going from idle to full and back every
-twenty seconds; the Concorde 2,968 to 3,030. The PC-24 keeps within twenty
-feet and the A320 within ten. It is older than this change and the same after
-it. Giving the autothrottle less of the vertical-speed error did not cure it
-(A380 still 2,952–3,029 ft with 40 % of it), so it is in the height loop and
-the attitude loop under it, not only in the lever.
+What the test also showed, and a later change mended: the A380 and the
+Concorde did not settle on a height. Level at 5,000 ft the A380's lever went from idle
+to full and back every twenty seconds, 5.9 full sweeps a minute with the height
+47 ft either side; the Concorde 8.6 sweeps and 27 ft. Giving the autothrottle
+less of the vertical-speed error did not cure it, and the cause was in the
+lever after all, in what its sum left out: the autothrottle works on total
+energy, but counted only the climb and the speed *error*, not what the speed
+was already doing. Height traded for speed and back is no change in energy,
+yet every swing of it moved the lever, and nothing said the speed was already
+on its way. With V·dV/dt ÷ g in the sum the same minute is 0.00 sweeps and
+within 5 ft on all four types. Counted in full it makes every speed change
+slow — the A320 from 250 to 300 kt took 128 s, against 20 s, hunting, before —
+so a third of it is counted (`SPEED_TREND`): 44 s, still steady, the lever
+not moving in the last ninety seconds. The PC-24, A380 and Concorde take
+36 to 50 s for 40 to 50 kt more, the A380 74 s for 50 kt less, and at the
+coarse steps of time acceleration (a quarter and half a second) the numbers
+are the same. The route autopilot
+does not get the term.
 
 ### Where you are going
 
