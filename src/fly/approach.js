@@ -331,6 +331,46 @@ export function pickEnd(ends, aircraft) {
   return close[0].approach;
 }
 
+// What "lined up" means for `linedUp`: within 6° of the extended centreline
+// (2.4 times the localizer's full scale, because this is hand-flown and not
+// coupled), pointing down it within 25°, between 400 m and 10 km out, and
+// low enough to be on an approach rather than passing over. 2,500 ft above
+// the threshold is a 4.3° slope at 10 km, so a steep or high approach still
+// counts; a circuit at 1,000 ft crossing the centreline does not, because
+// its heading is 90° off.
+const LINED_LOC_DEG = 6;
+const LINED_HEADING_DEG = 25;
+const LINED_FROM_M = 400;
+const LINED_TO_M = 10000;
+const LINED_HEIGHT_FT = 2500;
+
+/**
+ * The end you are unmistakably on final for, or null.
+ *
+ * Not the same question as `pickEnd`, which always answers and has to, from
+ * anywhere in the circuit. This one answers only when the aeroplane itself
+ * says which runway it is landing on — on the centreline, pointing down it,
+ * low and close — and it is what lets that outrank a runway chosen earlier:
+ * the one ATC handed out, or the one the wind put in use. Fly a circuit at
+ * Twente after asking for 23 and land on 05, and from six kilometres out the
+ * glide path, the PAPI and the lamps were still on 23, the PAPI four red
+ * three kilometres behind you. Of several lined-up ends (parallels) the one
+ * nearest its centreline.
+ */
+export function linedUp(ends, aircraft, altFt) {
+  if (aircraft.heading === undefined || aircraft.heading === null) return null;
+  const heading = (aircraft.heading / DEG + 360) % 360;
+  let best = null;
+  for (const approach of ends) {
+    if (Math.abs(wrap(heading - approach.course)) > LINED_HEADING_DEG) continue;
+    const d = deviation(approach, aircraft, altFt);
+    if (d.toGo < LINED_FROM_M || d.toGo > LINED_TO_M) continue;
+    if (Math.abs(d.locDeg) > LINED_LOC_DEG || d.heightFt > LINED_HEIGHT_FT) continue;
+    if (!best || Math.abs(d.locDeg) < best.off) best = { approach, off: Math.abs(d.locDeg) };
+  }
+  return best?.approach ?? null;
+}
+
 /**
  * Where you are relative to the path, in the units a cockpit uses.
  *

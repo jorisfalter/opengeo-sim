@@ -4,7 +4,7 @@
 // 2.5°, which at 5 km is 218 m off the centreline. If the module and the
 // trigonometry disagree, one of them is wrong, and it is not the trigonometry.
 import {
-  approachEnds, landableField, pickEnd, deviation, papiColours, papiUnits,
+  approachEnds, landableField, linedUp, pickEnd, deviation, papiColours, papiUnits,
   GLIDE_DEG, TCH_FT,
 } from '../src/fly/approach.js';
 import { readFileSync } from 'node:fs';
@@ -122,6 +122,50 @@ is('en dat wordt niet verzwegen', plain.surveyedEnd, false);
 console.log('Verlichting');
 is('onverlicht tenzij het in de index staat', plain.lighted, false);
 is('verlicht als het er wel in staat', low09.lighted, true);
+
+
+console.log('Andersom landen dan de baan die was uitgegeven');
+// EHTW, 2026-11-30: ATC had 23 uitgegeven, op finale voor 05 stonden de
+// lampen op 23 en de PAPI op vier rood. Hier: 27 uitgegeven (of in gebruik
+// door de wind), en je zit 6 km uit op het pad naar 09.
+const sixKm = 6000;
+const onFinal09 = {
+  lat: 0, lon: (-L / 2 - sixKm) / 111320, heading: 92 * DEG,
+};
+const final09Ft = TCH_FT + (sixKm * Math.tan(GLIDE_DEG * DEG)) / FT;
+const reds = (end) => papiColours(end, onFinal09, final09Ft).filter((u) => !u.white).length;
+is('de PAPI van 27 vanaf finale 09 (wat je zag): rood', reds(he), 4);
+is('de PAPI van 09 vanaf finale 09: rood', reds(le), 2);
+is('op finale 09 is 09 de baan', linedUp(ends, onFinal09, final09Ft)?.runway, '09');
+is('en niet 27', linedUp([he], onFinal09, final09Ft), null);
+// Iets scheef en iets hoog, zoals iemand die met de hand invliegt.
+const sloppy = { lat: 300 / 111320, lon: (-L / 2 - 8000) / 111320, heading: 75 * DEG };
+is('300 m naast de lijn, 15° scheef, 8 km: nog steeds 09', linedUp(ends, sloppy, 2200)?.runway, '09');
+// Wat niet als ingevlogen mag tellen, want dan springt de baan in het circuit.
+const downwind = { lat: -1500 / 111320, lon: 0, heading: 270 * DEG };
+is('downwind naast het veld: niets', linedUp(ends, downwind, 1000), null);
+const base = { lat: -1500 / 111320, lon: (-L / 2 - 2500) / 111320, heading: 0 };
+is('op base: niets', linedUp(ends, base, 800), null);
+const climbOut = { lat: 0, lon: (-L / 2 - 3000) / 111320, heading: 270 * DEG };
+is('klimmend weg na de start van 27: niets', linedUp(ends, climbOut, 1200), null);
+const over = { lat: 0, lon: (-L / 2 - 5000) / 111320, heading: 90 * DEG };
+is('op 5000 ft over de lijn heen: niets', linedUp(ends, over, 5000), null);
+const flare = { lat: 0, lon: (-L / 2 - 150) / 111320, heading: 90 * DEG };
+is('in de flare: niets (de keuze blijft staan)', linedUp(ends, flare, 60), null);
+is('zonder koers: niets', linedUp(ends, { lat: 0, lon: onFinal09.lon }, final09Ft), null);
+// Twee evenwijdige banen 1.500 m uit elkaar: de baan waar je op uitlijnt.
+const parallel = {
+  ...field,
+  runways: [
+    field.runways[0],
+    { ...field.runways[0], leLat: 1500 / 111320, heLat: 1500 / 111320, leId: '09L', heId: '27R' },
+  ],
+};
+const pEnds = approachEnds(parallel);
+const onLeft = { lat: 1500 / 111320, lon: (-L / 2 - 5000) / 111320, heading: 90 * DEG };
+const leftFt = TCH_FT + (5000 * Math.tan(GLIDE_DEG * DEG)) / FT;
+is('evenwijdig: de linker als je op de linker zit', linedUp(pEnds, onLeft, leftFt)?.runway, '09L');
+is('en dan is 09 niet ingevlogen', linedUp([pEnds.find((e) => e.runway === '09')], onLeft, leftFt), null);
 
 console.log('Welk veld het paneel noemt');
 // Four rows copied from public/airports/index.json, in the shape the loader
