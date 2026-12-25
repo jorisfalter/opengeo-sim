@@ -71,6 +71,38 @@ export function fieldInstant(clock, field = {}, now = Date.now()) {
 }
 
 /**
+ * The clock a flight starts on when the link names none: a late September
+ * morning at Chambéry, sun 26° up in the south-east.
+ */
+export const DEFAULT_TIME = '2026-09-30T10:20:00+02:00';
+const DEFAULT_LON = 5.8802;
+
+/**
+ * The instant, in milliseconds, at which the sun stands over `lon` where it
+ * stands over Chambéry at the default time: the same morning, anywhere.
+ *
+ * The default used to be that one instant for the whole world, which is a
+ * morning in Europe and Africa only: twenty past two at night at Jackson
+ * Hole, twenty past five in Mendoza, after dark in New Zealand. Two fields
+ * in three opened in the dark, every one in North America among them, with
+ * the traffic of three in the morning.
+ *
+ * It follows the sun and not the civil clock on purpose. What the default is
+ * for is the light, and the sun needs no zone, so no request and no table:
+ * four minutes a degree. The date moves by at most half a day and the sun's
+ * declination with it by a fifth of a degree. At Chambéry it is the default
+ * itself, to the millisecond.
+ */
+export function morningInstant(lon) {
+  const base = Date.parse(DEFAULT_TIME);
+  if (!Number.isFinite(lon)) return base;
+  // Into -180..180 of Chambéry, so two fields either side of the date line
+  // get the same morning and not mornings a day apart.
+  const east = ((((lon - DEFAULT_LON + 180) % 360) + 360) % 360) - 180;
+  return base - Math.round(east * 4 * MINUTE);
+}
+
+/**
  * The IANA zone at a point, or null. One small request; never throws, never
  * waits longer than `timeoutMs`.
  */
