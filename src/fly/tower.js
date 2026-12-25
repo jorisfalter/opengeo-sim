@@ -231,10 +231,12 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
    */
   function stand(me) {
     const still = sim.still ?? [];
-    // Nobody stands where you have stopped: a start on a stand, or the end
-    // of your own taxi in.
-    if (me.onGround && !(me.speed > 2)) {
-      for (let i = still.length - 1; i >= 0; i -= 1) if (metres(me, still[i]) < 30 + still[i].span * 0.6) still.splice(i, 1);
+    // Nobody stands where you are: a start on a stand, or the stand your own
+    // taxi in ends on. Rolling, only the one you are about to drive into —
+    // a taxilane passes fifty metres and more from the stands along it.
+    if (me.onGround) {
+      const [near, per] = me.speed > 2 ? [22, 0.5] : [30, 0.6];
+      for (let i = still.length - 1; i >= 0; i -= 1) if (metres(me, still[i]) < near + still[i].span * per) still.splice(i, 1);
     }
     const near = new Set(still.map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, mostStanding).map(({ c }) => c));
     for (const c of near) {

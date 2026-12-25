@@ -2257,6 +2257,66 @@ that the hard way. So does this now. On the moving map they are collision-warnin
 height relative to yours in hundreds of feet, filled when they are within a
 thousand feet of your level.
 
+### The aeroplanes that are simply there
+
+A field's traffic (`aerodrome.js`) moves between sixty stands at most, because
+every one of them needs a way out, a way in and somebody to give way to, and
+it began with at most 22 aeroplanes on them. Schiphol has 453 stand lines in
+OpenStreetMap; Heathrow 524. So the busiest fields had the emptiest aprons: a
+pier was a row of gates with one aeroplane somewhere along it.
+
+How many there should be is `onStands` in `movements.js`: what landed and has
+not left. An hour's worth of arrivals at a field with a few flights a day,
+rising to three hours' worth from 1,200 movements a day, because a low-cost
+base turns an aeroplane round in forty minutes and a hub has the long-haul
+that stays three hours, the spare and the one in maintenance. At night the
+count goes up while the traffic goes down — the first wave of the morning
+leaves on aeroplanes that slept here: 8 % of a small field's daily arrivals
+stay the night, 23 % of a hub's, full from eleven to five and gone by eight.
+Nobody publishes this count, so these rates are chosen, not fitted.
+
+| on the ground | 03:00 | 07:00 | 12:00 | 22:00 | was |
+|---|---|---|---|---|---|
+| Schiphol | 123 | 59 | 90 | 107 | 22 |
+| Denver | 236 | 114 | 188 | 211 | 22 |
+| Haneda | 112 | 54 | 79 | 97 | 22 |
+| Geneva | 39 | 21 | 28 | 33 | 22 |
+| Eindhoven | 13 | 7 | 9 | 11 | 12 |
+| Lilongwe | 1 | 1 | 1 | 1 | 2 |
+
+The first 22 are the ones that move. The rest (`standing` in `aerodrome.js`,
+160 at most) are put on the stands the moving traffic does not use and stay
+there: who they are comes from the same timetable draw, so the tails are the
+airlines that fly here, and where they stand is decided by the room a stand
+has. That is the distance to the next stand, with one correction that turned
+out to matter: OSM often draws one stand as two lead-in lines under one name
+twenty metres apart, and measured between those two, Schiphol's D pier read
+as a row of bizjet stands. Stands of one name within sixty metres are one
+stand. An aeroplane goes on the snuggest kind of stand it fits, never where
+its wingtip would be within three metres of a neighbour's or of a stand in
+use, and a stand alone in a corner takes nothing bigger than a narrowbody.
+The stands nearest the middle of them all fill first, so the piers are full
+and the remote stands half empty.
+
+Planned on the real stand data, noon and night, moving + standing:
+
+| | noon | night | of which widebodies at noon |
+|---|---|---|---|
+| Schiphol | 22 + 68 | 22 + 101 | 23 |
+| Heathrow | 22 + 87 | 22 + 104 | 45 |
+| Singapore | 22 + 68 | 22 + 100 | 32 |
+| Denver | 17 + 87 | 17 + 92 | 4 |
+| Geneva | 22 + 6 | 22 + 17 | 0 |
+| Eindhoven | 9 + 0 | 9 + 0 | 0 |
+
+Denver wants 188 and gets 104: that is every stand that has the room.
+Eindhoven's traffic already uses every other stand. Planning takes 10 to 80 ms,
+once, when the field opens. They are drawn by `tower.js` — the nearest 80
+(18 on a phone), placed once and never touched again per frame. One that
+stands where you stop, or that you are about to taxi into, is taken away.
+`npm run test:veld` draws an apron and checks the rules; with a field's
+ident it checks them on the real one.
+
 ### The glass
 
 `src/fly/panel.js` is one SVG head-up display: speed on the left, altitude and
