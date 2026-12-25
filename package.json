@@ -36,6 +36,7 @@
     "test:paving": "node scripts/test-paving.mjs",
     "test:airtint": "node scripts/test-airtint.mjs",
     "test:detail": "node scripts/test-detail.mjs",
+    "test:groundpaint": "node scripts/test-groundpaint.mjs",
     "test:military": "node scripts/test-military.mjs",
     "test:pilotparams": "node scripts/test-pilotparams.mjs",
     "test:google": "node scripts/test-google.mjs",

@@ -29,6 +29,8 @@ import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
 import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
+import { PAINT_CREDIT } from './groundpaint.js';
+import { createGroundPaint } from './groundpaintlayer.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
@@ -1478,6 +1480,14 @@ async function main() {
       scenery.registerAll().finally(boxesRegistered);
     }
   }
+  // Streets and railways painted onto the 10 m satellite ground, everywhere
+  // no national photograph covers it (groundpaint.js). `?roads=0` gives back
+  // the bare photograph.
+  const groundpaint = createGroundPaint(viewer, {
+    enabled: params.get('roads') !== '0',
+    onStatus: (message) => panel.notice(message),
+  });
+  panel.attribute(PAINT_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -3800,6 +3810,7 @@ async function main() {
     sound,
     createSound,
     optics,
+    groundpaint,
     pavement,
     pavingSource,
     // The surveyed fields, for the checks in scripts/: `light`, and the
