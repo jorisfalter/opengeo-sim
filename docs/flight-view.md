@@ -2311,8 +2311,8 @@ Planned on the real stand data, noon and night, moving + standing:
 
 Denver wants 188 and gets 104: that is every stand that has the room.
 Eindhoven's traffic already uses every other stand. Planning takes 10 to 80 ms,
-once, when the field opens. They are drawn by `tower.js` — the nearest 80
-(18 on a phone), placed once and never touched again per frame. One that
+once, when the field opens. They are drawn by `tower.js` — the nearest 60
+(12 on a phone), placed once and never touched again per frame. One that
 stands where you stop, or that you are about to taxi into, is taken away.
 `npm run test:veld` draws an apron and checks the rules; with a field's
 ident it checks them on the real one.

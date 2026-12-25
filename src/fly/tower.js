@@ -44,7 +44,7 @@ const MOST_STANDING = 160;
 // How often the ones that only stand there are looked at again.
 const STANDING_MS = 2000;
 
-export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 18 : 80 }) {
+export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
   let sim = null;
   let field = null;
   let building = null;
