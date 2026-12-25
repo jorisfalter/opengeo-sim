@@ -4,7 +4,7 @@
 // The flying is JSBSim — FlightGear's flight dynamics engine, as WebAssembly,
 // at 120 Hz — on an aircraft model written for this project. You have the
 // controls from the first frame; the autopilot is a button, not the default.
-import { asset } from '../base.js';
+import { asset, fetchData } from '../base.js';
 import {
   Cartesian3,
   Cartographic,
@@ -218,7 +218,7 @@ async function main() {
   ];
   const loaded = Object.fromEntries(
     await Promise.all(
-      AIRPORT_IDS.map(async (id) => [id, await fetch(asset(`fly/${id}.json`)).then((res) => res.json())]),
+      AIRPORT_IDS.map(async (id) => [id, await fetchData(asset(`fly/${id}.json`))]),
     ),
   );
   const [lflb, lflj] = [loaded.lflb, loaded.lflj];
@@ -1821,7 +1821,7 @@ async function main() {
       hits.innerHTML = '';
       return;
     }
-    await loadAirports();
+    await loadAirports().catch(() => null);
     hits.innerHTML = searchAirports(query, 6)
       .map(
         (field) =>
@@ -2452,7 +2452,9 @@ async function main() {
     // A place can name an airfield instead of a position; the index knows
     // where its runways are and which way they lie.
     if (place.icao) {
-      await loadAirports();
+      // Without the index this says "not found" below, instead of throwing
+      // where nobody is listening; the next jump asks the server again.
+      await loadAirports().catch(() => null);
       const found = searchAirports(place.icao, 1)[0];
       // Same question as the start asks, and asked of the right place. The
       // weather module's own report is the observation for where the
@@ -3850,7 +3852,7 @@ async function main() {
       renderHits();
       return;
     }
-    await loadAirports();
+    await loadAirports().catch(() => null);
     worldHits = searchAirports(query);
     renderHits();
   });
@@ -4071,9 +4073,17 @@ async function main() {
   // moving map drew no airfields at all, anywhere. Half a megabyte, after the
   // aeroplane is already flying, and the map is told to look again once it
   // lands.
-  loadAirports()
+  // And again if it does not come: a flight that has started outlives a bad
+  // minute on the line, and without the index there is no field on the map,
+  // no tower and nowhere to search for. Half a minute, then a minute, then
+  // every two, for as long as the page is open.
+  const fetchWorld = (retryMs) => loadAirports()
     .then(() => minimap.refreshFields())
-    .catch((error) => console.warn('velden', error));
+    .catch((error) => {
+      console.warn('velden', error);
+      setTimeout(() => fetchWorld(Math.min(retryMs * 2, 120000)), retryMs);
+    });
+  fetchWorld(30000);
   requestAnimationFrame(frame);
 }
 
