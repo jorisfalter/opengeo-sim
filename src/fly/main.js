@@ -2512,6 +2512,9 @@ async function main() {
   let view = params.get('view') ?? 'cockpit';
   let autoMode = 'off'; // off | hold | nav | route
   let navLeg = null;
+  // The speed the autopilot holds instead of the selected one, when the
+  // selected one is under what the aeroplane can fly as it is configured.
+  let apMinKias = null;
   const plan = createPlan({ onNotice: (message) => panel.notice(message) });
   // The glass has room for an identifier, not for "LFLJ Courchevel Altiport".
   const shortName = (name) =>
@@ -3107,6 +3110,7 @@ async function main() {
         // the rest — so the stick, the trim and the lever go in alongside it
         // and the flight model takes whichever of each pair is not null.
         const auto = sim.holdAutopilot(apTarget(), delta);
+        apMinKias = auto.minKias ?? null;
         input = {
           law: axes.law,
           handDt: wall,
@@ -3577,7 +3581,7 @@ async function main() {
             ? `AUTOPILOT · ${[
                 apArm.hdg ? `${apSel.hdg}°` : 'WINGS LEVEL',
                 apArm.alt ? `${apSel.alt} ft` : 'ALT HOLD',
-                apArm.spd ? `${apSel.spd} kt` : null,
+                apArm.spd ? (apMinKias ? `MIN ${Math.round(apMinKias)} kt` : `${apSel.spd} kt`) : null,
               ].filter(Boolean).join(' · ')}`
             : paused
               ? 'PAUSED'

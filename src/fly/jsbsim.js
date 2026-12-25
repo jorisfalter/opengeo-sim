@@ -28,6 +28,7 @@ const LB = 0.45359237; // kilograms in a pound, for the fuel
 // so this is a ceiling rather than a count: the A380 has four, the PC-24 two.
 const TANKS = 12;
 const DEG = Math.PI / 180;
+const G = 9.80665; // metres a second squared
 const KT_FPS = 1 / 1.68781; // knots per foot-a-second
 // How far round the reverser turns the jet. See `throttle()` for why it is
 // 120° and not 180°.
@@ -995,6 +996,9 @@ const AP_PITCH_RATE = 3;
 // How far over its own floor the autopilot holds the speed, in knots, when it
 // is asked for less: outside the autothrottle's deadband, which is about two.
 const FLOOR_MARGIN = 3;
+// How much of the speed's own trend the autothrottle counts as energy
+// already on its way. See the end of holdAutopilot.
+const SPEED_TREND = 0.3;
 
 /**
  * The highest nose the speed protection allows while holding a height.
@@ -1040,9 +1044,13 @@ const tasFor = (a, kias) => kias * KT * (a.speed / Math.max(1, a.kias * KT));
  * moment the pitch loop gives up climb to get speed back, and handing this the
  * second one makes it take the power off at precisely the moment the aeroplane
  * is short of energy. See holdAutopilot.
+ *
+ * `gaining` is the rate the aeroplane is already putting energy into speed,
+ * as metres a second of climb; holdAutopilot says why it is there. The route
+ * autopilot does not pass it and flies as it always has.
  */
-function autoThrottle(a, wantedTas, wantedVs, dt) {
-  const energyError = (wantedVs - a.vs) + (wantedTas - a.speed) * 0.35;
+function autoThrottle(a, wantedTas, wantedVs, dt, gaining = 0) {
+  const energyError = (wantedVs - a.vs) + (wantedTas - a.speed) * 0.35 - gaining;
   if (Math.abs(energyError) < 0.3) return a.throttle;
   const rate = clamp(energyError * 0.05, -0.3, 0.3);
   return clamp(a.throttle + rate * Math.min(dt, 0.5), 0, 1);
@@ -1162,7 +1170,20 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
     pitch = clamp(pitch, fdm.cmdPitch - step, fdm.cmdPitch + step);
   }
 
-  let throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), askedVs, dt) : null;
+  // What the speed is already doing, as the climb it would buy: V·dV/dt ÷ g,
+  // in metres a second. Without it the lever worked on half of the energy it
+  // is meant to work on: height traded for speed and back is no change in
+  // energy, but the vertical-speed term saw every swing of it and the lever
+  // followed, with nothing in the sum saying the speed was already on its
+  // way. On the two heavy types that never settled — level at 5,000 ft the
+  // A380's levers went from idle to full and back every twenty seconds, the
+  // height swinging fifty feet either side.
+  //
+  // At a third of its weight: all of it settles the levers too, but then
+  // fifty knots more takes two minutes instead of under one (A320 250 to
+  // 300 kt: 20 s and hunting before, 128 s at full weight, 44 s at this).
+  const gaining = ((a.kiasTrend ?? 0) * KT * (a.speed / Math.max(1, a.kias * KT)) * a.speed) / G;
+  let throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), askedVs, dt, gaining * SPEED_TREND) : null;
   // Below the floor the lever only goes forward. The autothrottle works on
   // total energy, and an aeroplane handed over in a 2,800 fpm climb has more
   // of that than a level-off wants, so it closed the levers — on an A380 at
@@ -1172,7 +1193,10 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
   if (throttle !== null && holdAlt && a.kias < floorFor(type, a.flaps, a.gear)) {
     throttle = Math.max(throttle, clamp(a.throttle + 0.3 * Math.min(dt, 0.5), 0, 1));
   }
-  return { attitude: { pitch, bank }, throttle };
+  // `minKias` only when the floor is being flown instead of the number on
+  // the panel, so the glass can say why the speed is not the one typed.
+  const minKias = holdSpeed && target.speed != null && target.speed < wantedKias ? wantedKias : null;
+  return { attitude: { pitch, bank }, throttle, minKias };
 }
 
 /**
