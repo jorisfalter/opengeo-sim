@@ -373,6 +373,13 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             <kbd>space</kbd> pause · <kbd>1</kbd><kbd>2</kbd> time up to 8× ·
             <kbd>click</kbd> mouse yoke, <kbd>Esc</kbd> releases
           </p>
+          <h3>On a touch screen</h3>
+          <p class="fly-hud__keys">
+            The right half of the screen is the stick: put a thumb down anywhere and drag —
+            down lifts the nose, sideways rolls. On the ground the same thumb steers the
+            nosewheel, up to taxi speed; faster than that the aeroplane keeps itself straight.
+            The strip on the left is the throttle.
+          </p>
           <h3>Where you are going</h3>
           <p class="fly-hud__keys">
             Tap a runway on the map, or open <kbd>R</kbd> Plan and search for one. The

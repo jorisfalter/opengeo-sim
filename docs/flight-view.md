@@ -68,6 +68,40 @@ A **gamepad** is picked up as soon as it is moved: sticks for roll, pitch and
 rudder, triggers or the right stick for the throttle, face buttons for brakes,
 gear, flaps and camera. Nothing to configure.
 
+On a **touch screen** the right half of the glass is the stick — a thumb put
+down anywhere and dragged — the strip down the left edge is the throttle, and
+a row of buttons along the bottom does brakes, gear, flaps, autopilot, tilt
+and sound. The same thumb is the tiller on the ground (`groundSteer` in
+`controls.js`). Until 2026-12-25 it was not, and since the pedals were `Q`,
+`E` and two buttons in a strip that a touch screen hides, a phone or a tablet
+could not steer on the ground at all: measured in a touch browser at Samedan,
+brake off, a third of the power, thumb hard right for twelve seconds — 0.0° of
+turn, and about 300° with the tiller.
+
+It is a tiller and not a rudder, for two measured reasons (`npm run
+test:stuur`, the browser's own model in Node). A thumb is on the glass to lift
+the nose at rotation and never goes straight down; and a thumb put down early
+to wait for rotate speed does not wait in the middle, while any pedal at all
+takes the heading hold off and leaves the aeroplane holding whatever the nose
+had swung to. So: sideways travel goes to the pedals in full up to 25 kt over
+the ground, fades from there and is nothing from 50 kt on; the first tenth of
+the stick (48 px of thumb) is dead; and a drag that is more down than sideways
+does not steer. Metres off the runway's axis at lift-off:
+
+| | PC-24 | A320 | A380 | Concorde |
+| --- | --- | --- | --- | --- |
+| no thumb at all | 0.1 | 0.4 | 0.6 | 0.7 |
+| thumb = pedals at every speed, 0.21 sideways while rotating | 48.9 | 23.7 | 84.3 | 33.8 |
+| tiller to 50 kt, narrow dead band, thumb 43 px off-centre all the roll | 88 | 84 | 97 | 96 |
+| as built, thumb 0.33 … 1.0 sideways while rotating | 0.2–0.4 | 0.5–0.6 | 0.6–0.7 | 0.7–0.8 |
+| as built, thumb 43 px off-centre all the roll | 0.1 | 0.4 | 0.6 | 0.7 |
+
+Twelve seconds of full thumb at taxi speed turns the PC-24 491°, the A320
+186°, the Concorde 174° and the A380 97°. Above 50 kt nothing has changed: the
+aeroplane holds the heading it has, which is what keeps a landing roll
+straight until it has slowed enough to turn off. Tilt does not steer — a phone
+held in two hands is never quite level — but the thumb works with tilt on.
+
 Input runs on real elapsed time while the simulation step is clamped, so the
 throttle lever takes the same two seconds to travel whether the machine is
 managing sixty frames a second or six.

@@ -21,7 +21,7 @@ import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
 import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
-import { createControls } from './controls.js';
+import { createControls, groundSteer } from './controls.js';
 import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
 import { createRecorder } from './recorder.js';
@@ -1054,6 +1054,12 @@ async function main() {
       unknown: ' (no telling how big it is — OpenStreetMap has only the point)',
     }[standedAt.fit];
     const to = departure?.ref ? `runway ${departure.ref}` : 'the runway';
+    // A touch screen has no X and no Taxi button, and until the thumb could
+    // steer on the ground (groundSteer in controls.js) it had no way to
+    // leave the stand either. Say what it does have.
+    if (window.matchMedia('(pointer: coarse)').matches) {
+      return `Parked at ${where}${how}. Brake off, a little power, and steer to ${to} with a thumb on the right half.`;
+    }
     return `Parked at ${where}${how}. Taxi (X) routes you to ${to}.`;
   };
 
@@ -3062,6 +3068,16 @@ async function main() {
         : 0,
     );
     const axes = controls.sample(wall);
+    // The pedals: Q and E, the strip's buttons, and — on the ground, for a
+    // thumb, which has neither — the stick's own sideways travel as a tiller.
+    // Not for a tilted phone: one held in two hands is never quite level, and
+    // on a take-off roll that would be a pedal nobody meant. The thumb works
+    // with tilt on as well, and takes over from it while it is down.
+    const tiller =
+      aircraft.onGround && controls.stick
+        ? groundSteer(axes.roll, axes.pitch, (aircraft.groundSpeed ?? 0) / KT)
+        : 0;
+    const pedals = clamp(axes.yaw + buttonYaw + tiller, -1, 1);
     if (delta > 0) {
       // Taking the controls switches the autopilot out, the way it would —
       // but only the controls it was holding. With the speed armed on its own
@@ -3118,7 +3134,7 @@ async function main() {
           handDt: wall,
           pitch: axes.pitch,
           roll: axes.roll,
-          yaw: clamp(axes.yaw + buttonYaw, -1, 1),
+          yaw: pedals,
           trim: axes.trim,
           attitude: auto.attitude,
           throttle: auto.throttle ?? axes.throttle,
@@ -3132,7 +3148,7 @@ async function main() {
             pitch: clamp(axes.pitch * 18, -14, 18) * DEG,
             bank: clamp(axes.roll * 40, -45, 45) * DEG,
           },
-          yaw: clamp(axes.yaw + buttonYaw, -1, 1),
+          yaw: pedals,
           throttle: axes.throttle,
         };
       } else {
@@ -3141,7 +3157,7 @@ async function main() {
           handDt: wall,
           pitch: axes.pitch,
           roll: axes.roll,
-          yaw: clamp(axes.yaw + buttonYaw, -1, 1),
+          yaw: pedals,
           trim: axes.trim,
           throttle: axes.throttle,
         };
