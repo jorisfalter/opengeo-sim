@@ -28,10 +28,50 @@ const LB = 0.45359237; // kilograms in a pound, for the fuel
 // so this is a ceiling rather than a count: the A380 has four, the PC-24 two.
 const TANKS = 12;
 const DEG = Math.PI / 180;
+const G = 9.80665; // metres a second squared
 const KT_FPS = 1 / 1.68781; // knots per foot-a-second
 // How far round the reverser turns the jet. See `throttle()` for why it is
 // 120° and not 180°.
 const REVERSE_RAD = (120 * Math.PI) / 180;
+
+const loadSdk = () =>
+  JSBSimSdk.create({
+    moduleUrl: asset('fdm/wasm/jsbsim_wasm.mjs'),
+    wasmUrl: asset('fdm/wasm/jsbsim_wasm.wasm'),
+    log: { console: false },
+  });
+const fetchText = (path) => fetch(asset(`fdm/${path}`)).then((res) => res.text());
+
+// One engine, asked for before anybody needs it.
+//
+// createFdm is reached at the end of a long start-up: the scene, sixteen
+// surveyed fields measured against the terrain, the airfield looked up. Only
+// then did the engine's loader go out, then its half megabyte of WebAssembly,
+// then the aeroplane — three requests each waiting for the one before, at the
+// moment the visitor is looking at "Loading JSBSim…". None of them depends on
+// anything start-up works out, so `warmFdm` lets the page ask for them when
+// it opens, and they arrive while the rest is busy. Measured on a link of
+// 8 Mbit/s with 80 ms of latency, the chain took two seconds on its own and
+// four at 3 Mbit/s; from the menu, a click on Chambéry was followed by the
+// aeroplane after 2.7 s at 3 Mbit/s and is now followed by it after 0.5 s.
+let warm = null;
+
+/**
+ * Starts downloading and compiling JSBSim, and the files of `type` when the
+ * page already knows which aeroplane it will be. Safe to call more than once
+ * and safe to never follow up; a failure here is kept quiet and tried again
+ * by createFdm, which is the one that has somebody to tell.
+ */
+export function warmFdm(type = null) {
+  warm ??= { sdk: loadSdk(), files: new Map() };
+  warm.sdk.catch(() => {});
+  for (const path of type?.files ?? []) {
+    if (warm.files.has(path)) continue;
+    const text = fetchText(path);
+    text.catch(() => {});
+    warm.files.set(path, text);
+  }
+}
 
 /**
  * Loads JSBSim and the aeroplane. Resolves once the model is in place.
@@ -41,16 +81,19 @@ const REVERSE_RAD = (120 * Math.PI) / 180;
  */
 export async function createFdm(start, { onStatus, type = FLEET.pc24 } = {}) {
   onStatus?.('Loading JSBSim…');
-  const sdk = await JSBSimSdk.create({
-    moduleUrl: asset('fdm/wasm/jsbsim_wasm.mjs'),
-    wasmUrl: asset('fdm/wasm/jsbsim_wasm.wasm'),
-    log: { console: false },
-  });
+  // The warmed engine is used once: every flight model owns its instance.
+  const early = warm;
+  warm = null;
+  // The aeroplane's files do not need the engine to be fetched, only to be
+  // written into it, so they travel alongside it rather than after it.
+  const texts = type.files.map(
+    (path) => early?.files.get(path)?.catch(() => fetchText(path)) ?? fetchText(path),
+  );
+  for (const text of texts) text.catch(() => {});
+  const sdk = await (early ? early.sdk.catch(loadSdk) : loadSdk());
 
   onStatus?.(`Loading the ${type.name}…`);
-  const sources = await Promise.all(
-    type.files.map((path) => fetch(asset(`fdm/${path}`)).then((res) => res.text())),
-  );
+  const sources = await Promise.all(texts);
   type.files.forEach((path, i) => sdk.writeDataFile(path, sources[i]));
   sdk.configurePaths({
     rootDir: '/runtime',
@@ -995,6 +1038,9 @@ const AP_PITCH_RATE = 3;
 // How far over its own floor the autopilot holds the speed, in knots, when it
 // is asked for less: outside the autothrottle's deadband, which is about two.
 const FLOOR_MARGIN = 3;
+// How much of the speed's own trend the autothrottle counts as energy
+// already on its way. See the end of holdAutopilot.
+const SPEED_TREND = 0.3;
 
 /**
  * The highest nose the speed protection allows while holding a height.
@@ -1040,9 +1086,13 @@ const tasFor = (a, kias) => kias * KT * (a.speed / Math.max(1, a.kias * KT));
  * moment the pitch loop gives up climb to get speed back, and handing this the
  * second one makes it take the power off at precisely the moment the aeroplane
  * is short of energy. See holdAutopilot.
+ *
+ * `gaining` is the rate the aeroplane is already putting energy into speed,
+ * as metres a second of climb; holdAutopilot says why it is there. The route
+ * autopilot does not pass it and flies as it always has.
  */
-function autoThrottle(a, wantedTas, wantedVs, dt) {
-  const energyError = (wantedVs - a.vs) + (wantedTas - a.speed) * 0.35;
+function autoThrottle(a, wantedTas, wantedVs, dt, gaining = 0) {
+  const energyError = (wantedVs - a.vs) + (wantedTas - a.speed) * 0.35 - gaining;
   if (Math.abs(energyError) < 0.3) return a.throttle;
   const rate = clamp(energyError * 0.05, -0.3, 0.3);
   return clamp(a.throttle + rate * Math.min(dt, 0.5), 0, 1);
@@ -1162,7 +1212,20 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
     pitch = clamp(pitch, fdm.cmdPitch - step, fdm.cmdPitch + step);
   }
 
-  let throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), askedVs, dt) : null;
+  // What the speed is already doing, as the climb it would buy: V·dV/dt ÷ g,
+  // in metres a second. Without it the lever worked on half of the energy it
+  // is meant to work on: height traded for speed and back is no change in
+  // energy, but the vertical-speed term saw every swing of it and the lever
+  // followed, with nothing in the sum saying the speed was already on its
+  // way. On the two heavy types that never settled — level at 5,000 ft the
+  // A380's levers went from idle to full and back every twenty seconds, the
+  // height swinging fifty feet either side.
+  //
+  // At a third of its weight: all of it settles the levers too, but then
+  // fifty knots more takes two minutes instead of under one (A320 250 to
+  // 300 kt: 20 s and hunting before, 128 s at full weight, 44 s at this).
+  const gaining = ((a.kiasTrend ?? 0) * KT * (a.speed / Math.max(1, a.kias * KT)) * a.speed) / G;
+  let throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), askedVs, dt, gaining * SPEED_TREND) : null;
   // Below the floor the lever only goes forward. The autothrottle works on
   // total energy, and an aeroplane handed over in a 2,800 fpm climb has more
   // of that than a level-off wants, so it closed the levers — on an A380 at
@@ -1172,7 +1235,10 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
   if (throttle !== null && holdAlt && a.kias < floorFor(type, a.flaps, a.gear)) {
     throttle = Math.max(throttle, clamp(a.throttle + 0.3 * Math.min(dt, 0.5), 0, 1));
   }
-  return { attitude: { pitch, bank }, throttle };
+  // `minKias` only when the floor is being flown instead of the number on
+  // the panel, so the glass can say why the speed is not the one typed.
+  const minKias = holdSpeed && target.speed != null && target.speed < wantedKias ? wantedKias : null;
+  return { attitude: { pitch, bank }, throttle, minKias };
 }
 
 /**

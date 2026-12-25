@@ -4,7 +4,7 @@
 // The flying is JSBSim — FlightGear's flight dynamics engine, as WebAssembly,
 // at 120 Hz — on an aircraft model written for this project. You have the
 // controls from the first frame; the autopilot is a button, not the default.
-import { asset } from '../base.js';
+import { asset, fetchData } from '../base.js';
 import {
   Cartesian3,
   Cartographic,
@@ -26,7 +26,7 @@ import {
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
-import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
+import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot, warmFdm } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
@@ -192,6 +192,29 @@ let googleWorld = false;
 // goes to a different host anyway, so it never had this queue's problem.
 const keysReady = googleMode ? loadKeys().catch(() => ({})) : null;
 const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
+// The same reasoning as the key above, for the two large files of our own that
+// a flight waits for. Both used to be asked for at the point start-up needed
+// them, which is late and one after the other: the flight model after the
+// scene and the survey, the world index after that when the start is an
+// ident. Neither depends on anything in between, so they are asked for here
+// and are on their way while the scene is being built.
+//
+// The flight model always: with the menu up it is ready by the time a field
+// has been picked. The aeroplane is the one the URL names, or the menu's
+// default; if the menu changes it, createFdm fetches the right files as it
+// always did and these few kilobytes were the cost of guessing.
+//
+// The index only when this start needs it before the aeroplane can be
+// placed. A megabyte and a half that is not on the critical path should not
+// compete with what is: from Chambéry it is still fetched last, once you are
+// flying, and with the menu up the dice ask for it themselves.
+if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
+{
+  const named = params.get('start');
+  const place = named ? findPlace(named) : null;
+  const byIdent = place ? Boolean(place.icao) : /^[a-z0-9]{3,4}$/i.test(named ?? '');
+  if (byIdent && !(params.has('lat') && params.has('lon'))) loadAirports().catch(() => {});
+}
 const loading = document.querySelector('#loading');
 // The menu goes up first and reports the loading underneath itself, so the two
 // run at once: by the time the regions have been read the aeroplane is ready
@@ -227,7 +250,7 @@ async function main() {
   ];
   const loaded = Object.fromEntries(
     await Promise.all(
-      AIRPORT_IDS.map(async (id) => [id, await fetch(asset(`fly/${id}.json`)).then((res) => res.json())]),
+      AIRPORT_IDS.map(async (id) => [id, await fetchData(asset(`fly/${id}.json`))]),
     ),
   );
   const [lflb, lflj] = [loaded.lflb, loaded.lflj];
@@ -1837,7 +1860,7 @@ async function main() {
       hits.innerHTML = '';
       return;
     }
-    await loadAirports();
+    await loadAirports().catch(() => null);
     hits.innerHTML = searchAirports(query, 6)
       .map(
         (field) =>
@@ -2468,7 +2491,9 @@ async function main() {
     // A place can name an airfield instead of a position; the index knows
     // where its runways are and which way they lie.
     if (place.icao) {
-      await loadAirports();
+      // Without the index this says "not found" below, instead of throwing
+      // where nobody is listening; the next jump asks the server again.
+      await loadAirports().catch(() => null);
       const found = searchAirports(place.icao, 1)[0];
       // Same question as the start asks, and asked of the right place. The
       // weather module's own report is the observation for where the
@@ -2538,6 +2563,9 @@ async function main() {
   let view = params.get('view') ?? 'cockpit';
   let autoMode = 'off'; // off | hold | nav | route
   let navLeg = null;
+  // The speed the autopilot holds instead of the selected one, when the
+  // selected one is under what the aeroplane can fly as it is configured.
+  let apMinKias = null;
   const plan = createPlan({ onNotice: (message) => panel.notice(message) });
   // The glass has room for an identifier, not for "LFLJ Courchevel Altiport".
   const shortName = (name) =>
@@ -3133,6 +3161,7 @@ async function main() {
         // the rest — so the stick, the trim and the lever go in alongside it
         // and the flight model takes whichever of each pair is not null.
         const auto = sim.holdAutopilot(apTarget(), delta);
+        apMinKias = auto.minKias ?? null;
         input = {
           law: axes.law,
           handDt: wall,
@@ -3603,7 +3632,7 @@ async function main() {
             ? `AUTOPILOT · ${[
                 apArm.hdg ? `${apSel.hdg}°` : 'WINGS LEVEL',
                 apArm.alt ? `${apSel.alt} ft` : 'ALT HOLD',
-                apArm.spd ? `${apSel.spd} kt` : null,
+                apArm.spd ? (apMinKias ? `MIN ${Math.round(apMinKias)} kt` : `${apSel.spd} kt`) : null,
               ].filter(Boolean).join(' · ')}`
             : paused
               ? 'PAUSED'
@@ -3872,7 +3901,7 @@ async function main() {
       renderHits();
       return;
     }
-    await loadAirports();
+    await loadAirports().catch(() => null);
     worldHits = searchAirports(query);
     renderHits();
   });
@@ -4093,9 +4122,17 @@ async function main() {
   // moving map drew no airfields at all, anywhere. Half a megabyte, after the
   // aeroplane is already flying, and the map is told to look again once it
   // lands.
-  loadAirports()
+  // And again if it does not come: a flight that has started outlives a bad
+  // minute on the line, and without the index there is no field on the map,
+  // no tower and nowhere to search for. Half a minute, then a minute, then
+  // every two, for as long as the page is open.
+  const fetchWorld = (retryMs) => loadAirports()
     .then(() => minimap.refreshFields())
-    .catch((error) => console.warn('velden', error));
+    .catch((error) => {
+      console.warn('velden', error);
+      setTimeout(() => fetchWorld(Math.min(retryMs * 2, 120000)), retryMs);
+    });
+  fetchWorld(30000);
   requestAnimationFrame(frame);
 }
 
