@@ -20,7 +20,10 @@ float fNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(fHash(i), fHash(i + vec2(1.0, 0.0)), f.x), mix(fHash(i + vec2(0.0, 1.0)), fHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-vec3 facade(vec3 base, vec3 normalEC, vec3 positionEC) {
+// 'own' is 1.0 for a building whose colour was read off the photograph it
+// stands on (roofcolour.js) and 0.0 for one from the palette. The first is
+// the colour of a roof, the second of a render: they are drawn differently.
+vec3 facade(vec3 base, float own, vec3 normalEC, vec3 positionEC) {
   vec3 n = normalize(czm_inverseViewRotation * normalEC);
   vec3 rel = czm_inverseViewRotation * positionEC;
   vec3 camera = czm_encodedCameraPositionMCHigh + czm_encodedCameraPositionMCLow;
@@ -39,6 +42,9 @@ vec3 facade(vec3 base, vec3 normalEC, vec3 positionEC) {
     vec3 e = normalize(cross(vec3(0.0, 0.0, 1.0), up));
     vec2 r = vec2(dot(e, low), dot(cross(up, e), low));
     vec3 c = mix(base, vec3(dot(base, vec3(0.33))), 0.55) * mix(0.72, 1.0, seed);
+    // A roof that was read keeps what was read: greying it by half would
+    // turn Kumasi's rust and Chiang Mai's red back into concrete.
+    c = mix(c, base * mix(0.86, 1.0, seed), own);
     c *= 0.88 + 0.24 * fNoise(r * 0.14) + 0.10 * (fNoise(r * 2.1) - 0.5) * (1.0 - smoothstep(0.4, 1.6, mpp));
     float seam = min(abs(fract(r.x / 6.0) - 0.5), abs(fract(r.y / 9.0) - 0.5)) * 6.0;
     c *= 1.0 - 0.045 * (1.0 - smoothstep(0.05, 0.12 + mpp, seam)) * (1.0 - smoothstep(0.5, 2.0, mpp));
@@ -65,7 +71,11 @@ vec3 facade(vec3 base, vec3 normalEC, vec3 positionEC) {
   float glass = mix(w.x * w.y, share, smoothstep(0.35, 1.1, mpp));
   float pane = fHash(floor(cell) + seed * 91.0);
   vec3 dark = mix(vec3(0.07, 0.085, 0.10), vec3(0.30, 0.36, 0.42), pane * pane * 0.8);
-  vec3 wall = base * (0.94 + 0.12 * fNoise(vec2(x, y) * 0.35));
+  // Under a read roof the wall is a light render with some of the roof in
+  // it: nobody photographed the wall, and a wall the colour of its roof
+  // tiles is a box dipped in paint.
+  vec3 render = mix(vec3(0.60, 0.57, 0.53), vec3(0.82, 0.79, 0.73), fHash(vec2(seed, 5.0)));
+  vec3 wall = mix(base, mix(render, base, 0.3), own) * (0.94 + 0.12 * fNoise(vec2(x, y) * 0.35));
   wall *= 1.0 - 0.07 * (1.0 - smoothstep(0.02, 0.05 + px.y, f.y)) * (1.0 - smoothstep(0.3, 1.0, mpp));
   return mix(wall * lit, dark * mix(0.75, 1.1, day), glass * mix(0.50, 0.72, seed));
 }
@@ -93,6 +103,20 @@ export const pick = (lat, lon) => {
   return PALETTE[hash % PALETTE.length];
 };
 
+// A read roof is told from a palette colour by its alpha, which an opaque
+// appearance has no other use for: the palette's is 1, a read roof's is this.
+const READ_ALPHA = 0.5;
+// `?roofs=0` gives every building the palette again, to compare with.
+const READ = new URLSearchParams(globalThis.location?.search ?? '').get('roofs') !== '0';
+
+/**
+ * The colour of a building: the roof read off the photograph under it
+ * (`roof`, 0xRRGGBB from roofcolour.js) if there is one, else the palette.
+ */
+export const colourOf = (b) => (READ && Number.isInteger(b.roof)
+  ? new Color(((b.roof >> 16) & 255) / 255, ((b.roof >> 8) & 255) / 255, (b.roof & 255) / 255, READ_ALPHA)
+  : pick(b.lat, b.lon));
+
 /** The facade shader on per-instance colours, dimmed by `uniforms.wallLight` at dusk. */
 export function wallAppearance(uniforms) {
   const appearance = new PerInstanceColorAppearance({
@@ -105,7 +129,8 @@ export function wallAppearance(uniforms) {
       uniform float wallLight;
       ${FACADE}
       void main() {
-        out_FragColor = vec4(facade(v_color.rgb, normalize(v_normalEC), v_positionEC) * wallLight, 1.0);
+        float own = step(v_color.a, ${((1 + READ_ALPHA) / 2).toFixed(2)});
+        out_FragColor = vec4(facade(v_color.rgb, own, normalize(v_normalEC), v_positionEC) * wallLight, 1.0);
       }
     `,
   });

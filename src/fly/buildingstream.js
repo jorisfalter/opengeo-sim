@@ -37,7 +37,7 @@ import {
 } from 'cesium';
 import { createLoader, plan, tileOwned, tilesOf, wallDepth } from './buildingtiles.js';
 import { tileBounds } from './vectortile.js';
-import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
+import { WINDOW_COLOURS, colourOf, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
 import { startLoader } from './tileworker.js';
 
@@ -271,7 +271,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
           extrudedHeight: b.ground + b.h,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
         }),
-        attributes: { color: ColorGeometryInstanceAttribute.fromColor(pick(b.lat, b.lon)) },
+        attributes: { color: ColorGeometryInstanceAttribute.fromColor(colourOf(b)) },
       }));
     }
     tile.count = instances.length;
