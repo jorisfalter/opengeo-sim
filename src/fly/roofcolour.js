@@ -55,8 +55,10 @@ export function greenness(r, g, b) {
   return clamp((g - Math.max(0.8 * r + 0.2 * b, b)) / 10, 0, 1);
 }
 
-/** The same colour with its green taken down to where `greenness` is 0. */
-const notGreen = ([r, g, b]) => [r, Math.min(g, Math.max(0.8 * r + 0.2 * b, b)), b];
+// The same colour with its green taken down: past where `greenness` is 0,
+// because a roof held exactly at that line is khaki, and a town of them is
+// an army camp (Chiang Mai, first photograph).
+const notGreen = ([r, g, b]) => [r, Math.min(g, Math.max(0.7 * r + 0.3 * b, b)), b];
 
 /**
  * The mean colour of a disc of the picture, the middle counting most.
