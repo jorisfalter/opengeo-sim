@@ -4841,6 +4841,23 @@ the September morning, and it stays there until the night has something lit in
 it: a world with the sun down and no street below it is a black screen, which
 is accurate and useless.
 
+That morning is the field's own since 25 December 2026. The default used to
+be one instant, 08:20 UTC, which is a morning between Lisbon and Nairobi and
+nowhere else: 02:20 at Jackson Hole, 05:20 in Mendoza, 21:20 in Hamilton, New
+Zealand. Counted over the index with `npm run test:pilotparams`, 20,154 of
+the 29,460 airfields opened with the sun more than six degrees down — every
+one of North America's 14,323 and 92 % of South America's — and 19,659 with
+the traffic of the small hours, a fourteenth of a European morning's. Now the
+start, and a jump from the picker or the search box, move the clock to the
+instant at which the sun stands over that longitude as it does over Chambéry
+at the default (`morningInstant` in `src/fly/pilotparams.js`): four minutes a
+degree, no zone and no request, because what the default is for is the light.
+Fields in the dark 20,154 → 0, with the sun under ten degrees 22,386 → 24
+(the polar ones). Chambéry is unchanged to the millisecond, Schiphol four and
+a half minutes later. Photographed on the GPU: Mendoza sun −23.4° → 38°,
+frame brightness 30.8 → 123.3; a jump from Chambéry to Telluride arrives at
+15:55 UTC with the sun at 32°. Any `?time=` is left exactly as it was.
+
 `scripts/shot.mjs` is the other half of this work. The tests here check
 numbers, and light is not a number — whether a field at dusk reads as dusk is
 answered by looking. It photographs the simulator through a headless browser

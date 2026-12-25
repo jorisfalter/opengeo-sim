@@ -393,7 +393,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **`?time=22:30` is browsertijd, niet veldtijd** (gedaan 2026-12-24)
   `?time=22:30` is nu de klok van het veld: de zone komt bij de start één keer van Open-Meteo (`timezone=auto`, 4 s timeout, alleen bij `?time=HH:MM`), zonder antwoord de nautische zone (lengtegraad/15). `?time=22:30Z` is UTC. KJAC `?time=22:00` vanuit Amsterdam: zon +19,4° → −54,4°; `?start=KJAC&time=22:30` geeft hetzelfde beeld als `time=2026-12-25T05:30:00Z`. `npm run test:pilotparams`.
-- [ ] **De standaardtijd is alleen in Europa ochtend.** `SUN_TIME` is 08:20Z: KJAC 02:20, KSEZ 01:20, KJFK 04:20, RJTT 17:20. Voorstel: 30 september 10:20 *veldtijd* via dezelfde weg als `?time=`. Beslissing Joris, afstemmen met randomlander.
+- [x] **De standaardtijd is alleen in Europa ochtend** (2026-12-25)
+  Zonder `?time=` zet de start, en een sprong, de klok op het moment waarop de zon boven die lengtegraad staat zoals boven Chambéry (`morningInstant` in `pilotparams.js`, vier minuten per graad, geen zone, geen verzoek). Velden in het donker 20.154 → 0 van 29.460, zon onder 10° 22.386 → 24 (polen); KJAC zon −46,6° → 27,5°. Chambéry ongewijzigd, elke `?time=` ook. `npm run test:pilotparams` telt het over de hele index. Open voor Joris: standaard de echte tijd (zie hierboven).
 - [ ] `npm run test:pilotparams` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 - [x] **Gebouwen schalen niet wereldwijd** (2026-12-24, eerste stap gebouwd)

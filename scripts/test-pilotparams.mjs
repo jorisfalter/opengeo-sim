@@ -7,7 +7,12 @@
 // hundred feet; `?cloud=SCT2500` is feet written out, as every documented
 // link has it. The zone lookup is faked here: what is checked is the
 // arithmetic and the fallback, not Open-Meteo.
-import { askZone, cloudsFromParam, fieldInstant, nauticalOffset, parseClock, zoneOffset } from '../src/fly/pilotparams.js';
+import { readFileSync } from 'node:fs';
+
+import {
+  DEFAULT_TIME, askZone, cloudsFromParam, fieldInstant, morningInstant, nauticalOffset, parseClock, zoneOffset,
+} from '../src/fly/pilotparams.js';
+import { hourShare, localHour } from '../src/fly/movements.js';
 import { sunPosition } from '../src/fly/sun.js';
 
 let bad = 0;
@@ -56,6 +61,45 @@ const after = elevation(fieldInstant(parseClock('22:00'), { zone: 'America/Denve
 console.log(`      KJAC ?time=22:00: zon was ${before.toFixed(1)}°, is nu ${after.toFixed(1)}°`);
 is('KJAC 22:00 is nacht (zon onder -18°)', after < -18, true);
 is('en was dag', before > 10, true);
+
+console.log('Zonder ?time=: dezelfde ochtend op elk veld');
+// The default was one instant for the whole world: morning at Chambéry,
+// twenty past two at night at Jackson Hole.
+const base = Date.parse(DEFAULT_TIME);
+const sunAt = (ms, lat, lon) => sunPosition(new Date(ms), lat, lon).elevationDeg;
+is('Chambéry houdt zijn eigen ochtend', iso(morningInstant(5.8802)), iso(base));
+is('Schiphol: vier en een halve minuut later', Math.round((morningInstant(4.76) - base) / 1000), 269);
+is('geen lengtegraad: de oude tijd', morningInstant(undefined), base);
+is('KJAC was nacht', sunAt(base, kjac.lat, kjac.lon) < -18, true);
+const kjacSun = sunAt(morningInstant(kjac.lon), kjac.lat, kjac.lon);
+console.log(`      KJAC zonder ?time=: zon was ${sunAt(base, kjac.lat, kjac.lon).toFixed(1)}°, is nu ${kjacSun.toFixed(1)}°`);
+is('KJAC is nu ochtend (zon boven 20°)', kjacSun > 20, true);
+is('over de datumgrens geen dag verschil', Math.abs(morningInstant(179.9) - morningInstant(-179.9)) < 60000, true);
+is('360° verder is hetzelfde veld', morningInstant(365.8802), base);
+{
+  // Every field in the index: where the sun stands and how busy the hour is.
+  const { airports } = JSON.parse(readFileSync(new URL('../public/airports/index.json', import.meta.url), 'utf8'));
+  const count = (instantOf) => {
+    let night = 0; let low = 0; let quiet = 0;
+    for (const [, , lat, lon] of airports) {
+      const ms = instantOf(lon);
+      const sun = sunAt(ms, lat, lon);
+      if (sun < -6) night += 1;
+      if (sun < 10) low += 1;
+      if (hourShare(localHour(lon, ms / 1000)) < 0.03) quiet += 1;
+    }
+    return { night, low, quiet };
+  };
+  const was = count(() => base);
+  const now = count(morningInstant);
+  console.log(`      ${airports.length} velden: nacht ${was.night} -> ${now.night}, zon onder 10° ${was.low} -> ${now.low}, `
+    + `minder dan half zo druk als de ochtend ${was.quiet} -> ${now.quiet}`);
+  is('de helft van de velden begon in het donker', was.night > airports.length * 0.45, true);
+  is('nu geen enkel', now.night, 0);
+  // Above 72° north or south the sun of late September is low all day.
+  is('zon onder 10° alleen nog bij de polen', now.low < airports.length * 0.002, true);
+  is('en overal het verkeer van de ochtend', now.quiet, 0);
+}
 
 console.log('?cloud=');
 is('OVC013 is METAR: 1300 ft', cloudsFromParam('OVC013'), [{ cover: 'OVC', baseFt: 1300 }]);
