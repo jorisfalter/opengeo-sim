@@ -373,8 +373,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **Een donkere band op de horizon**
   Zichtbaar op elke heldere dagfoto, ook met `?tint=0`, dus ouder dan de kleurtemperatuur: tussen de lucht en de grond staat een smalle donkerblauwe strook. Vermoedelijk dezelfde `groundAtmosphereColor` die in `sky.js` al een keer een navy-out veroorzaakte — de Rayleigh- en Mie-verstrooiing uitgerekend voor waar de camera is, die vlak boven de horizon niet aansluit op de hemel erboven. Het valt pas op sinds de hemel bij vochtige lucht oplicht.
 
-- [ ] **OSM tagt bijna geen hoogte op masten**
-  Twee obstakels op Schiphol, drie op Las Vegas, nul op de meeste Franse velden. Een mast zonder `height` krijgt geen lamp. Zou aangevuld kunnen worden uit een ander bestand, of een standaardhoogte per `man_made`-type.
+- [x] **OSM tagt bijna geen hoogte op masten** (2026-12-25)
+  Elke mast/toren/schoorsteen heeft nu een hoogte (`scripts/lib/obstacle-height.mjs`): getagd, anders `building:levels`×3+1,5 (dezelfde regel als de gebouwen), anders de mediaan van de getagde van die soort (lichtmast 30 m, zendmast 25 m). Geschat staat in de data als `[lat, lon, h, 1]`. Nagerekend uit de cache: 410 van 2.802 getagd, obstakellampen 35 → 36 (Wells Fargo Tower bij KLAS, 18 verdiepingen → 56 m; echt ~85 m, maar de lamp staat zo op het dak dat wij tekenen). Bewust haalt geen standaard de 45 m: ongetagde masten zijn licht- en GSM-masten van 25-30 m.
+- [ ] **Obstakellicht volgens het transitievlak, niet alleen 45 m** (beslissing Joris)
+  Annex 14 wil ook licht op alles wat door het 1:7-vlak naast de baan steekt; met de geschatte hoogtes volgens een ruwe telling (niet nagerekend, script niet in de repo) zo’n 200 masten in de gebakken velden (SFO 35, EHAM 26, EDDM 24…), vooral platformlichtmasten. Verandert het beeld op de showcasevelden: eerst op GPU-foto's bekijken. Daarna: terreinhoogte t.o.v. het veld (een mast op een heuvel bij Chambéry). En: 3 m per verdieping is laag voor kantoren (Wells Fargo Tower is 4,7 m per verdieping).
 
 ## Discipline en eigendom (2026-12-03)
 

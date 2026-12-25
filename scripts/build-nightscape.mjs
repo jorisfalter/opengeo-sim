@@ -26,6 +26,7 @@
 import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { cachedOverpass } from './overpass.mjs';
+import { obstacleHeight } from './lib/obstacle-height.mjs';
 
 const RADIUS_M = 4000; // half the box around the field
 // Which roads carry light at night. A motorway at midnight still has traffic
@@ -257,20 +258,15 @@ out body geom;`;
   // every mast, tower and chimney OSM gives a height for turns into the lamp
   // that is really up there. Near an aerodrome these are the lights you see
   // standing clear of the town, and they are the ones that matter.
-  const metres = (tags) => {
-    const raw = tags?.height ?? tags?.['building:height'] ?? null;
-    if (raw === null) return null;
-    const value = Number.parseFloat(String(raw).replace(',', '.'));
-    if (!Number.isFinite(value)) return null;
-    // A height in feet is written with a quote in OSM, rarely but it happens.
-    return /'|ft/.test(String(raw)) ? value * 0.3048 : value;
-  };
+  //
+  // Most of them carry no `height`, so the height can be an estimate (from
+  // the storey count, or typical for the kind: `lib/obstacle-height.mjs`),
+  // and then the entry says so with a fourth field, `1`.
   const obstructions = [];
   for (const element of elements) {
-    const made = element.tags?.man_made;
-    if (!['mast', 'tower', 'chimney'].includes(made)) continue;
-    const height = metres(element.tags);
-    if (height === null || height < 45) continue;
+    const found = obstacleHeight(element.tags);
+    if (!found || found.height < 45) continue;
+    const { height, estimated } = found;
     const here = element.type === 'node'
       ? { lat: element.lat, lon: element.lon }
       : (() => {
@@ -282,7 +278,8 @@ out body geom;`;
         };
       })();
     if (!here) continue;
-    obstructions.push([round6(here.lat), round6(here.lon), Math.round(height)]);
+    const entry = [round6(here.lat), round6(here.lon), Math.round(height)];
+    obstructions.push(estimated ? [...entry, 1] : entry);
   }
 
   // The roads worth putting traffic on, with the class kept so the viewer can

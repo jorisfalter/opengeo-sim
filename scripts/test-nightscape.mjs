@@ -18,6 +18,8 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { planGround, ROAD_STEP_M, SURFACE_SLACK_M } from '../src/fly/nightground.js';
 
+import { obstacleHeight } from './lib/obstacle-height.mjs';
+
 const DIR = 'public/fly/nightscape';
 const KINDS = new Set(['motorway', 'trunk', 'primary', 'secondary']);
 const BOX_M = 4000;
@@ -87,6 +89,12 @@ for (const name of files) {
   check((data.obstructions ?? []).every(([, , height]) => height >= 45 && height < 1000),
     'elk obstakel is hoog genoeg om er een lamp op te zetten',
     `${(data.obstructions ?? []).length} stuks`);
+
+  // A fourth field is the build saying the height is not tagged but
+  // estimated; it is `1` or absent, nothing else.
+  check((data.obstructions ?? []).every((o) => o.length === 3 || (o.length === 4 && o[3] === 1)),
+    'een obstakel is gemeten of als schatting gemerkt',
+    `${(data.obstructions ?? []).filter((o) => o[3] === 1).length} geschat`);
 
   check(typeof data.source === 'string' && /ODbL/.test(data.source),
     'de licentie staat erin', data.source);
@@ -168,6 +176,33 @@ for (const name of files) {
     'een mislukte probe valt terug op het raster');
   check(now.finish(now.spots.map(() => undefined)) === null, 'en zonder antwoord geen grond');
 }
+
+// The heights the build uses when OSM gives none. No browser and no data
+// file needed: these are the rules themselves.
+console.log('hoogtes');
+const sure = (tags, height, estimated, what) => {
+  const got = obstacleHeight(tags);
+  check(got !== null && Math.abs(got.height - height) < 0.01 && got.estimated === estimated,
+    what, got ? `${got.height} m${got.estimated ? ', geschat' : ''}` : 'niets');
+};
+sure({ man_made: 'mast', height: '120' }, 120, false, 'een getagde hoogte is gemeten');
+sure({ man_made: 'tower', height: "300'" }, 91.44, false, 'voeten worden meters');
+sure({ man_made: 'tower', height: 'onbekend', 'building:height': '50,5' }, 50.5, false,
+  'een onleesbare height valt terug op building:height');
+sure({ man_made: 'tower', 'building:levels': '18' }, 55.5, true, 'verdiepingen geven een geschatte hoogte');
+sure({ man_made: 'mast', 'tower:type': 'lighting' }, 30, true, 'een lichtmast zonder hoogte is 30 m, geschat');
+sure({ man_made: 'mast', 'tower:type': 'communication' }, 25, true, 'een zendmast zonder hoogte is 25 m, geschat');
+sure({ man_made: 'chimney' }, 10, true, 'een schoorsteen zonder iets is laag, geschat');
+sure({ man_made: 'mast', 'tower:type': 'constructor' }, 25, true, 'een vreemde tower:type is gewoon een mast');
+check(obstacleHeight({ man_made: 'water_tower' }) === null && obstacleHeight(undefined) === null,
+  'geen mast, toren of schoorsteen: geen hoogte');
+// The point of the defaults: a guess never puts a red light up on its own.
+// Only a tagged height or a storey count can reach the 45 m that is lit.
+const guesses = ['mast', 'tower', 'chimney'].flatMap((kind) => ['', 'lighting', 'communication', 'radar',
+  'bell_tower', 'aircraft_control', 'observation', 'cooling', 'diving', 'siren']
+  .map((purpose) => obstacleHeight({ man_made: kind, ...(purpose ? { 'tower:type': purpose } : {}) }).height));
+check(Math.max(...guesses) < 45, 'geen standaardhoogte haalt de 45 m van een obstakellicht',
+  `hoogste ${Math.max(...guesses)} m`);
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
 process.exit(bad === 0 ? 0 : 1);
