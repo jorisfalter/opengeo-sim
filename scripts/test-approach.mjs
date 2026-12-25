@@ -4,9 +4,12 @@
 // 2.5°, which at 5 km is 218 m off the centreline. If the module and the
 // trigonometry disagree, one of them is wrong, and it is not the trigonometry.
 import {
-  approachEnds, landableField, pickEnd, deviation, papiColours, papiUnits,
+  approachEnds, landableField, linedUp, pickEnd, deviation, papiColours, papiUnits,
   GLIDE_DEG, TCH_FT,
 } from '../src/fly/approach.js';
+import { readFileSync } from 'node:fs';
+import { fromIndexRow, runwayLine } from '../src/fly/airports.js';
+import { misplaced, onAsphalt } from '../src/fly/field.js';
 
 const FT = 0.3048;
 const DEG = Math.PI / 180;
@@ -120,6 +123,50 @@ console.log('Verlichting');
 is('onverlicht tenzij het in de index staat', plain.lighted, false);
 is('verlicht als het er wel in staat', low09.lighted, true);
 
+
+console.log('Andersom landen dan de baan die was uitgegeven');
+// EHTW, 2026-11-30: ATC had 23 uitgegeven, op finale voor 05 stonden de
+// lampen op 23 en de PAPI op vier rood. Hier: 27 uitgegeven (of in gebruik
+// door de wind), en je zit 6 km uit op het pad naar 09.
+const sixKm = 6000;
+const onFinal09 = {
+  lat: 0, lon: (-L / 2 - sixKm) / 111320, heading: 92 * DEG,
+};
+const final09Ft = TCH_FT + (sixKm * Math.tan(GLIDE_DEG * DEG)) / FT;
+const reds = (end) => papiColours(end, onFinal09, final09Ft).filter((u) => !u.white).length;
+is('de PAPI van 27 vanaf finale 09 (wat je zag): rood', reds(he), 4);
+is('de PAPI van 09 vanaf finale 09: rood', reds(le), 2);
+is('op finale 09 is 09 de baan', linedUp(ends, onFinal09, final09Ft)?.runway, '09');
+is('en niet 27', linedUp([he], onFinal09, final09Ft), null);
+// Iets scheef en iets hoog, zoals iemand die met de hand invliegt.
+const sloppy = { lat: 300 / 111320, lon: (-L / 2 - 8000) / 111320, heading: 75 * DEG };
+is('300 m naast de lijn, 15° scheef, 8 km: nog steeds 09', linedUp(ends, sloppy, 2200)?.runway, '09');
+// Wat niet als ingevlogen mag tellen, want dan springt de baan in het circuit.
+const downwind = { lat: -1500 / 111320, lon: 0, heading: 270 * DEG };
+is('downwind naast het veld: niets', linedUp(ends, downwind, 1000), null);
+const base = { lat: -1500 / 111320, lon: (-L / 2 - 2500) / 111320, heading: 0 };
+is('op base: niets', linedUp(ends, base, 800), null);
+const climbOut = { lat: 0, lon: (-L / 2 - 3000) / 111320, heading: 270 * DEG };
+is('klimmend weg na de start van 27: niets', linedUp(ends, climbOut, 1200), null);
+const over = { lat: 0, lon: (-L / 2 - 5000) / 111320, heading: 90 * DEG };
+is('op 5000 ft over de lijn heen: niets', linedUp(ends, over, 5000), null);
+const flare = { lat: 0, lon: (-L / 2 - 150) / 111320, heading: 90 * DEG };
+is('in de flare: niets (de keuze blijft staan)', linedUp(ends, flare, 60), null);
+is('zonder koers: niets', linedUp(ends, { lat: 0, lon: onFinal09.lon }, final09Ft), null);
+// Twee evenwijdige banen 1.500 m uit elkaar: de baan waar je op uitlijnt.
+const parallel = {
+  ...field,
+  runways: [
+    field.runways[0],
+    { ...field.runways[0], leLat: 1500 / 111320, heLat: 1500 / 111320, leId: '09L', heId: '27R' },
+  ],
+};
+const pEnds = approachEnds(parallel);
+const onLeft = { lat: 1500 / 111320, lon: (-L / 2 - 5000) / 111320, heading: 90 * DEG };
+const leftFt = TCH_FT + (5000 * Math.tan(GLIDE_DEG * DEG)) / FT;
+is('evenwijdig: de linker als je op de linker zit', linedUp(pEnds, onLeft, leftFt)?.runway, '09L');
+is('en dan is 09 niet ingevlogen', linedUp([pEnds.find((e) => e.runway === '09')], onLeft, leftFt), null);
+
 console.log('Welk veld het paneel noemt');
 // Four rows copied from public/airports/index.json, in the shape the loader
 // gives them. Joris at fly.html?start=LFGJ, climbing out over the Doubs: the
@@ -140,6 +187,72 @@ is('Sermange ook niet', approachEnds(sermange).length, 0);
 is('voorbij twee strips: Dole', landableField([vigearde, sermange, dole])?.ident, 'LFGJ');
 is('alleen strips: niets', landableField([vigearde, sermange]), null);
 is('een echt klein veld blijft het veld', landableField([meurthe, dole])?.ident, 'FR-0323');
+
+console.log('Een baan die langs zijn eigen as verschoven ligt');
+// LICP Palermo-Boccadifalco, as public/airports/index.json has it: the right
+// length on the right bearing, and 550 m down its own axis from the asphalt.
+// OSM's runway, 17/35 plus the displaced-threshold way south of it, runs from
+// 38.12092, 13.31264 to 38.11003, 13.31429.
+const LICP = ['LICP', 'Palermo-Boccadifalco Airport', 38.11592, 13.31337, 345, 'IT',
+  [[38.116, 13.3127, 38.105, 13.314, 4016, 148, 'hard', '17', '35', 935, 738, 278, 340]]];
+const osm17 = { lat: 38.12092, lon: 13.31264 };
+const osm35 = { lat: 38.11003, lon: 13.31429 };
+const metresTo = (p, q) => Math.hypot((p.lat - q.lat) * 111320,
+  (p.lon - q.lon) * 111320 * Math.cos(p.lat * DEG));
+const drawnEnds = (line) => [-1, 1].map((sign) => ({
+  lat: line.lat + (sign * line.length / 2 * line.alongN) / 111320,
+  lon: line.lon + (sign * line.length / 2 * line.alongE) / (111320 * Math.cos(line.lat * DEG)),
+}));
+const fixes = JSON.parse(readFileSync(new URL('../public/airports/runwayfixes.json', import.meta.url), 'utf8')).fields;
+const asIs = fromIndexRow(LICP);
+const [wasLe, wasHe] = drawnEnds(runwayLine(asIs));
+is('zonder tabel: de index zoals hij is', asIs.runways[0].fromOsm, false);
+near('LICP zonder tabel: drempel 35 ligt in de huizen (m)', metresTo(wasHe, osm35), 557, 15);
+const licp = fromIndexRow(LICP, fixes);
+is('LICP krijgt de OSM-uiteinden', licp.runways[0].fromOsm, true);
+const [licpLe, licpHe] = drawnEnds(runwayLine(licp));
+near('LICP: getekende drempel 17 tot het OSM-uiteinde (m)', metresTo(licpLe, osm17), 0, 15);
+near('LICP: getekende drempel 35 tot het OSM-uiteinde (m)', metresTo(licpHe, osm35), 0, 15);
+const stale = fromIndexRow(['LICP', ...LICP.slice(1, 6), [[38.117, ...LICP[6][0].slice(1)]]], fixes);
+is('een record dat OurAirports zelf verbeterde blijft van hen', stale.runways[0].fromOsm, false);
+// Corrected by turning it: one end north, the other end south by as much.
+const turned = fromIndexRow(['LICP', ...LICP.slice(1, 6),
+  [[38.11615, 13.3127, 38.10485, ...LICP[6][0].slice(3)]]], fixes);
+is('ook als OurAirports hem alleen draaide', turned.runways[0].fromOsm, false);
+const lero = fromIndexRow(['LERO', 'Rozas Airfield', 43.11598, -7.46364, 1444, 'ES',
+  [[43.1126, -7.47457, 43.1213, -7.46599, 3937, 148, 'hard', '04', '22']]], fixes);
+is('een met de hand gemeten baan blijft de hand', lero.runways[0].fromOsm, false);
+is('en blijft gemeten', lero.runways[0].measured, true);
+// What misplaced() calls it, with checkRunways' numbers for LICP.
+const found = (alongM, lengthM, offsetM = 3, ref = '17/35') => ({
+  runway: { lengthFt: 4016, widthFt: 148 }, offsetM, alongM, lengthM, indexLengthM: 1225,
+  awayM: Math.hypot(alongM, offsetM), ref,
+});
+is('550 m langs de as: along', misplaced(found(-553, 1213)), 'along');
+is('40 m langs de as: niets', misplaced(found(40, 1213)), null);
+is('OSM maar voor tweederde getekend: niets', misplaced(found(-200, 820)), null);
+is('stopweg van 175 m: de baan mag erop schuiven', misplaced(found(120, 1400)), null);
+is('maar niet eraf', misplaced(found(170, 1400)), 'along');
+is('dwars ernaast gaat voor', misplaced(found(-553, 1213, 40)), 'sideways');
+is('voorbij het eigen einde is het een andere strip', misplaced(found(-980, 1213)), null);
+is('een grote sprong zonder baannummer in OSM: niets', misplaced(found(-553, 1213, 3, '')), null);
+is('een kleine wel', misplaced(found(-250, 1213, 3, '')), 'along');
+
+// Where it goes. Asphalt 3340 m long on the equator, east-west, with 2800 m
+// published: the overrun is mapped as runway, as at RAF Mildenhall. A line
+// 40 m to the north and 100 m east of the middle is put on the axis and left
+// where it is along it; one 400 m east is moved only until it fits.
+const eqM = 111320;
+const asphalt = (eastM) => ({
+  runway: { lengthFt: 2800 / FT, leLat: 40 / eqM, leLon: (eastM - 1400) / eqM, heLat: 40 / eqM, heLon: (eastM + 1400) / eqM },
+  le: { lat: 0, lon: -1670 / eqM }, he: { lat: 0, lon: 1670 / eqM }, lengthM: 3340,
+});
+const middle = ({ le, he }) => ({ north: ((le.lat + he.lat) / 2) * eqM, east: ((le.lon + he.lon) / 2) * eqM, len: (he.lon - le.lon) * eqM });
+const stays = middle(onAsphalt(asphalt(100)));
+near('op de as gezet (m noord)', stays.north, 0, 0.01);
+near('en langs de as niet verschoven (m oost)', stays.east, 100, 0.01);
+near('met de gepubliceerde lengte (m)', stays.len, 2800, 0.01);
+near('te ver: tot hij op het asfalt past (m oost)', middle(onAsphalt(asphalt(400))).east, 270, 0.01);
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} fout(en).`);
 process.exit(bad === 0 ? 0 : 1);
