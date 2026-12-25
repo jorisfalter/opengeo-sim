@@ -1191,7 +1191,8 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
  * it is level however it is flown, and a height hold armed on the instant
  * then has to bring it back down — which close to the ground is a descent
  * towards it that nobody asked for. So the height leads the vertical speed by
- * what a tenth of a g takes to stop it, either way.
+ * what a tenth of a g takes to stop it — downwards only above a thousand
+ * feet, so that P in a descent close to the ground holds where it is.
  *
  * The speed. Not under what `holdAutopilot` will fly this configuration at
  * with all three rows armed, because it will not fly it, and a box reading
@@ -1206,8 +1207,11 @@ const LEVEL_OFF = 1;
 
 export function apSeed(a, type, datumM = 0) {
   const vs = a.onGround ? 0 : (a.vs ?? 0);
-  const ft = (a.alt - datumM + (vs * Math.abs(vs)) / (2 * LEVEL_OFF)) / FT;
   const low = !a.onGround && (a.agl ?? Infinity) / FT < 1000;
+  // Close to the ground only upwards: P in a steep descent at 400 ft would
+  // otherwise arm a height a few dozen feet off the ground.
+  const lead = (vs * Math.abs(vs)) / (2 * LEVEL_OFF);
+  const ft = (a.alt - datumM + (low ? Math.max(0, lead) : lead)) / FT;
   const slowest = Math.ceil((floorFor(type, a.flaps, a.gear) + FLOOR_MARGIN) / 5) * 5;
   return {
     hdg: Math.round((((a.heading / DEG) % 360) + 360) % 360),
