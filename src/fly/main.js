@@ -19,7 +19,7 @@ import { askZone, cloudsFromParam, fieldInstant, parseClock } from './pilotparam
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
-import { autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
+import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
@@ -2782,9 +2782,10 @@ async function main() {
   function seedAp(force = false) {
     if (apSeeded && !force) return;
     apSeeded = true;
-    apSel.hdg = Math.round((((aircraft.heading / DEG) % 360) + 360) % 360);
-    apSel.alt = clampAlt(Math.round((aircraft.alt - datum) / FT / 100) * 100);
-    apSel.spd = clampSpd(Math.round(Math.max(80, aircraft.kias ?? 220) / 5) * 5);
+    const now = apSeed(aircraft, type, datum);
+    apSel.hdg = now.hdg;
+    apSel.alt = clampAlt(now.altFt);
+    apSel.spd = clampSpd(now.spd);
   }
 
   /** Writes the state onto the panel; `open` also shows or hides it. */

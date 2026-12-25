@@ -1355,6 +1355,84 @@ bocht van 90° klaar na 2.1 min, bank tot 66°, 249 KIAS
 The manual run drives the same axes the keyboard and the gamepad feed, so the
 path a person actually uses is the path that is tested.
 
+#### P, with the wheels just off
+
+The speed protection above had a hole exactly where a first-time visitor
+stands: full thrust, pull, and the moment the aeroplane is flying, **P**. Found
+on 2026-12-02 while building the climb test and left as a note; measured on
+2026-12-25 with `npm run test:autopilot`, which flies the browser's own `Fdm`
+and `holdAutopilot` in Node (`wrapFdm` in `jsbsim.js` exists so that it can).
+Every type, P at 40, 150 and 400 ft above the runway, gear down and gear up:
+twenty-four hand-overs, of which sixteen ended on the ground. Now none, and
+none with the stick held back all the way to the hand-over either.
+
+| | before | after |
+|---|---|---|
+| PC-24, P at 40 ft and 122 kt | back on the runway | never under 41 ft, level at 300 |
+| A320, P at 150 ft and 164 kt | lowest 81 ft, nose to −4.6° | never under 151 ft, level at 500 |
+| A380, P at 400 ft and 172 kt | into the ground at 1,123 fpm | lowest 271 ft, level at 500 |
+| Concorde, P at 150 ft and 217 kt | into the ground at 8,052 fpm, nose at −19.9° | lowest 134 ft, level at 600 |
+| Concorde, P at 60 ft, 5,000 ft selected | 6 ft, for two and a half minutes | 4,877 ft at 463 kt |
+
+Five things were wrong. The first three each put an aeroplane on the ground by
+themselves; the last two are why the big ones still nearly got there with the
+first three mended — in the page, with the up arrow held, the A380 came back
+down to 14 ft and the Concorde to 5.
+
+- **The protection dived.** Below the floor the nose comes down 0.4° of flight
+  path per knot short. The Concorde leaves the ground at 220 kt and its floor
+  is 250: twelve degrees of descent, asked for at sixty feet. Under 500 ft
+  above the ground the protection now stops at level flight — no climb until
+  the speed is there, no dive either — and it has all of its authority back by
+  2,000 ft (`floorPitch`).
+- **The lever was holding a speed the elevator would not fly.** P arms the
+  speed you have, and after take-off that is under the floor, so the
+  autothrottle held 110 kt while the elevator dived for 147. And because the
+  autothrottle works on total energy, an aeroplane handed over in a 2,800 fpm
+  climb had the levers closed on it: the A380 went from 171 to 151 kt in six
+  seconds against a floor of 180. While the autopilot has the height, the speed
+  it holds is now never under the floor plus three knots, the lever only goes
+  forward below the floor, and the panel is seeded with that number rather
+  than one it will not fly. With the height in the pilot's hands — the
+  autothrottle alone, on an approach — nothing has changed, and the number in
+  the box is the number flown.
+- **Forty feet is zero hundred feet.** The panel rounds the height to the
+  nearest hundred, so P at forty feet armed the runway's own elevation and the
+  PC-24 was flown gently back onto it. Under a thousand feet above the ground
+  the hundred is now the next one up (`apSeed`).
+- **The height armed was the one being passed.** Going up at 3,000 fpm the
+  aeroplane is three hundred feet higher before it can be level, and a hold
+  armed on the instant then brings it back down those three hundred feet —
+  towards a runway that is sixty feet below where it started. P now arms the
+  height it can level off at: where it is, plus what a tenth of a g takes to
+  stop the vertical speed. At altitude that is the same thing done more
+  politely; it works downwards as well.
+- **Level, in one frame.** The attitude loop under the autopilot trims with
+  an integrator, and a step winds one up. Handed an A380 at eighteen degrees
+  nose up and asked for level at once, it went through level to 3.4° nose down
+  and 2,100 fpm of descent with nobody asking for more than 600. The
+  autopilot's pitch command now moves at three degrees a second at most.
+
+Away from the ground the flying is the same to within a per cent. The same
+scripted flight before and after — hand over at 1,500 ft, hold 3,000 ft at
+250 kt for five minutes, then climb to 12,000 — has the PC-24 at 11,687 and
+11,670 ft three minutes into the climb, the A320 at 10,137 and 10,119, the
+A380 at 8,929 and 8,881, the Concorde at 11,839 and 11,830.
+
+`node scripts/fly-check.mjs eham 1 p a380` does it in the page with the key
+itself, which is the part the Node test cannot reach. All four types, P at
+sixty feet with the stick held back: the panel reads 300 or 400 ft and a speed
+the autopilot will fly, and none of them is ever lower than 71 ft again.
+
+What the test also shows and this did not touch: the A380 and the Concorde do
+not settle on a height. Level at 3,000 ft and 250 kt the A380 wanders between
+2,943 and 3,043 ft with the lever going from idle to full and back every
+twenty seconds; the Concorde 2,968 to 3,030. The PC-24 keeps within twenty
+feet and the A320 within ten. It is older than this change and the same after
+it. Giving the autothrottle less of the vertical-speed error did not cure it
+(A380 still 2,952–3,029 ft with 40 % of it), so it is in the height loop and
+the attitude loop under it, not only in the lever.
+
 ### Where you are going
 
 A simulator that drops you over Frankfurt with no destination is a view, not a
