@@ -84,10 +84,64 @@ while PDOK streams it. The Netherlands is a coarse outline drawn a kilometre
 or two outside the border, not the NETHERLANDS rectangle, which holds
 Brussels and Cologne.
 
-Ground: each tile samples the terrain on a 9 × 9 lattice and a building
-stands on the interpolated height, with its walls carried down to the lowest
-corner of its lattice square, so on a slope it is buried rather than
-floating.
+Ground: each tile samples the terrain on a lattice — 25 × 25 of the finest
+terrain for a near tile, 17 × 17 at level 13 for a far one; on a touch
+screen 17 × 17 and level 12 — and a building stands on the interpolated
+height, with its walls carried down to the lowest corner of its lattice
+square, so on a slope it is buried rather than floating. Until 2026-12-24
+this was 9 × 9 and level 11 far, which in hilly towns put the ground of one
+house in eight to one in five more than 4 m under the terrain; see
+"Standing on the ground" below. The lattice is bounded by main-thread time:
+Cesium finds a height by walking every triangle of its terrain tile, 12–23 µs
+a point measured on the build server, so 25 × 25 is about 12 ms a near tile.
+
+## Standing on the ground
+
+`npm run test:footing` asks the most detailed terrain under a sample of the
+buildings standing near the aeroplane and compares it with the ground each
+was given and the bottom of its walls. A building whose wall bottom is more
+than 0.5 m over the terrain floats; one whose ground is more than 4 m under
+it is sunk. Floating has to stay under 3 % per place; sunk under 3 % for a
+baked box and 6 % for streamed tiles.
+
+Baked boxes used to be lifted by one number for the whole world, the datum
+of the field the flight started at. Start at Chambéry (+49.5 m) and every
+building in Los Angeles (geoid about −35 m) stood 85 m in the air; the same
+happened after any jump in the menu, and in randomlander after every
+landing. Each box now measures its own offset when it loads: the median of
+terrain minus baked ground at nine buildings spread over the box (up to
+nine terrain tiles, cached for a month, mostly the ones the globe draws
+there anyway). Walls go 4 m into the ground instead of 1.5 m, which costs
+nothing and hides the few metres the two DEMs still disagree by.
+
+Measured 2026-12-24 on SwiftShader, ground minus terrain for a sample of
+300 buildings within 4 km of the aeroplane (200 within 3 km for the streamed
+towns after, and for Innsbruck before):
+
+| Place | Before: median, p90 of the error, floating, sunk | After |
+| --- | --- | --- |
+| Los Angeles, baked, flight begun at Chambéry | +85.2 m, 85.9 m, 100 %, 0 % | −0.1 m, 2.0 m, 0.3 %, 2.3 % |
+| Chambéry, baked | −0.6 m, 1.1 m, 0.7 %, 0.3 % | −0.1 m, 1.0 m, 0 %, 0 % |
+| Courchevel, baked | −3.7 m, 4.7 m, 0 %, 32.0 % | +0.4 m, 1.6 m, 0 %, 0 % |
+| Lagos, streamed, flat | −0.3 m, 2.2 m, 0 %, 1.0 % | 0.0 m, 0.8 m, 0 %, 0 % |
+| Gap, streamed | +0.4 m, 7.1 m, 0.7 %, 12.3 % | 0.0 m, 2.2 m, 0 %, 0.5 % |
+| Innsbruck, streamed | 0.0 m, 6.7 m, 0.5 %, 7.0 % | 0.0 m, 1.1 m, 0 %, 1.0 % |
+| Genova, streamed, the steepest | +1.0 m, 21.5 m, 4.7 %, 21.7 % | 0.0 m, 2.9–3.6 m, 0 %, 2.5–4.5 % |
+
+What the finer lattice costs in download: the page fetched 137 terrain
+tiles over Innsbruck before and 202 after, because a far tile now asks for
+level-13 terrain where it asked for level 11; most of those are tiles the
+globe draws anyway once you fly towards them, and all are cached for a
+month. A touch screen asks level 12 for its far ring, a quarter as many.
+A lattice alone is not enough on Genova's 30 % streets: at 25 × 25 one
+house in fifteen was still more than a storey deep (5.5 % and 7.5 % in two
+runs; the sample depends on which tiles have landed). So a near tile also
+asks the exact height under each building whose lattice square has corners
+more than 8 m apart, steepest first and at most 600 a tile (150 on a touch
+screen): up to about 10 ms once a tile where the ground is steep, nothing
+where it is flat. Genova then measured 2.5 % and 4.5 % (median error 0.1 m),
+Innsbruck 1.0 %, Gap 0.5 %. The test allows streamed tiles 6 % sunk, for
+the far ring and the run-to-run spread, and baked boxes 3 %.
 
 ## Numbers in the browser
 

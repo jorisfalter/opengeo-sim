@@ -15,7 +15,9 @@ import { plantTrees } from './trees.js';
 import { NETHERLANDS, dutchBuildings } from './providers.js';
 import {
   Cartesian3,
+  Cartographic,
   Cesium3DTileStyle,
+  Color,
   ColorGeometryInstanceAttribute,
   GeometryInstance,
   PerInstanceColorAppearance,
@@ -25,6 +27,7 @@ import {
   PolygonGeometry,
   PolygonHierarchy,
   Primitive,
+  sampleTerrainMostDetailed,
 } from 'cesium';
 
 const METERS_PER_DEGREE = 111320;
@@ -34,6 +37,89 @@ const FAR = 26000; // and let it go again beyond this
 // Lit windows: where they are is windowspots.js and their colours are
 // facade.js, both shared with the streamed buildings.
 const WINDOW_RANGE_M = 14000;
+
+// How a box's baked ground is lifted onto the terrain that is drawn.
+//
+// A bake stores each building's ground as height above sea level, from the
+// Terrarium DEM; the globe is drawn above the ellipsoid, from another DEM.
+// The difference is the geoid plus whatever the two DEMs disagree on, and it
+// used to be one number for the whole world: the datum of the field the
+// flight began at. Begin at Chambéry (+49.5 m) and every building in Los
+// Angeles (geoid -35 m) stood 85 m up in the air — measured, all of them, by
+// scripts/test-footing.mjs. At Courchevel, whose runway datum absorbs a
+// 17 m shelf, Chambéry's left the village 3.4 m in the ground.
+//
+// So each box measures its own, against the terrain itself: the median of
+// terrain minus baked ground at a few buildings spread over the box. A 3 × 3
+// spread, because each probe can cost a terrain tile (70 kB at the finest
+// level, cached for a month and mostly the tiles the globe draws there
+// anyway), and a median of nine is already deaf to the one building that
+// sits on a cliff edge where the two DEMs disagree most.
+const PROBE_GRID = 3;
+const WALL_SINK_M = 4;
+// The geoid is -107 to +86 m; the DEMs can add a few tens in a gorge. A
+// measurement outside this is the terrain not answering properly.
+const OFFSET_MIN = -140;
+const OFFSET_MAX = 120;
+
+/** Centre of a footprint ring, as [lat, lon]. */
+function centreOf(ring) {
+  let la = 0;
+  let lo = 0;
+  for (const [y, x] of ring) { la += y; lo += x; }
+  return [la / ring.length, lo / ring.length];
+}
+
+/**
+ * The height to add to a box's baked ground to put it on the drawn terrain.
+ *
+ * @param {object} terrain  the viewer's terrain provider
+ * @param {{p: number[][], g: number}[]} buildings
+ * @param {number} fallback  used when the terrain cannot be asked
+ * @returns {Promise<{offset: number, probes: number}>}
+ */
+export async function groundOffset(terrain, buildings, fallback) {
+  if (!buildings.length || !terrain?.availability) return { offset: fallback, probes: 0 };
+  let south = 90;
+  let north = -90;
+  let west = 180;
+  let east = -180;
+  const centres = buildings.map((b) => {
+    const c = centreOf(b.p);
+    south = Math.min(south, c[0]);
+    north = Math.max(north, c[0]);
+    west = Math.min(west, c[1]);
+    east = Math.max(east, c[1]);
+    return c;
+  });
+  // The building nearest the middle of each cell of a grid over the box.
+  const best = new Map();
+  const dLat = (north - south) / PROBE_GRID || 1e-9;
+  const dLon = (east - west) / PROBE_GRID || 1e-9;
+  centres.forEach(([la, lo], i) => {
+    const r = Math.min(PROBE_GRID - 1, Math.floor((la - south) / dLat));
+    const c = Math.min(PROBE_GRID - 1, Math.floor((lo - west) / dLon));
+    const off = Math.hypot((la - south) / dLat - r - 0.5, (lo - west) / dLon - c - 0.5);
+    const key = r * PROBE_GRID + c;
+    if (!best.has(key) || off < best.get(key).off) best.set(key, { i, off });
+  });
+  const picked = [...best.values()].map(({ i }) => i);
+  const probes = picked.map((i) => Cartographic.fromDegrees(centres[i][1], centres[i][0]));
+  try {
+    await sampleTerrainMostDetailed(terrain, probes);
+  } catch {
+    return { offset: fallback, probes: 0 };
+  }
+  const deltas = probes
+    .map((probe, k) => probe.height - buildings[picked[k]].g)
+    .filter((d) => Number.isFinite(d) && d > OFFSET_MIN && d < OFFSET_MAX)
+    .sort((a, b) => a - b);
+  // Fewer than half answering is a terrain that is not there yet.
+  if (deltas.length < Math.ceil(picked.length / 2)) return { offset: fallback, probes: 0 };
+  const mid = deltas.length >> 1;
+  const offset = deltas.length % 2 ? deltas[mid] : (deltas[mid - 1] + deltas[mid]) / 2;
+  return { offset, probes: deltas.length };
+}
 
 /** Where the lit windows of one baked building are. */
 function windowsOf(building, datum, out) {
@@ -60,6 +146,19 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
   // Whether this viewer has been thrown away. A stream that lands, discards
   // the instance and starts the next flight leaves fetches in the air.
   let gone = false;
+
+  /**
+   * Dim one area's woods with its walls. A tree is a billboard, drawn as
+   * painted whatever the hour, so the night over Chambéry had bright green
+   * forests in it under a black sky: the brightest things on the ground
+   * after the runway lights.
+   */
+  const shade = (area) => {
+    if (!area.trees) return;
+    const c = walls.wallLight;
+    const colour = new Color(c, c, c, 1);
+    for (let i = 0; i < area.trees.length; i += 1) area.trees.get(i).color = colour;
+  };
 
   /** Fade one area's windows to the hour. */
   const shine = (area) => {
@@ -124,23 +223,33 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     }
   }
 
-  function build(data) {
-    const instances = data.buildings.map((b) => {
+  function build(data, area, offset) {
+    // Where each building stands, four numbers a building, for the check
+    // that nothing floats (scripts/test-footing.mjs): its centre, the
+    // bottom of its walls and the ground it was put on.
+    const feet = new Float32Array(data.buildings.length * 4);
+    const instances = data.buildings.map((b, i) => {
       const positions = b.p.map(([lat, lon]) => Cartesian3.fromDegrees(lon, lat));
       // Sunk into the ground: the terrain is a 30 m DEM and a building standing
       // exactly on its own measured elevation hovers over the mesh as often as
-      // it meets it.
-      const base = b.g + datum - 1.5;
+      // it meets it. Four metres, not the one and a half this had: with the
+      // box's offset measured the median error is a decimetre, but the two
+      // DEMs still disagree by a few metres under one building in twenty in
+      // Los Angeles' hills, and a wall that goes on into the ground costs
+      // nothing where a gap under it is the first thing you see.
+      const base = b.g + offset - WALL_SINK_M;
+      feet.set([...centreOf(b.p), base, b.g + offset], i * 4);
       return new GeometryInstance({
         geometry: new PolygonGeometry({
           polygonHierarchy: new PolygonHierarchy(positions),
           height: base,
-          extrudedHeight: base + b.h + 1.5,
+          extrudedHeight: b.g + offset + b.h,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
         }),
         attributes: { color: ColorGeometryInstanceAttribute.fromColor(pick(b.p[0][0], b.p[0][1])) },
       });
     });
+    area.feet = feet;
     return new Primitive({
       geometryInstances: instances,
       appearance: wallAppearance(walls),
@@ -166,7 +275,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
    * reduction it is supposed to have — at a stride of four it still met the
    * same cap and drew just as many points. Found by review.
    */
-  function lightWindows(data) {
+  function lightWindows(data, offset) {
     const spots = [];
     const phone = window.matchMedia?.('(pointer: coarse)').matches;
     const budget = phone ? 15000 : 60000;
@@ -175,13 +284,13 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     const step = Math.max(1, Math.floor(count / 200));
     let sampled = 0;
     for (let i = 0; i < count; i += step) {
-      windowsOf(data.buildings[i], datum, sample);
+      windowsOf(data.buildings[i], offset, sample);
       sampled += 1;
     }
     const perBuilding = sampled ? sample.length / sampled : 0;
     const share = perBuilding > 0 ? Math.max(1, Math.ceil((count * perBuilding) / budget)) : 1;
     for (let i = 0; i < count; i += share) {
-      windowsOf(data.buildings[i], datum, spots);
+      windowsOf(data.buildings[i], offset, spots);
       // The sample is an estimate, so the cap stays as the thing that holds.
       if (spots.length > budget) break;
     }
@@ -365,7 +474,10 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         lit = night;
         walls.wallLight = 1 - 0.88 * lit;
         shadeDutch();
-        for (const area of areas.values()) shine(area);
+        for (const area of areas.values()) {
+          shine(area);
+          shade(area);
+        }
       }
       if (gone) return;
       at = { lat, lon };
@@ -376,7 +488,9 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
           area.loading = true;
           onStatus?.(`Loading buildings for ${area.id}…`);
           read(area)
-            .then((data) => {
+            .then(async (data) => {
+              if (gone || viewer.isDestroyed?.()) return;
+              const { offset, probes } = await groundOffset(viewer.terrainProvider, data.buildings ?? [], datum);
               // A box is fetched because it was near. Two megabytes later the
               // aeroplane may be somewhere else entirely, and until this
               // `.then` has run there is no `area.primitive` for the unload
@@ -390,10 +504,12 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
               // throw them away would be the same waste one step later.
               if (gone || viewer.isDestroyed?.()) return;
               if (at && distanceTo(area.bbox, at.lat, at.lon) > area.far) return;
-              area.primitive = build(data);
+              area.offset = offset;
+              area.probes = probes;
+              area.primitive = build(data, area, offset);
               area.count = data.buildings.length;
               viewer.scene.primitives.add(area.primitive);
-              area.windows = lightWindows(data);
+              area.windows = lightWindows(data, offset);
               if (area.windows) {
                 viewer.scene.primitives.add(area.windows.points);
                 area.windowCount = area.windows.shades.length;
@@ -403,6 +519,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
                 const planted = plantTrees(viewer, data.forest, { budget });
                 area.trees = planted?.billboards ?? null;
                 area.treeCount = planted?.planted ?? 0;
+                if (walls.wallLight !== 1) shade(area);
               }
             })
             .catch(() => {
@@ -414,6 +531,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         } else if (distance > area.far && area.primitive) {
           viewer.scene.primitives.remove(area.primitive);
           area.primitive = null;
+          area.feet = null;
           if (area.windows) {
             viewer.scene.primitives.remove(area.windows.points);
             area.windows = null;
@@ -424,6 +542,16 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
           }
         }
       }
+    },
+
+    /** [lat, lon, wall bottom, ground] of every baked building standing, for a test. */
+    footings() {
+      const out = [];
+      for (const area of areas.values()) {
+        if (!area.primitive || !area.feet) continue;
+        for (let i = 0; i < area.feet.length; i += 4) out.push(Array.from(area.feet.subarray(i, i + 4)));
+      }
+      return out;
     },
 
     get loaded() {

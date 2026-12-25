@@ -41,8 +41,20 @@ import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
 import { startLoader } from './tileworker.js';
 
-const GRID = 9; // ground samples per tile side
+// Ground samples per tile side, and the terrain level a far tile is sampled
+// at, are in the budget below. It was 9 everywhere and level 11 far: a
+// lattice 200 m apart near and 400 m far, which on flat ground is plenty and
+// in hills put the ground of one house in eight in Gap, and one in five in
+// Genova, more than four metres above or below the terrain it stands on
+// (scripts/test-footing.mjs). The houses sunk into a hillside went missing;
+// the ones on a valley floor stood on stilts. What a finer lattice costs is
+// main-thread time: Cesium finds the height of a point by walking every
+// triangle of its terrain tile, 12-23 µs a point measured here, so 25 × 25
+// is about 12 ms a near tile on a desktop and 17 × 17 a third of that.
 const RETRY_MS = 30000;
+// A lattice square whose corners differ by more than this (a slope of about
+// one in nine at the near spacing of 70 m) has its buildings sampled exactly.
+const STEEP_M = 8;
 const OUTAGE_MS = 120000; // after the archive could not be found at all
 const IN_FLIGHT = 3;
 const TICK_MS = 100;
@@ -56,8 +68,8 @@ const WINDOW_RANGE_M = 9000;
 
 /**
  * @param {object} viewer
- * @param {{owned?: () => {boxes: number[][], netherlands: boolean}, ready?: Promise<unknown>,
- *   onStatus?: (message: string) => void, loader?: object}} [options]
+ * @param {{owned?: () => {boxes: number[][], netherlands: boolean}, runways?: (bounds: number[]) => object[],
+ *   ready?: Promise<unknown>, onStatus?: (message: string) => void, loader?: object}} [options]
  *   `owned` is scenery.owned: where the baked world has the buildings already.
  *   Nothing is asked for before `ready` settles, because a tile built before
  *   the boxes are registered would draw a second copy of a baked town.
@@ -67,9 +79,12 @@ const WINDOW_RANGE_M = 9000;
  */
 export function createBuildingStream(viewer, { owned = () => ({ boxes: [], netherlands: false }), runways = () => [], ready = Promise.resolve(), onStatus, loader = null } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  // Far tiles are sampled at level 13 on a desktop, which is about what the
+  // globe draws two to six kilometres out, and level 12 on a touch screen,
+  // a quarter of the terrain tiles to download.
   const budget = phone
-    ? { near: 1200, far: 4500, maxCells: 24, nearCap: 800, farCap: 250, nearWindows: 500, farWindows: 120 }
-    : { near: 1500, far: 6500, maxCells: 40, nearCap: 2000, farCap: 700, nearWindows: 1800, farWindows: 500 };
+    ? { near: 1200, far: 4500, maxCells: 24, nearCap: 800, farCap: 250, nearWindows: 500, farWindows: 120, nearGrid: 17, farGrid: 17, farLevel: 12, steepCap: 150 }
+    : { near: 1500, far: 6500, maxCells: 40, nearCap: 2000, farCap: 700, nearWindows: 1800, farWindows: 500, nearGrid: 25, farGrid: 17, farLevel: 13, steepCap: 600 };
   const walls = { wallLight: 1 };
   const appearance = wallAppearance(walls);
   const tiles = new Map(); // 'z/x/y' -> tile
@@ -98,13 +113,14 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     tiles.delete(tile.key);
   };
 
-  /** Ground under a tile, as a GRID × GRID lattice of ellipsoid heights. */
+  /** Ground under a tile, as an n × n lattice of ellipsoid heights. */
   async function groundOf(tile) {
     const [south, west, north, east] = tileBounds(tile.z, tile.x, tile.y);
+    const n = tile.z >= 14 ? budget.nearGrid : budget.farGrid;
     const points = [];
-    for (let r = 0; r < GRID; r += 1) {
-      for (let c = 0; c < GRID; c += 1) {
-        points.push(Cartographic.fromDegrees(west + ((east - west) * c) / (GRID - 1), south + ((north - south) * r) / (GRID - 1)));
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        points.push(Cartographic.fromDegrees(west + ((east - west) * c) / (n - 1), south + ((north - south) * r) / (n - 1)));
       }
     }
     const provider = viewer.terrainProvider;
@@ -112,39 +128,81 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       try {
         await sampleTerrainMostDetailed(provider, points);
       } catch {
-        await sampleTerrain(provider, 11, points);
+        await sampleTerrain(provider, budget.farLevel, points);
       }
-    } else await sampleTerrain(provider, 11, points);
+    } else await sampleTerrain(provider, budget.farLevel, points);
     const heights = points.map((p) => (Number.isFinite(p.height) ? p.height : NaN));
     const known = heights.filter(Number.isFinite);
     if (known.length < heights.length / 2) throw new Error('no terrain under the tile');
     const fill = known.reduce((a, b) => a + b, 0) / known.length;
-    return { south, west, north, east, heights: heights.map((h) => (Number.isFinite(h) ? h : fill)) };
+    const g = { south, west, north, east, n, heights: heights.map((h) => (Number.isFinite(h) ? h : fill)), exact: null };
+    if (tile.z >= 14) await steepGround(tile, g);
+    return g;
+  }
+
+  /**
+   * On a steep lattice square the blend of its four corners can be metres
+   * off the ground drawn (on Genova's hillsides 5-8 % of houses ended more
+   * than 4 m sunk; 2-5 % with this). Near tiles sample those buildings exactly, steepest
+   * first and at most budget.steepCap a tile (16 µs each), so the cost stays a few
+   * milliseconds where the ground is flat or the tile is far.
+   */
+  async function steepGround(tile, g) {
+    const steep = [];
+    tile.buildings.forEach((b, i) => {
+      const { relief } = groundAt(g, b.lat, b.lon);
+      if (relief > STEEP_M) steep.push([relief, i]);
+    });
+    if (!steep.length) return;
+    steep.sort((a, b) => b[0] - a[0]);
+    const pick = steep.slice(0, budget.steepCap);
+    const points = pick.map(([, i]) => Cartographic.fromDegrees(tile.buildings[i].lon, tile.buildings[i].lat));
+    try {
+      await sampleTerrainMostDetailed(viewer.terrainProvider, points);
+    } catch {
+      return; // the lattice stands
+    }
+    g.exact = new Float64Array(tile.buildings.length).fill(NaN);
+    pick.forEach(([, i], k) => { if (Number.isFinite(points[k].height)) g.exact[i] = points[k].height; });
   }
 
   /**
    * Height of the ground at a point, and the lowest corner of the lattice
    * square it is in. The building's walls go down to the lowest corner, so
    * on a slope the uphill side is buried rather than the downhill side
-   * hanging in the air: the lattice is 300 m apart and the terrain drawn is
-   * finer than that.
+   * hanging in the air: the lattice is 70-200 m apart and the terrain drawn
+   * is finer than that.
    */
   const groundAt = (g, lat, lon) => {
-    const fx = Math.min(GRID - 1.0001, Math.max(0, ((lon - g.west) / (g.east - g.west)) * (GRID - 1)));
-    const fy = Math.min(GRID - 1.0001, Math.max(0, ((lat - g.south) / (g.north - g.south)) * (GRID - 1)));
+    const { n } = g;
+    const fx = Math.min(n - 1.0001, Math.max(0, ((lon - g.west) / (g.east - g.west)) * (n - 1)));
+    const fy = Math.min(n - 1.0001, Math.max(0, ((lat - g.south) / (g.north - g.south)) * (n - 1)));
     const c = Math.floor(fx);
     const r = Math.floor(fy);
     const tx = fx - c;
     const ty = fy - r;
-    const at = (rr, cc) => g.heights[rr * GRID + cc];
+    const at = (rr, cc) => g.heights[rr * n + cc];
     const a = at(r, c);
     const b = at(r, c + 1);
     const d = at(r + 1, c);
     const e = at(r + 1, c + 1);
+    const low = Math.min(a, b, d, e);
     return {
       h: a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + d * (1 - tx) * ty + e * tx * ty,
-      low: Math.min(a, b, d, e),
+      low,
+      relief: Math.max(a, b, d, e) - low,
     };
+  };
+
+  /** groundAt, with the exact height where steepGround found one. */
+  const footOf = (g, b, i) => {
+    const ground = groundAt(g, b.lat, b.lon);
+    const exact = g.exact?.[i];
+    if (Number.isFinite(exact)) {
+      ground.h = exact;
+      ground.low = Math.min(ground.low, exact);
+    }
+    return ground;
   };
 
   /**
@@ -158,13 +216,13 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     const lon = [];
     const height = [];
     const tone = [];
-    for (const b of tile.buildings) {
+    for (const [i, b] of tile.buildings.entries()) {
       const flat = b.rings[0];
       // The ring as [lat, lon], closed: a cut footprint comes back open.
       const ring = [];
-      for (let i = 0; i < flat.length; i += 2) ring.push([flat[i + 1], flat[i]]);
+      for (let k = 0; k < flat.length; k += 2) ring.push([flat[k + 1], flat[k]]);
       if (ring.length > 2) ring.push(ring[0]);
-      const base = groundAt(ground, b.lat, b.lon).h;
+      const base = footOf(ground, b, i).h;
       windowSpots(ring, b.h, base, (la, lo, h, t) => {
         lat.push(la); lon.push(lo); height.push(h); tone.push(t);
       });
@@ -225,10 +283,13 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     tile.windows = tile.buildings.length
       ? windowsOf(tile, tile.ground, tile.z >= 14 ? budget.nearWindows : budget.farWindows)
       : null;
-    for (const b of tile.buildings) {
-      const ground = groundAt(tile.ground, b.lat, b.lon);
+    // [lat, lon, wall bottom, ground] a building, for scripts/test-footing.mjs.
+    const feet = new Float32Array(tile.buildings.length * 4);
+    for (const [i, b] of tile.buildings.entries()) {
+      const ground = footOf(tile.ground, b, i);
       const [outer, ...holes] = b.rings.map((flat) => Cartesian3.fromDegreesArray(flat));
       const base = Math.min(ground.h, ground.low) - 1.5;
+      feet.set([b.lat, b.lon, base, ground.h], instances.length * 4);
       instances.push(new GeometryInstance({
         geometry: new PolygonGeometry({
           polygonHierarchy: new PolygonHierarchy(outer, holes.map((h) => new PolygonHierarchy(h))),
@@ -240,6 +301,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       }));
     }
     tile.count = instances.length;
+    tile.feet = feet.subarray(0, instances.length * 4);
     // Kept for the test that checks a baked box is left alone: two numbers
     // a building, against the kilobytes of geometry it has.
     tile.centres = Float32Array.from(tile.buildings.flatMap((b) => [b.lat, b.lon]));
@@ -444,6 +506,16 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         buildings,
         windows,
       };
+    },
+
+    /** [lat, lon, wall bottom, ground, tile zoom] of every building standing, for a test. */
+    footings() {
+      const out = [];
+      for (const tile of tiles.values()) {
+        if (!tile.primitive?.show || !tile.feet) continue;
+        for (let i = 0; i < tile.feet.length; i += 4) out.push([...tile.feet.subarray(i, i + 4), tile.z]);
+      }
+      return out;
     },
 
     /** [lat, lon] of every building standing, for a test. */
