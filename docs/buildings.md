@@ -10,6 +10,7 @@ global archive, tiled around the aeroplane.
 Code: `src/fly/vectortile.js` (PMTiles and vector-tile readers),
 `src/fly/buildingtiles.js` (which tiles, what is in one),
 `src/fly/buildingworker.js` (decoding off the main thread),
+`src/fly/roofcolour.js` (each roof's colour, from the photograph under it),
 `src/fly/buildingstream.js` (Cesium). Tests: `npm run test:buildings`
 (offline, add `-- --live` for the real archive) and
 `npm run test:buildings:sky` (the page, six cities, needs network).
@@ -110,6 +111,81 @@ stream up was 88 MB at Gap and 71 MB at Reykjavík; figures taken after
 several navigations in one tab include the previous pages and say nothing.
 Over Brooklyn the baked box is built, 10,154 streamed buildings stand
 around it and none inside it; with `?buildings=0` nothing is fetched.
+
+## Roofs in the colour of the place
+
+Round 29 (2026-12-25) looked at ordinary fields again — Kumasi, Chiang Mai,
+Córdoba (Argentina) on final, three kilometres out and 250 m up — and what
+they shared this time was the buildings themselves. Every streamed building
+took one of ten greys chosen for an Alpine town (`PALETTE` in `facade.js`),
+and the roof shader then greyed that by half again. So Kumasi, whose roofs
+are rusted sheet, and Chiang Mai, whose roofs are red tile and blue steel,
+were the same concrete town, standing on a photograph that shows the
+difference.
+
+The photograph is where the colour is read from. `src/fly/roofcolour.js`:
+when a building tile has been decoded, the tile of the Sentinel-2 base with
+the same z/x/y is fetched (in the worker, with the buildings), and each
+building takes the colour under its own middle, averaged over its own size.
+Ten metres a pixel is about a pixel a house. Three corrections, each for
+something seen in a photograph of the result:
+
+- **Green is not believed.** A house under trees reads as trees, and at
+  Indore and Rockhampton almost every sample leaned olive. A sample is pulled
+  toward the mean of the tile's roofs that are not green (large roofs
+  counting most), and what green is left is taken out.
+- **Lifted 12 % and 15 % more saturated**, because a pixel is the roof mixed
+  with the yard. At the first try (22 % and 30 %) Kumasi was butter yellow.
+- **Each building a few per cent lighter or darker** by its position, so a
+  terrace sharing one pixel is not one slab.
+
+The roof is drawn in that colour; the walls are a light render with 30 % of
+the roof in it, since nobody photographed the walls. A read colour is told
+from a palette one by its alpha (0.5), which the opaque appearance does not
+otherwise use, so the baked boxes — palette, alpha 1 — are drawn exactly as
+before. `?roofs=0` gives every building the palette again.
+
+Measured on the real tiles (the zoom-14 tile over the centre of each town,
+2,000 largest buildings; the palette's mean is 152, 146, 136 everywhere):
+
+| Town | Mean roof, RGB | Saturation | Photograph |
+| --- | --- | --- | --- |
+| Kumasi | 146, 128, 94 | 0.36 | 12.6 kB |
+| Mombasa | 136, 129, 110 | 0.21 | 13.7 kB |
+| Chiang Mai | 143, 135, 109 | 0.24 | 14.9 kB |
+| Indore | 134, 128, 105 | 0.21 | 14.6 kB |
+| Córdoba (AR) | 182, 172, 142 | 0.23 | 19.1 kB |
+| Cusco | 163, 130, 92 | 0.45 | 17.5 kB |
+| Belgrade | 133, 124, 97 | 0.28 | 10.9 kB |
+| Rockhampton | 208, 202, 180 | 0.14 | 19.3 kB |
+| Guadalajara | 188, 162, 131 | 0.32 | 19.8 kB |
+| Regina | 135, 125, 93 | 0.32 | 11.8 kB |
+| Samarkand | 165, 146, 113 | 0.32 | 15.5 kB |
+| Reykjavík | 96, 90, 77 | 0.21 | 9.0 kB |
+
+What it costs: one JPEG of 9–26 kB per building tile that has buildings on
+it (none for the sea, a field, or a tile inside a baked box), against the
+70 kB–0.9 MB of the building tile itself; it is the URL the globe draws, so
+near the aeroplane it is usually in the browser's cache already. No extra
+geometry, texture or draw call: the colour was already a per-building
+attribute. A photograph that does not arrive within 8 s, or a browser
+without `OffscreenCanvas`, leaves that tile in the palette.
+
+Limits:
+
+- A zoom-13 (far) tile is read from the zoom-13 photograph, 19 m a pixel,
+  so a building can shift tone a little when its cell swaps to full detail
+  at 1.5 km.
+- Under a national orthophoto the colour still comes from Sentinel-2, not
+  from the photograph on the ground there. It is the same roof, so it
+  matches in hue, less so in brightness.
+- The baked boxes and PDOK's Netherlands keep their own colours.
+- The layer read is `s2cloudless-2020`, the one the globe draws. EOX
+  publishes the 2018-and-later editions under CC BY-NC-SA 4.0, not CC BY 4.0
+  as `ATTRIBUTION.md` and the on-screen credit say (only 2016 and 2017 are
+  CC BY). That predates this and is Joris's to settle; if the base layer
+  changes, `photoUrl` in `roofcolour.js` must change with it, and
+  `npm run test:buildings` fails until it does.
 
 ## Next
 

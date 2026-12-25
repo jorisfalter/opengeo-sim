@@ -13,13 +13,18 @@
 //     from being drawn twice;
 //   - the plan: near cells inside far ones, nothing beyond the radius, the
 //     memory bound, and a cell never at two levels at once;
-//   - heights, and that a baked box and the Netherlands are left alone.
+//   - heights, and that a baked box and the Netherlands are left alone;
+//   - roof colours read off the photograph under a tile (roofcolour.js):
+//     the right pixel, trees not believed, and a photograph that does not
+//     come costs the colour and never the building.
 //
 // `--live` is the measurement in docs/buildings.md: one tile at zoom 14 and
 // one at zoom 13 at each place, from the real archive, with bytes, counts
 // and the share of real heights. Twelve range requests and the release list;
 // it reads, it does not crawl.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { greenness, photoReader, photoUrl, pixelOf, roofColours } from '../src/fly/roofcolour.js';
 import { clipRing, decodeTile, ringArea, tileAt, tileBounds, tileId, tileToLonLat } from '../src/fly/vectortile.js';
 import {
   createLoader, footprints, heightOf, inNetherlands, onRunway, plan, runwayStrips, tilesOf,
@@ -420,6 +425,156 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
 }
 
 // ---- The real archive, at six very different places.
+// ---- Roof colours, read off a photograph painted here by hand.
+{
+  const Z = 14;
+  const { x: X, y: Y } = tileAt(6.69, -1.62, Z); // Kumasi
+  const [south, west, north, east] = tileBounds(Z, X, Y);
+  const SIZE = 256;
+  const at = (u, v) => ({ lat: north + (south - north) * v, lon: west + (east - west) * u });
+  // Rust all over, a blue shed in one corner, trees in another.
+  const RUST = [150, 96, 70];
+  const BLUE = [70, 100, 160];
+  const TREES = [60, 96, 50];
+  const picture = new Uint8ClampedArray(SIZE * SIZE * 4);
+  for (let py = 0; py < SIZE; py += 1) {
+    for (let px = 0; px < SIZE; px += 1) {
+      const c = px >= 192 && py < 64 ? BLUE : px < 64 && py >= 192 ? TREES : RUST;
+      picture.set([...c, 255], (py * SIZE + px) * 4);
+    }
+  }
+  const rgb = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const town = () => [
+    { ...at(0.5, 0.5), area: 120 },   // a house on rust
+    { ...at(0.875, 0.125), area: 900 }, // the shed, in the middle of the blue
+    { ...at(0.125, 0.875), area: 90 }, // a house under the trees
+    { ...at(0.52, 0.5), area: 120 },   // its neighbour, on the same rust
+  ];
+
+  check('roofs: a place falls on the right pixel of its tile', () => {
+    const [px, py] = pixelOf(north, west, Z, X, Y, SIZE);
+    assert.ok(Math.abs(px) < 1e-6 && Math.abs(py) < 1e-6, `north-west corner at ${px}, ${py}`);
+    const [qx, qy] = pixelOf(south, east, Z, X, Y, SIZE);
+    assert.ok(Math.abs(qx - SIZE) < 1e-6 && Math.abs(qy - SIZE) < 1e-6, `south-east corner at ${qx}, ${qy}`);
+    // Mercator, not degrees: at 60° N the middle latitude of a zoom-6 tile is not its middle row.
+    const [s6, , n6] = tileBounds(6, 34, 18);
+    const [, my] = pixelOf((s6 + n6) / 2, 12, 6, 34, 18, SIZE);
+    assert.ok(Math.abs(my - 128) > 1 && Math.abs(my - 128) < 12, `row ${my}`);
+  });
+
+  check('roofs: rust is rust, blue is blue, and each is brighter than its pixel', () => {
+    const b = town();
+    const stats = roofColours(b, picture, SIZE, Z, X, Y);
+    assert.equal(stats.read, 4);
+    const [r, g, bl] = rgb(b[0].roof);
+    assert.ok(r > g + 30 && g > bl + 10, `rust came out ${r},${g},${bl}`);
+    assert.ok(r + g + bl > RUST[0] + RUST[1] + RUST[2], 'not lifted');
+    const [sr, sg, sb] = rgb(b[1].roof);
+    assert.ok(sb > sg + 20 && sg > sr + 10, `blue came out ${sr},${sg},${sb}`);
+  });
+
+  check('roofs: a house under trees is not painted green', () => {
+    const b = town();
+    const stats = roofColours(b, picture, SIZE, Z, X, Y);
+    assert.equal(stats.green, 1);
+    const [r, g, bl] = rgb(b[2].roof);
+    assert.ok(g <= Math.max(r, bl), `still green: ${r},${g},${bl}`);
+    assert.ok(greenness(...TREES) === 1 && greenness(...RUST) === 0 && greenness(...BLUE) === 0);
+    assert.equal(greenness(128, 128, 128), 0);
+    // The olive of dry grass is half believed; sand and concrete wholly.
+    assert.ok(greenness(130, 125, 80) > 0.3 && greenness(170, 150, 120) === 0);
+  });
+
+  check('roofs: neighbours on one pixel differ a little, and the same house is the same twice', () => {
+    const a = town();
+    const b = town();
+    roofColours(a, picture, SIZE, Z, X, Y);
+    roofColours(b, picture, SIZE, Z, X, Y);
+    assert.deepEqual(a.map((h) => h.roof), b.map((h) => h.roof));
+    assert.notEqual(a[0].roof, a[3].roof);
+    const [r0, g0, b0] = rgb(a[0].roof);
+    const [r3, g3, b3] = rgb(a[3].roof);
+    assert.ok(Math.abs(r0 - r3) < 30 && Math.abs(g0 - g3) < 30 && Math.abs(b0 - b3) < 30, 'too far apart');
+  });
+
+  check('roofs: a shadow is not a black roof, snow is not a white one, a town of trees is neutral', () => {
+    const flat = (c) => { const p = new Uint8ClampedArray(SIZE * SIZE * 4); for (let i = 0; i < p.length; i += 4) p.set([...c, 255], i); return p; };
+    for (const [c, lo, hi] of [[[4, 4, 6], 55, 80], [[255, 255, 255], 200, 232]]) {
+      const b = town();
+      roofColours(b, flat(c), SIZE, Z, X, Y);
+      for (const h of b) {
+        const mean = rgb(h.roof).reduce((n, v) => n + v, 0) / 3;
+        assert.ok(mean >= lo && mean <= hi, `${c} gave a roof of ${mean}`);
+      }
+    }
+    const b = town();
+    const stats = roofColours(b, flat(TREES), SIZE, Z, X, Y);
+    assert.equal(stats.green, 4);
+    for (const h of b) {
+      const [r, g, bl] = rgb(h.roof);
+      assert.ok(g <= Math.max(r, bl) && Math.abs(r - bl) < 40, `${r},${g},${bl}`);
+    }
+  });
+
+  check('roofs: no picture, a short picture or no buildings changes nothing', () => {
+    const b = town();
+    assert.equal(roofColours(b, null, SIZE, Z, X, Y).read, 0);
+    assert.equal(roofColours(b, new Uint8ClampedArray(16), SIZE, Z, X, Y).read, 0);
+    assert.equal(roofColours([], picture, SIZE, Z, X, Y).read, 0);
+    assert.ok(b.every((h) => h.roof === undefined));
+  });
+
+  check('roofs: the photograph read is the one the globe draws', () => {
+    const providers = readFileSync(new URL('../src/fly/providers.js', import.meta.url), 'utf8');
+    const eox = /const EOX = '([^']+)'/.exec(providers)?.[1];
+    assert.ok(eox, 'EOX not found in providers.js');
+    assert.equal(photoUrl(14, 8119, 7896), eox.replace('{z}', 14).replace('{y}', 7896).replace('{x}', 8119));
+    // And Node has no canvas, so here there is no reader and the loader goes without.
+    assert.equal(photoReader(), null);
+  });
+
+  // The loader: the hand-made tile from above, behind a one-tile archive.
+  const archive = { header: async () => ({}), tile: async () => tile() };
+  const withPhoto = (photo) => createLoader({ archives: ['x'], photo, open: () => archive });
+  const loads = [];
+  const asked = [];
+  const tests = [
+    ['a photograph', async (z, x, y) => { asked.push(`${z}/${x}/${y}`); return { pixels: picture, size: SIZE }; }, {}],
+    ['no photograph', async () => null, {}],
+    ['a reader that throws', async () => { throw new Error('boom'); }, {}],
+    ['roofs: false', async () => { asked.push('unwanted'); return { pixels: picture, size: SIZE }; }, { roofs: false }],
+    ['no reader', null, {}],
+  ];
+  for (const [name, photo, extra] of tests) {
+    try {
+      loads.push([name, await withPhoto(photo).load({ z: Z, x: X, y: Y, cap: 100, ...extra })]);
+    } catch (error) {
+      loads.push([name, error]);
+    }
+  }
+  // An empty tile (the sea, a field) and a tile wholly inside a baked box.
+  let wasted = 0;
+  const idle = async () => { wasted += 1; return { pixels: picture, size: SIZE }; };
+  const sea = await createLoader({ archives: ['x'], photo: idle, open: () => ({ header: async () => ({}), tile: async () => null }) })
+    .load({ z: Z, x: X, y: Y, cap: 100 });
+  const boxed = await withPhoto(idle).load({ z: Z, x: X, y: Y, cap: 100, boxes: [[south - 1, west - 1, north + 1, east + 1]] });
+  check('roofs: no photograph is fetched for a tile with nothing standing on it', () => {
+    assert.deepEqual([sea.length, boxed.length, wasted], [0, 0, 0]);
+  });
+  check('roofs: the loader colours a tile from its own photograph, asked once', () => {
+    const [, got] = loads[0];
+    assert.ok(Array.isArray(got) && got.length === 2, String(got));
+    assert.ok(got.every((b) => Number.isInteger(b.roof)));
+    assert.deepEqual(asked, [`${Z}/${X}/${Y}`]);
+  });
+  check('roofs: ... and without one the buildings still come, uncoloured', () => {
+    for (const [name, got] of loads.slice(1)) {
+      assert.ok(Array.isArray(got) && got.length === 2, `${name}: ${got}`);
+      assert.ok(got.every((b) => b.roof === undefined), name);
+    }
+  });
+}
+
 if (process.argv.includes('--live')) {
   const PLACES = {
     'Lagos (DNMM)': [6.5244, 3.3792],

@@ -26,6 +26,7 @@
 //   rings in degrees, a height, a footprint — sorted by volume and cut to a
 //   budget, the same rule the bake uses.
 import { clipRing, decodeTile, openPMTiles, ringArea, tileAt, tileBounds, tileToLonLat } from './vectortile.js';
+import { PHOTO_MAX_ZOOM, photoReader, roofColours } from './roofcolour.js';
 
 export const BUILDINGS_CREDIT = '© Overture Maps Foundation, buildings ODbL (OpenStreetMap, Google Open Buildings, Microsoft)';
 
@@ -219,8 +220,9 @@ export function onRunway(lat, lon, strips) {
  * `runways` (from `runwayStrips`) drops a traced footprint whose centroid is
  * on a runway, before the cap, so the cap is not spent on them.
  *
- * @returns {{lat: number, lon: number, h: number, area: number, rings: number[][]}[]}
- *   rings flat [lon, lat, lon, lat, ...], outer first
+ * @returns {{lat: number, lon: number, h: number, area: number, rings: number[][], roof?: number}[]}
+ *   rings flat [lon, lat, lon, lat, ...], outer first; `roof` (0xRRGGBB) is
+ *   added by the loader when the photograph under the tile could be read
  */
 export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT, skip = null, runways = [] } = {}) {
   const features = decodeTile(bytes, ['building']);
@@ -327,8 +329,14 @@ export function tileOwned(z, x, y, { boxes = [], netherlands = false } = {}) {
  * leaf directory of a few kilobytes per region. A failure to find any
  * archive is `fatal`, so the caller can stop asking instead of retrying a
  * service that is down; a failure on one tile is not.
+ *
+ * `photo` reads the base photograph of a tile (roofcolour.js), from which
+ * each building takes its roof colour; a photograph that does not come
+ * costs the colour and nothing else. `null` (Node, an old browser, `roofs: false` in a request)
+ * leaves the buildings without one. `open` is `openPMTiles`, replaceable
+ * by a test.
  */
-export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = null } = {}) {
+export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = null, photo = photoReader({ fetchImpl }), open = openPMTiles } = {}) {
   let reader = null;
   const source = () => {
     if (!reader) {
@@ -336,7 +344,7 @@ export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = nul
         const urls = archives ?? await findArchives(fetchImpl);
         let last = null;
         for (const url of urls) {
-          const candidate = openPMTiles(url, { fetchImpl });
+          const candidate = open(url, { fetchImpl });
           try {
             await candidate.header();
             return candidate;
@@ -351,7 +359,7 @@ export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = nul
     return reader;
   };
   return {
-    async load({ z, x, y, cap, boxes = [], netherlands = false, runways = [] }, signal) {
+    async load({ z, x, y, cap, boxes = [], netherlands = false, runways = [], roofs = true }, signal) {
       let archive;
       try {
         archive = await source();
@@ -362,7 +370,15 @@ export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = nul
       const bytes = await archive.tile(z, x, y, signal);
       if (!bytes) return [];
       const skip = (lat, lon) => insideAny(boxes, lat, lon) || (netherlands && inNetherlands(lat, lon));
-      return footprints(bytes, z, x, y, { cap, skip, runways });
+      const buildings = footprints(bytes, z, x, y, { cap, skip, runways });
+      // Asked only once there is something to colour: most of the earth's
+      // tiles are sea and fields, and theirs would be fetched for nothing.
+      if (buildings.length && photo && roofs && z <= PHOTO_MAX_ZOOM) {
+        const picture = await photo(z, x, y, signal).catch(() => null);
+        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+        if (picture) roofColours(buildings, picture.pixels, picture.size, z, x, y);
+      }
+      return buildings;
     },
   };
 }
