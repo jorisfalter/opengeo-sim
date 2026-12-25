@@ -33,6 +33,7 @@ import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
 import { createRoadDrape } from './roaddrape.js';
+import { ROADS_CREDIT } from './roadtiles.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
@@ -867,7 +868,7 @@ async function main() {
   // ---- the glass ----------------------------------------------------------
   const panel = createPanel(document.querySelector('#hud'), {
     title: type.title,
-    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT}`,
+    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT} · ${ROADS_CREDIT}`,
     // The speeds the airframe says no at, so the glass can say it first.
     limits: {
       vle: type.vle,
