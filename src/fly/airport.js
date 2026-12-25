@@ -27,6 +27,7 @@ import {
   Material,
   MaterialAppearance,
 } from 'cesium';
+import { dimmed } from './concrete.js';
 
 const METERS_PER_DEGREE = 111320;
 export const SKIRT_MARGIN = 26; // platform half-width beyond the pavement edge
@@ -98,6 +99,7 @@ function offsetPoint(point, heading, metres) {
 
 const volume = (positions, shape, color) =>
   new GeometryInstance({
+    id: 'slab',
     geometry: new PolylineVolumeGeometry({
       polylinePositions: positions.slice(),
       shapePositions: shape,
@@ -122,6 +124,34 @@ function collect(instances) {
     );
   }
   return collection;
+}
+
+/**
+ * Turns one field's slabs and strips down to `light`, 1 by day.
+ *
+ * The globe is cut away under these, so they stand in for the photograph,
+ * and the photograph is dimmed after dark (sky.js). Left at full colour the
+ * strip was the one white thing in a black valley: LFLB and KJAC at night
+ * were a floodlit runway with no floodlights. Each slab primitive holds one
+ * instance, called 'slab'; each strip has its own material, and its paint
+ * is a colour of its own, so the strip takes the light as a uniform.
+ */
+function lightField(pavement, paint, light) {
+  for (let i = 0; i < pavement.length; i += 1) {
+    const primitive = pavement.get(i);
+    if (primitive.flyLit === light || !primitive.ready) continue;
+    const attributes = primitive.getGeometryInstanceAttributes('slab');
+    if (!attributes) continue;
+    primitive.flyColour ??= Color.fromBytes(...attributes.color);
+    attributes.color = ColorGeometryInstanceAttribute.toValue(dimmed(primitive.flyColour, light));
+    primitive.flyLit = light;
+  }
+  for (let i = 0; i < paint.length; i += 1) {
+    const primitive = paint.get(i);
+    if (primitive.flyLit === light) continue;
+    primitive.appearance.material.uniforms.light = light;
+    primitive.flyLit = light;
+  }
 }
 
 /** Extends a centreline by `metres` at both ends, keeping the gradient. */
@@ -278,7 +308,9 @@ czm_material czm_getMaterial(czm_materialInput mi) {
   c *= 1.0 - 0.62 * clamp(rubber, 0.0, 1.0);
   float worn = 0.90 - 0.30 * n2(p * 3.1) * grain - 0.62 * clamp(rubber, 0.0, 1.0);
   c = mix(c, ink, paint * clamp(worn, 0.0, 1.0));
-  m.diffuse = c;
+  // After dark, the light the photograph around it is left with; paint
+  // included, which is why this is not done to the colour.
+  m.diffuse = c * light;
   m.alpha = 1.0;
   return m;
 }
@@ -325,7 +357,7 @@ function surface(points, half, lift, colour, { runway = false, lines = 1 } = {})
         translucent: false,
         fabric: {
           type: 'OpengeoStrip',
-          uniforms: { colour: Color.clone(colour), size: new Cartesian2(runway ? run : 0, half), lines },
+          uniforms: { colour: Color.clone(colour), size: new Cartesian2(runway ? run : 0, half), lines, light: 1 },
           source: SURFACE,
         },
       }),
@@ -376,7 +408,14 @@ export function addAirport(viewer, airport, options = {}) {
   const runway = airport.runways[0];
   const [left, right] = clipEdges(runway.centre);
   const ring = [...right, ...left.reverse()].map(p => Cartesian3.fromDegrees(p.lon, p.lat));
-  return { pavement, paint, clipRing: ring, centre: runway.centre[Math.floor(runway.centre.length / 2)] };
+  return {
+    pavement,
+    paint,
+    clipRing: ring,
+    centre: runway.centre[Math.floor(runway.centre.length / 2)],
+    /** How much light is on the ground, 1 by day; see lightField. */
+    light: (value) => lightField(pavement, paint, Math.round(Math.max(0, Math.min(1.5, value)) * 100) / 100),
+  };
 }
 
 /**

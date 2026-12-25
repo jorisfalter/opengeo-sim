@@ -425,6 +425,9 @@ export function createSky(viewer) {
     globeSaturation: scene.globe.atmosphereSaturationShift,
     globeBrightness: scene.globe.atmosphereBrightnessShift,
   };
+  // The last value handed out, for what is drawn on the ground rather than
+  // photographed: pavement.light() and the surveyed fields take the same.
+  let gloom = 1;
   // Night is made by turning the daylight photography down, because the
   // photography has the sun of its own morning baked into it and cannot be
   // relit. A layer that is already a photograph *of* the night — nightglow's
@@ -432,6 +435,7 @@ export function createSky(viewer) {
   // glow is dimmed along with everything that is supposed to go dark. Such a
   // layer marks itself `unlit`.
   const setGloom = (value) => {
+    gloom = value;
     for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
       const layer = viewer.imageryLayers.get(i);
       if (!layer.unlit) layer.brightness = value;
@@ -676,6 +680,15 @@ export function createSky(viewer) {
     /** What the sky is doing, for the glass and for the checks in scripts/. */
     get state() {
       return state;
+    },
+
+    /**
+     * How far the photography is turned down, 1 by clear day: about 0.06 at
+     * night, three quarters under an overcast. Anything drawn on the ground
+     * in its own colour has to be multiplied by this, or it glows.
+     */
+    get gloom() {
+      return gloom;
     },
 
     /** The ray-marched box, so `?vol=0` and the console can reach it. */

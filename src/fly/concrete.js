@@ -290,6 +290,20 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
 // Found by review.
 const pools = new WeakMap();
 
+// How much light is on the ground, per scene: see lightPavement.
+const lights = new WeakMap();
+
+/** A colour with its light turned down, alpha untouched. */
+export const dimmed = (colour, light) => {
+  const k = Math.max(0, light);
+  return new Color(
+    Math.min(1, colour.red * k),
+    Math.min(1, colour.green * k),
+    Math.min(1, colour.blue * k),
+    colour.alpha,
+  );
+};
+
 const poolFor = (scene) => {
   let slots = pools.get(scene);
   if (!slots) {
@@ -368,7 +382,8 @@ export function pavedAppearance({
     slots.set(slot, held);
   }
   const u = held.material.uniforms;
-  u.flyBase = Color.clone(colour);
+  held.base = Color.clone(colour);
+  u.flyBase = dimmed(held.base, lights.get(scene) ?? 1);
   u.flyAlong = Cartesian3.clone(alongWC ?? Cartesian3.UNIT_Z);
   u.flyAcross = Cartesian3.clone(acrossWC ?? Cartesian3.UNIT_Y);
   u.flyLength = lengthM;
@@ -402,6 +417,24 @@ export function aimPavement(scene, slot, cameraWC, centreWC = null) {
   u.flyFromCentre = centreWC
     ? Cartesian3.subtract(cameraWC, centreWC, new Cartesian3())
     : new Cartesian3();
+}
+
+/**
+ * How much light falls on the pavement, 1 by day.
+ *
+ * The photograph around the concrete is turned down after dark and under an
+ * overcast (sky.js, `setGloom`), because a photograph has its own morning
+ * baked into it and cannot be relit. The concrete is drawn flat, so nothing
+ * turned it down with it, and at night every drawn runway stood white in a
+ * black landscape. This is the same number, handed to the same multiply:
+ * the whole surface is linear in `flyBase`, so scaling the base scales the
+ * rubber, the joints and the patches with it, and no shader changes.
+ */
+export function lightPavement(scene, light) {
+  lights.set(scene, light);
+  for (const held of poolFor(scene).values()) {
+    if (held.base) held.material.uniforms.flyBase = dimmed(held.base, light);
+  }
 }
 
 /** How many shader programs this scene has asked for, for the checks. */

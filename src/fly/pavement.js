@@ -41,7 +41,9 @@ import {
   PolygonGeometry,
   PolygonHierarchy,
 } from 'cesium';
-import { aimPavement, dropPavementPool, materialCount, pavedAppearance } from './concrete.js';
+import {
+  aimPavement, dimmed, dropPavementPool, lightPavement, materialCount, pavedAppearance,
+} from './concrete.js';
 
 import {
   LAYERS,
@@ -120,11 +122,18 @@ export function createPavement(viewer, { source = null } = {}) {
   // Where the payload came from, when the source says: baked, shelf,
   // network, or index for the drawn runway alone.
   let origin = null;
+  // How much light is on the ground, 1 by day: see light(). The layers drawn
+  // in per-instance colour keep the colour each instance was made with, so
+  // that it can be turned down and back up without drifting.
+  let light = 1;
+  let tinted = [];
+  let serial = 0;
 
   const drop = () => {
     for (const layer of layers) scene.primitives.remove(layer);
     layers = [];
     aimed = [];
+    tinted = [];
     counts = { surfaces: 0, paint: 0, drawn: 0 };
   };
 
@@ -151,6 +160,9 @@ export function createPavement(viewer, { source = null } = {}) {
     }));
     layers.push(primitive);
     primitive.show = enabled;
+    if (!appearance) {
+      tinted.push({ primitive, lit: light, colours: instances.map((one) => [one.id, one.flyColour]) });
+    }
     return primitive;
   }
 
@@ -164,7 +176,8 @@ export function createPavement(viewer, { source = null } = {}) {
   }
 
   function instance(positions, colour, holes = []) {
-    return new GeometryInstance({
+    const made = new GeometryInstance({
+      id: `pavement:${serial += 1}`,
       geometry: new PolygonGeometry({
         polygonHierarchy: new PolygonHierarchy(
           positions,
@@ -172,8 +185,12 @@ export function createPavement(viewer, { source = null } = {}) {
         ),
         vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
       }),
-      attributes: { color: ColorGeometryInstanceAttribute.fromColor(colour) },
+      // Made in the light there is now, so that a field which arrives after
+      // dark is not drawn white for the frame before light() reaches it.
+      attributes: { color: ColorGeometryInstanceAttribute.fromColor(dimmed(colour, light)) },
     });
+    made.flyColour = colour;
+    return made;
   }
 
   return {
@@ -189,6 +206,7 @@ export function createPavement(viewer, { source = null } = {}) {
         layers: layers.length,
         detail,
         slabs,
+        light,
         shaders: materialCount(scene),
         // In the order they were handed to the scene, which is the order
         // they are stencilled in: a check that a runway's own shading is not
@@ -232,6 +250,37 @@ export function createPavement(viewer, { source = null } = {}) {
       slabs = on ?? !slabs;
       if (slabs !== was) rebuild(this);
       return slabs;
+    },
+
+    /**
+     * How much light falls on the ground, 1 by day; call it every frame.
+     *
+     * The photograph the concrete stands in is turned down after dark and
+     * under an overcast, and the concrete has to go with it or it is the
+     * brightest thing in the picture: a white runway with white paint on it
+     * in a black landscape, which is what every drawn field looked like at
+     * night. Pass the same number the imagery gets (sky.js `gloom`). Paint is
+     * not lit either: what makes a runway visible at night is its lamps.
+     *
+     * In hundredths, so that a dusk does not rewrite two thousand instance
+     * colours every frame. A layer that is still loading is caught up when it
+     * is ready. Returns the light in use.
+     */
+    light(value = 1) {
+      const want = Math.round(Math.max(0, Math.min(1.5, Number(value) || 0)) * 100) / 100;
+      if (want !== light) {
+        light = want;
+        lightPavement(scene, light);
+      }
+      for (const one of tinted) {
+        if (one.lit === light || !one.primitive.ready) continue;
+        for (const [id, colour] of one.colours) {
+          const attributes = one.primitive.getGeometryInstanceAttributes(id);
+          if (attributes) attributes.color = ColorGeometryInstanceAttribute.toValue(dimmed(colour, light));
+        }
+        one.lit = light;
+      }
+      return light;
     },
 
     clear() {
