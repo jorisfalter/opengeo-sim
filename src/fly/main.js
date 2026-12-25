@@ -19,7 +19,7 @@ import { askZone, cloudsFromParam, fieldInstant, parseClock } from './pilotparam
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
-import { autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
+import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
@@ -29,6 +29,8 @@ import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
 import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
+import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
+import { createGroundPaint } from './groundpaintlayer.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
@@ -60,6 +62,7 @@ import { createLandmarks } from './landmarks.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
+import { coachSeen, createCoach, lineFor } from './coach.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
 import {
@@ -1559,6 +1562,15 @@ async function main() {
       scenery.registerAll().finally(boxesRegistered);
     }
   }
+  // Streets and railways painted onto the 10 m satellite ground, everywhere
+  // no national photograph covers it (groundpaint.js). `?roads=0` gives back
+  // the bare photograph.
+  const groundpaint = createGroundPaint(viewer, {
+    enabled: params.get('roads') !== '0',
+    onStatus: (message) => panel.notice(message),
+    finest: window.matchMedia('(pointer: coarse)').matches ? COVERED_LEVEL : MAX_LEVEL,
+  });
+  panel.attribute(PAINT_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -2523,6 +2535,9 @@ async function main() {
   let rateIndex = RATES.indexOf(1);
   let paused = false;
   let brakes = start.onGround;
+  // The take-off steps for a first visit, or null. Made once the aeroplane is
+  // on the runway, at the bottom of main().
+  let coach = null;
   // Whether the reversers were out last frame, so that coming out and going
   // back in are each said once.
   let reversing = false;
@@ -2893,9 +2908,10 @@ async function main() {
   function seedAp(force = false) {
     if (apSeeded && !force) return;
     apSeeded = true;
-    apSel.hdg = Math.round((((aircraft.heading / DEG) % 360) + 360) % 360);
-    apSel.alt = clampAlt(Math.round((aircraft.alt - datum) / FT / 100) * 100);
-    apSel.spd = clampSpd(Math.round(Math.max(80, aircraft.kias ?? 220) / 5) * 5);
+    const now = apSeed(aircraft, type, datum);
+    apSel.hdg = now.hdg;
+    apSel.alt = clampAlt(now.altFt);
+    apSel.spd = clampSpd(now.spd);
   }
 
   /** Writes the state onto the panel; `open` also shows or hides it. */
@@ -3480,6 +3496,15 @@ async function main() {
       aircraft.kias ?? 0,
       sky.state.inCloud,
     );
+    coach?.update({
+      onGround: aircraft.onGround,
+      agl: aircraft.agl ?? aircraft.alt - ground,
+      brakes,
+      lever: axes.throttle,
+      kias: aircraft.kias,
+      gear: aircraft.gear,
+      source: axes.source,
+    });
     // The glass reads what the subscale is set to; everything that is
     // geometry — the glide path, the PAPI, the black box — reads the truth.
     panel.update(aircraft, {
@@ -3893,6 +3918,7 @@ async function main() {
     sound,
     createSound,
     optics,
+    groundpaint,
     pavement,
     pavingSource,
     // The surveyed fields, for the checks in scripts/: `light`, and the
@@ -4004,13 +4030,23 @@ async function main() {
   // are, so the map opens at apron scale with the aerodrome drawn on it
   // rather than at the scale of a country.
   if (standedAt && !standedAt.trouble) minimap.zoomTo(17, { enlarge: true });
-  // Say, once, that nobody else is flying this.
-  panel.notice(
-    standLine() ??
-      (start.onGround
-        ? `You are flying. Brake off with B, throttle up with W, rotate at ${type.rotateKias} kt.`
-        : 'You are flying. Arrows steer, W and S for throttle, P for the autopilot.'),
-  );
+  // Say, once, that nobody else is flying this — and on a runway, to somebody
+  // who has not done it here before, say it a step at a time and keep each
+  // step up until it is done (coach.js). `?coach=1` asks for that again,
+  // `?coach=0` never shows it; a start at a stand has the taxi route to
+  // explain first and keeps its own line.
+  const wantCoach = params.get('coach') === '1' || (params.get('coach') !== '0' && !coachSeen());
+  if (start.onGround && !standedAt && wantCoach) {
+    coach = createCoach(document.querySelector('#hud'), type, { touch: smallScreen });
+  } else {
+    panel.notice(
+      standLine() ??
+        (start.onGround
+          ? lineFor('brake', smallScreen ? 'touch' : 'keys', type).text.replace(/\.$/, '') +
+            `, then full power and rotate at ${type.rotateKias} kt.`
+          : lineFor('done', smallScreen ? 'touch' : 'keys', type).text),
+    );
+  }
   // And then, in its turn, whatever start-up has to say about Google's
   // tiles. After rather than before: the panel has one notice element, and
   // put up any earlier this line was first covered by the loading screen and

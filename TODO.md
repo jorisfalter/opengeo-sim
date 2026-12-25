@@ -10,6 +10,32 @@
 - [ ] Wegen en lantaarns lezen dezelfde z13-tegel twee keer in (twee decoderingen); `lookahead.js` laat de wegenlaag ook vooruit schilderen, wat alleen de tegel-cache nut heeft. Eén gedeelde lader scheelt beide.
 - [ ] `npm run test:roads` nog niet in de `build`-job van CI (`.github/`, wacht op Joris).
 
+## Straten op de grond (2026-12-25)
+
+- [x] **Straten en spoor geschilderd op de Sentinel-grond, overal** (2026-12-25)
+  OSM-wegen uit OpenFreeMap-vectortegels (zoom 14) als beeldlaag direct boven de basis en onder elke nationale luchtfoto (`groundpaint.js`, `groundpaintlayer.js`, `docs/streets.md`). Niveau 14–16; binnen de rechthoek van een nationale laag tot 15; niets in drie zekere vakken (Frankrijk, VS). 30–50 MB textuur waar het zichtbaar is, 0 MB in Chambéry en op JFK. `?roads=0` zet het uit. `npm run test:groundpaint` (nagelopen door review, voor/na gefotografeerd bij Coimbatore en Kathmandu, dag en nacht).
+- [ ] Op een echte tablet meten wat de laag kost (30–50 MB gemeten op een desktop-venster).
+- [ ] Zelfde tegels: rivieren, bosranden en landgebruik erbij schilderen.
+- [ ] Kleur van onverharde wegen en paden (`track`) beoordelen: Joris moet kijken, bv. London City vanuit het oosten.
+- [ ] `npm run test:groundpaint` in de `build`-job van CI (`.github/`, wacht op Joris).
+## Snelheid (2026-12-25)
+
+- [x] **Bomen planten bevroor de pagina** (2026-12-25)
+  Elk gebakken vak plantte tot 7.000 bomen in één lus; elke boom vraagt bij het toevoegen de terreinhoogte. Nu in plakjes van 4–12 ms, dichtstbij eerst (`inSlices` in `trees.js`), zelfde bomen op dezelfde plek. Nagemeten bij de review (GPU, LFLB, vakken weg en terug): langste taak 1,65–1,68 s → 0,68–1,15 s, langste bomenplak ≤ 48 ms, bomen 0,5–0,6 s in totaal. De overgebleven lange taak is niet van de bomen. `scenery.state()` geeft `trees`, `treesWanted`, `treeSlices`, `treeSliceMs`, `treeMs`.
+- [ ] **randomlander: `trees.js` en `scenery.js` zijn veranderd.** `plantTrees().planted` is nu een getter die oploopt, `total` is het eindgetal. Melden (`bot-msg`) + `npm run check:vendor ../randomlander`, nog niet gedaan.
+- [ ] Wat is de lange taak van 0,7–1,2 s die na het laden van een vak overblijft? (gebouwen bouwen, shaders?) Meten met de profiler.
+- [ ] Op een echte tablet meten (budget daar 1.200 bomen per vak): niet gedaan, geen apparaat.
+- [ ] `airports/index.json` is 4,2 MB (1,5 MB gzip) bij elke start en wordt op de hoofddraad geparsed. Klein bestand voor het startmenu, volledige index pas bij zoeken.
+- [ ] `docs/flight-view.md`: de meting van de bomen staat er nog niet in (alleen in het commentaar in `trees.js`).
+- [ ] `npm run test:google` faalde 2 van 3 keer op de GPU (melding "No key" niet binnen 10 s gezien), slaagt in software en op `main`; waarschijnlijk tijdsgevoelig (wachtte op een trage start), niet door de bomen.
+## Eerste minuut (2026-12-25)
+
+- [x] **De eerste start stap voor stap** (2026-12-25)
+  De enige uitleg was één melding van 2,2 s die op een aanraakscherm de toetsen B en W noemde. Nu één regel die blijft tot de stap gedaan is (rem, gas, roteren, wielen), in de woorden van toetsenbord, duim of gamepad, met de knop omrand. `src/fly/coach.js`, `npm run test:coach`. Eén keer per browser; `?coach=1` forceert, `?coach=0` nooit. `shot.mjs` zet `coach=0`. Bij de review: in de browser nagelopen (rem los → gas → roteren, rem terug → stap 1), gefotografeerd bij LFLB en LSGS overdag, LFLB en LFLY 's nachts.
+- [ ] `test:coach` staat in `package.json`, nog niet in CI (`.github/`).
+- [ ] Coach op een echte telefoon en tablet proberen; alleen met aanraak-emulatie getest. Gamepad-tekst niet met een gamepad geprobeerd. Op touch wordt bij "gas" niets omrand (de schuif heeft geen `data-action`).
+- [ ] "Request take-off Y", "Map off (N)": toetsnamen op een aanraakscherm. De coach noemt de toren niet.
+- [ ] "no observation through (HTTP 404)" is geen tekst voor een bezoeker.
 ## Opstarten (2026-12-25)
 
 - [x] **De opstart haalde 3 MB terrein voor zestien verre velden** (2026-12-25)
@@ -33,6 +59,14 @@
 - [ ] **Startmenu toegankelijk maken**: `role="dialog"`, focus in het menu, `aria-pressed` op toestel en startpositie (nu alleen kleur).
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.
+
+## Terrein na een storing (2026-12-25)
+
+- [x] **De grond onder het vliegtuig komt terug na een weggevallen verbinding** (2026-12-25)
+  `terrain.js` stopte na vijf mislukte vakken met vragen, en vijf mislukkingen duurden een tiende seconde. Nu opnieuw na 0,5 s, verdubbeld tot 30 s, nooit opgegeven; een aanvraag zonder antwoord houdt de volgende na 30 s niet meer tegen; een laat antwoord (goed of fout) verdringt geen nieuwer vak. Gemeten met de terreinserver 64 s geblokkeerd (48,3 N 6,0 O, 1350 m, 280 kt): voor, vak 83 s en 33 km later nog weg; na, binnen 31 s terug. `npm run test:terrein` (nagelopen door review).
+- [ ] **randomlander: `terrain.js` is veranderd** (achterwaarts compatibel: optionele `sample`/`now`, getter `failures`, exports `retryAfterMs`/`STALL_MS`). Melden + `npm run check:vendor ../randomlander`.
+- [ ] `test:terrein` ook in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] **Terugval zonder vak in Google-modus niet gemeten** (geen sleutel lokaal): daar blijft tijdens een storing de laatste hoogte staan.
 
 ## Geluid (2026-12-24)
 
@@ -467,8 +501,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Gemeld tijdens het vliegen (2026-12-02)
 
-- [ ] **De autopilot duwt de neus omlaag als je hem vlak na het opstijgen aanzet** (gevonden 2026-12-02 bij het bouwen van de klimtest, niet gemeld)
-  `holdAutopilot` in `jsbsim.js` heeft een snelheidsvloer: onder `floorFor(type, flaps, gear)` wordt de neus omlaag gedrukt om snelheid terug te winnen. Voor de Concorde is dat 250 knopen schoon maal 1,05 voor ingetrokken onderstel = 262. Zet je de autopilot aan vlak na de rotatie — 220 knopen, zestig voet — dan is dat precies wat hij doet, en dan zit de grond in de weg. De vloer zelf klopt; wat ontbreekt is dat hij vlak bij de grond niet onder de horizon mag duwen. Gevonden omdat de testopstelling de autopilot te vroeg aanzette; met overdracht op 2.500 ft en 417 knopen klimt hij wel gewoon door.
+- [x] **De autopilot duwt de neus omlaag als je hem vlak na het opstijgen aanzet** (gevonden 2026-12-02, opgelost 2026-12-25)
+  Breder dan de Concorde: P tussen 40 en 400 ft zette 16 van 24 overdrachten op de grond, alle vier de toestellen. Nu: snelheidsbescherming onder 500 ft agl niet lager dan horizontaal (volledig vanaf 2.000 ft), met ALT gearmeerd vloer + 3 kt en onder de vloer gashendel alleen vooruit, hoogte onder 1.000 ft agl naar boven afgerond en vooruit gelegd op de klim (omlaag alleen boven 1.000 ft), pitchcommando max 3°/s. `npm run test:autopilot`: 152 van 152 goed. Zie docs/flight-view.md, "P, with the wheels just off".
+- [ ] **A380 en Concorde komen op de autopilot niet tot rust op een hoogte** (gemeten 2026-12-25)
+  Vlak op 3.000 ft en 250 kt: A380 2.943-3.043 ft met de gashendel elke 20 s van stationair naar vol, Concorde 2.968-3.030 ft. PC-24 binnen 20 ft, A320 binnen 10. Bestond al; zit in de hoogtelus en de attitudelus, niet alleen in de hendel.
+- [ ] **Met ALT gearmeerd vliegt de autopilot niet onder vloer + 3 kt, ook als er een lager getal in het vakje staat**; het vakje zegt dat niet (A320 volle flaps: vloer 127, vref 122, dus 130 kt).
+- [ ] `npm run test:autopilot` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 - [x] **OVERSPEED bij 294 knopen in de Concorde** (gemeld en gedaan 2026-12-02)
   Twee getallen stonden hard in `panel.js`: `kias > 292` en `mach > 0.76` — de grenzen van de PC-24 (VMO 290, MMO 0,74) plus wat speling. De Concorde heeft VMO 530 en MMO 2,04 en die stonden al netjes in `fleet.js`; het glas keek er alleen niet naar. Het vluchtmodel wél: `protect()` in `jsbsim.js` leest `type.vmo`/`type.mmo` al sinds de vloot bestaat, en daarom zei de N1-regel terecht niets over een stuwkrachtbegrenzing terwijl de waarschuwingsregel stond te schreeuwen. Beide regels komen nu via `limits` van het type.
