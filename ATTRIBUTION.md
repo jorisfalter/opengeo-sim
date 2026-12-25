@@ -72,7 +72,8 @@ visitor switches sound on.
 **Source code** can carry any licence. Nothing above is copyleft for code.
 
 **Generated data files are a different question.** `public/africa/*.geojson`,
-`public/ride/*.json`, `public/fly/*.json` and `public/fly/nightscape/*.json` are derived from OpenStreetMap, so
+`public/ride/*.json`, `public/fly/*.json`, `public/fly/nightscape/*.json` and
+`public/airports/runwayfixes.json` are derived from OpenStreetMap, so
 under ODbL they are derivative databases and must be offered under ODbL as
 well, with attribution. That obligation stops at the data: it does not reach
 the program that reads it.
