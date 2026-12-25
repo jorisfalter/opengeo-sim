@@ -6130,6 +6130,72 @@ Not done: still one landing and one departure runway. A hub's real peak is
 about 100 an hour on two or three of each. The cap of 44 is now about what a
 pair of separate runways delivers.
 
+## The small fields (25 December 2026)
+
+Of the 29,460 fields in the index, 27,590 have a runway of 450 m or more that
+is not water. Other aeroplanes existed at 7,815 of them: the tower opened
+only where a runway was longer than 1,400 m. At the rest, which is where
+most of the world's flying is done and where most of this simulator's
+showcase fields are, there was never anybody. And at the 5,368 long fields
+with no airline, the light aircraft that were there flew an airliner's
+numbers and wore an airliner's shape at 46 %.
+
+**What it does on this runway.** `handling()` in `aerodrome.js` gives each
+kind its own approach speed, touchdown point, rotation speed, acceleration
+and climb, and then fits them to the runway: on a short one the wheels go
+down a quarter of the way along, the approach is as slow as the roll-out
+needs, and the take-off run leaves 250 m. `npm run test:veld` prints it:
+
+| type, runway | over the fence | wheels down | lifts off | climbs at |
+| --- | --- | --- | --- | --- |
+| A320, 3,000 m (unchanged) | 132 kt | 330 m | 144 kt after 1,190 m | 243 kt |
+| ATR 72, 3,000 m | 114 kt (was 132) | 300 m | 113 kt after 841 m (was 144, 1,190) | 175 kt |
+| Cessna, 3,000 m | 66 kt (was 82) | 130 m (was 330) | 56 kt after 280 m (was 144, 1,190) | 80 kt (was 243) |
+| Twin Otter, 527 m | 64 kt | 132 m | 65 kt after 277 m | 99 kt |
+
+**Somewhere to stand.** A field's aeroplanes need stands, and OpenStreetMap
+has parking positions at airports and almost nowhere else. Three answers, in
+this order. Mapped stands, as before (Lukla has four, and its aeroplanes
+stand on them). Where there are taxiways and no stands, the ends of the
+taxiways away from the runway, and on a strip the grass beside the taxilanes
+furthest from it (`deadEnds`): Courchevel, Annemasse, Popham. Where the map
+has the runway and nothing a landing can leave it by, an apron laid out
+beside the departure end (`stripGround`): four places, a lane, a way on with
+a holding point and a way off, on the side where the map has anything, or
+else where the terrain is level with the runway. Whoever lands there turns
+round on the runway and rolls back, as on any strip without a taxiway.
+
+**One way.** A runway steeper than two per cent is landed on uphill and left
+downhill whatever the wind (`STEEP_PCT`, the rule the start position already
+used). Nobody lines up while anybody is coming in, and nobody is sent in
+while somebody is going out.
+
+**Nobody speaks.** A field without a runway over 1,400 m has no controller
+here. Its aeroplanes fly, keep off the runway you are on and go around if
+you are in the way; the radio is as silent as it was. What an uncontrolled
+field should sound like is Joris' to decide.
+
+**Which field.** `homeField()`: the airport with a tower whenever one is
+within 26 km, as before; a strip when there is none, or when you are within
+2.5 km of the strip. A strip is taken on from 9 km and below 2,500 m, not
+from 26 km: there are four times as many of them, and each is one question
+to OpenStreetMap's shared server.
+
+Measured on 42 real fields with their OpenStreetMap ground, four hours each
+at ten movements an hour: of 32 strips, 32 have aeroplanes standing and
+landing and leaving (15–21 landings, none stuck, none vanishing), where
+before none had anything; 9 of them on mapped taxiways or stands and 23 on
+a laid-out apron. Of 10 fields over 1,400 m, the ones where every arrival
+disappeared on the runway for want of a stand went from 6 to 2, and Baku,
+where the first arrival waited for ever behind the aeroplane at the holding
+point (3 landings, 18 go-arounds), now lands 20. Geneva, Eindhoven and
+Schiphol over three seeds each: the same landings and departures to within
+three, go-arounds at Geneva 11 → 7.
+
+The light aircraft is its own model, `public/fly/light/` from
+`node scripts/build-light.mjs`: 1,426 triangles, 79 kB in each of four
+paints.
+
 ## Pavement at any airport (24 December 2026)
 
 **Concrete at every field, not sixteen.** `public/fly/paving/` holds sixteen

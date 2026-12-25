@@ -43,6 +43,7 @@ import { components, coverText, createWeather, observationNear, windText } from 
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
+import { homeField } from './aerodrome.js';
 import { createSound, kitFor } from './sound.js';
 import {
   approachEnds, departureEnd, deviation, landableField, linedUp, pickEnd, windRunways,
@@ -1276,8 +1277,7 @@ async function main() {
   const tower = createTower(viewer, {
     radio,
     traffic,
-    nearest: (me) => (airportsReady()
-      ? nearestAirports(me.lat, me.lon, 6, 26).find((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)) ?? null : null),
+    nearest: (me) => (airportsReady() ? homeField(nearestAirports(me.lat, me.lon, 12, 26), me) : null),
     report: () => (windOn ? weather.report : null),
     qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
     sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),

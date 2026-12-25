@@ -26,7 +26,7 @@ if (!globalThis.localStorage) {
 // And say who is asking, as the build scripts do; a bare Node fetch gets 406.
 const bare = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => bare(url, { ...init, headers: { 'User-Agent': 'opengeo-sim/1.0', ...(init.headers ?? {}) } });
-const { approachRoute, createAerodrome, inbound, offset, place, stretched } = await import('../src/fly/aerodrome.js');
+const { approachRoute, createAerodrome, handling, homeField, inbound, offset, place, stretched } = await import('../src/fly/aerodrome.js');
 const { approachEnds } = await import('../src/fly/approach.js');
 const { groundAt, metres } = await import('../src/fly/ground.js');
 
@@ -202,5 +202,110 @@ const before = said.goAround ?? 0;
 const me = { ...offset(landing, 500), aglM: 0, onGround: true, heading: landing.course };
 for (let t = 0; t < 1500; t += 0.5) field.update(0.5, me);
 check('sta jij op de baan, dan maakt een lander een doorstart', (said.goAround ?? 0) > before, `${(said.goAround ?? 0) - before} keer`);
+
+// --- The small fields --------------------------------------------------------
+// Most of the world's airfields are a runway and nothing else on the map. What
+// flies there is light, and has to look it; and it needs somewhere to stand.
+const KT = 0.514444;
+console.log('\nWat een toestel op deze baan doet');
+for (const [type, runway] of [['320', 3000], ['AT7', 3000], ['CNJ', 3000], ['CNA', 3000], ['CNA', 600], ['DHT', 527]]) {
+  const p = handling(type, runway);
+  console.log(`   ${type} op ${runway} m: over de drempel ${Math.round((inbound(0, p.scale)) / KT)} kt, wielen neer op ${Math.round(p.touch)} m, los bij ${Math.round(p.rotate / KT)} kt na ${Math.round((p.rotate ** 2) / (2 * p.accel))} m, klimt met ${Math.round(p.climb / KT)} kt`);
+}
+{
+  const a = handling('320', 3000); const c = handling('CNA', 3000);
+  check('een verkeersvliegtuig vliegt op een lange baan wat het altijd vloog', a.scale === 1 && a.rotate === 74 && a.climb === 125 && a.touch === 330);
+  check('een Cessna komt los onder de 65 kt en binnen 400 m', c.rotate / KT < 65 && (c.rotate ** 2) / (2 * c.accel) < 400, `${Math.round(c.rotate / KT)} kt`);
+  check('en klimt weg onder de 90 kt', c.climb / KT < 90, `${Math.round(c.climb / KT)} kt`);
+}
+
+/** Hours of a strip with nothing mapped but its runway, and what was seen. */
+function strip(label, { landing, departing = landing, type, perHour, hours = 6, seed = 7, airline = false }) {
+  const heard = {}; let k = 0;
+  const made = createAerodrome({
+    landing, departures: [departing], graph: { taxiways: 0 }, apron: { side: 1, airline }, perHour, parked: 3, random: seeded(seed),
+    name: () => ({ sign: `S${(k += 1)}`, type }), say: (kind) => { heard[kind] = (heard[kind] ?? 0) + 1; },
+  });
+  const L = landing.lengthM;
+  const standing = made.crafts.filter((c) => c.phase === 'parked').length;
+  const seen = new Map(); const liftoff = []; const rolled = [];
+  let two = 0; let jump = 0; let stuck = 0; let fast = 0; let vanished = 0; let onGrass = 0; let headOn = 0; let slide = 0; let top = 0;
+  for (let t = 0; t < hours * 3600; t += 0.5) {
+    made.update(0.5);
+    const down = made.crafts.filter((c) => c.alt < 3 && Math.abs(place(landing, c).right) < landing.widthM / 2
+      && place(landing, c).along > 0 && place(landing, c).along < L && c.phase !== 'climb');
+    if (down.length > 1) two += 1;
+    const alive = new Set();
+    for (const c of made.crafts) {
+      alive.add(c.id);
+      const was = seen.get(c.id);
+      const here = place(landing, c);
+      if (was && metres(was, c) > 60) jump += 1;
+      if ((c.stuck ?? 0) > 240 || (c.waiting ?? 0) > 400) stuck += 1;
+      top = Math.max(top, c.speed);
+      if (c.alt < 300 && c.speed > c.perf.climb + 0.5 && c.phase !== 'final') fast += 1;
+      // Parked beside the runway, never on it.
+      if (c.phase === 'parked' && Math.abs(here.right) < landing.widthM / 2 + 25) onGrass += 1;
+      // Where the wheels left the ground, as a share of the runway.
+      if (c.phase === 'takeoff' && c.alt > 0.5 && !(was?.alt > 0.5)) liftoff.push(place(made.departing, c).along / L);
+      if (c.phase === 'landing') rolled.push(here.along / L);
+      // Rolling one way while pointing the other, at more than a walking pace.
+      if (c.phase.startsWith('taxi') && was && c.speed > 3) {
+        const way = Math.atan2((c.lon - was.lon) * Math.cos(c.lat * Math.PI / 180), c.lat - was.lat) * 180 / Math.PI;
+        if (metres(was, c) > 0.5 && Math.abs(((way - c.heading + 540) % 360) - 180) > 100) slide += 1;
+      }
+      seen.set(c.id, { lat: c.lat, lon: c.lon, alt: c.alt, phase: c.phase, far: c.phase === 'climb' ? c.climb : 0 });
+    }
+    // Gone is for the horizon: nobody disappears off the ground or close by.
+    for (const [id, was] of seen) if (!alive.has(id)) { if (was.phase !== 'climb' || was.far < 9000) vanished += 1; seen.delete(id); }
+    // One coming in and one going out towards it, on the same runway.
+    if (made.crafts.some((c) => c.phase === 'final' && c.out < 5000)
+      && made.crafts.some((c) => c.phase === 'takeoff' || (c.phase === 'climb' && !c.around && c.climb < 3000))
+      && Math.abs(((landing.course - made.departing.course + 540) % 360) - 180) > 90) headOn += 1;
+  }
+  console.log(`\n${label}: ${made.stands.length} plaatsen naast de baan, ${standing} bezet; ${JSON.stringify(heard)}`);
+  check('er staan toestellen naast de baan', standing > 0 && onGrass === 0, `${standing}, ${onGrass / 2} s te dicht op de baan`);
+  // Half the movements are landings; a field that locks up delivers a handful.
+  const asked = (perHour * hours) / 2;
+  check('er wordt geland en vertrokken, zo vaak als gevraagd', (heard.vacated ?? 0) > asked * 0.7 && (heard.airborne ?? 0) > asked * 0.7, `${heard.vacated} geland, ${heard.airborne} vertrokken, ${asked} gevraagd in ${hours} uur`);
+  check('nooit twee op de baan', two === 0, `${two / 2} s`);
+  check('niemand maakt een doorstart', !heard.goAround, `${heard.goAround ?? 0}`);
+  check('niemand verspringt of verdwijnt van de grond', jump === 0 && vanished === 0, `${jump} sprongen, ${vanished} verdwenen`);
+  check('niemand staat eeuwig vast', stuck === 0, `${stuck / 2} s`);
+  check('een landing eindigt op de baan', Math.max(...rolled) < 1, `tot ${pct(Math.max(...rolled))} van de baan`);
+  check('de wielen zijn los voor 85 % van de baan', Math.max(...liftoff) < 0.85, `na ${pct(Math.min(...liftoff))} tot ${pct(Math.max(...liftoff))}`);
+  check('niemand vliegt sneller dan zijn soort', fast === 0, `${fast / 2} s; snelste ${Math.round(top / KT)} kt`);
+  check('niemand rolt achteruit', slide < 6, `${slide / 2} s`);
+  if (made.departing !== landing) check('niemand stijgt op tegen een lander in', headOn === 0, `${headOn / 2} s`);
+  return made;
+}
+const pct = (x) => `${Math.round(x * 100)} %`;
+{
+  const grass = { ident: 'GRAS', runway: '09', pair: 0, lat: 52, lon: 6, course: 90, lengthM: 600, widthM: 30, elevFt: 0 };
+  strip('Gras, 600 m, lichte toestellen', { landing: grass, type: 'CNA', perHour: 12 });
+  strip('Gras, 600 m, een ander uur', { landing: grass, type: 'CNA', perHour: 12, seed: 3 });
+  const paved = { ...grass, lengthM: 1200, widthM: 23 };
+  strip('Asfalt, 1200 m, druk', { landing: paved, type: 'CNA', perHour: 24, seed: 2 });
+  // Lukla: 527 m, up the hill to land and down it to leave.
+  const up = { ident: 'BERG', runway: '06', pair: 0, lat: 27.7, lon: 86.7, course: 60, lengthM: 527, widthM: 30, elevFt: 9100 };
+  const downhill = { ...up, runway: '24', ...offset(up, up.lengthM), course: 240 };
+  const made = strip('Bergveld, 527 m, eenrichting', { landing: up, departing: downhill, type: 'DHT', perHour: 10, airline: true });
+  check('landen bergop, vertrekken bergaf', made.landing === up && made.departing === downhill);
+
+  // No apron is made up where the map has taxiways, or where nobody asked.
+  const none = createAerodrome({ landing: grass, graph: { taxiways: 0 }, perHour: 12, name: () => ({ sign: 'X', type: 'CNA' }) });
+  check('zonder de vraag geen verzonnen platform', none.stands.length === 0);
+}
+{
+  const field = (ident, lat, ft, surface = 'soft') => ({ ident, lat, lon: 6, runways: [{ lengthFt: ft, surface }] });
+  const me = { lat: 52, lon: 6 };
+  const pick = (...near) => homeField(near, me)?.ident ?? null;
+  check('een grasveld alleen is het veld', pick(field('GRAS', 52.01, 2000)) === 'GRAS');
+  check('een strook van 300 m niet, en water niet', pick(field('KORT', 52.01, 1000), field('WATR', 52.02, 5000, 'water')) === null);
+  check('naast een luchthaven blijft de toren van de luchthaven', pick(field('GRAS', 52.04, 2000), field('GROOT', 52.08, 9000, 'hard')) === 'GROOT');
+  check('maar sta je op het grasveld, dan is het het grasveld', pick(field('GRAS', 52.001, 2000), field('GROOT', 52.08, 9000, 'hard')) === 'GRAS');
+  check('ook als die luchthaven twintig kilometer verder ligt', pick(field('GRAS', 52.04, 2000), field('GROOT', 52.2, 9000, 'hard')) === 'GROOT');
+}
+
 console.log(bad ? `${bad} fout` : 'Alles goed.');
 process.exit(bad ? 1 : 0);

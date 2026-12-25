@@ -268,6 +268,12 @@ console.log('\nInto the ground');
   const groundSink = (towerWheels * linerPx) / (2 * liner.radius);
   check('the field\'s aeroplanes stand where tower.js thinks their wheels are', Math.abs(towerWheels - liner.wheels) < 0.05, `WHEELS ${towerWheels} m, model ${liner.wheels.toFixed(2)} m`);
   check('enlarged on the apron, they sink less than half a pixel', groundSink < 0.5, `at most ${groundSink.toFixed(2)} px (minimumPixelSize ${linerPx}, radius ${liner.radius.toFixed(1)} m)`);
+  // The light aircraft of build-light.mjs is a model of its own, with its own wheels.
+  const small = box('public/fly/light/0.glb');
+  const smallWheels = number('src/fly/tower.js', /const LIGHT_WHEELS = ([\d.]+)/);
+  const smallPx = number('src/fly/tower.js', /light\/[^\n]*minimumPixelSize: ([\d.]+)/);
+  check('a light aircraft stands on its own wheels too', Math.abs(smallWheels - small.wheels) < 0.05, `LIGHT_WHEELS ${smallWheels} m, model ${small.wheels.toFixed(2)} m`);
+  check('and sinks less than half a pixel when enlarged', (smallWheels * smallPx) / (2 * small.radius) < 0.5, `at most ${((smallWheels * smallPx) / (2 * small.radius)).toFixed(2)} px (radius ${small.radius.toFixed(1)} m)`);
   const sky = box('public/fly/airliner.glb');
   const skyPx = number('src/fly/traffic.js', /minimumPixelSize: ([\d.]+)/);
   console.log(`       in the sky between fields at most ${((sky.wheels * skyPx) / (2 * sky.radius)).toFixed(2)} px of a ${skyPx} px aeroplane, and only if it is that low`);
