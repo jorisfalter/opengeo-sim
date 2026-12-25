@@ -189,6 +189,12 @@ export function courseDeg(aLat, aLon, bLat, bLon) {
   return (c + 360) % 360;
 }
 
+// The least a cruise is above the higher of its two fields. A field in the
+// mountains is in mountains: between Juliaca and Cusco the ground is higher
+// than either runway, and this file does not know the ground, only the two
+// elevations at the ends.
+export const FLOOR_ABOVE_FT = 6000;
+
 /**
  * The cruising level a flight plan would file: high enough for the distance,
  * and on the side of the semicircle its course is on — odd thousands going
@@ -197,7 +203,7 @@ export function courseDeg(aLat, aLon, bLat, bLon) {
  * the rule. Turboprops stay under FL250. The hash spreads one city pair over
  * two or three levels, the way a day's flights on it are.
  */
-export function cruiseLevel(km, course, kind, spread = 0) {
+export function cruiseLevel(km, course, kind, spread = 0, floorFt = 0) {
   let top;
   if (km < 200) top = 11000;
   else if (km < 500) top = 23000;
@@ -211,6 +217,11 @@ export function cruiseLevel(km, course, kind, spread = 0) {
   const east = course < 180;
   let level = Math.round(top / 1000);
   if ((level % 2 === 1) !== east) level += level * 1000 >= top ? -1 : 1;
+  // The levels above are what a field at sea level climbs to. From La Paz,
+  // at 13,000 ft, the same short hop would cruise under the runway it left,
+  // and be drawn inside the Andes; so never less than FLOOR_ABOVE_FT over
+  // the higher of the two fields, on the same side of the semicircle.
+  while (level * 1000 < floorFt) level += 2;
   return Math.min(east ? 41000 : 40000, Math.max(east ? 5000 : 6000, level * 1000));
 }
 
@@ -325,13 +336,14 @@ export function flightsOn(table, entry, now, window = entry.window) {
   const { duration, period, offset } = entry;
   const out = [];
   if (window[0] > window[1]) return out;
+  const floorFt = Math.max(table.airports[entry.route[1]][3], table.airports[entry.route[2]][3]) + FLOOR_ABOVE_FT;
   const first = Math.floor((now - duration - offset) / period) + 1;
   const last = Math.floor((now - offset) / period);
   for (let n = first; n <= last; n += 1) {
     const progress = (now - (offset + n * period)) / duration;
     if (progress < window[0] || progress > window[1]) continue;
     if (!flown(table, entry, n)) continue;
-    out.push({ ...entry, n, progress, top: cruiseLevel(entry.km, entry.course, entry.kind, hash('l', entry.index, n)) });
+    out.push({ ...entry, n, progress, top: cruiseLevel(entry.km, entry.course, entry.kind, hash('l', entry.index, n), floorFt) });
   }
   return out;
 }
