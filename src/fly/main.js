@@ -246,7 +246,6 @@ async function main() {
   // the ground there. The absolute altitude is then a little off at Courchevel
   // and the *slope* — the whole reason that airfield is interesting — is
   // exactly as surveyed. That is the right way round.
-  status('Surveying the airfields against the terrain…');
   const measureDatum = async (airport) => {
     const centre = airport.runways[0].centre;
     const step = Math.max(1, Math.floor(centre.length / 12));
@@ -267,9 +266,18 @@ async function main() {
       .sort((a, b) => a - b);
     return deltas.length ? deltas[Math.floor(deltas.length / 2)] : 0;
   };
-  const datums = Object.fromEntries(
-    await Promise.all(AIRPORT_IDS.map(async (id) => [id, await measureDatum(loaded[id])])),
-  );
+  // Measured when a field is first wanted, not all sixteen at boot. Every
+  // survey asks for the most detailed terrain along its runway, and measured
+  // on 2026-12-25 that was 40 terrain tiles and 3.0 MB before the start menu
+  // had anything to say — Chambéry, Geneva, Jackson Hole and Catalina for a
+  // visitor about to take off from Schiphol, on a tablet's connection. Now
+  // Chambéry and Courchevel are measured at boot, because the default route
+  // and the altimeter's fallback are theirs; the fields near the start before
+  // the flight begins; and the rest once the aeroplane comes within
+  // SURVEY_KM of them, which at any speed this simulator flies is minutes
+  // before their runway is in sight. The tiles it fetches then are the same
+  // ones the globe is about to draw.
+  const datums = {};
   // Chambéry's is the one used for altitudes away from an airfield, because it
   // is flat enough for a 30 m DEM to be honest there.
   // The altimeter reads height above sea level, and the terrain is delivered
@@ -277,7 +285,8 @@ async function main() {
   // in Savoie and 44 in Antwerp. It follows the field you are at whenever the
   // field's own elevation is known, so the altimeter reads what the plate
   // says rather than what Chambery says.
-  let datum = datums.lflb;
+  // Set once Chambéry has been surveyed, below, before anything reads it.
+  let datum = 0;
   /**
    * The datum from a field's published elevation and the ground measured
    * under it. That difference is the geoid, and the geoid is never outside
@@ -349,15 +358,11 @@ async function main() {
       points: surface.points.map((point) => ({ ...point, h: point.h + offset })),
     })),
   });
-  const airports = Object.fromEntries(
-    AIRPORT_IDS.map((id) => [id, lift(loaded[id], datums[id])]),
-  );
-
-  status('Building runways and aprons…');
-  const built = Object.fromEntries(
-    AIRPORT_IDS.map((id) => [id, { id, ...addAirport(viewer, airports[id]) }]),
-  );
-  const runwayProbes = AIRPORT_IDS.map((id) => runwayGround(airports[id]));
+  // Filled field by field by surveyField below; only what is in here is drawn
+  // and flown on. `loaded` is the list of baked fields, built or not yet.
+  const airports = {};
+  const built = {};
+  const runwayProbes = [];
   // The built airports' surveys, plus a paper runway for whichever field in
   // the index the aeroplane is near; see strip.js. Rebuilt into one array
   // rather than spread on every call, because this is read every frame.
@@ -388,6 +393,59 @@ async function main() {
   const rebuildProbes = () => {
     probes = [...runwayProbes, platform?.probe, strip?.probe].filter(Boolean);
   };
+
+  // ---- the baked fields, surveyed when they are wanted ---------------------
+  const SURVEY_KM = 80;
+  const surveys = {};
+  const surveyFailed = {};
+  const middleOf = (id) => {
+    const centre = loaded[id].runways[0].centre;
+    return centre[Math.floor(centre.length / 2)];
+  };
+  /** Measures one baked field against the terrain, then draws it. Once. */
+  function surveyField(id) {
+    surveys[id] ??= (async () => {
+      datums[id] = await measureDatum(loaded[id]);
+      airports[id] = lift(loaded[id], datums[id]);
+      built[id] = { id, ...addAirport(viewer, airports[id]) };
+      // Google's photogrammetry has its own pavement; see where it is enabled.
+      if (googleWorld) {
+        built[id].pavement.show = false;
+        built[id].paint.show = false;
+      }
+      runwayProbes.push(runwayGround(airports[id]));
+      rebuildProbes();
+      return built[id];
+    })().catch((error) => {
+      // Asked again on a later pass rather than never, but not every frame.
+      delete surveys[id];
+      surveyFailed[id] = performance.now();
+      throw error;
+    });
+    return surveys[id];
+  }
+  /** Every baked field within SURVEY_KM of a point, all in flight at once. */
+  function surveyNear(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return Promise.resolve([]);
+    const now = performance.now();
+    return Promise.all(
+      AIRPORT_IDS.filter((id) => {
+        const at = middleOf(id);
+        const km = Math.hypot(
+          (at.lat - lat) * METERS_PER_DEGREE,
+          (at.lon - lon) * METERS_PER_DEGREE * Math.cos(lat * DEG),
+        ) / 1000;
+        if (km >= SURVEY_KM) return false;
+        return Boolean(surveys[id]) || now - (surveyFailed[id] ?? -Infinity) > 30000;
+      }).map(surveyField),
+    );
+  }
+  // How often the frame loop looks; an aeroplane covers a kilometre at most.
+  let surveyLookedAt = -Infinity;
+
+  status('Surveying the airfields against the terrain…');
+  await Promise.all(['lflb', 'lflj'].map(surveyField));
+  datum = datums.lflb;
   /**
    * Lays a flat strip over the nearest field. Cheap to ask for often: it does
    * nothing unless the field has changed, and one terrain sample when it has.
@@ -628,6 +686,18 @@ async function main() {
       startPlace = { ...lined, name: startPlace.name, note: startPlace.note };
       fieldCentre = { lat: found.lat, lon: found.lon };
     } else startPlace = findPlace('lflb');
+  }
+
+  // The baked fields round the start, before anything is resolved against
+  // them: a curated place names its field and has no position of its own.
+  {
+    const at = Number.isFinite(startPlace.lat)
+      ? startPlace
+      : startPlace.airport ? middleOf(startPlace.airport) : null;
+    if (at) {
+      status('Surveying the airfield against the terrain…');
+      await surveyNear(at.lat, at.lon);
+    }
   }
 
   // ---- on the runway, or at a stand ---------------------------------------
@@ -1526,14 +1596,16 @@ async function main() {
         .filter((mark, i) => i === 0 || mark.length >= minLength)
         .slice(0, 16),
     places: PLACES.filter((place) => place.lat !== undefined),
+    // From the files rather than from what is built, so the map shows every
+    // baked field from the start; only the heights wait for the survey.
     airports: AIRPORT_IDS.map((id) => ({
       id,
-      name: airports[id].name ?? id.toUpperCase(),
-      icao: (airports[id].icao ?? id).toUpperCase(),
-      lat: built[id].centre.lat,
-      lon: built[id].centre.lon,
-      heading: airports[id].runways[0].heading,
-      length: airports[id].runways[0].length,
+      name: loaded[id].name ?? id.toUpperCase(),
+      icao: (loaded[id].icao ?? id).toUpperCase(),
+      lat: middleOf(id).lat,
+      lon: middleOf(id).lon,
+      heading: loaded[id].runways[0].heading,
+      length: loaded[id].runways[0].length,
     })),
     onTarget: (field) => targetFromMap(field),
     onNotice: (message) => panel.notice(message),
@@ -2381,6 +2453,11 @@ async function main() {
       await goTo({ ...lined, name: place.name ?? lined.name, note: place.note ?? lined.note });
       return;
     }
+    // A jump can land at a baked field that nobody has surveyed yet.
+    {
+      const at = Number.isFinite(place.lat) ? place : place.airport ? middleOf(place.airport) : null;
+      if (at) await surveyNear(at.lat, at.lon).catch((error) => console.warn('veld', error));
+    }
     const resolved = await placeOnFeed(
       place.terrainStart ? await resolveWorldPlace(place) : resolvePlace(place),
     );
@@ -2671,7 +2748,7 @@ async function main() {
       const off = Math.abs(((bearing - heading + 540) % 360) - 180);
       return off < 40;
     };
-    const fit = (field) => field && field !== here && !airports[field.ident.toLowerCase()]
+    const fit = (field) => field && field !== here && !loaded[field.ident.toLowerCase()]
       && withDrawnRunways([], field).length > 0;
     // The field ahead only once you are coming down to fields: at cruise a
     // new one comes into the cone every few minutes, and warming each would
@@ -3019,6 +3096,10 @@ async function main() {
 
       lowFlying = (aircraft.agl ?? 1e9) < 150;
       updateClipping(aircraft.lat, aircraft.lon);
+      if (performance.now() - surveyLookedAt > 2000) {
+        surveyLookedAt = performance.now();
+        surveyNear(aircraft.lat, aircraft.lon).catch((error) => console.warn('veld', error));
+      }
       if (!params.has('bare') && !googleWorld) {
         scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
         buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
@@ -3313,7 +3394,7 @@ async function main() {
       ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
     // A surveyed field has its own slabs; paving laid over them shows through
     // in patches wherever the two disagree by a centimetre.
-    const atPaved = atField && !airports[atField.ident.toLowerCase()] ? atField : null;
+    const atPaved = atField && !loaded[atField.ident.toLowerCase()] ? atField : null;
     pavement.update(atPaved?.ident ?? null, atPaved);
     warmPaving(atPaved);
     landmarks.update(atField?.ident ?? null);
@@ -3904,7 +3985,7 @@ async function main() {
   if (startupNotice) setTimeout(() => panel.notice(startupNotice), 2400);
   console.info(
     `${sim.name} · start "${startPlace.id}" · offsets ` +
-      AIRPORT_IDS.map((id) => `${id} ${datums[id].toFixed(1)}`).join(' ') +
+      Object.entries(datums).map(([id, d]) => `${id} ${d.toFixed(1)}`).join(' ') +
       ' m · ' +
       `Courchevel ${airports.lflj.runways[0].length} m @ ${airports.lflj.runways[0].slope}%`,
   );
