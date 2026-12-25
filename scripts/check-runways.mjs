@@ -13,7 +13,7 @@
 // Overpass is a free shared service. One query per field, a second apart.
 import { readFile } from 'node:fs/promises';
 import { groundAt } from '../src/fly/ground.js';
-import { checkRunways, osmRunways } from '../src/fly/field.js';
+import { checkRunways, misplaced, osmRunways } from '../src/fly/field.js';
 
 // Overpass answers a browser and refuses Node with a 406: it wants a
 // User-Agent, and a browser cannot set one (it is a forbidden header) while
@@ -65,8 +65,8 @@ for (const [i, ident] of idents.entries()) {
           `index ${Math.round(row.indexLengthM)} m @ ${row.indexBearing.toFixed(1)}°  ` +
           `OSM ${Math.round(row.lengthM)} m @ ${row.bearing.toFixed(1)}°  ` +
           `→ drempels ${row.offsetM.toFixed(0)} m dwars ernaast ` +
-          `(midden ${row.centreM.toFixed(1)} m, scheef ${row.skewDeg.toFixed(1)}°)` +
-          `${row.offsetM >= 25 ? '  ← wordt verplaatst' : ''}`,
+          `(midden ${row.centreM.toFixed(1)} m, langs ${row.alongM.toFixed(0)} m, scheef ${row.skewDeg.toFixed(1)}°)` +
+          `${misplaced(row) ? `  ← wordt verplaatst (${misplaced(row)})` : ''}`,
       );
     }
     for (const line of osm.filter((l) => !rows.some((r) => r.ref === l.ref))) {
