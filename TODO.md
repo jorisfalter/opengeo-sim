@@ -60,6 +60,16 @@
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.
 
+## Zoeken (2026-12-25)
+
+- [x] **Zoekveld vindt een veld op stad en IATA-code** (2026-12-25)
+  Zocht alleen op ICAO en officiële naam: "jfk", "cdg" en "lukla" gaven niets, en een lege lijst zei niets. Nu `public/airports/names.json` (OurAirports, publiek domein; `npm run build:names`): IATA, plaats, tot vier andere namen; 575 kB, ~208 kB gzip, pas opgehaald als een zoekveld wordt aangeraakt. Exacte ident blijft eerste treffer (alle `searchAirports(ident, 1)`-opvragingen in `main.js`). Geen treffer zegt wat wel werkt. `npm run test:search` (79 controles), drie controles in `test:sky`. Bij de review nagelopen: "new york" → KJFK, "jfk" → KJFK, "lukla" → VNLK, "paris" → LFPG.
+- [ ] `test:search` staat in `package.json`, nog niet in CI (`.github/`).
+- [ ] **randomlander melden**: `airports.js` gewijzigd (nieuwe optionele exports, zonder `names.json` hetzelfde gedrag) en `names.json` staat in vendor-sync. `npm run check:vendor ../randomlander` draaien.
+- [ ] `names.json` opnieuw bouwen bij elke herbouw van de index (`npm run build:names`).
+- [ ] "paris" zet Châlons Vatry ("Paris-Châlons", lange baan) op twee, boven Orly.
+- [ ] Een plaats die geen veldplaats is ("st moritz" → Samedan) vindt niets: plaatsnamenlijst (Natural Earth) → dichtstbijzijnde velden. Landnaam via `Intl.DisplayNames`. Pijltjestoetsen door de treffers.
+
 ## Terrein na een storing (2026-12-25)
 
 - [x] **De grond onder het vliegtuig komt terug na een weggevallen verbinding** (2026-12-25)

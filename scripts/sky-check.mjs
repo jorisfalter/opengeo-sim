@@ -228,7 +228,37 @@ for (const [name, width, height, mobile] of [['laptop', 1280, 800, false], ['pho
       };
     })()`);
   }
-  menuLayout.push({ name, width, height, seen });
+  // And the third way in, used the way a visitor uses it: by the town and by
+  // the three letters, neither of which is in "John F. Kennedy International
+  // Airport". Once, on the laptop; the search does not depend on the screen.
+  let search = null;
+  if (seen && name === 'laptop') {
+    const type = async (text) => {
+      await evaluate(`(() => {
+        const input = document.querySelector('.fly-start [data-el="find"] input');
+        input.focus();
+        input.value = ${JSON.stringify(text)};
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      let got = null;
+      for (let i = 0; i < 60; i += 1) {
+        await new Promise((r) => setTimeout(r, 500));
+        got = await evaluate(`(() => {
+          const menu = document.querySelector('.fly-start');
+          const hit = menu.querySelector('[data-el="hits"] button');
+          return {
+            ident: hit?.dataset.ident ?? null,
+            line: hit?.textContent ?? '',
+            nohit: menu.querySelector('[data-el="nohit"]').textContent,
+          };
+        })()`);
+        if (got.ident === 'KJFK' || got.nohit) break;
+      }
+      return got;
+    };
+    search = { town: await type('new york'), code: await type('jfk'), none: await type('qqzzxx') };
+  }
+  menuLayout.push({ name, width, height, seen, search });
 }
 await send('Emulation.clearDeviceMetricsOverride');
 await send('Network.setBlockedURLs', { urls: [] });
@@ -362,7 +392,7 @@ const check = (name, ok, saw) => {
   if (!ok) fails.push(name);
 };
 
-for (const { name, width, height, seen } of menuLayout) {
+for (const { name, width, height, seen, search } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {
     check(`startmenu op ${where} verschijnt`, false, 'geen menu');
@@ -373,6 +403,13 @@ for (const { name, width, height, seen } of menuLayout) {
   check(`startmenu op ${where}: regio's, dobbelstenen en zoekveld zonder scrollen`,
     Math.max(seen.regions, seen.dice, seen.find) <= seen.visible,
     `zoekveld tot ${seen.find} px, zichtbaar tot ${seen.visible} px`);
+  if (search) {
+    check('zoekveld: "new york" vindt JFK en zegt waarom',
+      search.town.ident === 'KJFK' && search.town.line.includes('New York'), search.town.line);
+    check('zoekveld: "jfk" vindt JFK', search.code.ident === 'KJFK', search.code.line);
+    check('zoekveld: niets gevonden wordt gezegd',
+      search.none.ident === null && search.none.nohit.includes('qqzzxx'), search.none.nohit);
+  }
 }
 
 const d = run.threeDecks;
