@@ -1,5 +1,12 @@
 # TODO
 
+## Opstarten (2026-12-25)
+
+- [x] **De opstart haalde 3 MB terrein voor zestien verre velden** (2026-12-25)
+  `main.js` mat elk gebakken veld bij het laden tegen het fijnste terrein, ook voor wie op Schiphol begint. Nu: Chambéry en Courchevel bij het laden, de velden binnen 80 km van de start vóór de vlucht, het doel van een sprong vóór het toestel neergezet wordt, de rest vanaf 80 km. Bij de review nagemeten (headless, 40 s, schoon profiel): EHAM 4,73 → 3,06 MB terrein, KTEX 8,61 → 6,95 MB, LFLB gelijk. sky-check controleert dat een start op Chambéry niets in Amerika bouwt en dat een sprong naar Telluride het veld meet en het toestel op de baanas zet (0,0 m). Gefotografeerd KTEX dag/nacht, LFLJ, LSGG nacht, KJAC: op de baan, niets zweeft.
+- [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; de sterrenhemel (0,87 MB) pas bij schemer laden; een kleinere Cesium-build is een keuze voor Joris.
+- [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
+
 ## Licht 's nachts, overal (2026-12-25)
 
 - [x] **Straten, ramen en taxibanen ook buiten de 44 gebakken velden** (2026-12-25)
