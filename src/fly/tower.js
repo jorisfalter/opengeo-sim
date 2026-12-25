@@ -16,6 +16,7 @@ import { createAerodrome, offset, place } from './aerodrome.js';
 import { fieldKind, fieldTraffic, hash as unit, localHour, perHour, pickRoute, registration } from './movements.js';
 import { windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
+import { createLiveries } from './livery.js';
 import { phrase, windWords } from './radio.js';
 
 const FT = 0.3048;
@@ -46,6 +47,8 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
   let asked = 0;
   let firstAsked = null;
   let runwayHeights = null;
+  // Each airline in its own colours, repainted from one of the models here.
+  const liveries = createLiveries(asset('fly/liners/0.glb'));
 
   // What the controller has told you, and so what you may do next.
   let mine = null; // null | 'taxi' | 'hold' | 'takeoff' | 'inbound' | 'land'
@@ -147,6 +150,10 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
   function entityFor(craft) {
     let entity = shown.get(craft.id);
     if (entity) return entity;
+    // The airline's own paint where it is known; nobody's, by a hash, where
+    // it is not. Not there yet means not drawn yet, for a frame or two.
+    const own = liveries.url(craft.airline);
+    if (own === undefined) return null;
     const livery = hash(craft.airline ?? craft.id) % LIVERIES;
     const size = /^(7[4-8]|33|34|35|38)/.test(craft.type ?? '') ? 1.55 : /^(CNJ|CN|BE)/.test(craft.type ?? '') ? 0.46
       : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
@@ -155,7 +162,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     craft.shadeNode = new TranslationRotationScale();
     entity = viewer.entities.add({
       model: {
-        uri: asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size,
+        uri: own ?? asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size,
         nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
       },
       position: Cartesian3.ZERO,
@@ -183,6 +190,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       }
       if (!Number.isFinite(ground)) continue;
       const entity = entityFor(c);
+      if (!entity) continue;
       seen.add(c.id);
       const position = Cartesian3.fromDegrees(c.lon, c.lat, ground + c.alt + WHEELS * c.size + 0.06);
       entity.position = position;
@@ -370,6 +378,6 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       }[mine]);
     },
 
-    destroy() { close(); },
+    destroy() { close(); liveries.destroy(); },
   };
 }
