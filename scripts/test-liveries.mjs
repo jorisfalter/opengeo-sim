@@ -68,8 +68,8 @@ console.log('Whose colours');
   }
   check('at fourteen fields on six continents, most of what lands is painted', short === 0, line.join(', '));
   const klm = liveryOf('KLM'); const ezy = liveryOf('EZY'); const ryr = liveryOf('RYR');
-  check('KLM is blue with a white fin, easyJet has an orange one, Ryanair a dark blue one',
-    klm.skin === '#00a1de' && klm.paint === '#f1f2f3' && ezy.paint === '#ff6600' && ryr.paint === '#073590');
+  check('KLM is blue up to its fin, easyJet has an orange one, Ryanair a dark blue one',
+    klm.skin === '#00a1de' && klm.paint === '#00a1de' && ezy.paint === '#ff6600' && ryr.paint === '#073590');
 }
 
 console.log('\nThe same aeroplane in another paint');
