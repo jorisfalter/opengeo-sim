@@ -14,13 +14,15 @@
 // and does not pretend to be one; it is what an aeroplane three miles away
 // looks like, which is a shape, a direction and a height.
 import { Cartesian3, Color, HeadingPitchRoll, Quaternion, Transforms } from 'cesium';
-import { asset } from '../base.js';
+import { asset, fetchData } from '../base.js';
 import { along, distanceKm, flightState, flightsOn, hash, kindOf, routeSchedule } from './movements.js';
 
 const FT = 0.3048;
 
 // How far away an aeroplane is still worth drawing, and how many at once.
 const RANGE_KM = 130;
+// After a route table that would not load, how long before it is asked for again.
+const RELOAD_MS = 60000;
 // Rescan the route table when the aeroplane has moved this far, or this long.
 const RESCAN_KM = 15;
 const RESCAN_MS = 20000;
@@ -56,8 +58,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
     if (table) return Promise.resolve(table);
     loading =
       loading ??
-      fetch(asset('airports/routes.json'))
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      fetchData(asset('airports/routes.json'))
         .then((data) => {
           // Midpoints up front: the first cull is one distance per route and
           // it runs over all forty-eight thousand of them.
@@ -72,6 +73,10 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
         .catch((error) => {
           onNotice?.('No traffic data');
           console.warn('verkeer', error);
+          // Not for good: update() asks again every frame there is no table,
+          // and in a minute that question reaches the server again. Until
+          // now this null was kept, and the sky stayed empty until a reload.
+          setTimeout(() => { loading = null; }, RELOAD_MS);
           return null;
         });
     return loading;
