@@ -5963,6 +5963,63 @@ ft, so a grass field like Hoogeveen has its numbers but nobody flying them —
 what a field without a tower sounds like on the radio is a decision, not a
 number.
 
+## A hub's runway as busy as its timetable (25 December 2026)
+
+**Sequenced, not held.** A new arrival was let in only if it would cross the
+threshold 110 s after everyone already inbound, so a straight-in (about 250 s
+from its entry) waited behind a long downwind (about 400 s) until the downwind
+was nearly down. It was tried again every 20 s, and the next arrival in the
+timetable was not drawn until it got in. At Schiphol, Denver and Haneda,
+asked for 22 arrivals an hour, about 16 arrived. Now the arrival is given its
+slot (110 s behind the last one inbound, or behind you) and its way in is
+lengthened to meet it: `stretched()` in `aerodrome.js` begins the same route
+further out along its first leg. Seen from the field this is vectoring. The
+turns, the downwind and the final are unchanged, and the extra distance is
+flown out past 26 km at 4000 ft. It is used for up to 300 s (about 31 km).
+Beyond that, the arrival waits as before. Light aircraft still wait: their
+circuit begins 9 km out, and sent further out along the final they flew under
+the airliners on it (49–177 s of air proximity per two hours on four of
+fifteen real-field runs until they were excluded, 0 after).
+
+**Room for a departure on a single runway.** Where one runway is landed on
+and taken off from, a departure needs a gap of more than 120 s to line up,
+and arrivals exactly 110 s apart never leave one. With anybody taxiing out or
+at the hold, the spacing behind the arrival in front is 200 s
+(`DEPARTURE_GAP_S`). Without that rule, Geneva's departures fell from 12 to
+8 an hour.
+
+**More than four on their way out at a big field.** At most four aircraft
+could be pushing, taxiing out or at the hold at once. If a fifth was due, its
+departure was dropped. At Denver the way out averages several kilometres, so
+four at a time meant about 12 departures an hour whatever the timetable said.
+Now the limit is the departures asked for times the average time out (push
+plus the stands' mean way out at 60 % of taxi speed), plus half again for
+bunching, between 4 and 10 (`outbound()`).
+
+Two simulated hours at 44 movements asked (the cap in `tower.js`), real
+taxiways from Overpass, wind 200°/10 kt, airliners only, seeds 2/5/7,
+movements an hour flown (arrivals + departures):
+
+| field | runways | before | after |
+|---|---|---|---|
+| EHAM | 18R in, 18L out | 38.0 (17.5 + 20.5) | 42.7 (22.0 + 20.7) |
+| KDEN | 16R in, 16L out | 30.3 (18.2 + 12.2) | 39.5 (22.3 + 17.2) |
+| RJTT | 22 in, 23 out | 31.3 (18.0 + 13.3) | 41.7 (22.8 + 18.8) |
+| LSGG | 22 both | 29.2 (16.5 + 12.7) | 32.5 (18.5 + 14.0) |
+| EHEH | 21 both | 28.7 (16.2 + 12.5) | 30.2 (17.2 + 13.0) |
+
+`test:veld` flies this without a ground graph (09R in, 09L out, 30 arrivals an
+hour asked): before, 16.5–18 an hour landed; now at least 25, never under
+110 s apart, nobody within 2.4 km and 150 m. `SEED=2/5/7 node
+scripts/test-aerodrome.mjs` passes at EHAM, LSGG, EHEH and RJTT. At Denver it
+also failed before this change, on the one-way zones: aircraft time out on
+their 400 s wait for a zone (10 times over the three seeds before, 17 after,
+with more traffic).
+
+Not done: still one landing and one departure runway. A hub's real peak is
+about 100 an hour on two or three of each. The cap of 44 is now about what a
+pair of separate runways delivers.
+
 ## Pavement at any airport (24 December 2026)
 
 **Concrete at every field, not sixteen.** `public/fly/paving/` holds sixteen
