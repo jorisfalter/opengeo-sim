@@ -10,6 +10,12 @@
 - [ ] Keuze voor Joris: verkeer in de lucht standaard aan? De reden om het uit te laten (1 MB routetabel) geldt niet meer, de toren haalt hem toch al op.
 - [ ] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg).
 - [ ] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt.
+## Gat in de grond onder een laag dek (2026-12-25)
+
+- [x] **Huizen zweefden in een gat vlak onder de wolken** (2026-12-25, vlucht van Joris vanaf LFPB, bij Villacoublay)
+  `sky.js` noemde 30 m onder de basis al "in de wolk": 60 m zicht, en Cesium gooit dan alle tegels voorbij ~200 m weg, terwijl `air.js` terecht heldere lucht tekende. De getekende wolk beslist nu zelf, en in de wolk blijft de grond geladen voor het moment dat je eruit zakt.
+- [x] **Pauze kon het beeld stoppen** (2026-12-25): veldverkeer zonder eerste stap had geen positie (NaN).
+- [ ] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdwijnt de grond in de wolk nog wel, terwijl de gebouwen blijven staan.
 
 ## Wegen op de grond (2026-12-25)
 
@@ -61,6 +67,9 @@
 
 - [x] **De opstart haalde 3 MB terrein voor zestien verre velden** (2026-12-25)
   `main.js` mat elk gebakken veld bij het laden tegen het fijnste terrein, ook voor wie op Schiphol begint. Nu: Chambéry en Courchevel bij het laden, de velden binnen 80 km van de start vóór de vlucht, het doel van een sprong vóór het toestel neergezet wordt, de rest vanaf 80 km. Bij de review nagemeten (headless, 40 s, schoon profiel): EHAM 4,73 → 3,06 MB terrein, KTEX 8,61 → 6,95 MB, LFLB gelijk. sky-check controleert dat een start op Chambéry niets in Amerika bouwt en dat een sprong naar Telluride het veld meet en het toestel op de baanas zet (0,0 m). Gefotografeerd KTEX dag/nacht, LFLJ, LSGG nacht, KJAC: op de baan, niets zweeft.
+- [x] **Vluchtmodel wordt opgehaald zodra de pagina opent** (2026-12-25)
+  JSBSim-lader, wasm (488 KB) en toestel-XML kwamen pas na de keuze in het menu, drie verzoeken na elkaar. Nu bij het openen (`warmFdm` in `jsbsim.js`); een start op ident haalt de wereldindex meteen. Volgens de auteur klik → vliegen 1,10 → 0,18 s bij 8 Mbit/s. sky-check controleert dat de wasm binnen is terwijl het menu openstaat en dat lader, wasm en `pc24.xml` elk één keer komen (bij de review, na rebase op main: goed; alle CI-tests groen; gefotografeerd LFLJ dag, EHAM met `aircraft=a380` 's nachts, LFLB nacht: toestel op de baan, JSBSim loopt). Kost wie het menu opent en weggaat 0,5 MB. Getallen nog in `docs/flight-view.md`; een ander toestel kiezen in het menu niet doorgeklikt.
+- [ ] **Wiebelende browsertests**: "de overtrekhoorn klinkt erbovenuit" (drempel +0,42 dB, gemeten +0,3…+0,7 op main én tak) en `test:google` "melding nooit op het scherm" (weermelding overschrijft hem; faalde ook op main).
 - [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; de sterrenhemel (0,87 MB) pas bij schemer laden; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
 
@@ -401,7 +410,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **`?time=22:30` is browsertijd, niet veldtijd** (gedaan 2026-12-24)
   `?time=22:30` is nu de klok van het veld: de zone komt bij de start één keer van Open-Meteo (`timezone=auto`, 4 s timeout, alleen bij `?time=HH:MM`), zonder antwoord de nautische zone (lengtegraad/15). `?time=22:30Z` is UTC. KJAC `?time=22:00` vanuit Amsterdam: zon +19,4° → −54,4°; `?start=KJAC&time=22:30` geeft hetzelfde beeld als `time=2026-12-25T05:30:00Z`. `npm run test:pilotparams`.
-- [ ] **De standaardtijd is alleen in Europa ochtend.** `SUN_TIME` is 08:20Z: KJAC 02:20, KSEZ 01:20, KJFK 04:20, RJTT 17:20. Voorstel: 30 september 10:20 *veldtijd* via dezelfde weg als `?time=`. Beslissing Joris, afstemmen met randomlander.
+- [x] **De standaardtijd is alleen in Europa ochtend** (2026-12-25)
+  Zonder `?time=` zet de start, en een sprong, de klok op het moment waarop de zon boven die lengtegraad staat zoals boven Chambéry (`morningInstant` in `pilotparams.js`, vier minuten per graad, geen zone, geen verzoek). Velden in het donker 20.154 → 0 van 29.460, zon onder 10° 22.386 → 24 (polen); KJAC zon −46,6° → 27,5°. Chambéry ongewijzigd, elke `?time=` ook. `npm run test:pilotparams` telt het over de hele index. Open voor Joris: standaard de echte tijd (zie hierboven).
 - [ ] `npm run test:pilotparams` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 - [x] **Gebouwen schalen niet wereldwijd** (2026-12-24, eerste stap gebouwd)
@@ -524,9 +534,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **De autopilot duwt de neus omlaag als je hem vlak na het opstijgen aanzet** (gevonden 2026-12-02, opgelost 2026-12-25)
   Breder dan de Concorde: P tussen 40 en 400 ft zette 16 van 24 overdrachten op de grond, alle vier de toestellen. Nu: snelheidsbescherming onder 500 ft agl niet lager dan horizontaal (volledig vanaf 2.000 ft), met ALT gearmeerd vloer + 3 kt en onder de vloer gashendel alleen vooruit, hoogte onder 1.000 ft agl naar boven afgerond en vooruit gelegd op de klim (omlaag alleen boven 1.000 ft), pitchcommando max 3°/s. `npm run test:autopilot`: 152 van 152 goed. Zie docs/flight-view.md, "P, with the wheels just off".
-- [ ] **A380 en Concorde komen op de autopilot niet tot rust op een hoogte** (gemeten 2026-12-25)
-  Vlak op 3.000 ft en 250 kt: A380 2.943-3.043 ft met de gashendel elke 20 s van stationair naar vol, Concorde 2.968-3.030 ft. PC-24 binnen 20 ft, A320 binnen 10. Bestond al; zit in de hoogtelus en de attitudelus, niet alleen in de hendel.
-- [ ] **Met ALT gearmeerd vliegt de autopilot niet onder vloer + 3 kt, ook als er een lager getal in het vakje staat**; het vakje zegt dat niet (A320 volle flaps: vloer 127, vref 122, dus 130 kt).
+- [x] **A380 en Concorde komen op de autopilot niet tot rust op een hoogte** (gemeten 2026-12-25, opgelost 2026-12-25)
+  Het zat toch in de hendel: de autothrottle zag niet wat de snelheid al deed (V·dV/dt ÷ g ontbrak in de energiesom). Met een derde daarvan erbij, vlak op 5.000 ft, een minuut gemeten: hendelweg A380 5,9 → 0,00, Concorde 8,6 → 0,00, hoogte ±47 / ±27 ft → binnen 5 ft. Prijs: 50 kt erbij duurt nu 36-50 s in plaats van 12-32 s (A320 250 → 300 kt: 20 s → 44 s); met het hele trendterm was het ruim twee minuten. `npm run test:autopilot` meet het. De route-autopilot heeft de oude autothrottle nog (niet gemeten).
+- [x] **Met ALT gearmeerd vliegt de autopilot niet onder vloer + 3 kt, ook als er een lager getal in het vakje staat; het vakje zegt dat niet** (opgelost 2026-12-25)
+  Het glas zegt nu `MIN 203 kt` in plaats van het gekozen getal zolang de vloer wordt gevlogen; met flaps en wielen uit komt het gekozen getal vanzelf terug.
 - [ ] `npm run test:autopilot` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 - [x] **OVERSPEED bij 294 knopen in de Concorde** (gemeld en gedaan 2026-12-02)

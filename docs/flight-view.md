@@ -1424,14 +1424,24 @@ itself, which is the part the Node test cannot reach. All four types, P at
 sixty feet with the stick held back: the panel reads 300 or 400 ft and a speed
 the autopilot will fly, and none of them is ever lower than 71 ft again.
 
-What the test also shows and this did not touch: the A380 and the Concorde do
-not settle on a height. Level at 3,000 ft and 250 kt the A380 wanders between
-2,943 and 3,043 ft with the lever going from idle to full and back every
-twenty seconds; the Concorde 2,968 to 3,030. The PC-24 keeps within twenty
-feet and the A320 within ten. It is older than this change and the same after
-it. Giving the autothrottle less of the vertical-speed error did not cure it
-(A380 still 2,952–3,029 ft with 40 % of it), so it is in the height loop and
-the attitude loop under it, not only in the lever.
+What the test also showed, and a later change mended: the A380 and the
+Concorde did not settle on a height. Level at 5,000 ft the A380's lever went from idle
+to full and back every twenty seconds, 5.9 full sweeps a minute with the height
+47 ft either side; the Concorde 8.6 sweeps and 27 ft. Giving the autothrottle
+less of the vertical-speed error did not cure it, and the cause was in the
+lever after all, in what its sum left out: the autothrottle works on total
+energy, but counted only the climb and the speed *error*, not what the speed
+was already doing. Height traded for speed and back is no change in energy,
+yet every swing of it moved the lever, and nothing said the speed was already
+on its way. With V·dV/dt ÷ g in the sum the same minute is 0.00 sweeps and
+within 5 ft on all four types. Counted in full it makes every speed change
+slow — the A320 from 250 to 300 kt took 128 s, against 20 s, hunting, before —
+so a third of it is counted (`SPEED_TREND`): 44 s, still steady, the lever
+not moving in the last ninety seconds. The PC-24, A380 and Concorde take
+36 to 50 s for 40 to 50 kt more, the A380 74 s for 50 kt less, and at the
+coarse steps of time acceleration (a quarter and half a second) the numbers
+are the same. The route autopilot
+does not get the term.
 
 ### Where you are going
 
@@ -4831,6 +4841,23 @@ the September morning, and it stays there until the night has something lit in
 it: a world with the sun down and no street below it is a black screen, which
 is accurate and useless.
 
+That morning is the field's own since 25 December 2026. The default used to
+be one instant, 08:20 UTC, which is a morning between Lisbon and Nairobi and
+nowhere else: 02:20 at Jackson Hole, 05:20 in Mendoza, 21:20 in Hamilton, New
+Zealand. Counted over the index with `npm run test:pilotparams`, 20,154 of
+the 29,460 airfields opened with the sun more than six degrees down — every
+one of North America's 14,323 and 92 % of South America's — and 19,659 with
+the traffic of the small hours, a fourteenth of a European morning's. Now the
+start, and a jump from the picker or the search box, move the clock to the
+instant at which the sun stands over that longitude as it does over Chambéry
+at the default (`morningInstant` in `src/fly/pilotparams.js`): four minutes a
+degree, no zone and no request, because what the default is for is the light.
+Fields in the dark 20,154 → 0, with the sun under ten degrees 22,386 → 24
+(the polar ones). Chambéry is unchanged to the millisecond, Schiphol four and
+a half minutes later. Photographed on the GPU: Mendoza sun −23.4° → 38°,
+frame brightness 30.8 → 123.3; a jump from Chambéry to Telluride arrives at
+15:55 UTC with the sun at 32°. Any `?time=` is left exactly as it was.
+
 `scripts/shot.mjs` is the other half of this work. The tests here check
 numbers, and light is not a number — whether a field at dusk reads as dusk is
 answered by looking. It photographs the simulator through a headless browser
@@ -5935,6 +5962,11 @@ fraction of the screen's pixels and lowers its own step count and resolution
 when frames take longer than 36 ms. `sky.js` said a post-process stage cannot
 know distances; it can, if the logarithm in the depth texture is undone by
 hand instead of through `czm_readDepth`.
+
+With the air on, only the drawn cloud says whether you are in cloud, and being
+in it never reaches `scene.fog.density`: Cesium drops tiles by that number, and
+at sixty metres of visibility it dropped all ground past 200 m, which has to be
+there when you come out of the base. `test:sky` checks it under, in and above.
 
 **The sea is not a photograph.** `water.js` replaces the imagery wherever the
 water mask says so: sixteen wave trains before the reported wind, Fresnel,
