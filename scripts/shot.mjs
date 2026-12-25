@@ -203,7 +203,11 @@ const evaluate = async (expression, { strict = false } = {}) => {
 
 await send('Runtime.enable');
 await send('Page.enable');
-await send('Page.navigate', { url: `${origin}/${where}` });
+// A fresh profile is a first visit, and a first visit on a runway gets the
+// take-off steps (src/fly/coach.js). They are left out of photographs unless
+// the URL asks for them, so the brightness of two frames stays comparable.
+const target = /[?&]coach=/.test(where) ? where : `${where}${where.includes('?') ? '&' : '?'}coach=0`;
+await send('Page.navigate', { url: `${origin}/${target}` });
 
 for (let i = 0; i < 120; i += 1) {
   if (await evaluate('!!window.__fly')) break;
