@@ -17,11 +17,51 @@
 // airfield index comes from, so a route's ends are fields you can land at.
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const OURAIRPORTS = 'https://davidmegginson.github.io/ourairports-data';
 const OPENFLIGHTS = 'https://raw.githubusercontent.com/jpatokal/openflights/master/data';
 // Below this a "route" is usually a data artefact rather than a flight.
 const MIN_KM = 40;
+
+// Airlines the route file points at the wrong row of the airline file for.
+//
+// A route names its airline by a two-letter code and a row number, and for
+// these the row is a defunct airline that once had the same two letters: every
+// Vueling flight is Formosa Airlines, every Gol flight City Connexion, every
+// Tianjin Airlines flight Air Foyle. The routes themselves are right — Formosa
+// Airlines does not fly Málaga to Barcelona in an A320 — so the row is
+// replaced, by the code it was filed under: the ICAO code it should have had,
+// the word spoken on the radio, and the name. Only ones the routes leave no
+// doubt about; scripts/test-liveries.mjs checks they are still in the table.
+export const AIRLINE_FIXES = {
+  UPA: ['GCR', 'BO HAI', 'Tianjin Airlines'],
+  CIX: ['GLO', 'GOL', 'Gol Linhas Aéreas'],
+  FOS: ['VLG', 'VUELING', 'Vueling'],
+  JAS: ['CBJ', 'CAPITAL JET', 'Beijing Capital Airlines'],
+  PDC: ['OKA', 'OKAYJET', 'Okay Airways'],
+  CGP: ['LKE', 'LUCKY AIR', 'Lucky Air'],
+  WSS: ['ARA', 'ARIK AIR', 'Arik Air'],
+  KSY: ['KNA', 'KUNMING AIR', 'Kunming Airlines'],
+  AUH: ['CAV', 'CALM AIR', 'Calm Air'],
+  BUU: ['FPY', 'AFRICOMPANY', "Compagnie Africaine d'Aviation"],
+  YCC: ['LLM', 'YAMAL', 'Yamal Airlines'],
+  EEA: ['UEA', 'UNITED EAGLE', 'Chengdu Airlines'],
+  VEX: ['TBA', 'TIBET', 'Tibet Airlines'],
+  RAC: ['VJC', 'VIETJET', 'VietJet Air'],
+  BUB: ['MON', 'MONARCH', 'Monarch Airlines'],
+  CDP: ['SKP', 'SKYTRANS', 'Skytrans Airlines'],
+  IWD: ['TPC', 'AIRCAL', 'Air Calédonie'],
+  ACP: ['WRF', 'WRIGHT FLYER', 'Wright Air Service'],
+  ICL: ['NRR', 'NATUREAIR', 'Nature Air'],
+  BGD: ['IRB', 'AIRTOUR', 'Iran Airtour'],
+  VC9: ['ROI', 'AVIOR', 'Avior Airlines'],
+  ASZ: ['BOV', 'BOLIVIANA', 'Boliviana de Aviación'],
+  WEB: ['LAL', 'LAB AIR', 'Air Labrador'],
+  ATM: ['FXX', 'FELIX', 'Felix Airways'],
+  SWD: ['AEK', 'AEROCON', 'Aerocon'],
+  ARF: ['GUN', 'HOOT', 'Grant Aviation'],
+};
 
 /** CSV with quoted fields and commas inside them. */
 function parseCsv(text, hasHeader = true) {
@@ -121,11 +161,12 @@ async function main() {
     if (!id || active !== 'Y') continue;
     const code = text(icao);
     if (code.length !== 3) continue;
+    const fix = AIRLINE_FIXES[code];
     airlineById.set(text(id), {
       iata: text(iata),
-      icao: code,
-      name: text(name),
-      callsign: text(callsign) || text(name),
+      icao: fix ? fix[0] : code,
+      name: fix ? fix[2] : text(name),
+      callsign: fix ? fix[1] : text(callsign) || text(name),
       country: text(country),
     });
   }
@@ -193,7 +234,10 @@ async function main() {
   );
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+// Only when run, not when the test imports the table above.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

@@ -293,5 +293,13 @@ console.log('\nInto the ground');
   check('Juliaca to Cusco cruises above both', M.cruiseLevel(180, 300, 'narrowbody', 0, 12552 + M.FLOOR_ABOVE_FT) >= 18552);
 }
 
+// Who they are painted as is its own file, and part of the same question.
+{
+  const { spawnSync } = await import('node:child_process');
+  console.log('\nscripts/test-liveries.mjs');
+  const run = spawnSync(process.execPath, ['scripts/test-liveries.mjs'], { stdio: 'inherit' });
+  if (run.status !== 0) bad += 1;
+}
+
 console.log(bad ? `\n${bad} wrong` : '\nall good');
 process.exit(bad ? 1 : 0);

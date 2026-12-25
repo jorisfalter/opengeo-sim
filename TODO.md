@@ -1,5 +1,15 @@
 # TODO
 
+## Kleuren van de maatschappijen (2026-12-25)
+
+- [x] **Verkeer op het veld in de kleuren van zijn maatschappij** (2026-12-25)
+  `livery.js`: romp, staart, motoren en buik voor 168 maatschappijen (84 % van de vluchten, was 0; Heathrow 97 %, Barcelona 99 %, Nairobi 74 %), in de browser overgeschilderd uit `liners/0.glb`, geen extra download. Onbekende maatschappijen en lichte toestellen houden de acht oude schema's. 26 maatschappijen stonden in `routes.json` onder een opgeheven naamgenoot (Vueling = "Formosa Airlines", Gol = "City Connexion"; 7 % van de vluchten): rechtgezet in `build-routes.mjs` en in de tabel (alleen die 26 rijen verschillen, nagelopen). `node scripts/test-liveries.mjs` (loopt mee in `test:traffic`). Bij de review: KLM kreeg een witte staart (is blauw) en Aer Lingus een groene romp (is wit), rechtgezet; in de pagina op Schiphol 20 van 22 toestellen uit een overgeschilderd model, van dichtbij gefotografeerd. `routes.json` en `livery.js` zitten niet in wat randomlander kopieert.
+- [ ] Kleuren en callsigns komen uit het geheugen, niet uit een bron: nalopen wie er vaak vliegt en fout staat. Eén regel per maatschappij in `livery.js`.
+- [ ] Verkeer in de lucht (`traffic.js`) is nog één plat model met een hash-kleur; kan dezelfde tabel gebruiken.
+- [ ] Geen limiet op het aantal overgeschilderde modellen (312 kB per schema, hoogstens 131).
+- [ ] Keuze voor Joris: verkeer in de lucht standaard aan? De reden om het uit te laten (1 MB routetabel) geldt niet meer, de toren haalt hem toch al op.
+- [ ] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg).
+- [ ] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt.
 ## Gat in de grond onder een laag dek (2026-12-25)
 
 - [x] **Huizen zweefden in een gat vlak onder de wolken** (2026-12-25, vlucht van Joris vanaf LFPB, bij Villacoublay)

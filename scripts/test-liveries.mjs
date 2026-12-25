@@ -1,0 +1,170 @@
+// Is the aeroplane at the holding point painted as the airline it says it is?
+//
+//   node scripts/test-liveries.mjs          (also run by npm run test:traffic)
+//
+// No network and no browser. Three things, counted:
+//
+//  - how much of what flies is in its own colours: over the world, and at a
+//    handful of fields that are nothing alike, weighted by how often each
+//    route is flown (movements.js), which is how tower.js picks who comes;
+//  - that a repainted model is the same model: same geometry byte for byte,
+//    only the four paint materials changed, a valid binary glTF;
+//  - that the airlines the route file filed under a defunct namesake are
+//    under their own name: Barcelona's first airline is Vueling.
+import { readFileSync } from 'node:fs';
+
+const M = await import('../src/fly/movements.js');
+const { createLiveries, liveryOf, painted, repaint } = await import('../src/fly/livery.js');
+const { AIRLINE_FIXES } = await import('./build-routes.mjs');
+
+let bad = 0;
+const check = (what, ok, detail = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${detail ? ` — ${detail}` : ''}`); };
+const pct = (x) => `${Math.round(x * 100)} %`;
+
+const table = JSON.parse(readFileSync('public/airports/routes.json', 'utf8'));
+const codes = new Set(table.airlines.map(([icao]) => icao));
+
+console.log('Whose colours');
+{
+  const strangers = painted().filter((icao) => !codes.has(icao));
+  check('every airline with colours is an airline in the route table', strangers.length === 0, strangers.join(' ') || `${painted().length} airlines`);
+  const hex = /^#[0-9a-f]{6}$/;
+  const odd = painted().filter((icao) => {
+    const l = liveryOf(icao);
+    return !l || !l.paint || !l.paint2 || Object.values(l).some((c) => c !== null && !hex.test(c));
+  });
+  check('each has a fin and an engine colour, and nothing that is not a colour', odd.length === 0, odd.join(' '));
+  check('an airline nobody wrote down has none, and neither has a light aircraft', liveryOf('XXX') === null && liveryOf('ga3') === null && liveryOf(undefined) === null);
+
+  // The world, by flights a day.
+  let all = 0; let own = 0;
+  const by = new Map();
+  table.routes.forEach((route, i) => {
+    const daily = M.routeDaily(table, i);
+    const icao = table.airlines[route[0]][0];
+    all += daily;
+    if (liveryOf(icao)) own += daily; else by.set(icao, (by.get(icao) ?? 0) + daily);
+  });
+  check('three flights in four, the world over, are in their airline\'s colours', own / all > 0.75, `${pct(own / all)} of ${Math.round(all)} a day (was none)`);
+  const missing = [...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([icao, n]) => `${icao} ${(100 * n / all).toFixed(1)} %`);
+  console.log(`       the largest still in nobody's: ${missing.join(', ')}`);
+
+  // And at fields, by what lands there.
+  const share = (ident) => {
+    const busy = M.fieldTraffic(table, { ident });
+    const known = busy.routes.reduce((sum, r) => sum + (liveryOf(table.airlines[r.route[0]][0]) ? r.daily : 0), 0);
+    const first = new Map();
+    for (const r of busy.routes) first.set(table.airlines[r.route[0]][0], (first.get(table.airlines[r.route[0]][0]) ?? 0) + r.daily);
+    const [top] = [...first].sort((a, b) => b[1] - a[1]);
+    return { share: busy.airline ? known / busy.airline : 0, top: top?.[0], topShare: top ? top[1] / busy.airline : 0 };
+  };
+  const FIELDS = { EHAM: 0.8, EGLL: 0.8, LEBL: 0.8, KDEN: 0.6, KATL: 0.8, RJTT: 0.8, SBGR: 0.8, ZBAA: 0.8, VIDP: 0.8, YSSY: 0.8, OMDB: 0.6, HKJK: 0.5, LSGG: 0.8, EIDW: 0.8 };
+  const line = [];
+  let short = 0;
+  for (const [ident, least] of Object.entries(FIELDS)) {
+    const s = share(ident);
+    line.push(`${ident} ${pct(s.share)}`);
+    if (s.share < least) { short += 1; console.log(`       ${ident} only ${pct(s.share)}, wanted ${pct(least)}`); }
+  }
+  check('at fourteen fields on six continents, most of what lands is painted', short === 0, line.join(', '));
+  const klm = liveryOf('KLM'); const ezy = liveryOf('EZY'); const ryr = liveryOf('RYR');
+  check('KLM is blue up to its fin, easyJet has an orange one, Ryanair a dark blue one',
+    klm.skin === '#00a1de' && klm.paint === '#00a1de' && ezy.paint === '#ff6600' && ryr.paint === '#073590');
+}
+
+console.log('\nThe same aeroplane in another paint');
+{
+  const base = new Uint8Array(readFileSync('public/fly/liners/0.glb'));
+  const parse = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const jsonLength = view.getUint32(12, true);
+    return {
+      magic: view.getUint32(0, true), version: view.getUint32(4, true), total: view.getUint32(8, true), jsonLength,
+      jsonType: view.getUint32(16, true),
+      json: JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength))),
+      rest: bytes.subarray(20 + jsonLength),
+    };
+  };
+  const before = parse(base);
+  const scheme = liveryOf('SWA');
+  const out = repaint(base, scheme);
+  const after = parse(out);
+  check('still a binary glTF, with its length in the header', after.magic === 0x46546c67 && after.version === 2 && after.total === out.length && after.jsonType === 0x4e4f534a);
+  check('the JSON chunk ends on four bytes', after.jsonLength % 4 === 0 && out.length % 4 === 0);
+  const same = after.rest.length === before.rest.length && after.rest.every((b, i) => b === before.rest[i]);
+  check('the geometry is the same bytes', same, `${after.rest.length} bytes`);
+  const binType = new DataView(after.rest.buffer, after.rest.byteOffset).getUint32(4, true);
+  check('and still starts a BIN chunk', binType === 0x004e4942);
+  const names = before.json.materials.map((m) => m.name);
+  check('the model has the four paints this file changes', ['skin', 'belly', 'paint', 'paint2'].every((n) => names.includes(n)), names.join(' '));
+  const colour = (g, name) => g.json.materials.find((m) => m.name === name).pbrMetallicRoughness.baseColorFactor;
+  const lin = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+  check('Southwest: blue skin, blue fin, red belly', near(colour(after, 'skin'), [...lin('#304cb2'), 1]) && near(colour(after, 'paint'), [...lin('#304cb2'), 1]) && near(colour(after, 'belly'), [...lin('#d5152e'), 1]));
+  const untouched = ['glass', 'metal', 'dark', 'tyre', 'shade'].every((n) => near(colour(after, n), colour(before, n)));
+  check('glass, metal, tyres and the shadow are left alone', untouched);
+  const { materials: m1, ...restBefore } = before.json; const { materials: m2, ...restAfter } = after.json;
+  check('nothing else in the file is different', JSON.stringify(restBefore) === JSON.stringify(restAfter) && m1.length === m2.length);
+  const ryr = parse(repaint(base, liveryOf('RYR')));
+  check('an empty place keeps the model\'s own white', near(colour(ryr, 'skin'), colour(before, 'skin')) && near(colour(ryr, 'belly'), colour(before, 'belly')));
+  const vlg = parse(repaint(base, liveryOf('VLG')));
+  check('engines nobody painted are white, not the base model\'s blue', colour(vlg, 'paint2').slice(0, 3).every((v) => v > 0.7) && colour(before, 'paint2')[0] < 0.1);
+  let threw = false;
+  try { repaint(new Uint8Array(64), scheme); } catch { threw = true; }
+  check('something that is not a model is refused', threw);
+
+  // The cache in front of it: asked every frame, answers at once.
+  let fetched = 0;
+  const liveries = createLiveries('base.glb', {
+    fetcher: async () => { fetched += 1; return { ok: true, arrayBuffer: async () => base.buffer.slice(base.byteOffset, base.byteOffset + base.byteLength) }; },
+  });
+  check('nobody\'s airline: no model of its own, and nothing fetched for it', liveries.url('XXX') === null && fetched === 0);
+  const first = liveries.url('KLM');
+  liveries.url('EZY');
+  check('the first asked for is not there yet', first === undefined);
+  await new Promise((r) => setTimeout(r, 20));
+  const klm = liveries.url('KLM'); const again = liveries.url('KLM');
+  check('a moment later it is, and stays the same one', typeof klm === 'string' && klm === again, klm?.slice(0, 12));
+  const axm = liveries.url('AXM'); const aiq = liveries.url('AIQ');
+  check('two airlines in one paint share one model', typeof axm === 'string' && axm === aiq);
+  for (const icao of painted()) liveries.url(icao);
+  check('the base model was fetched once', fetched === 1, `${liveries.count} models for ${painted().length} airlines`);
+  liveries.destroy();
+  const broken = createLiveries('gone.glb', { fetcher: async () => ({ ok: false, status: 404 }) });
+  const warn = console.warn; console.warn = () => {};
+  broken.url('KLM');
+  await new Promise((r) => setTimeout(r, 20));
+  console.warn = warn;
+  check('no base model: back to the eight that were there', broken.url('KLM') === null);
+}
+
+console.log('\nFiled under a namesake');
+{
+  const left = Object.keys(AIRLINE_FIXES).filter((icao) => codes.has(icao));
+  check('none of the wrong rows is left in the table', left.length === 0, left.join(' '));
+  const absent = Object.values(AIRLINE_FIXES).filter(([icao]) => !codes.has(icao)).map(([icao]) => icao);
+  check('and every right one is in it', absent.length === 0, absent.join(' ') || `${Object.keys(AIRLINE_FIXES).length} airlines`);
+  const fixed = new Set(Object.values(AIRLINE_FIXES).map(([icao]) => icao));
+  let all = 0; let moved = 0;
+  table.routes.forEach((route, i) => {
+    const daily = M.routeDaily(table, i);
+    all += daily;
+    if (fixed.has(table.airlines[route[0]][0])) moved += daily;
+  });
+  console.log(`       ${pct(moved / all)} of the world's flights (${Math.round(moved)} a day) had another airline's name`);
+  const top = (ident) => {
+    const busy = M.fieldTraffic(table, { ident });
+    const by = new Map();
+    for (const r of busy.routes) by.set(r.route[0], (by.get(r.route[0]) ?? 0) + r.daily);
+    const [[index, n]] = [...by].sort((a, b) => b[1] - a[1]);
+    return { row: table.airlines[index], share: n / busy.airline };
+  };
+  const bcn = top('LEBL'); const cgh = top('SBSP');
+  check('Barcelona\'s first airline is Vueling, called "Vueling"', bcn.row[0] === 'VLG' && bcn.row[2] === 'VUELING', `${bcn.row[3]}, ${pct(bcn.share)}`);
+  check('São Paulo Congonhas has Gol in the lead or TAM', ['GLO', 'TAM'].includes(cgh.row[0]), `${cgh.row[3]}, ${pct(cgh.share)}`);
+  const signs = table.airlines.filter(([, , callsign]) => !callsign);
+  check('every airline has a word for the radio', signs.length === 0);
+}
+
+console.log(bad ? `\n${bad} wrong` : '\nall good');
+process.exit(bad ? 1 : 0);

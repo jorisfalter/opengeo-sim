@@ -6258,3 +6258,50 @@ Not done, and where it would go next:
   orthophoto country does.
 - The service worker does not keep these tiles (`public/sw.js` lists hosts);
   the browser's own cache does, for as long as OpenFreeMap's headers allow.
+
+## The aeroplane at the holding point is its airline's (25 December 2026)
+
+The field's traffic comes out of a timetable, so what taxis past is KLM at
+Schiphol one time in three and Vueling at Barcelona nearly four in ten — and
+it was painted in one of eight schemes that belong to nobody, picked by a hash
+of the airline code. The radio said "KLM 1234" and the paint could be orange.
+
+**Colours, not liveries.** An airline is recognised across an apron by the
+colour of its fin, of its engines, and by whether the fuselage is white.
+`src/fly/livery.js` holds those for 168 airlines, by ICAO code: fuselage, fin,
+engines and winglets, belly. No logos and no lettering. The 168 fly 84 % of
+the world's flights as `movements.js` counts them (it was 0 %); at Heathrow
+97 %, Barcelona 99 %, Denver 93 %, Haneda 88 %, Delhi 98 %, Sydney 96 %,
+Dubai 87 %, Nairobi 74 %. An airline not in the list, and every light
+aircraft, is drawn from the eight files as before.
+
+**One model, repainted in the browser.** The model `scripts/build-liners.mjs`
+writes has its paint in four materials, so a scheme is four base colours in
+the file's JSON chunk. `repaint()` rewrites those on the bytes of
+`fly/liners/0.glb` and leaves the geometry chunk alone; `createLiveries()`
+keeps one blob an airline (two airlines in the same paint share it) and
+answers at once: a URL, `null` for nobody's airline, `undefined` while the
+base model is on its way, in which case `tower.js` draws that aeroplane a
+frame later. Nothing is added to the download. A field shows a dozen airlines
+or so, which is a dozen copies of 312 kB held by the browser.
+
+**Filed under a namesake.** OpenFlights' route file names an airline by a
+two-letter code and a row number, and for 26 airlines the row is a defunct
+airline that once had the same letters: every Vueling flight was "Formosa
+Airlines", every Gol flight "City Connexion Airlines", every Tianjin Airlines
+flight "Air Foyle" — on the radio and on the map. That was 7 % of the world's
+flights, and Barcelona's largest airline. `AIRLINE_FIXES` in
+`scripts/build-routes.mjs` replaces the row, and the same table was applied
+to `public/airports/routes.json` in place (26 airline rows changed, nothing
+else), so a rebuild gives what is there now. Only the ones the routes leave no
+doubt about; a few small doubtful rows remain.
+
+`node scripts/test-liveries.mjs` (run by `npm run test:traffic`, and so by
+`test:veld`) counts the shares above, checks that a repainted model has the
+same geometry byte for byte and only its paint changed, and that Barcelona's
+first airline is Vueling.
+
+Not done: the aeroplanes in the sky between fields (`traffic.js`) are still
+one flat model tinted by a hash. The colours are from memory of the liveries
+as they were around the route table's year, not from a source; a wrong one is
+one line in `livery.js`.
