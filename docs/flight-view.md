@@ -3056,6 +3056,24 @@ the taxi target and the notice says so. Before this, "the runway" meant
 whichever one OurAirports happens to list first, which with a real wind is
 sometimes the wrong one by twenty knots.
 
+### Landing the other way
+
+The runway in use used to be final in a bad way: ask for 23 at Twente, fly a
+circuit, land on 05, and from ten kilometres out the glide path, the PAPI and
+the lamps were on 23, three kilometres behind you, the PAPI four red. Now
+`linedUp` in `approach.js` says when the aeroplane itself has chosen: within
+6° of an end's centreline, heading within 25° of its course, 400 m to 10 km
+out and no more than 2,500 ft above its threshold. Turning onto such a final
+for another end makes that end the runway in use, with a notice, and it stays
+so through the flare and the roll-out. The wind's runway at the destination
+gives way the same way. Asking ATC for 23 while already on final for 05 keeps
+23, because otherwise the button would seem to do nothing.
+
+Measured in the page, 2026-12-25: EHTW, 23 asked 14 km out on the 05
+centreline at 1,600 ft. The approach stayed on 23 (toGo −12.4 km) until the
+10 km mark, then switched to 05 in one step (toGo 9.7 km, localizer 0.0°) and
+stayed there. Asking for 23 at 8 km on that final left it on 23.
+
 ### The runway a flight begins on
 
 The panel above has known which runway is in use since the weather arrived.
