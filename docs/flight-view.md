@@ -5055,8 +5055,14 @@ which is why it is in a worker.
 
 What it does not do yet: no cars on the streamed roads (the baked fields
 keep theirs); a town whose land use nobody has mapped stays dark apart from
-its windows; the lamps stand on a 300 m ground lattice, so on steep streets
-some sink into the drawn terrain, the same limit the baked lamps have.
+its windows.
+
+The ground under each street lamp is asked for at that lamp, as
+nightground.js does for the baked towns, and not read off a lattice: a
+first version read it off a 13 × 13 grid per cell (about 300 m), which on a
+hillside puts a lamp tens of metres in the air or inside the hill, where
+with `depthTestAgainstTerrain` it is not dim but gone. Asking at every lamp
+fetches the same terrain tiles the grid did.
 
 ## Google's photogrammetry, behind a flag
 

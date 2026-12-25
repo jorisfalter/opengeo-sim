@@ -1,5 +1,13 @@
 # TODO
 
+## Licht 's nachts, overal (2026-12-25)
+
+- [x] **Straten, ramen en taxibanen ook buiten de 44 gebakken velden** (2026-12-25)
+  Ramen op de gestreamde Overture-gebouwen (zelfde regel als de gebakken steden, `windowspots.js`; max 1.800/500 per tegel, telefoon 500/120, pas na zonsondergang). Straatlantaarns om de 40 m langs minor…motorway in bebouwd landgebruik uit OpenFreeMap z13-tegels (30–181 kB per tegel, 2,8 km rond het toestel, max 8×4.000, worker, niet boven 3.000 m, `?streets=0`; bij een gebakken veld niet binnen 50 m van een gemapte lantaarn). Elk veld zonder bestand krijgt blauwe randen, groene hartlijn en mastlicht uit de OSM-verharding die `osmpaving.js` al ophaalt (`nightfield.js`). LFLY 23:00: 680 randlampen, 18 masten, ~11.500 lantaarns. Bij de review: de lantaarns stonden op een raster van ~300 m en zouden op een helling zweven of in de grond zakken; nu wordt de grond bij elke lantaarn zelf gevraagd, zoals `nightground.js`. Gefotografeerd voor/na bij LFLY, Lausanne (helling), Chambéry, overdag LFLY. `npm run test:streets`.
+- [ ] **randomlander: `nightfield.js` en `windowspots.js` meenemen** — de gepubliceerde `nightscape.js` en `scenery.js` importeren ze nu; ze staan in vendor-sync. `npm run check:vendor ../randomlander` draaien en randomlander melden (`bot-msg`), nog niet gedaan.
+- [ ] **Auto's op de gestreamde wegen** — de OpenFreeMap-tegel heeft motorway/trunk/primary al.
+- [ ] **Straatlantaarns en ramen op een tablet meten** — tot ~35k extra punten 's nachts op desktop, niet op echte hardware gemeten.
+
 ## Startmenu (2026-12-25)
 
 - [x] **Startmenu in het midden en heel op een telefoon** (2026-12-25)

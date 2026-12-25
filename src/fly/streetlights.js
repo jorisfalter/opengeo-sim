@@ -34,10 +34,8 @@ import {
 import { plan } from './buildingtiles.js';
 import { murkRange } from './runwaylamps.js';
 import { STREET_ZOOM, createStreetLoader } from './streettiles.js';
-import { tileBounds } from './vectortile.js';
 import { startLoader } from './tileworker.js';
 
-const GRID = 13; // ground samples per cell side: about 300 m apart
 const TICK_MS = 200;
 const IN_FLIGHT = 2;
 const RETRY_MS = 30000;
@@ -46,7 +44,7 @@ const OUTAGE_MS = 120000;
 // a fraction of a pixel.
 const HIGH_AGL_M = 3000;
 // The lamp on its pole, as nightscape.js stands its mapped ones, plus the
-// metre of slack it gives them for the drawn terrain being coarser than the
+// metre of slack nightground.js gives them for the drawn terrain being coarser than the
 // probed one.
 const LAMP_HEIGHT_M = 9;
 const LAMP_RANGE_M = 9000;
@@ -87,39 +85,38 @@ export function createStreetLights(viewer, { owned = () => ({ key: '', has: () =
     cells.delete(cell.key);
   };
 
-  /** Ground under a cell, as a GRID × GRID lattice of ellipsoid heights. */
+  /**
+   * The ground under each of a cell's lamps, metres above the ellipsoid.
+   *
+   * Asked at every lamp, not read off a lattice: a town is not levelled, and
+   * on a hillside read off a 300 m grid a lamp stands tens of metres in the
+   * air or inside the hill (nightground.js, measured at Annemasse). It is
+   * not thousands of requests: `sampleTerrainMostDetailed` fetches tiles,
+   * and every lamp in a tile is answered from that one fetch.
+   */
   async function groundOf(cell) {
-    const [south, west, north, east] = tileBounds(cell.z, cell.x, cell.y);
-    const points = [];
-    for (let r = 0; r < GRID; r += 1) {
-      for (let c = 0; c < GRID; c += 1) {
-        points.push(Cartographic.fromDegrees(west + ((east - west) * c) / (GRID - 1), south + ((north - south) * r) / (GRID - 1)));
-      }
-    }
+    const { lamps, count } = cell.lamps;
+    const points = new Array(count);
+    for (let k = 0; k < count; k += 1) points[k] = Cartographic.fromDegrees(lamps[k * 2 + 1], lamps[k * 2]);
     const provider = viewer.terrainProvider;
     try {
       await sampleTerrainMostDetailed(provider, points);
     } catch {
       await sampleTerrain(provider, 11, points);
     }
-    const heights = points.map((p) => (Number.isFinite(p.height) ? p.height : NaN));
-    const known = heights.filter(Number.isFinite);
-    if (known.length < heights.length / 2) throw new Error('no terrain under the cell');
-    const fill = known.reduce((a, b) => a + b, 0) / known.length;
-    return { south, west, north, east, heights: heights.map((h) => (Number.isFinite(h) ? h : fill)) };
+    const heights = new Float64Array(count);
+    let known = 0;
+    let sum = 0;
+    for (let k = 0; k < count; k += 1) {
+      const h = points[k].height;
+      heights[k] = Number.isFinite(h) ? h : NaN;
+      if (Number.isFinite(h)) { known += 1; sum += h; }
+    }
+    if (known < count / 2) throw new Error('no terrain under the cell');
+    const fill = sum / known;
+    for (let k = 0; k < count; k += 1) if (!Number.isFinite(heights[k])) heights[k] = fill;
+    return heights;
   }
-
-  const groundAt = (g, lat, lon) => {
-    const fx = Math.min(GRID - 1.0001, Math.max(0, ((lon - g.west) / (g.east - g.west)) * (GRID - 1)));
-    const fy = Math.min(GRID - 1.0001, Math.max(0, ((lat - g.south) / (g.north - g.south)) * (GRID - 1)));
-    const c = Math.floor(fx);
-    const r = Math.floor(fy);
-    const tx = fx - c;
-    const ty = fy - r;
-    const at = (rr, cc) => g.heights[rr * GRID + cc];
-    return at(r, c) * (1 - tx) * (1 - ty) + at(r, c + 1) * tx * (1 - ty)
-      + at(r + 1, c) * (1 - tx) * ty + at(r + 1, c + 1) * tx * ty;
-  };
 
   /** The distance a lamp carries in this weather, shared by every lamp. */
   const reach = () => {
@@ -148,7 +145,7 @@ export function createStreetLights(viewer, { owned = () => ({ key: '', has: () =
       const lon = lamps[k * 2 + 1];
       if (mine.has(lat, lon)) continue;
       points.add({
-        position: Cartesian3.fromDegrees(lon, lat, groundAt(cell.ground, lat, lon) + LAMP_HEIGHT_M),
+        position: Cartesian3.fromDegrees(lon, lat, cell.ground[k] + LAMP_HEIGHT_M),
         color: (led[k] ? LED : SODIUM).withAlpha(alpha),
         pixelSize: 3,
         outlineWidth: 0,
