@@ -451,6 +451,35 @@ check('het droogt weer op', rain.drying.intensity < rain.wet.intensity,
 // page's own sound off, so nothing above heard them.
 await browserSoundChecks(evaluate, check);
 
+// The baked fields are surveyed when they are wanted, not all at boot: the
+// sixteen together were 40 terrain tiles and 3 MB before the start menu.
+// Started at Chambéry, the Alpine ones are built and the American ones are
+// not; jumping to Telluride builds Telluride before the aeroplane is put on
+// it, and puts it on the surveyed runway rather than beside it. Last, because
+// it moves the aeroplane to another continent.
+{
+  const before = await evaluate('Object.keys(window.__fly.airports)');
+  check('bij Chambéry gebouwd: Chambéry en Courchevel, niets in Amerika',
+    before.includes('lflb') && before.includes('lflj')
+      && !['2nc0', 'ktex', 'kavx', 'ksez', '3u2', 'u60', 'kjac'].some((id) => before.includes(id)),
+    before.join(' '));
+  const jump = await evaluate(`(async () => {
+    const f = window.__fly;
+    await f.goTo(f.places.find((p) => p.id === 'ktex'));
+    await new Promise((r) => setTimeout(r, 3000));
+    const runway = f.airports.ktex?.runways[0].centre;
+    const a = f.aircraft;
+    // How far the aeroplane stands from the nearest surveyed centreline point.
+    const off = runway ? Math.min(...runway.map((p) => Math.hypot(
+      (p.lat - a.lat) * 111320, (p.lon - a.lon) * 111320 * Math.cos(a.lat * Math.PI / 180)))) : null;
+    return { built: Object.keys(f.airports), off, datum: f.datum };
+  })()`);
+  check('na de sprong naar Telluride is Telluride gemeten en gebouwd',
+    jump.built.includes('ktex') && Number.isFinite(jump.off) && jump.off < 30
+      && jump.datum >= -110 && jump.datum <= 90,
+    `${jump.built.join(' ')}; ${jump.off?.toFixed(1)} m van de baanas, datum ${jump.datum?.toFixed(1)} m`);
+}
+
 if (run.live) {
   console.log(
     `live: ${run.live.source}${run.live.station ? ` ${run.live.station}` : ''} — ` +

@@ -60,7 +60,18 @@ export async function createFdm(start, { onStatus, type = FLEET.pc24 } = {}) {
   });
   if (!sdk.loadModel(type.model)) throw new Error('JSBSim refused the aircraft model');
   sdk.setDt(DT);
+  return wrapFdm(sdk, type, start);
+}
 
+/**
+ * The flight model around a JSBSim that already has its aeroplane loaded.
+ *
+ * Apart from `createFdm` only so that Node can make one: the loading above
+ * fetches through the page, and scripts/test-autopilot.mjs reads the same
+ * files from disk and then flies exactly this, autopilot and inner loop
+ * included, without a browser.
+ */
+export function wrapFdm(sdk, type, start) {
   const fdm = new Fdm(sdk, type);
   fdm.reset(start);
   return fdm;
@@ -972,6 +983,42 @@ function limitKias(fdm) {
   return Math.min(fdm.type.apVmo, byMach);
 }
 
+// Where the speed protection stops being allowed to dive, in feet above the
+// ground under the aeroplane: all of it above the higher, none of it below
+// the lower. Measured on the worst case, the A380 handed over at 400 ft and
+// 172 kt: unprotected it is doing 1,100 fpm down when it meets the runway.
+const DIVE_ROOM_FT = [500, 2000];
+// How fast the autopilot moves the nose, in degrees a second: half of what the
+// stick is allowed in the slowest type, and several times what holding a
+// height ever needs once it is there.
+const AP_PITCH_RATE = 3;
+// How far over its own floor the autopilot holds the speed, in knots, when it
+// is asked for less: outside the autothrottle's deadband, which is about two.
+const FLOOR_MARGIN = 3;
+
+/**
+ * The highest nose the speed protection allows while holding a height.
+ *
+ * The flight model will stall if asked to, so the autopilot has to not ask:
+ * below the configuration's minimum the nose comes down, 0.4° of flight path
+ * for every knot short, and the climb waits. That trades height for speed,
+ * which is the right trade only where there is height. Switched on at sixty
+ * feet with the wheels just off — which is where a first-time visitor reaches
+ * for it — every type in the fleet was flown into the runway it had just
+ * left: the Concorde at 220 kt against a floor of 250 was asked for twelve
+ * degrees of descent. Close to the ground the protection therefore stops at
+ * level flight: no climb until the speed is there, and no dive either. The
+ * thrust gets the speed back, which near the ground is the only place it can
+ * come from. Alpha is the flight path's zero: pitch equal to it is level.
+ */
+function floorPitch(type, a) {
+  const floor = floorFor(type, a.flaps, a.gear);
+  if (!(a.kias < floor)) return Infinity;
+  const [none, all] = DIVE_ROOM_FT;
+  const room = clamp(((a.agl ?? Infinity) / FT - none) / (all - none), 0, 1);
+  return a.alpha - (floor - a.kias) * 0.4 * DEG * room;
+}
+
 /** Indicated to true, measured from the aeroplane rather than assumed. */
 const tasFor = (a, kias) => kias * KT * (a.speed / Math.max(1, a.kias * KT));
 
@@ -1028,7 +1075,19 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
 
   // With nothing asked for, cruise at the limit: that is what the aeroplane is
   // for, and anything slower is a choice nobody made.
-  const wantedKias = Math.min(target.speed ?? limitKias(fdm), limitKias(fdm));
+  //
+  // And, while it is the autopilot that has the elevator, never slower than
+  // the floor further down, whatever the box says. P arms the speed on what
+  // the aeroplane is doing, and seconds after take-off that is thirty knots
+  // under what the autopilot will fly a clean wing at: the lever was then
+  // holding 110 knots while the elevator dived for 147, and the two never
+  // met. A few knots over the floor, so that it is the lever that holds the
+  // speed in level flight and not the protection. With the height in the
+  // pilot's hands there is no protection to quarrel with, and the number in
+  // the box is the number flown — an approach on the autothrottle alone is
+  // flown at its reference speed, which for the A320 is under the floor.
+  const slowest = holdAlt ? floorFor(type, a.flaps, a.gear) + FLOOR_MARGIN : 0;
+  const wantedKias = Math.min(Math.max(target.speed ?? limitKias(fdm), slowest), limitKias(fdm));
 
   // The climb, limited twice.
   //
@@ -1091,12 +1150,74 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
   if (holdAlt) {
     const gamma = Math.asin(clamp(wantedVs / Math.max(a.speed, 50), -0.25, 0.25));
     pitch = clamp(gamma + a.alpha, -10 * DEG, 14 * DEG);
-    const floor = floorFor(type, a.flaps, a.gear);
-    if (a.kias < floor) pitch = Math.min(pitch, a.alpha - (floor - a.kias) * 0.4 * DEG);
+    pitch = Math.min(pitch, floorPitch(type, a));
+    // And no faster than a hand would move it. The attitude loop underneath
+    // trims with an integrator, and a step is what winds one up: handed an
+    // A380 at eighteen degrees nose up — the up arrow held since rotation —
+    // and asked for level in one frame, it went through level to three and
+    // a half degrees nose down and 2,100 fpm of descent that nobody had
+    // asked for, with 440 ft to do it in. From where the nose is being held
+    // now, which on the first frame is where the pilot left it.
+    const step = AP_PITCH_RATE * DEG * Math.min(dt, 0.5);
+    pitch = clamp(pitch, fdm.cmdPitch - step, fdm.cmdPitch + step);
   }
 
-  const throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), askedVs, dt) : null;
+  let throttle = holdSpeed ? autoThrottle(a, tasFor(a, wantedKias), askedVs, dt) : null;
+  // Below the floor the lever only goes forward. The autothrottle works on
+  // total energy, and an aeroplane handed over in a 2,800 fpm climb has more
+  // of that than a level-off wants, so it closed the levers — on an A380 at
+  // 171 kt with a floor of 180, which was at 151 kt six seconds later and
+  // sinking at 2,400 fpm with the nose asked up. Too much climb is the
+  // elevator's to take off; too little speed is never a reason for less thrust.
+  if (throttle !== null && holdAlt && a.kias < floorFor(type, a.flaps, a.gear)) {
+    throttle = Math.max(throttle, clamp(a.throttle + 0.3 * Math.min(dt, 0.5), 0, 1));
+  }
   return { attitude: { pitch, bank }, throttle };
+}
+
+/**
+ * What the autopilot panel is filled with when it is switched on: what the
+ * aeroplane is doing, in the panel's own steps — a degree, a hundred feet,
+ * five knots — and with two exceptions, both of them close to the ground.
+ *
+ * The height. To the nearest hundred feet is right at altitude and wrong at
+ * forty feet, where the nearest hundred is zero: the autopilot was armed to
+ * hold the runway's own elevation and flew back down onto it. Under a
+ * thousand feet above the ground the hundred is the next one up, never the
+ * one below.
+ *
+ * And it is the height the aeroplane can level off at, not the one it is
+ * passing. Going up at 3,000 fpm it will be three hundred feet higher before
+ * it is level however it is flown, and a height hold armed on the instant
+ * then has to bring it back down — which close to the ground is a descent
+ * towards it that nobody asked for. So the height leads the vertical speed by
+ * what a tenth of a g takes to stop it — downwards only above a thousand
+ * feet, so that P in a descent close to the ground holds where it is.
+ *
+ * The speed. Not under what `holdAutopilot` will fly this configuration at
+ * with all three rows armed, because it will not fly it, and a box reading
+ * 110 over an aeroplane held at 150 is a box that is wrong.
+ *
+ * @param datumM what the glass subtracts from the model's height
+ * @returns {{ hdg: number, altFt: number, spd: number }}
+ */
+// What the autopilot levels off with, in metres a second squared: a tenth of
+// a g, which is a level-off the passengers would not remark on.
+const LEVEL_OFF = 1;
+
+export function apSeed(a, type, datumM = 0) {
+  const vs = a.onGround ? 0 : (a.vs ?? 0);
+  const low = !a.onGround && (a.agl ?? Infinity) / FT < 1000;
+  // Close to the ground only upwards: P in a steep descent at 400 ft would
+  // otherwise arm a height a few dozen feet off the ground.
+  const lead = (vs * Math.abs(vs)) / (2 * LEVEL_OFF);
+  const ft = (a.alt - datumM + (low ? Math.max(0, lead) : lead)) / FT;
+  const slowest = Math.ceil((floorFor(type, a.flaps, a.gear) + FLOOR_MARGIN) / 5) * 5;
+  return {
+    hdg: Math.round((((a.heading / DEG) % 360) + 360) % 360),
+    altFt: (low ? Math.ceil(ft / 100) : Math.round(ft / 100)) * 100,
+    spd: Math.max(a.onGround ? 0 : slowest, Math.round(Math.max(80, a.kias ?? 220) / 5) * 5),
+  };
 }
 
 export const toKnots = (ms) => ms / KT;

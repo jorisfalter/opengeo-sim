@@ -88,15 +88,95 @@ const inside = (lat, lon, ring) => {
   return hit;
 };
 
+// How long one go at planting may hold the page.
+//
+// A tree is cheap to draw and dear to plant: a billboard clamped to the
+// ground asks the terrain for its height the moment it is added, and that
+// answer is a ray into the tile underneath. Measured at Chambéry on a
+// desktop GPU: 0.29 ms a tree, and with seven thousand trees to a box, two
+// seconds in which nothing moved — once for every town that came into
+// range, and twice in the first ten seconds of a flight from LFLB, which has
+// two boxes. So a wood is planted a few milliseconds at a time.
+//
+// That turned out to make it cheaper as well as smoother: 4.0 s of planting
+// became 0.5 s. Cesium sorts a tile's triangles for picking on a worker, a
+// step per pick, and the answer cannot come back while the page is still in
+// the loop that asked — so seven thousand picks in one go were all made
+// against the unsorted tile.
+//
+// A slice is four milliseconds, or a fifth of the time since the last one
+// when frames are slower than that — a page drawing one frame a second (a
+// software renderer, a tab in the background) would otherwise need an hour
+// for a forest. The allowance is never more than twelve, which is less than
+// one frame at sixty a second: the slow page is slow because something else
+// is holding it, and that is no moment to hold it longer. It is an allowance
+// and not a promise, because a tree cannot be planted by halves: the first
+// one on a tile nobody has asked about yet has been seen to take 20 to 100
+// ms by itself.
+const SLICE_MS = 4;
+const SLICE_SHARE = 0.2;
+const SLICE_MAX_MS = 12;
+
+/**
+ * Runs `work(item)` over `items` a slice at a time, and returns the tally.
+ *
+ * `schedule` is asked for the next slice and `now` for the time, so a test
+ * can drive this with its own clock; `alive` is asked before every slice and
+ * a false answer drops whatever is left, which is how a wood stops growing
+ * when its box is unloaded halfway.
+ *
+ * The first slice runs at once rather than a timer later: a box with five
+ * trees is then finished before the caller has the result in its hands.
+ */
+export function inSlices(items, work, {
+  schedule = (run) => setTimeout(run, 16),
+  now = () => performance.now(),
+  alive = () => true,
+} = {}) {
+  const tally = { done: 0, total: items.length, slices: 0, longest: 0, spent: 0, finished: items.length === 0 };
+  let rested = now();
+  const slice = () => {
+    if (tally.finished) return;
+    if (!alive()) {
+      tally.finished = true;
+      return;
+    }
+    const began = now();
+    const allowed = Math.min(SLICE_MAX_MS, Math.max(SLICE_MS, (began - rested) * SLICE_SHARE));
+    do {
+      work(items[tally.done]);
+      tally.done += 1;
+    } while (tally.done < tally.total && now() - began < allowed);
+    rested = now();
+    tally.slices += 1;
+    tally.longest = Math.max(tally.longest, rested - began);
+    tally.spent += rested - began;
+    if (tally.done >= tally.total) tally.finished = true;
+    else schedule(slice);
+  };
+  if (items.length) slice();
+  return tally;
+}
+
 /**
  * Scatters trees through the woods of one area and returns the collection.
  * `budget` is a hard cap: the largest woods are planted first, so running out
  * costs you the copses and not the forests.
+ *
+ * Which trees there will be is decided here and now; putting them in the
+ * ground is spread over the frames that follow (see `inSlices`), nearest the
+ * camera first, so the wood beside the runway is standing before the one on
+ * the far ridge. `planted` in the result therefore grows — it is a getter —
+ * and `total` is where it will stop. Removing the collection from the scene
+ * is all it takes to stop the planting.
  */
 export function plantTrees(viewer, forest, { budget = 7000, spacing = 42 } = {}) {
   if (!forest?.length) return null;
   sprites = sprites ?? paint();
   const billboards = new BillboardCollection({ scene: viewer.scene });
+  const fade = new NearFarScalar(4200, 1, 7500, 0);
+  const eye = viewer.camera?.positionWC ?? Cartesian3.ZERO;
+  const spots = [];
 
   const withArea = forest
     .map((wood) => {
@@ -134,24 +214,38 @@ export function plantTrees(viewer, forest, { budget = 7000, spacing = 42 } = {})
         const kind = Math.random() < cold ? 'spruce' : 'broad';
         const which = Math.floor(Math.random() * 4);
         const tall = kind === 'spruce' ? 15 + Math.random() * 13 : 10 + Math.random() * 9;
-        billboards.add({
-          position: Cartesian3.fromDegrees(jLon, jLat),
-          image: sprites[kind][which],
-          imageId: `tree-${kind}-${which}`,
-          heightReference: HeightReference.CLAMP_TO_GROUND,
-          verticalOrigin: 1, // BOTTOM: the trunk sits on the ground
-          // In metres. In pixels, a tree four kilometres off is as tall on the
-          // screen as one across the road, and a wood on the horizon stands
-          // there like a palisade.
-          sizeInMeters: true,
-          width: tall * (kind === 'spruce' ? 0.6 : 0.78),
-          height: tall,
-          translucencyByDistance: new NearFarScalar(4200, 1, 7500, 0),
-        });
+        const position = Cartesian3.fromDegrees(jLon, jLat);
+        spots.push({ position, kind, which, tall, far: Cartesian3.distanceSquared(position, eye) });
         planted += 1;
       }
     }
   }
+  spots.sort((a, b) => a.far - b.far);
   viewer.scene.primitives.add(billboards);
-  return { billboards, planted };
+  const tally = inSlices(spots, ({ position, kind, which, tall }) => {
+    billboards.add({
+      position,
+      image: sprites[kind][which],
+      imageId: `tree-${kind}-${which}`,
+      heightReference: HeightReference.CLAMP_TO_GROUND,
+      verticalOrigin: 1, // BOTTOM: the trunk sits on the ground
+      // In metres. In pixels, a tree four kilometres off is as tall on the
+      // screen as one across the road, and a wood on the horizon stands
+      // there like a palisade.
+      sizeInMeters: true,
+      width: tall * (kind === 'spruce' ? 0.6 : 0.78),
+      height: tall,
+      translucencyByDistance: fade,
+    });
+  }, {
+    // Taken out of the scene is destroyed, and so is everything in a viewer
+    // that was thrown away; either way there is nothing left to plant in.
+    alive: () => !billboards.isDestroyed() && !viewer.isDestroyed?.(),
+  });
+  return {
+    billboards,
+    tally,
+    total: spots.length,
+    get planted() { return tally.done; },
+  };
 }

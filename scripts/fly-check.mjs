@@ -5,6 +5,7 @@
 //   node scripts/fly-check.mjs final 8               # autopilot, from short final
 //   node scripts/fly-check.mjs lflb 6 manual         # hand-flown on the stick
 //   node scripts/fly-check.mjs lfmn 8 manual a380    # the A380, hand-flown
+//   node scripts/fly-check.mjs lfmn 1 p a380         # P at sixty feet, then watch
 //
 // scripts/test-fdm.mjs checks the flight model in Node; this checks the whole
 // browser path: the WebAssembly loads, the terrain feeds the gear, and the
@@ -170,6 +171,64 @@ if (mode === 'manual') {
   ws.close();
   stop();
   process.exit(0);
+}
+
+if (mode === 'p') {
+  // The key itself, sixty feet after the wheels leave, and then the page's
+  // own frame loop for as many minutes of wall clock as were asked for.
+  // scripts/test-autopilot.mjs measures the law in Node; this is the part it
+  // cannot reach — that P seeds the panel with numbers the law will fly, and
+  // that the loop in main.js hands them over.
+  const flown = await evaluate(`(async () => {
+    const f = window.__fly;
+    f.pause(true);
+    f.setAutopilot('off');
+    f.sim.setBrakes(false);
+    const FT = 0.3048, dt = 1 / 60;
+    const wheels = () => ((f.aircraft.agl ?? 0) - f.type.parkedCg) / FT;
+    let t = 0;
+    while (t < 180 && !(wheels() > 60 && !f.aircraft.onGround)) {
+      const a = f.aircraft;
+      f.terrainService.update({ lat: a.lat, lon: a.lon, agl: a.agl ?? 1000, speed: a.speed ?? 0, heading: a.heading ?? 0 });
+      f.sim.step({ law: 'assist', pitch: a.kias > f.type.rotateKias ? 0.9 : 0, roll: 0, yaw: 0, trim: 0, throttle: 1 }, dt, f.groundHeight(a.lat, a.lon));
+      t += dt;
+    }
+    const at = { ft: wheels(), kias: f.aircraft.kias };
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', key: 'p', bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyP', key: 'p', bubbles: true }));
+    const box = (name) => document.querySelector('[data-el="' + name + '"]')?.value;
+    const panel = { hdg: box('apHdg'), alt: box('apAlt'), spd: box('apSpd') };
+    f.pause(false);
+    let low = Infinity, ground = false;
+    const trace = [];
+    const began = performance.now();
+    const until = began + ${minutes} * 60000;
+    let frames = 0;
+    const count = () => { frames += 1; if (performance.now() < until) requestAnimationFrame(count); };
+    requestAnimationFrame(count);
+    while (performance.now() < until) {
+      await new Promise((r) => setTimeout(r, 100));
+      low = Math.min(low, wheels());
+      if (f.aircraft.onGround) ground = true;
+      const s = Math.floor((performance.now() - began) / 2000);
+      if (trace.length <= s) {
+        const c = f.aircraft;
+        trace.push('+' + s * 2 + ' s ' + wheels().toFixed(0) + ' ft, ' + c.kias.toFixed(0) + ' kt, pitch ' + (c.pitch * 57.3).toFixed(1) +
+          ', ' + (c.vs / FT * 60).toFixed(0) + ' fpm, lever ' + c.throttle.toFixed(2) + (c.gear ? ', gear' : '') + ', flaps ' + c.flaps + ', ' + frames + ' frames');
+      }
+    }
+    const a = f.aircraft;
+    return { at, panel, low, ground, trace, end: { ft: wheels(), kias: a.kias, altFt: (a.alt - f.datum) / FT, vs: a.vs / FT * 60 } };
+  })()`);
+  console.log(`  P op ${flown.at.ft.toFixed(0)} ft en ${flown.at.kias.toFixed(0)} KIAS; het paneel zegt ` +
+    `${flown.panel.hdg}° · ${flown.panel.alt} ft · ${flown.panel.spd} kt`);
+  console.log(`  laagste punt ${flown.low.toFixed(0)} ft boven de baan${flown.ground ? ', EN DE GROND GERAAKT' : ''}; na ${minutes} min ` +
+    `${flown.end.ft.toFixed(0)} ft erboven (${flown.end.altFt.toFixed(0)} ft op het glas), ${flown.end.kias.toFixed(0)} KIAS, ${flown.end.vs.toFixed(0)} fpm`);
+  if (process.argv.includes('--trace')) for (const line of flown.trace) console.log('    ' + line);
+  if (problems.length) for (const p of problems.slice(0, 5)) console.log('  fout in de pagina:', p.split('\n')[0]);
+  ws.close();
+  stop();
+  process.exit(flown.ground || problems.length ? 1 : 0);
 }
 
 // Fly it, in-page, 30 simulated steps a second, reporting every simulated minute.

@@ -26,7 +26,7 @@ if (!globalThis.localStorage) {
 // And say who is asking, as the build scripts do; a bare Node fetch gets 406.
 const bare = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => bare(url, { ...init, headers: { 'User-Agent': 'opengeo-sim/1.0', ...(init.headers ?? {}) } });
-const { approachRoute, createAerodrome, inbound, offset, place } = await import('../src/fly/aerodrome.js');
+const { approachRoute, createAerodrome, inbound, offset, place, stretched } = await import('../src/fly/aerodrome.js');
 const { approachEnds } = await import('../src/fly/approach.js');
 const { groundAt, metres } = await import('../src/fly/ground.js');
 
@@ -83,6 +83,47 @@ async function real(ident) {
   check('elke route vraagt hooguit 30° helling', worst <= 30, `${worst.toFixed(1)}°`);
   check('elke route eindigt recht op de as', off === 0, `${off} punten ernaast`);
   check('rechtdoor, via base en via downwind', kinds.size === 3, [...kinds].join(', '));
+}
+
+// Sequenced, not held: an arrival whose way in is shorter than the gap it
+// has to fit into is sent further out first, as a controller vectors it, and
+// the runway lands what it was asked to. Held instead, a straight-in waited
+// for a long downwind ahead of it to be nearly down, and an hour of thirty
+// arrivals asked landed seventeen.
+{
+  const end = { lat: 50, lon: 5, course: 90, lengthM: 2800 };
+  let off = 0; let moved = 0;
+  for (let from = 0; from < 360; from += 10) {
+    const way = approachRoute(end, from, false);
+    const long = stretched(way, 150);
+    // Beyond 25 km out an airliner flies at 105 m/s, so 150 s is 15.75 km.
+    off = Math.max(off, Math.abs((long.length - way.length) / inbound(30000) - 150));
+    const tail = long.pts.slice(1);
+    if (tail.some((p, i) => p.x !== way.pts[i].x || p.y !== way.pts[i].y)) moved += 1;
+    const [a, b, c] = long.pts;
+    const sine = ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) / (Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y));
+    if (Math.abs(sine) > 1e-6) moved += 1;
+  }
+  check('een verlengde route duurt zoveel langer als gevraagd', off < 0.5, `${off.toFixed(2)} s ernaast`);
+  check('en is binnen het begin dezelfde route, recht verlengd', moved === 0, `${moved} anders`);
+
+  const dep = { ...end, ident: 'TEST', runway: '09L', pair: 1, lat: 50.01, widthM: 45, elevFt: 0 };
+  const land = { ...end, ident: 'TEST', runway: '09R', pair: 0, widthM: 45, elevFt: 0 };
+  let k = 0; let rate = Infinity; let gap = Infinity; let near = 0;
+  for (const seed of [1, 2, 3]) {
+    const sim = createAerodrome({ landing: land, departures: [dep], perHour: 60, random: seeded(seed), name: () => ({ sign: `S${(k += 1)}`, type: 'A320' }) });
+    const down = new Set(); let last = -Infinity;
+    for (let t = 0; t < 7200; t += 0.5) {
+      sim.update(0.5);
+      for (const c of sim.crafts) if (c.phase === 'landing' && !down.has(c.id)) { down.add(c.id); gap = Math.min(gap, t - last); last = t; }
+      const up = sim.crafts.filter((c) => c.alt > 30);
+      for (let i = 0; i < up.length; i += 1) for (let j = i + 1; j < up.length; j += 1) if (metres(up[i], up[j]) < 2400 && Math.abs(up[i].alt - up[j].alt) < 150) near += 1;
+    }
+    rate = Math.min(rate, down.size / 2);
+  }
+  check('dertig landingen per uur gevraagd, ruim vijfentwintig geland', rate >= 25, `${rate} per uur, slechtste van drie`);
+  check('en nooit dichter dan 110 s achter elkaar over de drempel', gap >= 109, `${Math.round(gap)} s`);
+  check('ook verlengd komt in de lucht niemand dichtbij', near === 0, `${near / 2} s`);
 }
 
 const want = process.argv[2];

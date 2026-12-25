@@ -2279,3 +2279,102 @@ body {
   .fly-radio { width: 60vw; font-size: 11.5px; top: calc(112px + env(safe-area-inset-top, 0px)); }
   .fly-radio__log li:nth-last-child(n + 3) { display: none; }
 }
+
+/* ------------------------------------------------- the first take-off
+
+   One line under the strip that says what to do next and stays until it has
+   been done (src/fly/coach.js). In the flow of the HUD rather than pinned to
+   a pixel, so it sits under the strip however many rows the strip has
+   wrapped to — and directly under the top bar on a phone, where there is no
+   strip. */
+
+.fly-coach {
+  position: relative;
+  z-index: 13; /* over the thumb-stick area, or the × could not be tapped */
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  align-self: flex-start;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 8px 8px 8px 12px;
+  border: 1px solid rgba(255, 209, 102, 0.55);
+  border-radius: 10px;
+  background: rgba(16, 18, 21, 0.88);
+  backdrop-filter: blur(8px);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.fly-coach.is-done {
+  border-color: rgba(120, 230, 160, 0.6);
+}
+
+.fly-coach__step {
+  flex: none;
+  color: #ffd166;
+  font-variant-numeric: tabular-nums;
+}
+
+.fly-coach.is-done .fly-coach__step {
+  color: #78e6a0;
+}
+
+.fly-coach__close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fly-muted);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fly-coach__close:hover,
+.fly-coach__close:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--fly-text);
+}
+
+/* The control the line is talking about. An outline rather than a border, so
+   ringing a button does not move its neighbours. */
+.fly-hud .is-coached {
+  outline: 2px solid #ffd166;
+  outline-offset: 2px;
+  animation: fly-coached 1.4s ease-in-out infinite;
+}
+
+@keyframes fly-coached {
+  0%,
+  100% {
+    outline-color: rgba(255, 209, 102, 1);
+  }
+
+  50% {
+    outline-color: rgba(255, 209, 102, 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fly-hud .is-coached {
+    animation: none;
+  }
+}
+
+@media (pointer: coarse) {
+  /* Clear of the throttle on the left and of the tower's button on the
+     right, and big enough to hit with a thumb. */
+  .fly-coach {
+    margin-left: 88px;
+    max-width: min(440px, calc(100% - 300px));
+    font-size: 13px;
+  }
+
+  .fly-coach__close {
+    width: 40px;
+    height: 40px;
+  }
+}
