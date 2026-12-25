@@ -41,6 +41,10 @@ const PUBLISHED = [
   // OpenStreetMap's asphalt. Without it the index loads as OurAirports has
   // it, so a consumer that lacks it is wrong quietly rather than broken.
   ['public/airports/runwayfixes.json', 'public/airports/runwayfixes.json'],
+  // And what its search reads to find a field by its town or its three
+  // letters. Optional in the same way: without it the search finds idents
+  // and official names, as it did before the file existed.
+  ['public/airports/names.json', 'public/airports/names.json'],
   ['src/fly/approach.js', 'src/vendor/opengeo/approach.js'],
   ['src/fly/runwaylamps.js', 'src/vendor/opengeo/runwaylamps.js'],
   ['src/fly/lights.js', 'src/vendor/opengeo/lights.js'],

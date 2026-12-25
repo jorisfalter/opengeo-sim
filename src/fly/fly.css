@@ -1840,6 +1840,19 @@ body {
   color: var(--fly-accent);
 }
 
+/* A search that found nothing says so, and says what would work: an empty
+   list under a box reads as a box that is broken. */
+.fly-start__nohit {
+  margin: 8px 0 0;
+  color: #c9d3da;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.fly-start__nohit:empty {
+  display: none;
+}
+
 /* The load keeps reporting under the menu: a menu over a frozen screen looks
    like a menu over a simulator that has stopped. */
 .fly-start__status {

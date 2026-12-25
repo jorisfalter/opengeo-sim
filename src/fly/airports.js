@@ -309,39 +309,176 @@ export function loadAirports() {
 
 export const airportsReady = () => index !== null;
 
-// Accents do not count: "liege" finds Liège, "zurich" Zürich, "malaga"
-// Málaga. Nobody types the accent into a search box, and the index spells
-// the names the way the country does.
-const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const folded = new WeakMap();
-const foldedName = (airport) => {
-  let name = folded.get(airport);
-  if (name === undefined) {
-    name = fold(airport.name);
-    folded.set(airport, name);
+// What people call a field beside what it calls itself: the three letters on
+// a boarding pass, the town it serves, the name it had before it was renamed
+// after somebody. The index has none of them — the airport of New York is
+// "John F. Kennedy International Airport" there, with no "New York" and no
+// "JFK" in it — so they come from a file of their own
+// (scripts/build-airport-names.mjs), and only when somebody starts typing:
+// it is 200 kB that a visitor who rolls the dice never needs.
+//
+// Like the runway corrections it is optional. Without it, or before it has
+// arrived, the search finds what it always found.
+let naming = null;
+let byIata = new Map();
+
+const setNames = (rows) => {
+  const byIdent = new Map(rows.map((row) => [row[0], row]));
+  byIata = new Map();
+  for (const airport of index) {
+    const row = byIdent.get(airport.ident);
+    if (!row) continue;
+    const [, iata, city, other] = row;
+    if (iata) {
+      airport.iata = iata;
+      // Two fields can claim one code in OurAirports; the index is sorted by
+      // ident and the first one keeps it, so the answer does not depend on
+      // the order anything arrived in.
+      if (!byIata.has(iata.toLowerCase())) byIata.set(iata.toLowerCase(), airport);
+    }
+    if (city) airport.city = city;
+    if (other) airport.other = other;
   }
-  return name;
+  texts = null;
 };
 
-/** Ident first, then name; short queries only match the ident. */
+/**
+ * The index with the names on it. Resolves with the same list `loadAirports`
+ * does, and rejects only when the index itself cannot be had.
+ */
+export function loadAirportNames() {
+  naming =
+    naming ??
+    loadAirports().then((list) =>
+      fetch(asset('airports/names.json'))
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (Array.isArray(data?.names)) setNames(data.names);
+          return list;
+        })
+        .catch(() => {
+          // A connection that dropped is asked again at the next keystroke.
+          // A copy of the site without the file answered, with a 404, and
+          // is not asked twice.
+          naming = null;
+          return list;
+        }),
+    );
+  // Nor is a failed index remembered.
+  naming.catch(() => {
+    naming = null;
+  });
+  return naming;
+}
+
+/**
+ * For tests and tools that have the two files in hand and no page to fetch
+ * them into: the rows of index.json, and optionally those of names.json.
+ */
+export function useAirports(rows, names = null, fixes = null) {
+  index = rows.map((row) => fromIndexRow(row, fixes));
+  byIata = new Map();
+  if (names) setNames(names);
+  return index;
+}
+
+// Accents do not count: "liege" finds Liège, "zurich" Zürich, "malaga"
+// Málaga. Nobody types the accent into a search box, and the index spells
+// the names the way the country does. Neither does punctuation: "o'hare",
+// "ohare"-with-a-space and "paris orly" all mean what the index writes as
+// "O'Hare" and "Paris-Orly", so everything that is not a letter or a digit
+// is one space.
+const fold = (text) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+// Everything a field can be found by, folded once: " name | city | other",
+// in a list beside the index rather than in a map keyed by the field — a
+// keystroke reads all 29,460 of them, and 29,460 map lookups were most of
+// what a keystroke cost. The space at either end makes "is this a whole
+// word" and "does a word start with this" plain substring tests, for
+// " query " and " query".
+let texts = null;
+let textsOf = null;
+const searchTexts = () => {
+  if (textsOf !== index || !texts) {
+    texts = index.map((airport) => {
+      let text = ` ${fold(airport.name)}`;
+      if (airport.city) text += ` | ${fold(airport.city)}`;
+      if (airport.other) text += ` | ${fold(airport.other)}`;
+      return `${text} `;
+    });
+    textsOf = index;
+  }
+  return texts;
+};
+
+/** The town to print beside a hit: "Paris", not "Paris (Roissy-en-France…)". */
+export const cityOf = (airport) => (airport.city ?? '').replace(/\s*\(.*$/, '');
+
+/**
+ * Why this field answered the query, when its ident and name do not show it:
+ * the other name that matched ("Idlewild", "Lukla"), or nothing.
+ */
+export function matchedAlias(airport, query) {
+  const q = fold(query);
+  if (!q || !airport.other) return '';
+  if (fold(airport.name).includes(q) || fold(airport.city ?? '').includes(q)) return '';
+  return airport.other.split(', ').find((word) => fold(word).includes(q)) ?? '';
+}
+
+/**
+ * Ident first, then the three-letter code, then name, town and other names;
+ * short queries only match the codes.
+ */
 export function searchAirports(query, limit = 12) {
   if (!index) return [];
-  const q = fold(query.trim());
-  if (!q) return [];
+  // An ident is compared as it was typed, hyphen and all: "FR-0123" is an
+  // ident, and folded it would be two words. Every ident in the index is
+  // upper case, so the query is raised once rather than 29,460 idents
+  // lowered.
+  const code = query.trim().toUpperCase();
+  const q = fold(query);
+  if (!code) return [];
+  const exact = [];
   const byIdent = [];
-  const byName = [];
   for (const airport of index) {
-    const ident = airport.ident.toLowerCase();
-    if (ident === q) byIdent.unshift(airport);
-    else if (ident.startsWith(q)) byIdent.push(airport);
-    else if (q.length >= 3 && foldedName(airport).includes(q)) byName.push(airport);
-    if (byIdent.length >= limit) break;
+    const { ident } = airport;
+    if (ident === code) exact.push(airport);
+    else if (ident.startsWith(code)) byIdent.push(airport);
+    if (exact.length + byIdent.length >= limit) break;
   }
-  // By name, the longest runway first: "liege" means Liège Airport before
-  // a gravel strip in Canada that happens to share the word.
+  // Idents alone filled the answer, which is every lookup of a field by its
+  // ident — dozens of them while the page loads — and those never read a
+  // name, or wait for 29,460 of them to be folded.
+  //
+  // The three letters on the boarding pass go above idents that merely begin
+  // with them, and below the field whose ident they exactly are: everything
+  // that looks a field up by its ident asks for the first hit.
+  const coded = byIata.get(q);
+  const head = new Set([...exact, ...(coded ? [coded] : []), ...byIdent]);
+  if (head.size >= limit) return [...head].slice(0, limit);
+  const byName = [];
+  const named = q.length >= 3 ? searchTexts() : [];
+  for (let i = 0; i < named.length; i += 1) {
+    if (named[i].includes(q) && !head.has(index[i])) byName.push(i);
+  }
+  // By name, the whole word that was typed before a word that starts with it
+  // and that before a word that merely contains it — "rome" is Rome before
+  // it is Monsignor Romero or Jerome — and within each the longest runway
+  // first: "liege" means Liège Airport before a gravel strip in Canada that
+  // happens to share the word.
   const longest = (airport) => Math.max(0, ...airport.runways.map((r) => r.lengthFt ?? 0));
-  byName.sort((a, b) => longest(b) - longest(a));
-  return [...byIdent, ...byName].slice(0, limit);
+  const loose = (text) => (text.includes(` ${q} `) ? 0 : text.includes(` ${q}`) ? 1 : 2);
+  const ranked = byName
+    .map((i) => ({ airport: index[i], loose: loose(named[i]), length: longest(index[i]) }))
+    .sort((a, b) => a.loose - b.loose || b.length - a.length)
+    .map((hit) => hit.airport);
+  return [...head, ...ranked].slice(0, limit);
 }
 
 // The last answer per question, reused while the aeroplane has moved less

@@ -26,6 +26,8 @@
     "build:scenery": "node scripts/build-scenery.mjs",
     "build:night": "node scripts/build-nightscape.mjs",
     "build:airports": "node scripts/build-airport-index.mjs",
+    "build:names": "node scripts/build-airport-names.mjs",
+    "test:search": "node scripts/test-search.mjs",
     "build:routes": "node scripts/build-routes.mjs",
     "build:liners": "node scripts/build-liners.mjs",
     "build:model": "node scripts/build-traffic-model.mjs",
