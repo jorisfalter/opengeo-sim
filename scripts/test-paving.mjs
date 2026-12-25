@@ -5,6 +5,7 @@
 // subtly wrong — mitred the wrong way at a bend, or half a width out — looks
 // exactly like a right one in a screenshot until you stand on it.
 import { readFileSync, readdirSync } from 'node:fs';
+import { runwaySurface } from './lib/runway-surface.mjs';
 import {
   AIMING_FROM_M,
   AIMING_MIN_RUNWAY_M,
@@ -512,7 +513,7 @@ console.log('Elk veld, op aanvraag');
     'met de gepubliceerde breedte en de nummers', `${rw.width} m, ${rw.ref}`);
   check(runwayPaint(rw.points.map(to), rw.width, rw.ref).length > 20, 'en er komt verf op');
   const long = { ...field, runways: [runway(end(0, -762), end(0, 762), { lengthFt: 5000, widthFt: 0, surface: 'other', leId: '18', heId: '36' })] };
-  check(drawnRunways(long).length === 1, 'een lange `other` is beton (OurAirports schrijft CON)');
+  check(drawnRunways(long).length === 1, 'een lange `other` (geen of een onbekend oppervlak) telt als verhard');
   const lost = { ...field, runways: [{ ...field.runways[0], heLat: field.runways[0].leLat, heLon: field.runways[0].leLon }] };
   check(drawnRunways(lost).length === 0, 'een baan die alleen uit zijn nummer is uitgezet wordt niet getekend');
   const elsewhere = { ...field, lat: lat0 - 12 };
@@ -621,6 +622,46 @@ console.log('Elk veld, op aanvraag');
   const grass = { ...field, ident: 'GRAS', runways: [field.runways[1]] };
   const polite = createPavingSource({ baked: async () => null, ask: () => { throw new Error('mag niet'); } });
   check((await polite.get(grass)).from === 'skipped', 'een grasveldje is geen vraag aan Overpass waard');
+}
+
+console.log('Baanoppervlak uit OurAirports');
+{
+  // The spellings that matter, each with the most runways behind it in the
+  // 2026-12-25 file: CON alone is 3,606 runways, GRS 2,622, GRE 1,491.
+  const cases = [
+    ['ASP', 'hard'], ['CON', 'hard'], ['CONC', 'hard'], ['Concrete', 'hard'], ['ASPH-G', 'hard'],
+    ['CON/GRS', 'hard'], ['ASPH-TURF', 'hard'], ['PEM', 'hard'], ['COP', 'hard'], ['Asfalt', 'hard'],
+    ['Tarmac', 'hard'], ['Bitumen', 'hard'], ['paved', 'hard'], ['MAC', 'hard'],
+    ['TURF', 'soft'], ['GRS', 'soft'], ['GRE', 'soft'], ['GRVL', 'soft'], ['GRVL-G', 'soft'], ['GVL', 'soft'],
+    ['Grass', 'soft'], ['Gras', 'soft'], ['Earth', 'soft'], ['Piçarra', 'soft'], ['Clay', 'soft'],
+    ['unpaved', 'soft'], ['Unsealed', 'soft'], ['TURF/ASP', 'soft'], ['Hard Gravel', 'soft'],
+    ['WATER', 'water'], ['WAT', 'water'], ['SNO', 'snow'], ['Blue Ice', 'snow'],
+    ['', 'other'], ['UNK', 'other'], ['X', 'other'], ['C', 'other'], ['MATS', 'other'], ['ROOF-TOP', 'other'],
+  ];
+  const wrong = cases.filter(([raw, want]) => runwaySurface(raw) !== want)
+    .map(([raw, want]) => `${raw || '(leeg)'}: ${runwaySurface(raw)}, niet ${want}`);
+  check(wrong.length === 0, `${cases.length} spellingen van OurAirports op de goede plek`, wrong.join('; '));
+  check(runwaySurface(null) === 'other' && runwaySurface(undefined) === 'other', 'en geen oppervlak is `other`');
+
+  // And the index that is shipped was sorted with it: concrete fields are hard.
+  const index = JSON.parse(readFileSync(new URL('../public/airports/index.json', import.meta.url), 'utf8'));
+  const SURF = index.runwayFields.indexOf('surface');
+  const byId = new Map(index.airports.map((a) => [a[0], a]));
+  const first = (id) => byId.get(id)?.[6]?.[0]?.[SURF];
+  const want = { EDDM: 'hard', EDDL: 'hard', KLAX: 'hard', LSZH: 'hard', EDDF: 'hard', '04V': 'soft' };
+  const off = Object.entries(want).filter(([id, s]) => first(id) !== s).map(([id]) => `${id} ${first(id)}`);
+  check(off.length === 0, 'München, Düsseldorf, LAX, Zürich, Frankfurt hard; Saguache (grind, 7.745 ft) zacht', off.join(', '));
+  let long = 0;
+  let unknown = 0;
+  for (const a of index.airports) {
+    for (const r of a[6]) {
+      if (r[4] < 8000) continue;
+      long += 1;
+      if (r[SURF] === 'other') unknown += 1;
+    }
+  }
+  // 1,000 of 3,379 before CON was read as concrete; 100 after.
+  check(unknown <= long * 0.05, 'van de banen van 8.000 ft en langer is hooguit 5 % `other`', `${unknown} van ${long}`);
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
