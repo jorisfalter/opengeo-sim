@@ -513,9 +513,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **De autopilot duwt de neus omlaag als je hem vlak na het opstijgen aanzet** (gevonden 2026-12-02, opgelost 2026-12-25)
   Breder dan de Concorde: P tussen 40 en 400 ft zette 16 van 24 overdrachten op de grond, alle vier de toestellen. Nu: snelheidsbescherming onder 500 ft agl niet lager dan horizontaal (volledig vanaf 2.000 ft), met ALT gearmeerd vloer + 3 kt en onder de vloer gashendel alleen vooruit, hoogte onder 1.000 ft agl naar boven afgerond en vooruit gelegd op de klim (omlaag alleen boven 1.000 ft), pitchcommando max 3°/s. `npm run test:autopilot`: 152 van 152 goed. Zie docs/flight-view.md, "P, with the wheels just off".
-- [ ] **A380 en Concorde komen op de autopilot niet tot rust op een hoogte** (gemeten 2026-12-25)
-  Vlak op 3.000 ft en 250 kt: A380 2.943-3.043 ft met de gashendel elke 20 s van stationair naar vol, Concorde 2.968-3.030 ft. PC-24 binnen 20 ft, A320 binnen 10. Bestond al; zit in de hoogtelus en de attitudelus, niet alleen in de hendel.
-- [ ] **Met ALT gearmeerd vliegt de autopilot niet onder vloer + 3 kt, ook als er een lager getal in het vakje staat**; het vakje zegt dat niet (A320 volle flaps: vloer 127, vref 122, dus 130 kt).
+- [x] **A380 en Concorde komen op de autopilot niet tot rust op een hoogte** (gemeten 2026-12-25, opgelost 2026-12-25)
+  Het zat toch in de hendel: de autothrottle zag niet wat de snelheid al deed (V·dV/dt ÷ g ontbrak in de energiesom). Met een derde daarvan erbij, vlak op 5.000 ft, een minuut gemeten: hendelweg A380 5,9 → 0,00, Concorde 8,6 → 0,00, hoogte ±47 / ±27 ft → binnen 5 ft. Prijs: 50 kt erbij duurt nu 36-50 s in plaats van 12-32 s (A320 250 → 300 kt: 20 s → 44 s); met het hele trendterm was het ruim twee minuten. `npm run test:autopilot` meet het. De route-autopilot heeft de oude autothrottle nog (niet gemeten).
+- [x] **Met ALT gearmeerd vliegt de autopilot niet onder vloer + 3 kt, ook als er een lager getal in het vakje staat; het vakje zegt dat niet** (opgelost 2026-12-25)
+  Het glas zegt nu `MIN 203 kt` in plaats van het gekozen getal zolang de vloer wordt gevlogen; met flaps en wielen uit komt het gekozen getal vanzelf terug.
 - [ ] `npm run test:autopilot` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 - [x] **OVERSPEED bij 294 knopen in de Concorde** (gemeld en gedaan 2026-12-02)

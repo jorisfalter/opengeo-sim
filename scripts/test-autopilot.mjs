@@ -20,7 +20,7 @@
 import { readFile } from 'node:fs/promises';
 import { JSBSimSdk } from '@0x62/jsbsim-wasm';
 import { wasmBinaryUrl, wasmModuleUrl } from '@0x62/jsbsim-wasm/wasm';
-import { FLEET } from '../src/fly/fleet.js';
+import { FLEET, floorFor } from '../src/fly/fleet.js';
 import { apSeed, holdAutopilot, wrapFdm } from '../src/fly/jsbsim.js';
 
 const FT = 0.3048;
@@ -120,6 +120,53 @@ async function fly(type, { engageFt, gearUp = false, held = false, select = null
   return { engaged, low, lowPitch, touched, end: { ft: wheels(), kias: a.kias, vs: a.vs / FT * 60 }, lines };
 }
 
+/**
+ * Level at 5,000 ft, clean, forty knots over the clean minimum, all three
+ * rows armed: ninety seconds for the air start to settle, then one minute
+ * measured. Before 2026-12-25 the A380's levers went from idle to full and
+ * back every twenty seconds for as long as the autopilot was on, the
+ * Concorde's nearly so, with the height swinging fifty feet either side.
+ *
+ * @param slow wind the speed down to forty knots under the clean minimum
+ *   after that, and watch two more minutes: the height has to stay
+ */
+async function level(type) {
+  const sdk = await boot(type);
+  const clean = floorFor(type, 0, false);
+  const alt = 5000 * FT;
+  const fdm = wrapFdm(sdk, type, {
+    lat: 52.0, lon: 5.0, alt, groundHeight: 0, heading: 90,
+    speed: clean + 40, onGround: false, gear: false, flaps: 0, throttle: 0.6,
+  });
+  const a = fdm.aircraft;
+  const target = { heading: 90 * DEG, alt, speed: Math.round(clean + 40), free: true };
+  const held = { lo: Infinity, hi: -Infinity, travel: 0, leverLo: 1, leverHi: 0 };
+  const slow = { lo: Infinity, hi: -Infinity, kias: Infinity, said: null };
+  let last = a.throttle;
+  for (let t = 0; t < 270; t += DT) {
+    if (t >= 150) target.speed = Math.round(clean - 40);
+    const auto = holdAutopilot(fdm, target, DT);
+    fdm.step({
+      law: 'assist', pitch: 0, roll: 0, yaw: 0, trim: 0,
+      attitude: auto.attitude, throttle: auto.throttle ?? 1, handThrottle: auto.throttle == null,
+    }, DT, 0);
+    if (!Number.isFinite(a.alt)) throw new Error('the model stopped answering');
+    const off = (a.alt - alt) / FT;
+    if (t >= 90 && t < 150) {
+      held.lo = Math.min(held.lo, off); held.hi = Math.max(held.hi, off);
+      held.leverLo = Math.min(held.leverLo, a.throttle); held.leverHi = Math.max(held.leverHi, a.throttle);
+      held.travel += Math.abs(a.throttle - last);
+    } else if (t >= 150) {
+      slow.lo = Math.min(slow.lo, off); slow.hi = Math.max(slow.hi, off);
+      slow.kias = Math.min(slow.kias, a.kias);
+      slow.said = auto.minKias ?? null;
+    }
+    last = a.throttle;
+  }
+  fdm.destroy?.();
+  return { clean, speed: Math.round(clean + 40), asked: Math.round(clean - 40), held, slow };
+}
+
 let failed = 0;
 const check = (ok, text) => {
   console.log(`  ${ok ? 'ok ' : 'NOT'} ${text}`);
@@ -163,6 +210,19 @@ for (const type of types) {
   for (const line of run.lines) console.log(line);
   check(!run.touched && run.low >= run.engaged.ft - 20, `5,000 ft selected at ${run.engaged.ft.toFixed(0)} ft: goes up, not down — lowest ${run.low.toFixed(0)} ft`);
   check(run.end.ft > 3000, `5,000 ft selected: above 3,000 ft after two and a half minutes — ${run.end.ft.toFixed(0)}`);
+
+  {
+    const r = await level(type);
+    const h = r.held;
+    console.log(`     level at 5,000 ft and ${r.speed} kt, one minute: height ${h.lo.toFixed(0)}..${h.hi.toFixed(0)} ft, ` +
+      `lever ${h.leverLo.toFixed(2)}..${h.leverHi.toFixed(2)}, travelled ${h.travel.toFixed(2)} of its range`);
+    check(h.travel < 0.2 && h.lo > -20 && h.hi < 20, `level at 5,000 ft: steady — within 20 ft and under a fifth of the lever's range a minute`);
+    const s = r.slow;
+    console.log(`     ${r.asked} kt selected, minimum ${r.clean.toFixed(0)}: height ${s.lo.toFixed(0)}..${s.hi.toFixed(0)} ft, ` +
+      `slowest ${s.kias.toFixed(0)} kt, glass ${s.said ? `MIN ${Math.round(s.said)} kt` : 'says nothing'}`);
+    check(s.lo > -100 && s.hi < 100 && s.kias > r.clean - 3, `${r.asked} kt selected: keeps the height and the minimum`);
+    check(s.said > r.clean, `${r.asked} kt selected: tells the glass which speed it flies instead`);
+  }
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall good');
