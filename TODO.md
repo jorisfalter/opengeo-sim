@@ -43,7 +43,9 @@
 - [ ] **Hubs getekend op max 44/uur** (één lander- en één vertrekbaan); echt ~100.
 - [x] **Vertrekkers wachten niet meer op het hele platform** (2026-12-25)
   Een push werd tegengehouden zolang er iemand binnen 1,1 km binnen taxiede (Schiphol: 627 van 710 pogingen). Nu alleen als iemand de komende ~90 s achter die stand langs komt, of een aankomer de eenrichtingszone direct achter de stand in gaat rijden. En de derde in de rij voor de baan reed na 90 s over de tweede heen; nu niet meer. Schiphol 36/u gevraagd, seeds 2/5/7: vertrek 25-28 → 33-34 per twee uur. Genève faalde op de nieuwe check `niemand rijdt over een stilstaande heen` (46-78 s), nu 0 s (nagelopen door review).
-- [ ] **Aankomsten halen ~75 % van het gevraagde**: een korte straight-in wacht achter een lange downwind (`room`), waar een verkeersleider de downwind zou verlengen.
+- [x] **Aankomsten halen ~75 % van het gevraagde** (2026-12-25)
+  Een aankomer die te vroeg achter de vorige zou landen wordt nu verder uitgestuurd (`stretched()`: dezelfde route, eerste stuk verlengd, tot 300 s) in plaats van buiten beeld te wachten. Lichte toestellen wachten nog. Eén baan voor beide: 200 s achter een lander zolang er iemand wil vertrekken. Hoogstens 4 tegelijk op weg naar buiten wordt 4–10, naar vertrekken × gemiddelde weg naar buiten. Twee banen, 44/u gevraagd: 16 → 21 landingen/u; 60/u: 18 → 28, niemand dichtbij in de lucht. KDEN 36/u: vertrek 23 → 32 per twee uur (nagelopen door review). `test:veld` toetst het.
+- [ ] **Denver: eenrichtingszones lopen vast op hun 400 s** (al zo op main; met meer verkeer vaker, "niemand staat eeuwig vast" 60 → 89 s bij seed 5). `SEED=5 node scripts/test-aerodrome.mjs KDEN`.
 - [ ] **Overdag iets leger dan het echt is** (Brussel 15:00: 60 binnen 130 km, was 86): zakenjets en vracht buiten de 2014-tabel ontbreken.
 
 
