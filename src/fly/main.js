@@ -47,6 +47,8 @@ import { createSkyline } from './skyline.js';
 import { SKYLINE_CREDIT } from './skylinetiles.js';
 import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
+import { createTreeStream } from './treestream.js';
+import { clearways } from './treetiles.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
@@ -1289,6 +1291,23 @@ async function main() {
     ready: boxesReady,
   });
   if (params.get('buildings') === '0' || params.get('skyline') === '0') skyline.toggle(false);
+
+  // And the woods everywhere the baked boxes do not plant their own
+  // (treestream.js): trees from OpenStreetMap's forests and parks, standing
+  // on the ground within reach of the aeroplane (1.6 km on a desktop). A box keeps its
+  // own wood; the two rings round Los Angeles and Delhi are towers only and
+  // forty kilometres across, so they are not boxes for this purpose — under
+  // a third of a degree is a box that was baked with its woods. `?trees=0`
+  // gives back the photograph alone.
+  const trees = createTreeStream(viewer, {
+    owned: () => scenery.owned().boxes.filter(([s, w, n, e]) => n - s < 0.3 && e - w < 0.3),
+    runways: ([south, west, north, east]) => (airportsReady()
+      ? clearways(nearestAirports((south + north) / 2, (west + east) / 2, 40, 15), [south, west, north, east])
+      : []),
+    ready: Promise.all([boxesReady, loadAirports().catch(() => null)]),
+    onStatus: (message) => panel.notice(message),
+  });
+  if (params.get('trees') === '0') trees.toggle(false);
 
   // The roads everywhere the photograph is too coarse to show them
   // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
@@ -3247,6 +3266,7 @@ async function main() {
         buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
         monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
         skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+        trees.update(aircraft.lat, aircraft.lon, aircraft.agl ?? 0, sky.state?.night ?? 0);
         streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
           sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       }
@@ -4004,6 +4024,7 @@ async function main() {
     lights,
     nightscape,
     streets,
+    trees,
     nightglow,
     sky,
     rain,

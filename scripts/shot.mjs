@@ -496,6 +496,15 @@ if (standing) {
 } else {
   console.log('  stadsvakken: scenery niet aangemeld');
 }
+// The streamed trees (treestream.js): what the map has within the cells in
+// reach, and how much of it is standing round the aeroplane.
+const woods = JSON.parse(await evaluate('JSON.stringify(window.__fly?.trees?.state?.() ?? null)') || 'null');
+if (woods) {
+  console.log(`  bomen${woods.enabled ? '' : ' (uit)'}: ${woods.trees} geplant van ${woods.wanted} binnen bereik `
+    + `(${woods.squares} vakjes, plafond ${woods.budget}), ${woods.mapped} op de kaart in ${woods.built} tegels`
+    + `${woods.failed ? `, ${woods.failed} MISLUKT` : ''}, langste plak ${woods.sliceMs} ms`
+    + ` · gebakken vakken: ${standing?.trees ?? 0} van ${standing?.treesWanted ?? 0} bomen`);
+}
 // The drawn roads (roaddrape.js): how many imagery tiles were painted, how
 // many were inside an orthophoto's box and left alone, and what it cost.
 const roads = JSON.parse(await evaluate('JSON.stringify(window.__fly?.roads?.state ?? null)') || 'null');

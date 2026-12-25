@@ -61,7 +61,8 @@
     "test:buildings": "node scripts/test-buildings.mjs",
     "test:buildings:sky": "node scripts/test-buildings-sky.mjs",
     "test:skyline": "node scripts/test-skyline.mjs",
-    "test:streets": "node scripts/test-streets.mjs"
+    "test:streets": "node scripts/test-streets.mjs",
+    "test:trees": "node scripts/test-trees.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",
