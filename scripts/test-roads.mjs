@@ -1,0 +1,343 @@
+#!/usr/bin/env node
+// Roads on the ground: the arithmetic, without a browser.
+//
+//   npm run test:roads           # seconds, no network
+//   npm run test:roads -- --live # and read real tiles at five places
+//
+// What is checked offline, each against something it could get wrong:
+//   - the line decoder, against a tile encoded here by hand;
+//   - what is drawn and what is not (a tunnel, a footpath), and in which
+//     order, so a main road crosses over a lane and not under it;
+//   - where a road lands on the canvas of an imagery tile cut finer than
+//     the source has tiles for — one wrong offset and every street below
+//     zoom 14 is drawn a tile away, plausibly, between the wrong houses;
+//   - width: real metres at the latitude, and fainter rather than thinner
+//     once a road is narrower than a pixel;
+//   - where roads are wanted: not under an orthophoto, but in the foreign
+//     corners of its box;
+//   - the source: one fetch per tile however often it is asked, the sea is
+//     empty, and a service that is down is not asked once per tile.
+//
+// `--live` is the measurement in docs/flight-view.md: the zoom-13 tile at
+// five places from the real service, with bytes, decode time and what is in
+// it. Five requests and the TileJSON; it reads, it does not crawl.
+import assert from 'node:assert/strict';
+import { decodeLines, tileAt } from '../src/fly/vectortile.js';
+import {
+  createRoadSource, decodeRoads, drawRoads, findRoadTiles, MAX_LEVEL, metresPerPixel, roadStyle, roadsWanted,
+  SOURCE_MAX_ZOOM, sourceTile, UNCOVERED,
+} from '../src/fly/roadtiles.js';
+
+let failures = 0;
+const check = async (name, fn) => {
+  try {
+    await fn();
+    console.log(`ok    ${name}`);
+  } catch (error) {
+    failures += 1;
+    console.log(`FAIL  ${name}\n      ${error.message}`);
+  }
+};
+
+// ---- A vector tile written by hand: one layer, four roads.
+const varint = (n, out) => { while (n >= 128) { out.push((n % 128) | 128); n = Math.floor(n / 128); } out.push(n); };
+const zig = (n) => (n < 0 ? -2 * n - 1 : 2 * n);
+const field = (num, wire, out) => varint(num * 8 + wire, out);
+const bytesOf = (num, payload, out) => { field(num, 2, out); varint(payload.length, out); out.push(...payload); };
+const str = (s) => [...new TextEncoder().encode(s)];
+function geometry(lines) {
+  const out = [];
+  let x = 0;
+  let y = 0;
+  for (const line of lines) {
+    varint(1 | (1 << 3), out);
+    varint(zig(line[0][0] - x), out); varint(zig(line[0][1] - y), out);
+    [x, y] = line[0];
+    varint(2 | ((line.length - 1) << 3), out);
+    for (const [px, py] of line.slice(1)) { varint(zig(px - x), out); varint(zig(py - y), out); x = px; y = py; }
+  }
+  return out;
+}
+function tile(roads, layerName = 'transportation') {
+  const keys = [];
+  const values = [];
+  const index = (list, v) => { if (!list.includes(v)) list.push(v); return list.indexOf(v); };
+  const layer = [];
+  bytesOf(1, str(layerName), layer);
+  for (const { props, lines } of roads) {
+    const tags = [];
+    for (const [k, v] of Object.entries(props)) { varint(index(keys, k), tags); varint(index(values, v), tags); }
+    const f = [];
+    bytesOf(2, tags, f);
+    field(3, 0, f); varint(2, f);
+    bytesOf(4, geometry(lines), f);
+    bytesOf(2, f, layer);
+  }
+  for (const k of keys) bytesOf(3, str(k), layer);
+  for (const v of values) { const value = []; bytesOf(1, str(String(v)), value); bytesOf(4, value, layer); }
+  field(5, 0, layer); varint(4096, layer);
+  const out = [];
+  bytesOf(3, layer, out);
+  return new Uint8Array(out);
+}
+
+// A lane across the top, a main road down the middle (two pieces), a tunnel
+// and a footpath that must not be drawn.
+const LANE = [[0, 1024], [4096, 1024]];
+const MAIN_A = [[2048, -64], [2048, 2048]];
+const MAIN_B = [[2048, 2048], [2048, 4160]];
+const TILE = tile([
+  { props: { class: 'primary', surface: 'paved' }, lines: [MAIN_A, MAIN_B] },
+  { props: { class: 'minor', surface: 'unpaved' }, lines: [LANE] },
+  { props: { class: 'primary', brunnel: 'tunnel' }, lines: [[[0, 0], [4096, 4096]]] },
+  { props: { class: 'path' }, lines: [[[0, 4096], [4096, 0]]] },
+]);
+
+/** A 2D context that writes down what is stroked. */
+function recorder() {
+  const strokes = [];
+  let path = [];
+  return {
+    strokes,
+    beginPath() { path = []; },
+    moveTo(x, y) { path.push([[x, y]]); },
+    lineTo(x, y) { path[path.length - 1].push([x, y]); },
+    stroke() { strokes.push({ path, width: this.lineWidth, alpha: this.globalAlpha, colour: this.strokeStyle }); },
+  };
+}
+
+await check('the line decoder reads a hand-written tile', () => {
+  const lines = decodeLines(TILE, ['transportation']);
+  assert.equal(lines.length, 4);
+  assert.deepEqual(lines[0].props, { class: 'primary', surface: 'paved' });
+  assert.deepEqual(lines[0].lines, [MAIN_A, MAIN_B]);
+  assert.deepEqual(lines[1].lines, [LANE]);
+  assert.equal(decodeLines(TILE, ['building']).length, 0);
+});
+
+await check('tunnels, footpaths and building sites are not roads', () => {
+  assert.equal(roadStyle({ class: 'primary', brunnel: 'tunnel' }), null);
+  assert.equal(roadStyle({ class: 'path' }), null);
+  assert.equal(roadStyle({ class: 'ferry' }), null);
+  assert.equal(roadStyle({ class: 'motorway_construction' }), null);
+  assert.ok(roadStyle({ class: 'primary', brunnel: 'bridge' }));
+});
+
+await check('surface decides the colour, and a guess is a third colour', () => {
+  const paved = roadStyle({ class: 'minor', surface: 'paved' }).rgb;
+  const unpaved = roadStyle({ class: 'minor', surface: 'unpaved' }).rgb;
+  const unsure = roadStyle({ class: 'minor' }).rgb;
+  assert.notDeepEqual(paved, unpaved);
+  assert.notDeepEqual(unsure, paved);
+  assert.notDeepEqual(unsure, unpaved);
+  // A main road nobody tagged is asphalt; a track nobody tagged is earth.
+  assert.deepEqual(roadStyle({ class: 'primary' }).rgb, paved);
+  assert.deepEqual(roadStyle({ class: 'track' }).rgb, unpaved);
+  assert.deepEqual(roadStyle({ class: 'track', surface: 'paved' }).rgb, paved);
+  assert.deepEqual(roadStyle({ class: 'primary', surface: 'unpaved' }).rgb, unpaved);
+  // Earth is lighter than asphalt: that is what it is from the air.
+  assert.ok(unpaved[0] > paved[0] + 30);
+  assert.ok(roadStyle({ class: 'motorway', ramp: 1 }).width < roadStyle({ class: 'motorway' }).width);
+});
+
+await check('roads are grouped by style and drawn least first', () => {
+  const roads = decodeRoads(TILE);
+  assert.equal(roads.extent, 4096);
+  assert.equal(roads.lines, 3);
+  assert.equal(roads.groups.length, 2);
+  assert.ok(roads.groups[0].rank < roads.groups[1].rank);
+  assert.equal(roads.groups[1].lines.length, 2);
+  assert.deepEqual(roads.groups[0].lines[0].box, [0, 1024, 4096, 1024]);
+  assert.equal(decodeRoads(tile([{ props: { class: 'primary' }, lines: [LANE] }], 'waterway')).lines, 0);
+});
+
+await check('an imagery tile below the deepest source zoom is a square of its ancestor', () => {
+  assert.equal(SOURCE_MAX_ZOOM, 13);
+  assert.deepEqual(sourceTile(13, 4171, 3945), { z: 13, x: 4171, y: 3945, scale: 1, ox: 0, oy: 0 });
+  assert.deepEqual(sourceTile(11, 5, 6), { z: 11, x: 5, y: 6, scale: 1, ox: 0, oy: 0 });
+  assert.deepEqual(sourceTile(14, 8343, 7890), { z: 13, x: 4171, y: 3945, scale: 2, ox: 1, oy: 0 });
+  assert.deepEqual(sourceTile(15, 16686, 15783), { z: 13, x: 4171, y: 3945, scale: 4, ox: 2, oy: 3 });
+});
+
+await check('a road lands on the right pixel of the right child', () => {
+  const roads = decodeRoads(TILE);
+  const size = 512;
+  // The whole tile: main road down the middle, lane a quarter of the way down.
+  const whole = recorder();
+  assert.equal(drawRoads(whole, roads, { level: 13, x: 4000, y: 4000, size }), 3);
+  assert.equal(whole.strokes.length, 2);
+  // Least first: the lane, then the main road over it.
+  assert.deepEqual(whole.strokes[0].path, [[[0, 128], [512, 128]]]);
+  assert.deepEqual(whole.strokes[1].path[0], [[256, -8], [256, 256]]);
+  // One stroke for both pieces of the main road, or the joint is a blot.
+  assert.equal(whole.strokes[1].path.length, 2);
+  // The four children one level down. The main road is the shared edge of
+  // the west and east ones, so both have it, on their own edge.
+  const child = (dx, dy) => {
+    const ctx = recorder();
+    const n = drawRoads(ctx, roads, { level: 14, x: 8000 + dx, y: 8000 + dy, size });
+    return { n, strokes: ctx.strokes };
+  };
+  const nw = child(0, 0);
+  assert.deepEqual(nw.strokes[0].path, [[[0, 256], [1024, 256]]]);    // lane, half-way down
+  assert.deepEqual(nw.strokes[1].path[0], [[512, -16], [512, 512]]);  // main road, east edge
+  const ne = child(1, 0);
+  assert.deepEqual(ne.strokes[0].path, [[[-512, 256], [512, 256]]]);
+  assert.deepEqual(ne.strokes[1].path[0], [[0, -16], [0, 512]]);      // the same road, west edge
+  // The southern children have the main road and no lane: that is 256 px
+  // above their top.
+  const sw = child(0, 1);
+  assert.equal(sw.strokes.length, 1);
+  assert.equal(sw.strokes[0].colour, nw.strokes[1].colour);
+  assert.deepEqual(sw.strokes[0].path[1], [[512, 0], [512, 528]]);
+});
+
+await check('a tile no road crosses stays empty', () => {
+  const far = decodeRoads(tile([{ props: { class: 'minor' }, lines: [[[100, 100], [300, 100]]] }]));
+  const ctx = recorder();
+  // Level 15, the far corner of the vector tile: the street is kilometres away.
+  assert.equal(drawRoads(ctx, far, { level: 15, x: 32003, y: 32003, size: 512 }), 0);
+  assert.equal(ctx.strokes.length, 0);
+  assert.equal(drawRoads(recorder(), far, { level: 15, x: 32000, y: 32000, size: 512 }), 1);
+});
+
+await check('width is metres at the latitude; under a pixel it fades instead', () => {
+  // 2.39 m a pixel on the equator at level 15, half that at 60 degrees.
+  const equator = 2 ** 15 / 2;
+  assert.ok(Math.abs(metresPerPixel(15, equator, 512) - 2.389) < 0.01);
+  const at60 = tileAt(60, 10, 15).y;
+  assert.ok(Math.abs(metresPerPixel(15, at60, 512) / metresPerPixel(15, equator, 512) - 0.5) < 0.01);
+
+  const roads = decodeRoads(TILE);
+  const near = recorder();
+  // The third sixteenth along: the main road runs down its west edge.
+  drawRoads(near, roads, { level: 15, x: 16002, y: equator, size: 512 });
+  const main = near.strokes[near.strokes.length - 1];
+  assert.equal(main.colour, 'rgb(112,111,108)');
+  assert.ok(Math.abs(main.width - 9 / 2.389) < 0.02, `a 9 m road is ${main.width} px`);
+  assert.equal(main.alpha, roadStyle({ class: 'primary' }).alpha);
+
+  // Level 12: 19 m a pixel. The main road is half a pixel: drawn at the
+  // floor width, at about half its strength.
+  const far = recorder();
+  drawRoads(far, roads, { level: 12, x: 2000, y: 2 ** 12 / 2, size: 512 });
+  const faint = far.strokes[far.strokes.length - 1];
+  assert.ok(faint.width >= 0.9 && faint.width < 1);
+  assert.ok(faint.alpha < main.alpha * 0.6 && faint.alpha > main.alpha * 0.4, `alpha ${faint.alpha}`);
+  // Level 11: the lane is a sixth of a pixel and is left out; the main road
+  // is a quarter and is the last thing still stroked.
+  const farther = recorder();
+  drawRoads(farther, roads, { level: 11, x: 1000, y: 2 ** 11 / 2, size: 512 });
+  assert.ok(farther.strokes.length <= 1);
+});
+
+await check('no roads under an orthophoto, except in the foreign corners of its box', () => {
+  const france = [41.3, -5.3, 51.2, 9.7];
+  const lower48 = [24.4, -125, 49.4, -66.9];
+  const sharp = [france, lower48];
+  assert.equal(roadsWanted(6.58, 3.32, sharp), true);     // Lagos
+  assert.equal(roadsWanted(51.47, -0.45, sharp), true);   // Heathrow, north of the box
+  assert.equal(roadsWanted(45.64, 5.88, sharp), false);   // Chambéry
+  assert.equal(roadsWanted(48.86, 2.35, sharp), false);   // Paris
+  assert.equal(roadsWanted(40.64, -73.78, sharp), false); // JFK
+  assert.equal(roadsWanted(33.94, -118.4, sharp), false); // Los Angeles
+  assert.equal(roadsWanted(50.46, 4.45, sharp), true);    // Charleroi, in France's box
+  assert.equal(roadsWanted(49.63, 6.2, sharp), true);     // Luxembourg
+  assert.equal(roadsWanted(43.68, -79.63, sharp), true);  // Toronto, in the lower 48's box
+  assert.equal(roadsWanted(45.47, -73.74, sharp), true);  // Montreal
+  assert.equal(roadsWanted(49.19, -123.18, sharp), true); // Vancouver
+  assert.equal(roadsWanted(32.54, -116.97, sharp), true); // Tijuana
+  assert.equal(roadsWanted(25.78, -100.1, sharp), true);  // Monterrey
+  assert.equal(roadsWanted(25.04, -77.47, sharp), true);  // Nassau
+  for (const [south, west, north, east] of UNCOVERED) assert.ok(south < north && west < east);
+});
+
+const answer = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+  arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+});
+
+await check('one fetch per tile, the sea is empty, and the oldest tile goes first', async () => {
+  const asked = [];
+  const fetchImpl = async (url) => {
+    asked.push(url);
+    if (url.endsWith('/planet')) return answer(200, { tiles: ['https://example.test/p/{z}/{x}/{y}.pbf'] });
+    if (url.includes('/14/1/')) return answer(204, new Uint8Array(0));
+    return answer(200, TILE);
+  };
+  assert.equal(await findRoadTiles(fetchImpl), 'https://example.test/p/{z}/{x}/{y}.pbf');
+  asked.length = 0;
+  const source = createRoadSource({ fetchImpl, keep: 2 });
+  const [a, b] = await Promise.all([source.tile(14, 5, 6), source.tile(14, 5, 6)]);
+  assert.equal(a, b);
+  assert.equal(a.lines, 3);
+  assert.deepEqual(asked, ['https://tiles.openfreemap.org/planet', 'https://example.test/p/14/5/6.pbf']);
+  assert.equal(source.pending, 0);
+  assert.equal((await source.tile(14, 1, 1)).lines, 0);
+  assert.equal(source.stats.tiles, 1);
+  assert.equal(source.stats.bytes, TILE.length);
+  // Two kept: asking for a third drops the one asked for longest ago.
+  await source.tile(14, 5, 6);
+  await source.tile(14, 7, 7);
+  assert.equal(source.has(14, 5, 6), true);
+  assert.equal(source.has(14, 1, 1), false);
+});
+
+await check('a service that is down costs three requests, then none for a minute', async () => {
+  let clock = 0;
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/planet')) return answer(200, { tiles: ['https://example.test/p/{z}/{x}/{y}.pbf'] });
+    calls += 1;
+    if (clock >= 60000) return answer(200, TILE);
+    throw new Error('offline');
+  };
+  const source = createRoadSource({ fetchImpl, now: () => clock, retryMs: 60000 });
+  for (let i = 0; i < 10; i += 1) assert.equal((await source.tile(14, i, 0)).lines, 0);
+  assert.equal(calls, 3);
+  // Being asked while quiet does not keep it quiet for ever.
+  clock = 59000;
+  await source.tile(14, 20, 0);
+  clock = 60001;
+  assert.equal((await source.tile(14, 21, 0)).lines, 3);
+  assert.equal(calls, 4);
+});
+
+await check('a TileJSON that cannot be read is empty tiles, not an exception', async () => {
+  const source = createRoadSource({ fetchImpl: async () => answer(503, {}) });
+  assert.equal((await source.tile(14, 1, 1)).lines, 0);
+});
+
+// ---- The real service, on request.
+if (process.argv.includes('--live')) {
+  const PLACES = [
+    ['Lagos', 6.6, 3.33], ['Nairobi', -1.32, 36.85], ['Ludhiana', 30.77, 75.93],
+    ['São Paulo', -23.56, -46.65], ['Reykjavík', 64.13, -21.9],
+  ];
+  const template = await findRoadTiles();
+  console.log(`\n${template}`);
+  for (const [name, lat, lon] of PLACES) {
+    const { z, x, y } = tileAt(lat, lon, SOURCE_MAX_ZOOM);
+    const res = await fetch(template.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+    const data = new Uint8Array(await res.arrayBuffer());
+    const began = performance.now();
+    const roads = decodeRoads(data);
+    const decodeMs = performance.now() - began;
+    const ctx = recorder();
+    const paint = performance.now();
+    const cut = 2 ** (MAX_LEVEL - z);
+    for (let dx = 0; dx < cut; dx += 1) {
+      for (let dy = 0; dy < cut; dy += 1) drawRoads(ctx, roads, { level: MAX_LEVEL, x: x * cut + dx, y: y * cut + dy, size: 512 });
+    }
+    const points = roads.groups.reduce((n, g) => n + g.lines.reduce((m, l) => m + l.xy.length / 2, 0), 0);
+    console.log(`  ${name.padEnd(10)} ${z}/${x}/${y}  ${(data.length / 1024).toFixed(0).padStart(4)} kB unpacked`
+      + `  ${String(roads.lines).padStart(4)} lines ${String(points).padStart(6)} points`
+      + `  decode ${decodeMs.toFixed(1)} ms, walk ${cut * cut} canvases ${(performance.now() - paint).toFixed(1)} ms`);
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+console.log(failures ? `\n${failures} failed` : '\nall passed');
+process.exit(failures ? 1 : 0);

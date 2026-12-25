@@ -1,5 +1,33 @@
 # TODO
 
+## Wegen op de grond (2026-12-25)
+
+- [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
+  Sentinel-2 is 10 m per pixel, een straat 6 m. De wegen worden nu uit OpenStreetMap (OpenFreeMap-vectortegels, zoom 13) op een doorzichtige imagery-laag geschilderd, direct boven Sentinel en onder elke nationale luchtfoto (`src/fly/roadtiles.js`, `roaddrape.js`). Echte breedtes, asfaltgrijs, onverhard in grondkleur. `?roads=0` zet het uit; `npm run test:roads`. Bij de review: de credit staat nu in `main.js` naast die van de lantaarns, niet in het gevendorde `providers.js` (dus geen drift voor randomlander). Gefotografeerd met en zonder wegen: Lagos, Nairobi dag/nacht, Kathmandu, HKJK op de baan, EHAM (geen wegen, onder de luchtfoto).
+- [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld, en het decoderen (tot 23 ms per tegel) gebeurt op de hoofdthread. Hapert het, dan naar een worker.
+- [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergelijken met echte METAR's.
+- [ ] `UNCOVERED` in `roadtiles.js` is met de hand gemaakt (buitenlandse hoeken van de luchtfotovakken). Ontbrekende grensstreek = geen wegen daar; aanvullen als het opvalt.
+- [ ] Wegen en lantaarns lezen dezelfde z13-tegel twee keer in (twee decoderingen); `lookahead.js` laat de wegenlaag ook vooruit schilderen, wat alleen de tegel-cache nut heeft. Eén gedeelde lader scheelt beide.
+- [ ] `npm run test:roads` nog niet in de `build`-job van CI (`.github/`, wacht op Joris).
+
+## Straten op de grond (2026-12-25)
+
+- [x] **Straten en spoor geschilderd op de Sentinel-grond, overal** (2026-12-25)
+  OSM-wegen uit OpenFreeMap-vectortegels (zoom 14) als beeldlaag direct boven de basis en onder elke nationale luchtfoto (`groundpaint.js`, `groundpaintlayer.js`, `docs/streets.md`). Niveau 14–16; binnen de rechthoek van een nationale laag tot 15; niets in drie zekere vakken (Frankrijk, VS). 30–50 MB textuur waar het zichtbaar is, 0 MB in Chambéry en op JFK. `?roads=0` zet het uit. `npm run test:groundpaint` (nagelopen door review, voor/na gefotografeerd bij Coimbatore en Kathmandu, dag en nacht).
+- [ ] Op een echte tablet meten wat de laag kost (30–50 MB gemeten op een desktop-venster).
+- [ ] Zelfde tegels: rivieren, bosranden en landgebruik erbij schilderen.
+- [ ] Kleur van onverharde wegen en paden (`track`) beoordelen: Joris moet kijken, bv. London City vanuit het oosten.
+- [ ] `npm run test:groundpaint` in de `build`-job van CI (`.github/`, wacht op Joris).
+## Snelheid (2026-12-25)
+
+- [x] **Bomen planten bevroor de pagina** (2026-12-25)
+  Elk gebakken vak plantte tot 7.000 bomen in één lus; elke boom vraagt bij het toevoegen de terreinhoogte. Nu in plakjes van 4–12 ms, dichtstbij eerst (`inSlices` in `trees.js`), zelfde bomen op dezelfde plek. Nagemeten bij de review (GPU, LFLB, vakken weg en terug): langste taak 1,65–1,68 s → 0,68–1,15 s, langste bomenplak ≤ 48 ms, bomen 0,5–0,6 s in totaal. De overgebleven lange taak is niet van de bomen. `scenery.state()` geeft `trees`, `treesWanted`, `treeSlices`, `treeSliceMs`, `treeMs`.
+- [ ] **randomlander: `trees.js` en `scenery.js` zijn veranderd.** `plantTrees().planted` is nu een getter die oploopt, `total` is het eindgetal. Melden (`bot-msg`) + `npm run check:vendor ../randomlander`, nog niet gedaan.
+- [ ] Wat is de lange taak van 0,7–1,2 s die na het laden van een vak overblijft? (gebouwen bouwen, shaders?) Meten met de profiler.
+- [ ] Op een echte tablet meten (budget daar 1.200 bomen per vak): niet gedaan, geen apparaat.
+- [ ] `airports/index.json` is 4,2 MB (1,5 MB gzip) bij elke start en wordt op de hoofddraad geparsed. Klein bestand voor het startmenu, volledige index pas bij zoeken.
+- [ ] `docs/flight-view.md`: de meting van de bomen staat er nog niet in (alleen in het commentaar in `trees.js`).
+- [ ] `npm run test:google` faalde 2 van 3 keer op de GPU (melding "No key" niet binnen 10 s gezien), slaagt in software en op `main`; waarschijnlijk tijdsgevoelig (wachtte op een trage start), niet door de bomen.
 ## Eerste minuut (2026-12-25)
 
 - [x] **De eerste start stap voor stap** (2026-12-25)
