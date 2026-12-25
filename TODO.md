@@ -1,5 +1,14 @@
 # TODO
 
+## Startmenu (2026-12-25)
+
+- [x] **Startmenu in het midden en heel op een telefoon** (2026-12-25)
+  Elk sheet stond op schermen breder dan ~730 px tegen de linkerrand: de grid-track is zo breed als het scherm, dus `place-content` centreerde niets. Nu `justify-self: center` (1280×800: links/rechts 24/576 → 300/300 px; ATC 260/340 → 300/300). Op een telefoon van 390×844 begon het zoekveld onder de vouw; nu kaarten twee per rij, dobbelstenen naast elkaar, het sheet krijgt de hele hoogte: zoekveld eindigt op 643 van 828 px. Zoekvelden 16 px op touch tegen de iOS-zoom. `npm run test:sky` controleert beide (nagelopen door review, voor/na gefotografeerd op 5 schermmaten).
+- [ ] **Startmenu op een telefoon in landschap**: 335 px zichtbaar, zoekveld eronder; vraagt een tweekoloms indeling. Ook 360×640 komt 57 px tekort.
+- [ ] **Startmenu toegankelijk maken**: `role="dialog"`, focus in het menu, `aria-pressed` op toestel en startpositie (nu alleen kleur).
+- [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
+- [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.
+
 ## Geluid (2026-12-24)
 
 - [x] **Opgenomen cockpitgeluiden** (2026-12-24)
