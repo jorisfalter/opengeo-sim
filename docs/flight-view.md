@@ -1866,6 +1866,28 @@ watching the ground: Mont Blanc 2209 m, the Matterhorn 3453 m, the Grand Canyon
 1577 m with 276 ft of clearance over the rim, Fuji 1262 m. Real heights
 everywhere, which is the whole claim.
 
+**And the patch has to survive the connection.** It counted failed requests and
+stopped asking after five. A request on a dropped connection fails in
+milliseconds and the frame loop asks every frame, so five was a tenth of a
+second: after one tunnel or one wifi hand-over nothing sampled the ground
+again until the next start, and the aeroplane flew the rest of the flight on
+the globe's answer — or, with `?tiles=google`, where the globe is hidden, on
+the last height it had. Measured in the page by blocking the terrain host for
+64 s at 1350 m over Lorraine (280 kt, east from 48.3 N 6.0 E): before, the
+patch was still gone 83 s and 33 km after the host came back, and would have
+stayed gone; after, it was back within 31 s. How much the globe's answer is
+worth depends on where: over that flat country it was within 2 m of the patch,
+along 45.93 N through the Haute-Savoie at 3850 m it differed by 20 m at the
+median and by 543 m at the ninetieth percentile (75 samples).
+
+A failed patch is now asked for again after half a second, doubling to half a
+minute, for wherever the aeroplane is by then, and never given up on: seven
+requests in a minute of outage instead of five in a tenth of a second. A
+request that gets no answer at all — the other thing a dead connection does —
+stops holding up the next one after thirty seconds, and an answer that arrives
+after a newer one does not replace it. `node scripts/test-terrain.mjs` checks
+all of it without a browser.
+
 ### How sharp the world is
 
 "Once I have landed it is very pixelated." Three things could do that, and two

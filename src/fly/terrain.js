@@ -50,10 +50,48 @@ function readFrom(grid, lat, lon, conservative) {
   return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy;
 }
 
-export function createTerrainService(terrain, { onError } = {}) {
+/**
+ * How long to leave the terrain server alone after a run of failed patches.
+ *
+ * Half a second after the first, doubling to half a minute. The frame loop
+ * asks sixty times a second, and a request that fails does so in milliseconds
+ * when the connection is down, so without a pause a dropout is a request per
+ * frame; with a limit on the number of tries instead — which is what this
+ * was, five of them — a dropout of a tenth of a second ended ground sampling
+ * for the rest of the flight. See `scripts/test-terrain.mjs`.
+ */
+export const retryAfterMs = (failures) => Math.min(30000, 500 * 2 ** (Math.max(1, failures) - 1));
+
+/**
+ * How long a patch may take before another one is asked for beside it.
+ *
+ * The other thing a dropped connection does is nothing: a request that was
+ * under way when the signal went is neither answered nor refused, and nothing
+ * here puts a time limit on it. While it hung, no other patch was asked for.
+ * Half a minute is several times what a patch takes on a slow line, and one
+ * that does arrive late is still used if nothing newer has.
+ */
+export const STALL_MS = 30000;
+
+export function createTerrainService(
+  terrain,
+  { onError, sample = sampleTerrainMostDetailed, now = () => performance.now() } = {},
+) {
   let grid = null; // { lat0, lon0, dLat, dLon, span, heights: Float64Array }
   let pending = false;
   let failures = 0;
+  let retryAt = 0;
+  // Requests are numbered so that an answer can tell whether it is still the
+  // one being waited for, and whether the patch it carries is newer than the
+  // one in use.
+  let asked = 0; // number of the last request
+  let askedAt = 0;
+  let gridFrom = 0; // number of the request `grid` came from
+  let givenUp = 0; // requests up to this number were counted as failed already
+  const failed = () => {
+    failures += 1;
+    retryAt = now() + retryAfterMs(failures);
+  };
 
   // How much ground to cover. Height sets the resolution it is worth having —
   // a hundred metres matters on final and not at all in the cruise — and speed
@@ -68,6 +106,9 @@ export function createTerrainService(terrain, { onError } = {}) {
     Math.min(120000, Math.max(1600, Math.abs(agl) * 4 + Math.abs(speed) * 30 + 1600));
 
   async function resample(lat, lon, span) {
+    asked += 1;
+    const id = asked;
+    askedAt = now();
     pending = true;
     const halfLat = span / 2 / METERS_PER_DEGREE;
     const halfLon = halfLat / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
@@ -83,7 +124,7 @@ export function createTerrainService(terrain, { onError } = {}) {
       }
     }
     try {
-      await sampleTerrainMostDetailed(terrain, points);
+      await sample(terrain, points);
       const heights = new Float64Array(points.length);
       let usable = 0;
       for (let i = 0; i < points.length; i += 1) {
@@ -94,16 +135,25 @@ export function createTerrainService(terrain, { onError } = {}) {
         if (!Number.isNaN(heights[i])) usable += 1;
       }
       if (usable > points.length * 0.5) {
-        grid = { lat0, lon0, dLat, dLon, span, heights };
-        failures = 0;
-        return grid;
+        const fresh = { lat0, lon0, dLat, dLon, span, heights };
+        // An answer that was overtaken — by a later request, or by a start
+        // somewhere else — does not replace what overtook it.
+        if (id > gridFrom) {
+          grid = fresh;
+          gridFrom = id;
+          failures = 0;
+        }
+        return fresh;
       }
-      failures += 1;
+      // Cesium does not reject when a tile cannot be fetched, it leaves the
+      // points on it without a height. So this, and not the catch below, is
+      // where a connection that dropped ends up.
+      if (id > givenUp) failed();
     } catch (error) {
-      failures += 1;
+      if (id > givenUp) failed();
       onError?.(error);
     } finally {
-      pending = false;
+      if (id === asked) pending = false;
     }
     return null;
   }
@@ -115,7 +165,16 @@ export function createTerrainService(terrain, { onError } = {}) {
      * aircraft, because that is where it will need the ground next.
      */
     update({ lat, lon, agl, speed = 0, heading = 0 }) {
-      if (pending || failures > 4) return;
+      // A patch that failed is asked for again, later, and for wherever the
+      // aeroplane is by then. Never given up on: until one arrives the ground
+      // under the aeroplane is the globe's coarse guess, or in Google mode
+      // the last height it had.
+      if (pending && now() - askedAt > STALL_MS) {
+        pending = false;
+        givenUp = asked;
+        failed();
+      }
+      if (pending || (failures > 0 && now() < retryAt)) return;
       const want = spanFor(agl, speed);
       // Lead the aircraft, but never so far that it sits on the edge of its
       // own patch: a fifth of the span, no more.
@@ -162,15 +221,21 @@ export function createTerrainService(terrain, { onError } = {}) {
      */
     async prime(lat, lon, conservative = true) {
       failures = 0;
+      retryAt = 0;
       // Read back out of the patch this built, not out of whatever `grid`
-      // holds by then: the frame loop may be resampling for a position the
-      // aeroplane is about to leave, and whichever request lands second wins.
+      // holds by then: the frame loop may have asked again in the meantime,
+      // and the newest request to be answered is the one `grid` keeps.
       const fresh = await resample(lat, lon, spanFor(0, 0) / 2);
       return readFrom(fresh, lat, lon, conservative);
     },
 
     get ready() {
       return grid !== null;
+    },
+
+    /** Failed patches in a row; zero as soon as one arrives. */
+    get failures() {
+      return failures;
     },
   };
 }
