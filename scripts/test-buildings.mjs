@@ -383,6 +383,40 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
   }
   check('stream: ... and over Brussels they are', () => assert.ok(asked.length > ask));
   dutch.destroy();
+
+  // After dark the streamed buildings have lit windows, the baked towns'
+  // kind; by day none are made at all, and at dusk they follow the hour.
+  const night = createBuildingStream(viewer, { owned: () => ({ boxes: [], netherlands: false }), loader });
+  const at = async (n, rounds) => {
+    for (let i = 0; i < rounds; i += 1) {
+      clock += 150;
+      night.update(6.45, 3.30, n, 300);
+      await settle();
+      await settle();
+    }
+    return night.state();
+  };
+  let day = await at(0, 40);
+  const points = () => [...standing].filter((p) => typeof p.get === 'function' && !p.geometryInstances);
+  check('stream: by day no window is made', () => {
+    assert.ok(day.buildings > 0, JSON.stringify(day));
+    assert.equal(day.windows, 0);
+    assert.equal(points().length, 0);
+  });
+  const dark = await at(1, 60);
+  check(`stream: after dark the standing buildings have lit windows (${dark.windows})`, () => {
+    assert.ok(dark.windows > 0, JSON.stringify(dark));
+    // Each fake building is a 22 m square of 10 m: 2 windows a side, 3 floors.
+    assert.ok(dark.windows <= dark.buildings * 24, `${dark.windows} for ${dark.buildings} buildings`);
+    for (const p of points()) assert.ok(p.length <= 1800);
+  });
+  day = await at(0, 3);
+  check('stream: ... and at dawn they go out', () => {
+    assert.equal(day.windows, 0);
+    assert.ok(points().every((p) => !p.show));
+  });
+  night.destroy();
+  check('stream: ... and destroy takes the windows too', () => assert.equal(standing.size, 0));
 }
 
 // ---- The real archive, at six very different places.

@@ -32,7 +32,15 @@
 // geometry *is*, which is how aerodrome lighting is specified in the first
 // place. The data files hold lines, not lamps — a taxiway edge is a line
 // with a lamp every so many metres, and the line is a twentieth of the size.
+//
+// A field without a baked file is lit from its pavement instead, when a
+// `fallback` is given: the OpenStreetMap taxiways and aprons osmpaving.js
+// fetches for the concrete anyway (see nightfield.js). That gives the blue
+// edges, the green centrelines and the floodlit aprons anywhere; stop bars,
+// terminals and the town are only in the baked files, and the streets round
+// any field are streetlights.js'.
 import { asset } from '../base.js';
+import { fieldFromPaving } from './nightfield.js';
 import { murkRange } from './runwaylamps.js';
 import { planGround } from './nightground.js';
 import {
@@ -115,6 +123,16 @@ const OBSTACLE_RANGE_M = 40000;
 const FLASH_ABOVE_M = 100;
 const FLASH_PERIOD_S = 2;
 const FLASH_ON_S = 0.45;
+// A field whose pavement is not to be had yet — the aeroplane is too high to
+// spend a question on it, or the question is still out — is asked again
+// after this long. The asking is osmpaving.js', which remembers its answers
+// and its failures, so a retry that has nothing new costs a lookup.
+const FALLBACK_RETRY_MS = 15000;
+// How close a lamp laid by streetlights.js may come to one this file stands
+// as mapped. A mapped street is the file's; a street nobody has mapped lamps
+// on, inside the same four kilometres, is lit like any other street. Fifty
+// metres is a little more than the spacing of two lamps.
+const MAPPED_LAMP_M = 50;
 
 /**
  * The handful of things that are worth recognising from the air.
@@ -186,7 +204,14 @@ function bendsIn(line, lat0) {
   return out;
 }
 
-export function createNightscape(viewer, terrain) {
+/**
+ * @param {object} viewer
+ * @param {object} terrain
+ * @param {{fallback?: (airport: object) => Promise<object>}} [options]
+ *   `fallback(airport)` is the field's pavement payload (osmpaving.js), for
+ *   a field with no baked file; it may reject to mean "not now".
+ */
+export function createNightscape(viewer, terrain, { fallback = null } = {}) {
   const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
   // The things that move get their own collection: the fixed lamps are
   // written once and the cars are written every frame, and mixing them would
@@ -207,6 +232,9 @@ export function createNightscape(viewer, terrain) {
   let lit = 0; // the night factor these lamps were last drawn for
   let murked = -1; // the visibility these ranges were last cut to
   let centre = null; // where the field is, for the one distance test below
+  let from = null; // 'baked' or 'paving': where the lamps came from
+  let streets = null; // where this file stands mapped street lamps, as a grid
+  const unbaked = new Set(); // fields known to have no file, so a retry does not ask again
   const shades = []; // each lamp's colour at full night, parallel to `points`
   const reaches = []; // and how far each one carries in clear air
   const noCounts = () => ({
@@ -233,6 +261,8 @@ export function createNightscape(viewer, terrain) {
     reaches.length = 0;
     murked = -1;
     centre = null;
+    from = null;
+    streets = null;
     dropPools();
     icao = null;
     ground = null;
@@ -452,20 +482,43 @@ export function createNightscape(viewer, terrain) {
     }
   }
 
-  async function install(wanted, lat, lon) {
+  async function install(wanted, lat, lon, airport) {
     icao = wanted;
-    let data;
+    let data = null;
     try {
+      if (unbaked.has(wanted)) throw new Error('no file');
       const response = await fetch(asset(`fly/nightscape/${wanted}.json`));
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        if (response.status === 404) unbaked.add(wanted);
+        throw new Error(String(response.status));
+      }
       data = await response.json();
     } catch {
       // Most of the world's aerodromes have no file, and that is not a
       // failure: it is a field nobody has asked for yet. The runway lights
-      // are drawn from the index either way.
-      return;
+      // are drawn from the index either way, and the taxiways and aprons
+      // from the pavement when there is any.
     }
     if (icao !== wanted) return;
+    if (!data) {
+      if (!fallback || !airport || String(airport.ident).toUpperCase() !== wanted) return;
+      let paving;
+      try {
+        paving = await fallback(airport);
+      } catch {
+        // Not now: ask again in a while, unless the field has changed.
+        if (icao === wanted) {
+          icao = null;
+          retryAt = performance.now() + FALLBACK_RETRY_MS;
+        }
+        return;
+      }
+      if (icao !== wanted) return;
+      // Nothing to light — a strip with no taxiway mapped. Left at that,
+      // like a field with no file.
+      data = fieldFromPaving(paving, airport);
+      if (!data) return;
+    }
     const base = await surfaceFor(data, data.lat ?? lat, data.lon ?? lon);
     if (icao !== wanted) return;
     if (base === null) {
@@ -489,6 +542,15 @@ export function createNightscape(viewer, terrain) {
     reaches.length = 0;
     dropPools();
     centre = { lat: data.lat ?? lat, lon: data.lon ?? lon };
+    from = data.from === 'paving' ? 'paving' : 'baked';
+    streets = null;
+    if (from === 'baked' && (data.lamps ?? []).length) {
+      const cells = new Set();
+      const sizeLat = MAPPED_LAMP_M / M_PER_DEG;
+      const sizeLon = MAPPED_LAMP_M / (M_PER_DEG * Math.cos(centre.lat * DEG));
+      for (const [la, lo] of data.lamps) cells.add(`${Math.floor(la / sizeLat)},${Math.floor(lo / sizeLon)}`);
+      streets = { key: `${wanted}:${data.lamps.length}`, cells, sizeLat, sizeLon };
+    }
     lay(data, base);
     apply();
     // Freshly laid lamps carry their clear-air ranges, so the weather has to
@@ -662,7 +724,7 @@ export function createNightscape(viewer, terrain) {
   return {
     get state() {
       return {
-        icao, ground: ground?.centre ?? null, slope: ground?.range ?? null, probes: ground?.probes ?? 0,
+        icao, from, ground: ground?.centre ?? null, slope: ground?.range ?? null, probes: ground?.probes ?? 0,
         night: lit, tries,
         // What the weather is doing to the ranges, for the checks in
         // scripts/ — the apron blazing through fog was invisible to every
@@ -670,6 +732,27 @@ export function createNightscape(viewer, terrain) {
         visibility: murked,
         reach: murked < 0 ? null : Math.round(murkRange(MAST_RANGE_M, murked)),
         ...counts,
+      };
+    },
+
+    /**
+     * Where this file's mapped street lamps stand, for streetlights.js to
+     * leave alone: `has(lat, lon)` is true within about MAPPED_LAMP_M of one
+     * (the 3 × 3 grid cells round the point). `key` changes with the field.
+     */
+    owned() {
+      if (!streets || !enabled) return { key: '', has: () => false };
+      const { cells, sizeLat, sizeLon, key } = streets;
+      return {
+        key,
+        has: (lat, lon) => {
+          const r = Math.floor(lat / sizeLat);
+          const c = Math.floor(lon / sizeLon);
+          for (let dr = -1; dr <= 1; dr += 1) {
+            for (let dc = -1; dc <= 1; dc += 1) if (cells.has(`${r + dr},${c + dc}`)) return true;
+          }
+          return false;
+        },
       };
     },
 
@@ -687,8 +770,10 @@ export function createNightscape(viewer, terrain) {
      * @param {number} [visibilityM]  `sky.state.visibility`. Left out, the
      *                 field is drawn in clear air, which is what it did
      *                 before it was told about the weather at all.
+     * @param {object} [airport]  the index entry of `wanted`, for the
+     *                 fallback; without it only baked files are lit.
      */
-    update(wanted, lat, lon, night, visibilityM = 60000) {
+    update(wanted, lat, lon, night, visibilityM = 60000, airport = null) {
       const changed = Math.abs(night - lit) > 0.02;
       lit = night;
       // Measured, not assumed: a frame is 16 ms on a desktop and 50 on a
@@ -702,14 +787,16 @@ export function createNightscape(viewer, terrain) {
         if (icao) clear();
         return;
       }
-      // Nothing is fetched or built by day. A field you fly over at noon
-      // costs one comparison.
+      // Nothing is fetched or built by day; what stands is only hidden. The
+      // last field's lamps stand until the next one is laid, which may be
+      // never or minutes away, so they are hidden whether or not a field is
+      // being looked up.
       if (night <= 0.04) {
-        if (icao) apply();
+        apply();
         return;
       }
       if (wanted !== icao && !loading && performance.now() >= retryAt) {
-        loading = install(wanted, lat, lon).finally(() => {
+        loading = install(wanted, lat, lon, airport).finally(() => {
           loading = null;
         });
       } else if (changed) {

@@ -118,9 +118,10 @@ around it and none inside it; with `?buildings=0` nothing is fetched.
   small "skyline" archive of our own — Overture's GeoParquet filtered to
   buildings above ~20 m, tiled at zoom 12 with heights — published next to
   the app. That is a server-side job, not a browser one.
-- **Windows at night.** Streamed buildings dim with the dusk like the baked
-  ones but carry no lit windows yet; the nightglow layer carries the city at
-  night meanwhile.
+- ~~**Windows at night.**~~ Done 2026-12-24: streamed buildings carry the
+  baked towns' lit windows (`src/fly/windowspots.js`), at most 1,800 per near
+  tile and 500 per far one (500 / 120 on a touch screen), made only after
+  dark. See "Night everywhere" in `docs/flight-view.md`.
 - **Inside a baked box.** A box keeps only its 6,000 largest buildings, and
   the stream leaves it alone, so inside a box the small houses are still
   missing. Filling a box from the stream needs matching footprints between

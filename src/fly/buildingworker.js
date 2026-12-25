@@ -6,23 +6,6 @@
 // crosses a tile edge. Here it costs the frame nothing. buildingstream.js
 // falls back to doing the same work itself if a worker cannot be started.
 import { createLoader } from './buildingtiles.js';
+import { serveLoader } from './tileworker.js';
 
-const loader = createLoader();
-const inFlight = new Map();
-
-self.onmessage = async ({ data }) => {
-  if (data.abort != null) {
-    inFlight.get(data.abort)?.abort();
-    return;
-  }
-  const control = new AbortController();
-  inFlight.set(data.id, control);
-  try {
-    const buildings = await loader.load(data, control.signal);
-    self.postMessage({ id: data.id, buildings });
-  } catch (error) {
-    self.postMessage({ id: data.id, error: String(error?.message ?? error), fatal: Boolean(error?.fatal) });
-  } finally {
-    inFlight.delete(data.id);
-  }
-};
+serveLoader(self, createLoader());

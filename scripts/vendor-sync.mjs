@@ -79,6 +79,9 @@ const PUBLISHED = [
   ['src/fly/nightscape.js', 'src/vendor/opengeo/nightscape.js'],
   // The ground it is laid on: nightscape.js imports it, same rule as sun.js.
   ['src/fly/nightground.js', 'src/vendor/opengeo/nightground.js'],
+  // nightscape.js imports nightfield.js (any field lit from its pavement),
+  // same rule as concrete.js under pavement.js.
+  ['src/fly/nightfield.js', 'src/vendor/opengeo/nightfield.js'],
   // The moving map, which is the same world seen from above.
   ['src/fly/minimap.js', 'src/vendor/opengeo/minimap.js'],
   // What stands on the ground. scenery.js imports trees.js, same rule as
@@ -92,6 +95,8 @@ const PUBLISHED = [
   ['src/fly/trees.js', 'src/vendor/opengeo/trees.js'],
   // The walls of what scenery.js builds, which imports it.
   ['src/fly/facade.js', 'src/vendor/opengeo/facade.js'],
+  // Where a lit window goes, shared by scenery.js and the building stream.
+  ['src/fly/windowspots.js', 'src/vendor/opengeo/windowspots.js'],
   ['src/fly/scenery.js', 'src/vendor/opengeo/scenery.js'],
   ['public/scenery/', 'public/scenery/'],
   // The baked night, one file per aerodrome. A directory rather than a list:

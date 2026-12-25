@@ -81,6 +81,12 @@ const PALETTE = [
   '#948a7e', '#aaa7a1', '#827a71', '#9d8f80', '#8f9294',
 ].map((css) => Color.fromCssColorString(css));
 
+// The colours of a lit window, one per windowspots.js tone: warm, because
+// most homes are, and five of them so a block does not read as one lamp.
+export const WINDOW_COLOURS = [
+  '#ffd9a0', '#ffe9c8', '#ffcd85', '#fff1dc', '#ffc271',
+].map((css) => Color.fromCssColorString(css));
+
 /** Stable per-building variation, so the same building is the same colour. */
 export const pick = (lat, lon) => {
   const hash = Math.abs(Math.round(lat * 1e5) * 31 + Math.round(lon * 1e5) * 17);
