@@ -1,5 +1,13 @@
 # TODO
 
+## Eerste minuut (2026-12-25)
+
+- [x] **De eerste start stap voor stap** (2026-12-25)
+  De enige uitleg was één melding van 2,2 s die op een aanraakscherm de toetsen B en W noemde. Nu één regel die blijft tot de stap gedaan is (rem, gas, roteren, wielen), in de woorden van toetsenbord, duim of gamepad, met de knop omrand. `src/fly/coach.js`, `npm run test:coach`. Eén keer per browser; `?coach=1` forceert, `?coach=0` nooit. `shot.mjs` zet `coach=0`. Bij de review: in de browser nagelopen (rem los → gas → roteren, rem terug → stap 1), gefotografeerd bij LFLB en LSGS overdag, LFLB en LFLY 's nachts.
+- [ ] `test:coach` staat in `package.json`, nog niet in CI (`.github/`).
+- [ ] Coach op een echte telefoon en tablet proberen; alleen met aanraak-emulatie getest. Gamepad-tekst niet met een gamepad geprobeerd. Op touch wordt bij "gas" niets omrand (de schuif heeft geen `data-action`).
+- [ ] "Request take-off Y", "Map off (N)": toetsnamen op een aanraakscherm. De coach noemt de toren niet.
+- [ ] "no observation through (HTTP 404)" is geen tekst voor een bezoeker.
 ## Opstarten (2026-12-25)
 
 - [x] **De opstart haalde 3 MB terrein voor zestien verre velden** (2026-12-25)
