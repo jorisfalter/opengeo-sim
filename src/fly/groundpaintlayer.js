@@ -5,6 +5,10 @@ import {
   sourceOf, tileMidLat, tileMidLon,
 } from './groundpaint.js';
 
+// What a tile with no paint is answered with. One object for all of them:
+// Cesium keeps the reason with the tile, and there are thousands.
+const NOTHING_HERE = new Error('no streets on this tile');
+
 /**
  * The paint as an imagery layer, added directly above the base layer.
  *
@@ -22,12 +26,19 @@ export function createGroundPaint(viewer, {
   const state = { painted: 0, blank: 0, failed: 0, capped: 0, skipped: 0 };
   let said = false;
 
-  // A tile with nothing on it is this one pixel, not a quarter of a megabyte
-  // of transparent texture: open country, the sea, and every level below the
-  // coarsest that is painted.
-  const blank = document.createElement('canvas');
-  blank.width = 1;
-  blank.height = 1;
+  // A tile with nothing on it is refused, not answered with a transparent
+  // picture: open country, the sea, every level below the coarsest that is
+  // painted, and everything under a national photograph. A picture, even of
+  // one pixel, is a texture on every ground tile it touches — one more
+  // sampler in that tile's shader, and one more entry in each of the dozen
+  // arrays Cesium fills per tile per frame. A refusal is none: Cesium looks
+  // for a parent picture to stretch, finds the parents refused as well, and
+  // draws the tile without this layer (TileImagery.processStateMachine).
+  // Measured at Chambéry, where the whole layer is under IGN's photograph:
+  // see "Empty road tiles" in docs/streets.md.
+  const nothing = () => {
+    throw NOTHING_HERE;
+  };
 
   const tilingScheme = new WebMercatorTilingScheme();
 
@@ -77,14 +88,14 @@ export function createGroundPaint(viewer, {
     getTileCredits: () => [],
     pickFeatures: () => undefined,
     async requestImage(x, y, level) {
-      if (level < MIN_LEVEL) return blank;
+      if (level < MIN_LEVEL) return nothing();
       // Certainly under a photograph: nothing is fetched and nothing kept.
       if (photographed(tileMidLat(level, y), tileMidLon(level, x))) {
         state.skipped += 1;
-        return blank;
+        return nothing();
       }
-      // A refusal, which Cesium answers by drawing this tile from its parent
-      // and holding no texture for it: a lower finest level for one region.
+      // The same refusal, for a different reason: here the parent has paint,
+      // so this is a lower finest level for one region.
       if (level > COVERED_LEVEL && mayBeCovered(x, y, level)) {
         state.capped += 1;
         throw new Error('coarser here');
@@ -94,18 +105,16 @@ export function createGroundPaint(viewer, {
       try {
         strokes = await source.strokes(from.z, from.x, from.y);
       } catch {
-        // Blank and not a rejection: Cesium draws a failed tile from its
-        // parent, stretched, and never asks for it again.
         state.failed += 1;
         if (!said && source.stats.fetched === 0) {
           said = true;
           onStatus('Streets on the ground are not available right now');
         }
-        return blank;
+        return nothing();
       }
       if (!strokes.length) {
         state.blank += 1;
-        return blank;
+        return nothing();
       }
       const canvas = document.createElement('canvas');
       canvas.width = TILE_PX;
@@ -113,7 +122,7 @@ export function createGroundPaint(viewer, {
       const drawn = paintTile(canvas.getContext('2d'), strokes, level, x, y);
       if (!drawn) {
         state.blank += 1;
-        return blank;
+        return nothing();
       }
       state.painted += 1;
       return canvas;
