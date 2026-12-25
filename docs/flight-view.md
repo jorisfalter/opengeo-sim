@@ -6154,3 +6154,75 @@ exist, the index line lies on OpenStreetMap's runway within 80 m at a quarter,
 half and three quarters of its length on 36 runways out of 36. The baked
 fields are unchanged: at all sixteen, the index adds no runway OpenStreetMap
 does not already have.
+
+## Roads on the ground (25 December 2026)
+
+Outside the countries that publish orthophotos the ground is Sentinel-2 at
+ten metres a pixel. A street is six metres wide, so it is not in the
+picture: over Lagos, Nairobi or São Paulo the streamed buildings stood on a
+soft smear with nothing between them, and from a thousand feet a town is
+read by its streets before anything else. A real photograph from the same
+window is mostly road pattern.
+
+`src/fly/roadtiles.js` and `roaddrape.js` draw them back in. The roads are
+OpenStreetMap's, read from OpenFreeMap's vector tiles (the OpenMapTiles
+schema, no key, open CORS), and they are not geometry: every imagery tile
+the globe asks for is painted on a 512-pixel transparent canvas and draped
+like a photograph. So they follow the terrain, go dark with the ground at
+night, fade into the haze with it, and cost no triangles.
+
+- **One layer, directly above Sentinel-2 and under every orthophoto.** Where
+  a national photograph has pixels it covers the drawn roads with the real
+  ones; where it has none, Sentinel shows through with the roads on it. No
+  code has to know where a coverage ends. Tiles inside the box of an
+  orthophoto layer are answered blank without a fetch, except in the foreign
+  corners of such a box (`UNCOVERED`: Wallonia, Ontario, Tijuana, Zagreb…);
+  a missing entry there costs that stretch its roads, a wide one costs a few
+  hidden tiles.
+- **Real widths, no map colours.** A road is its carriageway in metres (6 for
+  a street, 9 for a main road, 11 for each half of a motorway) in the grey
+  asphalt has from the air; `surface=unpaved` is the colour of soil, and a
+  back street nobody tagged is between the two. Narrower than a pixel it is
+  drawn fainter, not thinner, which is what a road does to a photograph —
+  drawn as hairlines a town at distance is a street map.
+- **Zoom 13 is the deepest tile read**, cut finer for imagery levels 14 and
+  15 (2.4 m a pixel at the equator, one level less on a touch screen).
+  OpenFreeMap has zoom 14, but a vector tile carries the whole map and not
+  only its roads: over São Paulo 392 kB on the wire at zoom 14 against 150 kB
+  for the zoom-13 tile that covers four times the ground. Zoom 13 has every
+  street and service road to 1.2 m; what it lacks is farm tracks. It is also
+  the tile the street lamps of the night branch read, so the two share the
+  browser's cache.
+
+Measured on the GPU, camera pinned (`--lock`), clear air forced:
+
+| Place | Vector tiles | Unpacked | Canvases painted | Painting |
+|---|---|---|---|---|
+| Lagos, 300 m, looking south to DNMM | 22 | 1.7 MB | 61 | 166 ms in all |
+| São Paulo, 540 m above Congonhas | 37 | 5.2 MB | 91 | 161 ms in all |
+| Nairobi, 400 m, at night | 39 | 1.8 MB | 155 | 119 ms in all |
+| Nairobi HKJK, on the runway | 13 | 0.5 MB | 32 | 15 ms in all |
+| São Paulo, 1,500 m above the ground | 38 | 5.0 MB | 62 | 36 ms in all |
+| São Paulo, cruising at 10 km, 30 s | 2 | 0.4 MB | 2 | 4 ms in all |
+| Chambéry, Schiphol (orthophoto) | 0 | 0 | 0 | — |
+
+With zoom 14 as the source the same Lagos view read 37 tiles and 3.7 MB.
+`npm run test:roads -- --live` gives the per-tile figures: decoding 1 to 23
+ms (São Paulo: 4,226 lines), painting one or two milliseconds a canvas.
+Between the same two frames with `?roads=0` and without, 11.9 % of the
+ground pixels at Lagos change by more than 8/255 and 6.9 % at Nairobi.
+`scripts/shot.mjs` prints the `wegen` line these come from, and
+`__fly.roads.state` holds it.
+
+Not done, and where it would go next:
+
+- No lane markings and no bridges standing up; a flyover is a line on the
+  ground. Rivers and railways of the same tile: rail is drawn, water is not.
+- A road that Sentinel does show (a motorway is two or three pixels of it)
+  is drawn over itself, a few metres off where the two disagree.
+- Not measured on a tablet. The layer is textures only and most tiles of
+  the world are the one-pixel blank, but a city view holds 60 to 150
+  canvases of 1 MB each until the globe lets them go, the same as an
+  orthophoto country does.
+- The service worker does not keep these tiles (`public/sw.js` lists hosts);
+  the browser's own cache does, for as long as OpenFreeMap's headers allow.

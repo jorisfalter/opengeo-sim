@@ -36,6 +36,7 @@
     "build:paving": "node scripts/build-paving.mjs",
   "build:landmarks": "node scripts/build-landmarks.mjs",
     "test:paving": "node scripts/test-paving.mjs",
+    "test:roads": "node scripts/test-roads.mjs",
     "test:airtint": "node scripts/test-airtint.mjs",
     "test:detail": "node scripts/test-detail.mjs",
     "test:groundpaint": "node scripts/test-groundpaint.mjs",

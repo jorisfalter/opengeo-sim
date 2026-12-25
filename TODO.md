@@ -1,5 +1,15 @@
 # TODO
 
+## Wegen op de grond (2026-12-25)
+
+- [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
+  Sentinel-2 is 10 m per pixel, een straat 6 m. De wegen worden nu uit OpenStreetMap (OpenFreeMap-vectortegels, zoom 13) op een doorzichtige imagery-laag geschilderd, direct boven Sentinel en onder elke nationale luchtfoto (`src/fly/roadtiles.js`, `roaddrape.js`). Echte breedtes, asfaltgrijs, onverhard in grondkleur. `?roads=0` zet het uit; `npm run test:roads`. Bij de review: de credit staat nu in `main.js` naast die van de lantaarns, niet in het gevendorde `providers.js` (dus geen drift voor randomlander). Gefotografeerd met en zonder wegen: Lagos, Nairobi dag/nacht, Kathmandu, HKJK op de baan, EHAM (geen wegen, onder de luchtfoto).
+- [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld, en het decoderen (tot 23 ms per tegel) gebeurt op de hoofdthread. Hapert het, dan naar een worker.
+- [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergelijken met echte METAR's.
+- [ ] `UNCOVERED` in `roadtiles.js` is met de hand gemaakt (buitenlandse hoeken van de luchtfotovakken). Ontbrekende grensstreek = geen wegen daar; aanvullen als het opvalt.
+- [ ] Wegen en lantaarns lezen dezelfde z13-tegel twee keer in (twee decoderingen); `lookahead.js` laat de wegenlaag ook vooruit schilderen, wat alleen de tegel-cache nut heeft. Eén gedeelde lader scheelt beide.
+- [ ] `npm run test:roads` nog niet in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Straten op de grond (2026-12-25)
 
 - [x] **Straten en spoor geschilderd op de Sentinel-grond, overal** (2026-12-25)
