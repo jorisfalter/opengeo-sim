@@ -915,6 +915,16 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       let ceiling = Infinity;
       for (const o of crafts) {
         if (o.phase === 'final' && o.alt > c.alt + 150 && metres(o, c) < 10000) ceiling = Math.min(ceiling, Math.max(300, o.alt - 300));
+        // And under anybody climbing out close by who is above, or level and
+        // first: a go-around behind a light aircraft that has just left
+        // catches it up, and is held under it until they are apart.
+        const first = o.alt > c.alt + 1 || (o.alt > c.alt - 1 && (c.around && !o.around ? true : Boolean(c.around) === Boolean(o.around) && o.id < c.id));
+        if (o !== c && o.phase === 'climb' && first && metres(o, c) < 2600) {
+          ceiling = Math.min(ceiling, Math.max(300, o.alt - 160));
+          // Both held at a thousand feet, it is told to slow down rather than pass.
+          const bearing = Math.atan2((o.lon - c.lon) * Math.cos(c.lat * DEG), o.lat - c.lat) / DEG;
+          if (c.around && Math.abs(wrap(bearing - c.heading)) < 60) c.speed = Math.min(c.speed, Math.max(o.speed, 60));
+        }
       }
       if (c.alt < ceiling) c.alt = Math.min(Math.max(c.alt, ceiling), c.alt + c.speed * Math.sin(c.perf.angle * DEG) * dt);
       if (t > 6 && !c.perf.fixed) c.gear = 0;
