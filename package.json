@@ -15,6 +15,7 @@
     "predev": "node scripts/sync-wasm.mjs",
     "prebuild": "node scripts/sync-wasm.mjs",
     "test:fdm": "node scripts/test-fdm.mjs",
+    "test:autopilot": "node scripts/test-autopilot.mjs",
     "test:vlucht": "node scripts/test-vlucht.mjs",
     "test:approach": "node scripts/test-approach.mjs",
     "test:coach": "node scripts/test-coach.mjs",
