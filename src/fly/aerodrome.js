@@ -28,6 +28,11 @@ const GAP_M = 30; // nose to tail on a taxiway, on top of a fuselage
 const GIVE_UP_S = 420; // longer than anybody waits for a one-way zone; then it goes anyway
 const GIVE_WAY_M = 45; // where to wait for somebody coming the other way
 const SPACING_S = 110; // between two arrivals over the threshold
+// On a runway that is landed on and taken off from, the gap behind an
+// arrival that a departure waiting at the hold needs: the one in front off
+// the runway, two minutes clear to line up and roll.
+const DEPARTURE_GAP_S = 200;
+const MOST_STRETCH_S = 300; // the most an arrival is vectored out of its way to fit in behind the last
 const LINE_UP_S = 120; // the least time to the next arrival that a departure lines up in
 const PUSH_LOOK_M = 700; // how far ahead of a taxiing aeroplane a push is held for it
 const PUSH_CLEAR_M = 60; // and how close to the push counts as in the way
@@ -98,6 +103,26 @@ export function approachRoute(end, from, small) {
     radii[i] = (v * v) / (G * Math.tan(25 * DEG));
   }
   return { kind, ...fillet(corners, radii) };
+}
+
+/**
+ * The same way in, begun further out along its first leg: what vectoring an
+ * arrival out of its way does, seen from the field. Long enough to take this
+ * many seconds more on the inbound profile; everything inside the entry is
+ * the route as it was, turns and all.
+ */
+export function stretched(way, seconds, scale = 1) {
+  if (!(seconds > 0) || way.pts.length < 2) return way;
+  let d = 0;
+  for (let t = 0; t < seconds - 1e-6;) {
+    const v = inbound(way.length + d + 125, scale);
+    const step = Math.min(250, (seconds - t) * v);
+    t += step / v; d += step;
+  }
+  const [a, b] = way.pts;
+  const l = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  const first = { x: a.x + ((a.x - b.x) / l) * d, y: a.y + ((a.y - b.y) / l) * d, k: 0 };
+  return { ...way, pts: [first, ...way.pts], at: [0, ...way.at.map((x) => x + d)], length: way.length + d };
 }
 
 /** A polyline with every corner rounded into an arc, as dense points. */
@@ -744,10 +769,30 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     }
     return false;
   }
+  /**
+   * How many may be on their way out at once, pushing, taxiing or at the
+   * hold. Four on a field where the runway is a minute's taxi from the
+   * stands; at Denver the way out is six kilometres, and four at a time
+   * there is twelve departures an hour whatever the timetable says. So: as
+   * many as the departures asked for keep busy over the average way out, with
+   * half as many again for the bunching, and never more than ten.
+   */
+  let longWayOut = null;
+  function outbound() {
+    longWayOut ??= routes.stands.reduce((sum, s) => sum + s.out.length, 0) / routes.stands.length;
+    const rate = Math.max(0, typeof perHour === 'function' ? perHour(0) : perHour) / 2;
+    const busy = (rate / 3600) * (PUSH_S + longWayOut / (TAXI * 0.6));
+    return clamp(Math.ceil(busy * 1.5), 4, 10);
+  }
   let queued = null; // the next arrival, until there is room for it
   function control() {
     // Arrivals, from where they come from, each given room behind the last
-    // one and round you: two minutes apart over the threshold.
+    // one and round you: two minutes apart over the threshold. One whose way
+    // in is shorter than the gap it has to fit into — a straight-in behind a
+    // long downwind — is sequenced the way a controller would, by sending it
+    // further out before it turns in, rather than held until the downwind is
+    // nearly down; up to five minutes of that, and beyond it, it waits. A
+    // light aircraft waits, as it always did.
     if (clock > nextArrival) {
       // Decided once and kept until there is room: asking again every twenty
       // seconds would let the long ways in through and never the short ones.
@@ -759,11 +804,18 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
       }
       const { who, small, scale, route } = queued;
       const when = eta(route.length, scale);
-      const room = crafts.every((c) => c.phase !== 'final' || eta(c.out, c.scale) < when - SPACING_S)
-        && !(playerOn === 'final' && playerOut / 70 > when - SPACING_S);
+      // With somebody waiting to go from the same runway, room for them too.
+      const spacing = same && crafts.some((c) => c.phase === 'hold' || c.phase === 'taxiOut') ? DEPARTURE_GAP_S : SPACING_S;
+      let slot = when;
+      for (const c of crafts) if (c.phase === 'final') slot = Math.max(slot, eta(c.out, c.scale) + spacing);
+      if (playerOn === 'final') slot = Math.max(slot, playerOut / 70 + SPACING_S);
+      // Not a light aircraft: its circuit begins nine kilometres out, and
+      // sent further out it would be under the airliners on their final.
+      const room = slot - when <= (small ? 0 : MOST_STRETCH_S);
       const free = routes ? routes.stands.filter((s) => !s.taken && s.canArrive) : [];
       if (room && (!routes || free.length)) {
-        const c = make('final', { ...who, out: route.length, route, scale, end: landing, top: small ? 460 : 1220, bank: 0 });
+        const way = stretched(route, slot - when, scale);
+        const c = make('final', { ...who, out: way.length, route: way, scale, end: landing, top: small ? 460 : 1220, bank: 0 });
         // The stand is known before it lands, so ground knows where it will taxi.
         if (free.length) { c.stand = free[Math.floor(random() * free.length)]; c.stand.taken = c; }
         c.alt = Math.min(c.top, (c.out + 300) * Math.tan(3 * DEG));
@@ -775,12 +827,13 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     }
     if (routes && clock > nextDeparture) {
       const moving = crafts.filter((c) => ['push', 'taxiOut', 'hold'].includes(c.phase)).length;
+      const most = outbound();
       const due = crafts.filter((c) => c.phase === 'parked' && clock - c.since > c.until * 0.15).sort((a, b) => (a.since + a.until) - (b.since + b.until));
       // Nobody is pushed into the way of somebody coming in: the first one
       // due whose push nobody will drive through, as ground would do it.
-      const busy = moving < 4 && due.length ? taxiing() : [];
-      const ready = moving < 4 ? due.find((c) => !inTheWay(c.stand, busy)) : null;
-      const coming = moving < 4 && due.length > 0 && !ready;
+      const busy = moving < most && due.length ? taxiing() : [];
+      const ready = moving < most ? due.find((c) => !inTheWay(c.stand, busy)) : null;
+      const coming = moving < most && due.length > 0 && !ready;
       if (ready) {
         ready.nose = ready.heading; ready.s = 0; ready.reach = pushReach(ready.stand); ready.end = departing;
         ready.turn = (random() < 0.5 ? -1 : 1) * (30 + random() * 110);
