@@ -4,7 +4,7 @@
 // shipped. 28,338 fields with at least one runway — including the thousands
 // whose ends OurAirports never surveyed, laid out from the runway number and
 // length — and only fetched when somebody goes looking for somewhere to fly.
-import { asset } from '../base.js';
+import { asset, fetchData } from '../base.js';
 
 const METERS_PER_DEGREE = 111320;
 const FT = 0.3048;
@@ -286,24 +286,29 @@ export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runwa
 let loading = null;
 let index = null;
 
-export function loadAirports() {
+export function loadAirports({ at = asset, fetchImpl, wait } = {}) {
   if (index) return Promise.resolve(index);
+  if (loading) return loading;
   // The corrections are asked for alongside the index and are not needed for
   // it: a copy of the site without the file, or a request that fails, gets
   // the index exactly as OurAirports has it, which is what it always got.
-  loading =
-    loading ??
-    Promise.all([
-      fetch(asset('airports/index.json'))
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))),
-      fetch(asset('airports/runwayfixes.json'))
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => data?.fields ?? null)
-        .catch(() => null),
-    ]).then(([data, fixes]) => {
-      index = data.airports.map((row) => fromIndexRow(row, fixes));
-      return index;
-    });
+  const mine = Promise.all([
+    fetchData(at('airports/index.json'), { fetchImpl, wait }),
+    fetchData(at('airports/runwayfixes.json'), { fetchImpl, wait })
+      .then((data) => data?.fields ?? null)
+      .catch(() => null),
+  ]).then(([data, fixes]) => {
+    index = data.airports.map((row) => fromIndexRow(row, fixes));
+    return index;
+  });
+  loading = mine;
+  // A failure is not kept. This promise used to be, for the life of the page:
+  // one dropped request and every later search, jump and map redraw was
+  // handed the same rejection, so there was no airfield anywhere on earth
+  // until a reload. Whoever asks next now asks the server again.
+  mine.catch(() => {
+    if (loading === mine) loading = null;
+  });
   return loading;
 }
 

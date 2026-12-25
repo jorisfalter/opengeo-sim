@@ -50,6 +50,7 @@
     "test:paneel": "node scripts/test-panel.mjs",
     "test:pieken": "node scripts/test-spikes.mjs",
     "test:terrein": "node scripts/test-terrain.mjs",
+    "test:data": "node scripts/test-fetchdata.mjs",
     "test:lucht": "node scripts/test-air.mjs",
     "test:veld": "node scripts/test-aerodrome.mjs && node scripts/test-traffic.mjs",
     "test:traffic": "node scripts/test-traffic.mjs",
