@@ -1316,6 +1316,14 @@ body {
 }
 
 .fly-picker__sheet {
+  /* In the middle across as well. `place-content` above centres the grid's
+     track, but that track is as wide as the overlay — the sheet's longest
+     paragraph wants more than the screen — so the 680 px sheet sat at the
+     track's start, against the left edge, on every screen wider than about
+     730 px: the start menu, the picker, the plan and ATC alike. Measured
+     before: left edge at 24 px on a 1280 px window. The sheet is never
+     wider than its track, so there is nothing here for `safe` to rescue. */
+  justify-self: center;
   width: min(680px, 100%);
   max-height: 86vh;
   overflow: auto;
@@ -1746,8 +1754,13 @@ body {
   margin: 0 0 14px;
 }
 
+/* 120 px rather than 160, so the four aeroplanes stand in one row on a
+   laptop instead of three and a Concorde stretched under them, and in two
+   rows of two on a phone instead of four cards stacked — 228 px of a
+   phone's first screen, which is what pushed the search box off it. The
+   same basis for the dice below, for the same reason. */
 .fly-start__fleet button {
-  flex: 1 1 160px;
+  flex: 1 1 120px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1792,7 +1805,7 @@ body {
 }
 
 .fly-start__dice button {
-  flex: 1 1 220px;
+  flex: 1 1 120px;
   padding: 10px 12px;
   border: 1px dashed var(--fly-line);
   border-radius: 10px;
@@ -1841,6 +1854,63 @@ body {
   margin: -8px 0 14px;
   color: var(--fly-muted);
   font-size: 12px;
+}
+
+/* The list of fields is empty until a region is opened, and an empty list
+   still kept its 16 px of margin between the regions and the dice. */
+.fly-start [data-el='fields']:empty {
+  display: none;
+}
+
+/* The start menu on a phone.
+   The menu is meant to show its three ways in — a region, the dice, a name —
+   on the first screen. On a 390 × 844 phone it did not: the sheet was a
+   726 px box 24 px in from every edge, and the search box began at 849 px
+   down it, so the one way to name your own field was below the fold of a
+   box that did not look as if it scrolled. Thinner margins give the sheet
+   the screen it is on, and the card bases above put the cards two to a
+   row. */
+@media (max-width: 560px) {
+  .fly-start {
+    padding: 10px;
+  }
+
+  .fly-start .fly-picker__sheet {
+    max-height: calc(100vh - 20px);
+    /* dvh where it is known, because on a phone 100vh is the height with the
+       address bar hidden, and the sheet's foot would sit under the bar. */
+    max-height: calc(100dvh - 20px);
+    padding: 16px;
+  }
+
+  .fly-start .fly-picker__sheet h2 {
+    font-size: 17px;
+  }
+
+  /* Two to a row, and at the desktop size each would be three lines. */
+  .fly-start__dice button {
+    font-size: 14px;
+  }
+
+  .fly-start [data-el='find'] label {
+    flex: 1 1 100%;
+  }
+
+  .fly-start [data-el='find'] input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+  }
+}
+
+/* iOS zooms the page in on any text field set smaller than 16 px the moment
+   it is tapped, and leaves it zoomed after the keyboard has gone — on a page
+   that asks not to be zoomed, so the menu is left half off the screen. The
+   search fields were 12 px. */
+@media (pointer: coarse) {
+  .fly-picker input {
+    font-size: 16px;
+  }
 }
 
 /* ---- ATC: the weather, and a runway to use --------------------------------

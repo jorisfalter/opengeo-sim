@@ -195,6 +195,44 @@ await send('Page.enable');
 // map tiles is past that before the sound check begins, which then read "0
 // mp3" with all eight loaded, and would have passed "none before" blind.
 await send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(20000)' });
+
+// The start menu, first, because it is the first thing a visitor sees: on a
+// laptop and on a phone, is it in the middle, and are its three ways in — a
+// region, the dice, a name — inside the part of the sheet you can see
+// without scrolling? Measured before the fix: the sheet's left edge at 24 px
+// of 1280, and on a 390 × 844 phone the search box starting at 849 px down
+// a 726 px sheet. Overpass is blocked while this runs: the menu rolls the
+// dice as it opens, and a test has no business asking a public server for
+// a surprise field it is about to navigate away from.
+await send('Network.enable');
+await send('Network.setBlockedURLs', { urls: ['*overpass*'] });
+const menuLayout = [];
+for (const [name, width, height, mobile] of [['laptop', 1280, 800, false], ['phone', 390, 844, true]]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html` });
+  let seen = null;
+  for (let i = 0; i < 40 && !seen; i += 1) {
+    await new Promise((r) => setTimeout(r, 500));
+    seen = await evaluate(`(() => {
+      const sheet = document.querySelector('.fly-start .fly-picker__sheet');
+      if (!sheet || !document.querySelector('.fly-start [data-el="find"] input')) return null;
+      const box = sheet.getBoundingClientRect();
+      const visible = Math.min(box.bottom, innerHeight);
+      const bottom = (sel) => document.querySelector('.fly-start ' + sel).getBoundingClientRect().bottom;
+      return {
+        left: Math.round(box.left), right: Math.round(innerWidth - box.right),
+        visible: Math.round(visible),
+        regions: Math.round(bottom('[data-el="regions"]')),
+        dice: Math.round(bottom('.fly-start__dice')),
+        find: Math.round(bottom('[data-el="find"] input')),
+      };
+    })()`);
+  }
+  menuLayout.push({ name, width, height, seen });
+}
+await send('Emulation.clearDeviceMetricsOverride');
+await send('Network.setBlockedURLs', { urls: [] });
+
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim&rain=0&air=0&tower=0` });
 
 for (let i = 0; i < 120; i += 1) {
@@ -323,6 +361,19 @@ const check = (name, ok, saw) => {
   console.log(`${ok ? 'goed' : 'FOUT'}  ${name}${saw === undefined ? '' : ` — ${saw}`}`);
   if (!ok) fails.push(name);
 };
+
+for (const { name, width, height, seen } of menuLayout) {
+  const where = `${name} ${width}×${height}`;
+  if (!seen) {
+    check(`startmenu op ${where} verschijnt`, false, 'geen menu');
+    continue;
+  }
+  check(`startmenu op ${where} staat in het midden`, Math.abs(seen.left - seen.right) <= 2,
+    `links ${seen.left} px, rechts ${seen.right} px`);
+  check(`startmenu op ${where}: regio's, dobbelstenen en zoekveld zonder scrollen`,
+    Math.max(seen.regions, seen.dice, seen.find) <= seen.visible,
+    `zoekveld tot ${seen.find} px, zichtbaar tot ${seen.visible} px`);
+}
 
 const d = run.threeDecks;
 check("diffuus licht alleen onder een dek", run.clear.fill === 0 && run.overcast.fill === 0.16 && run.inLow.fill === 0,
