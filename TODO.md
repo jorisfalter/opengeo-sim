@@ -311,6 +311,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **Ramen 's nachts** op gestreamde gebouwen, en binnen een vak de kleine huizen uit de stroom aanvullen.
 - [ ] randomlander: `scenery.js` haalt palet en gevelshader nu uit `facade.js` (samen synchroniseren); melden met `bot-msg`.
 - [ ] `npm run test:buildings` (offline, seconden) in de `build`-job van CI zetten (`.github/`, wacht op Joris).
+- [x] **Gebouwen op de startbaan** (2026-12-25)
+  Overture vult OSM aan met door Google/Microsoft getraceerde footprints, en die modellen zien baanmarkering als daken: bij FAGG George stond 260 m voor de start op baan 11 een blok van 9 m hoog. De stroom laat nu getraceerde footprints vallen waarvan het midden op een baanstrook ligt (OurAirports-einden, halve breedte + 20 m, 30 m voorbij de einden); OSM blijft staan. `npm run test:buildings -- --runways 15 11`: 86 op een baan bij 28 van 90 velden → 4 (OSM). In de review nagemeten met seed 7 (36 velden): 88 → 20, de rest OSM. FAGG, WIDD en HKJK in de cockpit: muur weg, de baan is vrij.
+- [ ] **Getraceerde footprints op taxibanen en platforms** (geparkeerde vliegtuigen als dak?): de index heeft geen taxibanen. Met de OSM-platforms van `osmpaving.js` kan het voor het veld waar je bent. Eerst meten hoe vaak.
+- [ ] `npm run test:buildings:sky` hangt op deze server na vijf plaatsen in één tab (`Runtime.evaluate silent for 120 s`), ook op `main`.
 
 - [x] **Lichten op ander verkeer zijn van randomlander** (2026-12-03, bij hen gebouwd)
   De lampenset is naar ze toe gestuurd — rood bakboord / groen stuurboord over 110°, wit achter over 140°, rood baken 45 flitsen/min vanaf motor aan, witte strobes 60-90/min op de baan en in de lucht maar uit op het platform — en staat sinds hun PR #6 in `src/trafficlights.js`, op `sky.state.night`. Zij tekenen ander verkeer ook in 3D, niet alleen op de kaart, dus de lampen zitten op de modellen. Grondverkeer tekenen ze al: model op de grond geklemd, koers uit de beweging als de transponder er geen stuurt.

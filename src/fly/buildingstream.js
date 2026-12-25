@@ -106,8 +106,11 @@ function startLoader() {
  *   `owned` is scenery.owned: where the baked world has the buildings already.
  *   Nothing is asked for before `ready` settles, because a tile built before
  *   the boxes are registered would draw a second copy of a baked town.
+ *   `runways(bounds)` gives the runway strips (buildingtiles' `runwayStrips`)
+ *   that reach into a tile's [south, west, north, east], where a traced
+ *   footprint is a runway marking and not a building.
  */
-export function createBuildingStream(viewer, { owned = () => ({ boxes: [], netherlands: false }), ready = Promise.resolve(), onStatus, loader = null } = {}) {
+export function createBuildingStream(viewer, { owned = () => ({ boxes: [], netherlands: false }), runways = () => [], ready = Promise.resolve(), onStatus, loader = null } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const budget = phone
     ? { near: 1200, far: 4500, maxCells: 24, nearCap: 800, farCap: 250 }
@@ -232,7 +235,13 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     tile.control = new AbortController();
     const signal = tile.control.signal;
     source ??= loader ?? startLoader();
-    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: tile.z >= 14 ? budget.nearCap : budget.farCap, boxes, netherlands }, signal)
+    let strips = [];
+    try {
+      strips = runways(tileBounds(tile.z, tile.x, tile.y)) ?? [];
+    } catch {
+      // Without the index a tile is drawn as it comes, markings and all.
+    }
+    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: tile.z >= 14 ? budget.nearCap : budget.farCap, boxes, netherlands, runways: strips }, signal)
       .then(async (buildings) => {
         if (signal.aborted || gone) return;
         tile.buildings = buildings;
