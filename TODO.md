@@ -1,5 +1,13 @@
 # TODO
 
+## Straten op de grond (2026-12-25)
+
+- [x] **Straten en spoor geschilderd op de Sentinel-grond, overal** (2026-12-25)
+  OSM-wegen uit OpenFreeMap-vectortegels (zoom 14) als beeldlaag direct boven de basis en onder elke nationale luchtfoto (`groundpaint.js`, `groundpaintlayer.js`, `docs/streets.md`). Niveau 14–16; binnen de rechthoek van een nationale laag tot 15; niets in drie zekere vakken (Frankrijk, VS). 30–50 MB textuur waar het zichtbaar is, 0 MB in Chambéry en op JFK. `?roads=0` zet het uit. `npm run test:groundpaint` (nagelopen door review, voor/na gefotografeerd bij Coimbatore en Kathmandu, dag en nacht).
+- [ ] Op een echte tablet meten wat de laag kost (30–50 MB gemeten op een desktop-venster).
+- [ ] Zelfde tegels: rivieren, bosranden en landgebruik erbij schilderen.
+- [ ] Kleur van onverharde wegen en paden (`track`) beoordelen: Joris moet kijken, bv. London City vanuit het oosten.
+- [ ] `npm run test:groundpaint` in de `build`-job van CI (`.github/`, wacht op Joris).
 ## Snelheid (2026-12-25)
 
 - [x] **Bomen planten bevroor de pagina** (2026-12-25)
