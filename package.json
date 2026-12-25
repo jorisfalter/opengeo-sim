@@ -21,6 +21,7 @@
     "test:coach": "node scripts/test-coach.mjs",
     "test:crash": "node scripts/test-crash.mjs",
     "test:crash:page": "node scripts/test-crash-page.mjs",
+    "test:stuur": "node scripts/test-steer.mjs",
     "test:sun": "node scripts/test-sun.mjs",
     "test:night": "node scripts/test-nightscape.mjs",
     "test:lights": "node scripts/test-lights.mjs",
