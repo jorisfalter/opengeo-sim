@@ -72,7 +72,7 @@ decoded size; on the wire they are gzipped to about half (Mombasa's tile:
 
 For scale: the Sentinel base holds 46–71 MB in the same views and BD ORTHO
 127 MB at Chambéry. A picture with nothing on it (open country, the sea) is
-one shared pixel.
+no picture at all: see "Empty road tiles" below.
 
 Three things were measured on the way and changed the design:
 
@@ -92,6 +92,71 @@ Three things were measured on the way and changed the design:
   209 MB of imagery in all, exactly what it held before, and the frame's
   brightness is 143.2 with and without. The boxes are conservative on
   purpose and the test names the towns just outside them.
+
+## Empty road tiles
+
+Round 26 looked at speed, and measured what a frame is made of at Chambéry
+(`node scripts/measure-start.mjs "fly.html?start=lflb" --steady --profile`,
+on the rented GPU, 2026-12-25): of 10.9 ms on the main thread, 6.9 ms is
+Cesium drawing, and 5.2 ms of that is `ShaderProgram._setUniforms` — handing
+each ground tile its numbers. A ground tile is given a dozen arrays per frame
+with one entry per imagery texture on it, and a sampler for each.
+
+So the question was how many textures a tile carries, and the answer at
+Chambéry was 5.4 (858 on 160 tiles), where the eye sees two: Sentinel-2 and
+BD ORTHO over it. The rest were this layer and the road drape of
+`roaddrape.js`. Both lie under the photograph there, both knew it, and both
+answered every tile with a transparent picture of one pixel. One pixel is
+nothing to hold, but it is still a texture on the tile: 395 of the 858.
+
+A tile with nothing on it is now refused instead. Cesium then looks for a
+parent picture to stretch (`TileImagery.processStateMachine`), finds the
+parents refused as well, and draws the tile without the layer. Every parent
+is asked once, none over the network.
+
+Chambéry on the runway, forty seconds after the start, same camera:
+
+| | before | after |
+| --- | --- | --- |
+| imagery textures on the drawn ground tiles | 732–869 | 387–393 |
+| per ground tile | 5.2–5.4 | 2.8 |
+| texture binds per frame | 1,381 | 1,042 |
+| numbers uploaded as uniforms per frame | 21,462 | 15,543 |
+| ground shader programs compiled during the start | 49, 53, 63 | 36, 39 |
+| main thread in `Context.draw`, per frame | 6.9 ms | 6.0 ms |
+
+The last row is from a sampling profile of eight seconds each and is the
+soft one; the counts above it are the same on every run. Frames per second
+did not move on a desktop GPU (50–55 before and after; the machine is
+shared and one build measured alone gives 41 and 50 ms under a four-times
+slowed main thread, so no claim is made from timings). What a tablet gains
+from sampling three textures per pixel of ground instead of five is not
+measured: no device.
+
+Where there are roads nothing changes, and that is most tiles around a town:
+Coimbatore holds 653 textures before and 632 after, because an empty tile
+under a painted one is drawn from the painted one — the same pixels as
+before, from the parent's picture. Open country, the sea, and every country
+with its own photograph are where the slots come back.
+
+`npm run test:emptytiles` checks it against the installed Cesium's
+own `ImageryLayer` and `TileImagery`, without a browser: no picture under a
+photograph, in open country and below the coarsest level; each parent asked
+once; a picture where there is a road; an empty tile under a painted one
+drawn from its parent; nothing written to the console.
+
+Not done, found on the way:
+
+- Both layers paint the same OpenStreetMap roads from the same service at
+  two zooms (14 here, 11–13 in `roadtiles.js`), one on top of the other.
+  Outside the photographed countries a tile therefore carries two road
+  textures, the vector tiles are fetched and decoded twice, and both are
+  painted on the main thread. Which of the two stays is a decision about
+  how the ground looks.
+- 44 of the 63 ground shader programs of a start are compiled for a state
+  the scene leaves within fifteen seconds (no water material yet, camera
+  under the terrain, Cesium's own ground atmosphere before `air.js` takes
+  the sky over): 2.6 of 3.3 s of compiling on the main thread.
 
 ## Known limits
 
