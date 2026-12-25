@@ -12,8 +12,8 @@ import {
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
-import { createAerodrome, offset, place } from './aerodrome.js';
-import { fieldKind, fieldTraffic, hash as unit, localHour, perHour, pickRoute, registration } from './movements.js';
+import { createAerodrome, offset, place, standing } from './aerodrome.js';
+import { fieldKind, fieldTraffic, hash as unit, localHour, onStands, perHour, pickRoute, registration } from './movements.js';
 import { windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { createLiveries } from './livery.js';
@@ -36,14 +36,23 @@ const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCo
 // it, which is still the busiest hour this simulator can show without two
 // aeroplanes on one runway.
 const MOST_PER_HOUR = 44;
+// The most aeroplanes the moving traffic starts with on its stands, and the
+// most that are planned on the stands it does not use. How many of those are
+// drawn at once is `standing`, nearest first.
+const MOST_PARKED = 22;
+const MOST_STANDING = 160;
+// How often the ones that only stand there are looked at again.
+const STANDING_MS = 2000;
 
-export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30 }) {
+export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 18 : 80 }) {
   let sim = null;
   let field = null;
   let building = null;
   const failed = new Map();
   let enabled = true;
   const shown = new Map(); // craft id to entity
+  const placed = new Set(); // ids of the ones that only stand there, and are drawn
+  let stoodAt = 0;
   let asked = 0;
   let firstAsked = null;
   let runwayHeights = null;
@@ -102,10 +111,14 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: fieldKind(place_) === 'long' ? 'CNJ' : 'CNA' };
     };
     const rate = (ahead = 0) => Math.min(MOST_PER_HOUR, perHour(busy, localHour(place_.lon, when() + ahead)));
-    // On the stands to begin with: what lands in an hour stays about two and
-    // a half, so a hub's apron is full and Lilongwe's has one or two.
-    const parked = Math.min(22, Math.max(busy.light ? 3 : 1, Math.round(busy.daily * 0.052)));
-    const made = createAerodrome({ landing, departures, graph: ground, perHour: rate, parked, name, say: heard });
+    // On the stands to begin with: as many as this field has on the ground
+    // at this hour, so a hub's apron is full, fuller at night, and Lilongwe's
+    // has one or two. The first of them are the ones that will move.
+    const there = Math.round(onStands(busy, localHour(place_.lon, when())));
+    const made = createAerodrome({ landing, departures, graph: ground, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard });
+    made.still = made.stands.length ? standing(ground?.stands, {
+      want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.map((s) => s.at),
+    }) : [];
     await level(made);
     return made;
   }
@@ -118,7 +131,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     const strips = [made.landing, made.departing].map((end) => Array.from({ length: 13 }, (_, i) => offset(end, (end.lengthM * i) / 12)));
     const cells = new Map();
     const cell = (p) => `${Math.round(p.lat * 5000)},${Math.round(p.lon * 3500)}`;
-    const points = [...made.points, ...strips.flat()];
+    const points = [...made.points, ...made.still, ...strips.flat()];
     for (const p of points) if (!cells.has(cell(p))) cells.set(cell(p), Cartographic.fromDegrees(p.lon, p.lat));
     await sampleTerrainMostDetailed(viewer.terrainProvider, [...cells.values()]);
     for (const p of points) p.h = cells.get(cell(p)).height;
@@ -178,7 +191,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
 
   const hpr = new HeadingPitchRoll();
   function draw(me) {
-    const seen = new Set();
+    const seen = new Set(placed);
     // An aeroplane has no position until its first step, and a paused flight
     // takes none: drawn like that it is NaN, and one NaN stops the renderer.
     const near = sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, max);
@@ -210,6 +223,35 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     }
     for (const [id, entity] of shown) if (!seen.has(id)) { viewer.entities.remove(entity); shown.delete(id); }
   }
+  /**
+   * The aeroplanes that only stand there: the nearest of them, put down once.
+   * They are not in the traffic and never move, so nothing about them is
+   * done per frame; every couple of seconds is often enough to notice that
+   * you have taxied to the other end of the field.
+   */
+  function stand(me) {
+    const still = sim.still ?? [];
+    // Nobody stands where you have stopped: a start on a stand, or the end
+    // of your own taxi in.
+    if (me.onGround && !(me.speed > 2)) {
+      for (let i = still.length - 1; i >= 0; i -= 1) if (metres(me, still[i]) < 30 + still[i].span * 0.6) still.splice(i, 1);
+    }
+    const near = new Set(still.map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, mostStanding).map(({ c }) => c));
+    for (const c of near) {
+      if (placed.has(c.id) || !Number.isFinite(c.h)) continue;
+      const entity = entityFor(c);
+      const position = Cartesian3.fromDegrees(c.lon, c.lat, c.h + WHEELS * c.size + 0.06);
+      entity.position = position;
+      entity.orientation = Transforms.headingPitchRollQuaternion(position, new HeadingPitchRoll(c.heading * DEG, 0, 0));
+      placed.add(c.id);
+    }
+    const ids = new Set([...near].map((c) => c.id));
+    for (const id of placed) {
+      if (ids.has(id)) continue;
+      viewer.entities.remove(shown.get(id));
+      shown.delete(id); placed.delete(id);
+    }
+  }
   function nearHeight(track, s) {
     if (!track) return NaN;
     let i = 1;
@@ -221,7 +263,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
 
   function close() {
     for (const entity of shown.values()) viewer.entities.remove(entity);
-    shown.clear();
+    shown.clear(); placed.clear();
     sim = null; field = null; mine = null;
   }
 
@@ -313,7 +355,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
               const c = made.crafts[i];
               if (me.onGround && c.stand && metres(me, c.stand.at) < 55) { c.stand.taken = null; made.crafts.splice(i, 1); }
             }
-            sim = made; field = want;
+            sim = made; field = want; stoodAt = 0;
             wasAirborne = !me.onGround;
           }).catch((error) => { console.warn('veldverkeer', error); failed.set(want.ident, now + 60000); })
             .finally(() => { building = null; });
@@ -321,6 +363,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       }
       if (!sim) { radio.offer(null); radio.status(null); return; }
       sim.update(dt, me);
+      if (now - stoodAt > STANDING_MS) { stoodAt = now; stand(me); }
       draw(me);
 
       const { on, out } = sim.player;
