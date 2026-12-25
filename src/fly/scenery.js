@@ -282,6 +282,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         area.primitive = null;
         area.windows = null;
         area.trees = null;
+        area.planting = null;
       }
       if (dutch && scene) scene.primitives.remove(dutch);
       dutch = null;
@@ -314,6 +315,15 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       // never arrived" misreading the count above was added to rule out, one
       // step to the side. Found by review.
       dutch: Boolean(dutch),
+      // Trees are planted a slice at a time, so "how many" has more
+      // than one answer: in the ground, wanted, in how many slices, the
+      // longest the page was held for any one of them — the number the
+      // slicing exists to keep small — and what it cost altogether.
+      trees: [...areas.values()].reduce((n, a) => n + (a.planting?.planted ?? 0), 0),
+      treesWanted: [...areas.values()].reduce((n, a) => n + (a.planting?.total ?? 0), 0),
+      treeSlices: [...areas.values()].reduce((n, a) => n + (a.planting?.tally.slices ?? 0), 0),
+      treeSliceMs: [...areas.values()].reduce((n, a) => Math.max(n, a.planting?.tally.longest ?? 0), 0),
+      treeMs: [...areas.values()].reduce((n, a) => n + (a.planting?.tally.spent ?? 0), 0),
       // Boxes with a fetch still in the air. A check that nothing was built
       // cannot tell "the box arrived and was correctly discarded" from "the
       // box never arrived" without it, and on a slow runner the second one
@@ -402,7 +412,9 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
               if (trees) {
                 const planted = plantTrees(viewer, data.forest, { budget });
                 area.trees = planted?.billboards ?? null;
-                area.treeCount = planted?.planted ?? 0;
+                // Trees go in a few milliseconds at a time (trees.js), so
+                // the count is asked for when it is wanted, not kept.
+                area.planting = planted;
               }
             })
             .catch(() => {
@@ -422,6 +434,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
             viewer.scene.primitives.remove(area.trees);
             area.trees = null;
           }
+          area.planting = null;
         }
       }
     },
@@ -429,7 +442,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
     get loaded() {
       const loaded = [...areas.values()]
         .filter((a) => a.primitive)
-        .map((a) => `${a.id}: ${a.count} gebouwen, ${a.treeCount ?? 0} bomen, `
+        .map((a) => `${a.id}: ${a.count} gebouwen, ${a.planting?.planted ?? 0} bomen, `
           + `${a.windowCount ?? 0} ramen`);
       if (dutch) loaded.unshift('PDOK 3D-gebouwen (heel NL)');
       return loaded;
