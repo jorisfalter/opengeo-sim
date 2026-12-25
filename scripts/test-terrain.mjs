@@ -140,6 +140,18 @@ asked = 0;
 await fly(60);
 check('en daarna wordt er gewoon verder gevraagd', asked, (n) => n >= 2 && n <= 8);
 
+console.log('\nEen oud vak dat mislukt nadat een nieuwer aankwam');
+network = 'hang';
+Object.assign(plane, { lat: 30, lon: 30 });
+await fly(0.1);
+network = 'up';
+await service.prime(30, 30);
+network = 'empty';
+for (const point of hung.splice(0)) point();
+for (let i = 0; i < 5; i += 1) await null;
+check('telt niet als mislukking', service.failures, 0);
+network = 'up';
+
 console.log('\nDe pauze');
 check('na de eerste mislukking (ms)', retryAfterMs(1), 500);
 check('na de vijfde', retryAfterMs(5), 8000);

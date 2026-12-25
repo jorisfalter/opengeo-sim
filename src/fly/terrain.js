@@ -88,7 +88,9 @@ export function createTerrainService(
   let askedAt = 0;
   let gridFrom = 0; // number of the request `grid` came from
   let givenUp = 0; // requests up to this number were counted as failed already
-  const failed = () => {
+  const failed = (id) => {
+    // Already counted when it stalled, or overtaken by a patch that did arrive.
+    if (id <= givenUp || id <= gridFrom) return;
     failures += 1;
     retryAt = now() + retryAfterMs(failures);
   };
@@ -148,9 +150,9 @@ export function createTerrainService(
       // Cesium does not reject when a tile cannot be fetched, it leaves the
       // points on it without a height. So this, and not the catch below, is
       // where a connection that dropped ends up.
-      if (id > givenUp) failed();
+      failed(id);
     } catch (error) {
-      if (id > givenUp) failed();
+      failed(id);
       onError?.(error);
     } finally {
       if (id === asked) pending = false;
@@ -171,8 +173,8 @@ export function createTerrainService(
       // the last height it had.
       if (pending && now() - askedAt > STALL_MS) {
         pending = false;
+        failed(asked);
         givenUp = asked;
-        failed();
       }
       if (pending || (failures > 0 && now() < retryAt)) return;
       const want = spanFor(agl, speed);
