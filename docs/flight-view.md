@@ -1944,6 +1944,28 @@ watching the ground: Mont Blanc 2209 m, the Matterhorn 3453 m, the Grand Canyon
 1577 m with 276 ft of clearance over the rim, Fuji 1262 m. Real heights
 everywhere, which is the whole claim.
 
+**And the patch has to survive the connection.** It counted failed requests and
+stopped asking after five. A request on a dropped connection fails in
+milliseconds and the frame loop asks every frame, so five was a tenth of a
+second: after one tunnel or one wifi hand-over nothing sampled the ground
+again until the next start, and the aeroplane flew the rest of the flight on
+the globe's answer — or, with `?tiles=google`, where the globe is hidden, on
+the last height it had. Measured in the page by blocking the terrain host for
+64 s at 1350 m over Lorraine (280 kt, east from 48.3 N 6.0 E): before, the
+patch was still gone 83 s and 33 km after the host came back, and would have
+stayed gone; after, it was back within 31 s. How much the globe's answer is
+worth depends on where: over that flat country it was within 2 m of the patch,
+along 45.93 N through the Haute-Savoie at 3850 m it differed by 20 m at the
+median and by 543 m at the ninetieth percentile (75 samples).
+
+A failed patch is now asked for again after half a second, doubling to half a
+minute, for wherever the aeroplane is by then, and never given up on: seven
+requests in a minute of outage instead of five in a tenth of a second. A
+request that gets no answer at all — the other thing a dead connection does —
+stops holding up the next one after thirty seconds, and an answer that arrives
+after a newer one does not replace it. `node scripts/test-terrain.mjs` checks
+all of it without a browser.
+
 ### How sharp the world is
 
 "Once I have landed it is very pixelated." Three things could do that, and two
@@ -3133,6 +3155,24 @@ arrives and the aeroplane is still standing still, the into-wind end becomes
 the taxi target and the notice says so. Before this, "the runway" meant
 whichever one OurAirports happens to list first, which with a real wind is
 sometimes the wrong one by twenty knots.
+
+### Landing the other way
+
+The runway in use used to be final in a bad way: ask for 23 at Twente, fly a
+circuit, land on 05, and from ten kilometres out the glide path, the PAPI and
+the lamps were on 23, three kilometres behind you, the PAPI four red. Now
+`linedUp` in `approach.js` says when the aeroplane itself has chosen: within
+6° of an end's centreline, heading within 25° of its course, 400 m to 10 km
+out and no more than 2,500 ft above its threshold. Turning onto such a final
+for another end makes that end the runway in use, with a notice, and it stays
+so through the flare and the roll-out. The wind's runway at the destination
+gives way the same way. Asking ATC for 23 while already on final for 05 keeps
+23, because otherwise the button would seem to do nothing.
+
+Measured in the page, 2026-12-25: EHTW, 23 asked 14 km out on the 05
+centreline at 1,600 ft. The approach stayed on 23 (toGo −12.4 km) until the
+10 km mark, then switched to 05 in one step (toGo 9.7 km, localizer 0.0°) and
+stayed there. Asking for 23 at 8 km on that final left it on 23.
 
 ### The runway a flight begins on
 
@@ -6022,6 +6062,63 @@ Not done: field traffic still only opens at fields with a runway over 4,600
 ft, so a grass field like Hoogeveen has its numbers but nobody flying them —
 what a field without a tower sounds like on the radio is a decision, not a
 number.
+
+## A hub's runway as busy as its timetable (25 December 2026)
+
+**Sequenced, not held.** A new arrival was let in only if it would cross the
+threshold 110 s after everyone already inbound, so a straight-in (about 250 s
+from its entry) waited behind a long downwind (about 400 s) until the downwind
+was nearly down. It was tried again every 20 s, and the next arrival in the
+timetable was not drawn until it got in. At Schiphol, Denver and Haneda,
+asked for 22 arrivals an hour, about 16 arrived. Now the arrival is given its
+slot (110 s behind the last one inbound, or behind you) and its way in is
+lengthened to meet it: `stretched()` in `aerodrome.js` begins the same route
+further out along its first leg. Seen from the field this is vectoring. The
+turns, the downwind and the final are unchanged, and the extra distance is
+flown out past 26 km at 4000 ft. It is used for up to 300 s (about 31 km).
+Beyond that, the arrival waits as before. Light aircraft still wait: their
+circuit begins 9 km out, and sent further out along the final they flew under
+the airliners on it (49–177 s of air proximity per two hours on four of
+fifteen real-field runs until they were excluded, 0 after).
+
+**Room for a departure on a single runway.** Where one runway is landed on
+and taken off from, a departure needs a gap of more than 120 s to line up,
+and arrivals exactly 110 s apart never leave one. With anybody taxiing out or
+at the hold, the spacing behind the arrival in front is 200 s
+(`DEPARTURE_GAP_S`). Without that rule, Geneva's departures fell from 12 to
+8 an hour.
+
+**More than four on their way out at a big field.** At most four aircraft
+could be pushing, taxiing out or at the hold at once. If a fifth was due, its
+departure was dropped. At Denver the way out averages several kilometres, so
+four at a time meant about 12 departures an hour whatever the timetable said.
+Now the limit is the departures asked for times the average time out (push
+plus the stands' mean way out at 60 % of taxi speed), plus half again for
+bunching, between 4 and 10 (`outbound()`).
+
+Two simulated hours at 44 movements asked (the cap in `tower.js`), real
+taxiways from Overpass, wind 200°/10 kt, airliners only, seeds 2/5/7,
+movements an hour flown (arrivals + departures):
+
+| field | runways | before | after |
+|---|---|---|---|
+| EHAM | 18R in, 18L out | 38.0 (17.5 + 20.5) | 42.7 (22.0 + 20.7) |
+| KDEN | 16R in, 16L out | 30.3 (18.2 + 12.2) | 39.5 (22.3 + 17.2) |
+| RJTT | 22 in, 23 out | 31.3 (18.0 + 13.3) | 41.7 (22.8 + 18.8) |
+| LSGG | 22 both | 29.2 (16.5 + 12.7) | 32.5 (18.5 + 14.0) |
+| EHEH | 21 both | 28.7 (16.2 + 12.5) | 30.2 (17.2 + 13.0) |
+
+`test:veld` flies this without a ground graph (09R in, 09L out, 30 arrivals an
+hour asked): before, 16.5–18 an hour landed; now at least 25, never under
+110 s apart, nobody within 2.4 km and 150 m. `SEED=2/5/7 node
+scripts/test-aerodrome.mjs` passes at EHAM, LSGG, EHEH and RJTT. At Denver it
+also failed before this change, on the one-way zones: aircraft time out on
+their 400 s wait for a zone (10 times over the three seeds before, 17 after,
+with more traffic).
+
+Not done: still one landing and one departure runway. A hub's real peak is
+about 100 an hour on two or three of each. The cap of 44 is now about what a
+pair of separate runways delivers.
 
 ## Pavement at any airport (24 December 2026)
 
