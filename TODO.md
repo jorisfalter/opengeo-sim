@@ -32,6 +32,14 @@
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.
 
+## Terrein na een storing (2026-12-25)
+
+- [x] **De grond onder het vliegtuig komt terug na een weggevallen verbinding** (2026-12-25)
+  `terrain.js` stopte na vijf mislukte vakken met vragen, en vijf mislukkingen duurden een tiende seconde. Nu opnieuw na 0,5 s, verdubbeld tot 30 s, nooit opgegeven; een aanvraag zonder antwoord houdt de volgende na 30 s niet meer tegen; een laat antwoord (goed of fout) verdringt geen nieuwer vak. Gemeten met de terreinserver 64 s geblokkeerd (48,3 N 6,0 O, 1350 m, 280 kt): voor, vak 83 s en 33 km later nog weg; na, binnen 31 s terug. `npm run test:terrein` (nagelopen door review).
+- [ ] **randomlander: `terrain.js` is veranderd** (achterwaarts compatibel: optionele `sample`/`now`, getter `failures`, exports `retryAfterMs`/`STALL_MS`). Melden + `npm run check:vendor ../randomlander`.
+- [ ] `test:terrein` ook in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] **Terugval zonder vak in Google-modus niet gemeten** (geen sleutel lokaal): daar blijft tijdens een storing de laatste hoogte staan.
+
 ## Geluid (2026-12-24)
 
 - [x] **Opgenomen cockpitgeluiden** (2026-12-24)
