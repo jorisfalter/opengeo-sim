@@ -13,6 +13,7 @@
 // with field names would be three times the size.
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { runwaySurface } from './lib/runway-surface.mjs';
 
 const BASE = 'https://davidmegginson.github.io/ourairports-data';
 const KINDS = new Set(['small_airport', 'medium_airport', 'large_airport']);
@@ -60,15 +61,9 @@ const num = (value) => {
 };
 const round = (value, places) => (value === null ? null : Number(value.toFixed(places)));
 
-// Surfaces, collapsed to what a pilot cares about and a renderer can colour.
-const SURFACE = (raw) => {
-  const s = (raw ?? '').toLowerCase();
-  if (/asp|conc|bit|pem|tar|paved/.test(s)) return 'hard';
-  if (/grass|turf|gvl|grav|dirt|soil|sand|earth/.test(s)) return 'soft';
-  if (/snow|ice/.test(s)) return 'snow';
-  if (/water/.test(s)) return 'water';
-  return 'other';
-};
+// Surfaces, collapsed to what a pilot cares about and a renderer can colour:
+// see scripts/lib/runway-surface.mjs.
+const SURFACE = runwaySurface;
 
 /**
  * Build the two ends of a runway that OurAirports knows only by name, by

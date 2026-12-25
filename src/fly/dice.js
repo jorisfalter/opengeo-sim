@@ -84,21 +84,22 @@ const COVERED = [
 // 400 m strip is a bad first impression, so the dice ask for something a jet
 // can plainly use. OurAirports spells its surfaces freely — ASP, ASPH,
 // asphalt, CON, concrete, PEM — but `npm run build:airports` has already
-// sorted that out and writes one of hard, soft, other, water or snow. Matching
-// the raw spellings here found nothing at all: 28,338 fields, no candidates,
-// and a die that silently refused to roll.
+// sorted that out (scripts/lib/runway-surface.mjs) and writes one of hard,
+// soft, other, water or snow. Matching the raw spellings here found nothing
+// at all: 28,338 fields, no candidates, and a die that silently refused to
+// roll. Until 2026-12-25 the sorting itself missed CON, so Munich,
+// Düsseldorf, Los Angeles and Zürich, concrete all, were never rolled.
 //
 // How long the runway has to be is the aeroplane's business, not this file's:
 // a thousand metres for the PC-24, three thousand for the A380, both in
-// fleet.js. Counted over the index on 2026-12-04, after the censored fields
-// and the air bases are taken out: 8,425 hard fields in the world are long
-// enough for the PC-24 and 899 for the A380, 412 and 59 of them inside the
+// fleet.js. Counted over the index on 2026-12-25, after the censored fields
+// and the air bases are taken out: 9,485 hard fields in the world are long
+// enough for the PC-24 and 1,186 for the A380, 462 and 72 of them inside the
 // sharp photography. Roll the dice with the big one selected and the pool
-// shrinks by a factor of nine, which is exactly what should happen.
+// shrinks by a factor of eight, which is exactly what should happen.
 //
-// Those counts are a rebuild of the index away from being wrong, which is
-// what they were before this comment was corrected. They are here to give a
-// reader the shape of the thing, not to be relied on.
+// Those counts are a rebuild of the index away from being wrong. They are
+// here to give a reader the shape of the thing, not to be relied on.
 const HARD = 'hard';
 
 // Some countries do not photograph their air bases. France pixelates them —

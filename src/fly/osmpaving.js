@@ -163,11 +163,14 @@ const FAR_M = 5000;
 const widthForLength = (length) => (length >= 2400 ? 45 : length >= 1200 ? 30 : 18);
 
 /**
- * Whether an index runway is paved. `hard` is, and so is a long `other`: the
- * index's collapse of OurAirports' surface text misses `CON`, which is how
- * Los Angeles and Zürich spell concrete, so 2,519 runways of 4,000 ft or more
- * sit in `other` next to the short strips of sand and coral. A grass strip
- * of 4,000 ft is typed `turf` or `grass` and lands in `soft`.
+ * Whether an index runway is paved. `hard` is, and so is a long `other`:
+ * what is left in `other` is the surface OurAirports leaves empty or writes
+ * as UNK, X, C or N, and then the length decides: 4,000 ft of runway is
+ * taken to be paved. Concrete itself (CON, the way Los Angeles and Zürich
+ * spell it) and grass and gravel (GRS, GRE, GRVL) are sorted into `hard` and
+ * `soft` by scripts/lib/runway-surface.mjs since 2026-12-25; before that
+ * they were `other` too, and 409 long gravel and grass strips were drawn
+ * here as concrete.
  */
 export const paved = (rw) => rw.surface === 'hard' || (rw.surface === 'other' && rw.lengthFt >= 4000);
 
