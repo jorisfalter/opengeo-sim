@@ -29,7 +29,7 @@ import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
 import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
-import { PAINT_CREDIT } from './groundpaint.js';
+import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
@@ -1486,6 +1486,7 @@ async function main() {
   const groundpaint = createGroundPaint(viewer, {
     enabled: params.get('roads') !== '0',
     onStatus: (message) => panel.notice(message),
+    finest: window.matchMedia('(pointer: coarse)').matches ? COVERED_LEVEL : MAX_LEVEL,
   });
   panel.attribute(PAINT_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because

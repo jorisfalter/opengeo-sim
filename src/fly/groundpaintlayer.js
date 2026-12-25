@@ -12,8 +12,12 @@ import {
  * @param {object} [options]
  * @param {boolean} [options.enabled]
  * @param {(message: string) => void} [options.onStatus] told once when the streets cannot be had
+ * @param {number} [options.finest] the finest level painted; a phone stops one
+ *   level earlier, a quarter of the 30 to 50 MB of texture a desktop holds
  */
-export function createGroundPaint(viewer, { enabled = true, onStatus = () => {} } = {}) {
+export function createGroundPaint(viewer, {
+  enabled = true, onStatus = () => {}, finest = MAX_LEVEL,
+} = {}) {
   const source = createStrokeSource();
   const state = { painted: 0, blank: 0, failed: 0, capped: 0, skipped: 0 };
   let said = false;
@@ -61,7 +65,7 @@ export function createGroundPaint(viewer, { enabled = true, onStatus = () => {} 
     tileWidth: TILE_PX,
     tileHeight: TILE_PX,
     minimumLevel: 0,
-    maximumLevel: MAX_LEVEL,
+    maximumLevel: Math.min(finest, MAX_LEVEL),
     hasAlphaChannel: true,
     tileDiscardPolicy: undefined,
     errorEvent: new Event(),
@@ -140,7 +144,7 @@ export function createGroundPaint(viewer, { enabled = true, onStatus = () => {} 
      * bytes, errors.
      */
     get state() {
-      return { enabled: layer.show, ...state, ...source.stats };
+      return { enabled: layer.show, finest: provider.maximumLevel, ...state, ...source.stats };
     },
     toggle(on) {
       layer.show = on ?? !layer.show;

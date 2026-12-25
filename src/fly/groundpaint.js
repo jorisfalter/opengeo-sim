@@ -28,8 +28,8 @@
 // No Cesium and no DOM in this file, so scripts/test-groundpaint.mjs runs it
 // in node; groundpaintlayer.js is the part that hands it to Cesium.
 import { decodeLines } from './vectortile.js';
+import { findStreetTiles } from './streettiles.js';
 
-export const PAINT_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const PAINT_CREDIT = 'Streets: OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors';
 /** OpenFreeMap's deepest level; everything finer is drawn from it. */
 export const VECTOR_ZOOM = 14;
@@ -226,18 +226,10 @@ export function paintTile(ctx, strokes, level, x, y, size = TILE_PX) {
 }
 
 /**
- * The tile URL template for OpenFreeMap's current planet, from its TileJSON.
- * Read rather than written down: the path carries the build date and an old
- * one stops being served.
+ * The tile URL template for OpenFreeMap's current planet: the same TileJSON
+ * the street lamps read (streettiles.js), so one copy of how it is found.
  */
-export async function findPaintTiles(fetchImpl = (...a) => fetch(...a)) {
-  const res = await fetchImpl(PAINT_TILEJSON);
-  if (!res.ok) throw new Error(`TileJSON HTTP ${res.status}`);
-  const json = await res.json();
-  const template = (json.tiles ?? []).find((t) => typeof t === 'string' && t.includes('{z}'));
-  if (!template) throw new Error('no tile URL in the TileJSON');
-  return template;
-}
+export const findPaintTiles = findStreetTiles;
 
 /**
  * The strokes of any vector tile, fetched once and kept.

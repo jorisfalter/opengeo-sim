@@ -118,3 +118,9 @@ Three things were measured on the way and changed the design:
   table above is the example: almost nothing to paint).
 - Trees standing on the `wood` polygons, outside the baked boxes.
 - A lane line on roads of `secondary` and up would need level 18.
+
+## On a phone
+
+A coarse pointer stops the paint at level 15 rather than 16 (`finest` in
+`groundpaintlayer.js`): a quarter of the texture, on the device that has the
+least of it to spare. Not yet measured on a real tablet.
