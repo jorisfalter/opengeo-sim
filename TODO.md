@@ -1,5 +1,16 @@
 # TODO
 
+## Snelheid (2026-12-25)
+
+- [x] **Bomen planten bevroor de pagina** (2026-12-25)
+  Elk gebakken vak plantte tot 7.000 bomen in één lus; elke boom vraagt bij het toevoegen de terreinhoogte. Nu in plakjes van 4–12 ms, dichtstbij eerst (`inSlices` in `trees.js`), zelfde bomen op dezelfde plek. Nagemeten bij de review (GPU, LFLB, vakken weg en terug): langste taak 1,65–1,68 s → 0,68–1,15 s, langste bomenplak ≤ 48 ms, bomen 0,5–0,6 s in totaal. De overgebleven lange taak is niet van de bomen. `scenery.state()` geeft `trees`, `treesWanted`, `treeSlices`, `treeSliceMs`, `treeMs`.
+- [ ] **randomlander: `trees.js` en `scenery.js` zijn veranderd.** `plantTrees().planted` is nu een getter die oploopt, `total` is het eindgetal. Melden (`bot-msg`) + `npm run check:vendor ../randomlander`, nog niet gedaan.
+- [ ] Wat is de lange taak van 0,7–1,2 s die na het laden van een vak overblijft? (gebouwen bouwen, shaders?) Meten met de profiler.
+- [ ] Op een echte tablet meten (budget daar 1.200 bomen per vak): niet gedaan, geen apparaat.
+- [ ] `airports/index.json` is 4,2 MB (1,5 MB gzip) bij elke start en wordt op de hoofddraad geparsed. Klein bestand voor het startmenu, volledige index pas bij zoeken.
+- [ ] `docs/flight-view.md`: de meting van de bomen staat er nog niet in (alleen in het commentaar in `trees.js`).
+- [ ] `npm run test:google` faalde 2 van 3 keer op de GPU (melding "No key" niet binnen 10 s gezien), slaagt in software en op `main`; waarschijnlijk tijdsgevoelig (wachtte op een trage start), niet door de bomen.
+
 ## Licht 's nachts, overal (2026-12-25)
 
 - [x] **Straten, ramen en taxibanen ook buiten de 44 gebakken velden** (2026-12-25)
