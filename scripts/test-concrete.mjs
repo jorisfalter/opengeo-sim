@@ -157,7 +157,46 @@ check('en ook op Schiphol gaan de banen als laatste',
 check('en daar ligt weer beton', back.surfaces, (n) => n > 0);
 
 check('de kwaliteitsknop gaat dicht', await evaluate('window.__fly.pavement.quality(0)'), 0);
+await sleep(1500);
+
+// De goedkope stand moet echt goedkoop zijn. Eerst was quality(0) een uniform
+// op hetzelfde materiaal: de korrel ging uit, maar het programma per soort
+// oppervlak bleef, en de dieptebuffer werd nog steeds gelezen. Dus
+// randomlander zette hem op 1 voor elk niveau. Nu tekent nought de vlakke
+// kleur per instantie, die van de verf, en vraagt het geen materiaal meer --
+// ook niet voor soorten oppervlak die de pool nog nooit zag. Dus: de rest
+// van de gebakken velden, plat gelegd, en de pool mag niet groeien. Met de
+// oude nought groeide hij hier met zes programma's en richtte hij 105 materialen.
+const plat = await state();
+check('plat: Schiphol is meteen opnieuw gelegd, met beton', plat.layers, (n) => n > 2);
+check('plat: en zonder een enkel materiaal', plat.slots.length, 0);
+let gericht = 0;
+for (const icao of ['EBBR', 'EDDF', 'EDLE', 'EGLL', 'KJFK', 'KLAX', 'KSFO', 'LFPB', 'LFPG', 'LICP', 'LOWI', 'LSZH']) {
+  gericht += (await lay(icao)).slots.length;
+}
+const rest = await state();
+check('plat: de laatste ligt er', rest.surfaces, (n) => n > 0);
+check('plat: twaalf velden erbij kosten geen shader', rest.shaders - plat.shaders, 0);
+check('plat: en richten geen materiaal', gericht, 0);
+await lay('EHAM');
 check('en weer open', await evaluate('window.__fly.pavement.quality(1)'), 1);
+await sleep(1500);
+const vol = await state();
+check('open: de materialen zijn terug', vol.slots.length, (n) => n > 0);
+
+// Alleen de verf, voor een veld met een scherpe luchtfoto. Twee lagen blijven
+// over -- de gele lijnen en het wit -- en geen enkel vlak beton.
+check('de platen gaan uit', await evaluate('window.__fly.pavement.slabs(false)'), false);
+await sleep(1500);
+const verf = await state();
+check('verf: alleen de twee verflagen', verf.layers, 2);
+check('verf: met evenveel verf als met beton', verf.paint, vol.paint);
+check('verf: en niets te richten', verf.slots.length, 0);
+check('verf: en de stand blijft bij een volgend veld', (await lay('LICJ')).layers, 2);
+await lay('EHAM');
+check('de platen gaan weer aan', await evaluate('window.__fly.pavement.slabs(true)'), true);
+await sleep(1500);
+check('en dan ligt alles er weer', (await state()).layers, vol.layers);
 
 // En dan het enige dat werkelijk meet of er korrel op het beton ligt: kijken.
 //
@@ -320,15 +359,25 @@ await lay('EHAM');
 await settle();
 await keep('vlak');
 
+await evaluate('window.__fly.pavement.quality(1)');
+await evaluate('window.__fly.pavement.slabs(false)');
+await settle();
+await keep('verf');
+await evaluate('window.__fly.pavement.slabs(true)');
+
 const rust = await compare('korrel-1', 'korrel-2');
 const echt = await compare('korrel-1', 'vlak');
+const foto = await compare('korrel-1', 'verf');
 check('er staat nog een beeld (geen foutpaneel)', await evaluate("!document.querySelector('.cesium-widget-errorPanel')"), true);
 check(`en er is baan gemeten, op ${rust.meter === null ? '?' : Math.round(rust.meter)} m`,
   rust.meter, (d) => d !== null && d > 40 && d < 200);
 check(`het beton verandert als de korrel uitgaat (${echt.verschil.toFixed(2)}), `
   + `en blijft stil als er niets verandert (${rust.verschil.toFixed(2)})`,
   echt.verschil > rust.verschil + 0.5 && echt.deel > 0.2, true);
+check(`zonder platen staat er iets anders dan beton (${foto.verschil.toFixed(2)})`,
+  foto.verschil > rust.verschil + 0.5 && foto.deel > 0.2, true);
 report('korrel tegen vlak', echt);
+report('korrel tegen alleen verf', foto);
 report('korrel tegen zichzelf', rust);
 
 stop();

@@ -5580,8 +5580,27 @@ without it, every landing pays again. (The earlier wording here said the lot
 was compiled once while the loading screen was up. Review counted.)
 
 For a light device, `?paving=plain` or `__fly.pavement.quality(0)` keeps the
-concrete and takes the grain off it. The branch is on a uniform, so it is the
-same branch for every pixel of the draw.
+concrete and takes the grain off it. That used to be a branch on a uniform in
+the same material, which skipped the noise and nothing else: the program per
+kind of surface was still compiled, and every pixel still read the depth
+buffer, so randomlander left it at 1 on every tier. Now nought draws the slabs
+with the flat per-instance colour the paint already uses, and asks the pool
+for no material at all. Counted in `test:beton`, laying the twelve other
+baked fields at nought after Schiphol, Palermo, Delhi and Fiumicino: 0 new
+programs and 0 materials aimed, where the old nought compiled 6 new programs
+and aimed 105 materials; Schiphol itself at nought aims 0 instead of 17. It
+now takes effect on the field being shown, not at the next one.
+
+Where the photograph is sharp enough to be the concrete — a 25 to 50 cm
+national flight, GSI, randomlander's NAIP — `?paving=paint` or
+`__fly.pavement.slabs(false)` draws only the paint: threshold bars,
+centrelines, numbers and the yellow taxi lines, draped on the photograph.
+Schiphol is then two ground primitives instead of nineteen, with the same
+1,565 pieces of paint. The catch is that our paint is laid from
+OpenStreetMap's centreline and the photograph has its own: where the two
+disagree by a metre or two, or where the photograph's threshold is displaced
+and ours sits on the end of the way, both are visible. Which fields get it is
+left to the caller; this page draws the slabs unless asked.
 
 **And then none of it was drawn, for a fortnight.** A ground primitive has no
 fragment of its own. It is a shadow volume drawn over the globe, and the

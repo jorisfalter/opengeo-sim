@@ -1312,10 +1312,14 @@ async function main() {
   });
   if (params.get('paving') === '0') pavement.toggle(false);
   // `?paving=plain` keeps the concrete and takes the grain off it, which is
-  // the setting for a device that cannot afford the shader. randomlander
-  // asked for a quality hook; this is the URL end of it, and
-  // `__fly.pavement.quality(0..1)` is the other.
+  // the setting for a device that cannot afford the shader: flat colour, no
+  // pavement material at all. randomlander asked for a quality hook; this is
+  // the URL end of it, and `__fly.pavement.quality(0..1)` is the other.
   if (params.get('paving') === 'plain') pavement.quality(0);
+  // `?paving=paint` draws only the markings, straight onto the photograph,
+  // for where the photograph is sharp enough to be the concrete. The other
+  // end is `__fly.pavement.slabs(false)`.
+  if (params.get('paving') === 'paint') pavement.slabs(false);
   // The signs on the ground: what a place is called, and the pylon sign of a
   // branded one. No geometry — over the Netherlands PDOK already streams the
   // real building and everywhere else scenery.js has a box there; what was
