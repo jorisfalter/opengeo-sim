@@ -2620,6 +2620,9 @@ async function main() {
   // The last answer, kept only so that a check in scripts/ can ask the
   // running simulator what it thinks it is approaching.
   let appState = null;
+  // The end you were lined up on last frame, so that only becoming lined up
+  // moves the runway in use, not being lined up when you ask ATC for another.
+  let linedBefore = null;
 
   /**
    * The field the approach belongs to: where you are going if that is close
@@ -2762,10 +2765,16 @@ async function main() {
     // against a light wind — the lamps and the PAPI stayed on the end behind
     // you. Then the end you are on final for becomes the one in use, the way
     // a pilot would ask for it, and stays so through the flare and the
-    // roll-out, when nothing is lined up any more.
+    // roll-out, when nothing is lined up any more. A runway asked of ATC
+    // gives way only on turning final: ask for 23 while already on final for
+    // 05 and 23 is what you get, or the button would seem to do nothing. The
+    // wind's runway gives way at once, since the weather can arrive after
+    // you have turned final.
     let end = asked ?? active;
-    const lined = end ? linedUp(appEnds, aircraft, altFt) : null;
-    if (lined && lined !== end && !linedUp([end], aircraft, altFt)) {
+    const lined = linedUp(appEnds, aircraft, altFt);
+    const turnedFinal = lined && lined !== linedBefore;
+    linedBefore = lined;
+    if (end && lined && (turnedFinal || !asked) && lined !== end && !linedUp([end], aircraft, altFt)) {
       useRunway(appField, lined, { say: false });
       if (dest.field?.ident === appField.ident) dest.told = lined.runway;
       panel.notice(`Lined up for runway ${lined.runway} — that is now the runway in use at ${appField.ident}`);
