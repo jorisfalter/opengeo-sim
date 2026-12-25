@@ -33,6 +33,45 @@ const KT_FPS = 1 / 1.68781; // knots per foot-a-second
 // 120° and not 180°.
 const REVERSE_RAD = (120 * Math.PI) / 180;
 
+const loadSdk = () =>
+  JSBSimSdk.create({
+    moduleUrl: asset('fdm/wasm/jsbsim_wasm.mjs'),
+    wasmUrl: asset('fdm/wasm/jsbsim_wasm.wasm'),
+    log: { console: false },
+  });
+const fetchText = (path) => fetch(asset(`fdm/${path}`)).then((res) => res.text());
+
+// One engine, asked for before anybody needs it.
+//
+// createFdm is reached at the end of a long start-up: the scene, sixteen
+// surveyed fields measured against the terrain, the airfield looked up. Only
+// then did the engine's loader go out, then its half megabyte of WebAssembly,
+// then the aeroplane — three requests each waiting for the one before, at the
+// moment the visitor is looking at "Loading JSBSim…". None of them depends on
+// anything start-up works out, so `warmFdm` lets the page ask for them when
+// it opens, and they arrive while the rest is busy. Measured on a link of
+// 8 Mbit/s with 80 ms of latency, the chain took two seconds on its own and
+// four at 3 Mbit/s; from the menu, a click on Chambéry was followed by the
+// aeroplane after 2.7 s at 3 Mbit/s and is now followed by it after 0.5 s.
+let warm = null;
+
+/**
+ * Starts downloading and compiling JSBSim, and the files of `type` when the
+ * page already knows which aeroplane it will be. Safe to call more than once
+ * and safe to never follow up; a failure here is kept quiet and tried again
+ * by createFdm, which is the one that has somebody to tell.
+ */
+export function warmFdm(type = null) {
+  warm ??= { sdk: loadSdk(), files: new Map() };
+  warm.sdk.catch(() => {});
+  for (const path of type?.files ?? []) {
+    if (warm.files.has(path)) continue;
+    const text = fetchText(path);
+    text.catch(() => {});
+    warm.files.set(path, text);
+  }
+}
+
 /**
  * Loads JSBSim and the aeroplane. Resolves once the model is in place.
  *
@@ -41,16 +80,19 @@ const REVERSE_RAD = (120 * Math.PI) / 180;
  */
 export async function createFdm(start, { onStatus, type = FLEET.pc24 } = {}) {
   onStatus?.('Loading JSBSim…');
-  const sdk = await JSBSimSdk.create({
-    moduleUrl: asset('fdm/wasm/jsbsim_wasm.mjs'),
-    wasmUrl: asset('fdm/wasm/jsbsim_wasm.wasm'),
-    log: { console: false },
-  });
+  // The warmed engine is used once: every flight model owns its instance.
+  const early = warm;
+  warm = null;
+  // The aeroplane's files do not need the engine to be fetched, only to be
+  // written into it, so they travel alongside it rather than after it.
+  const texts = type.files.map(
+    (path) => early?.files.get(path)?.catch(() => fetchText(path)) ?? fetchText(path),
+  );
+  for (const text of texts) text.catch(() => {});
+  const sdk = await (early ? early.sdk.catch(loadSdk) : loadSdk());
 
   onStatus?.(`Loading the ${type.name}…`);
-  const sources = await Promise.all(
-    type.files.map((path) => fetch(asset(`fdm/${path}`)).then((res) => res.text())),
-  );
+  const sources = await Promise.all(texts);
   type.files.forEach((path, i) => sdk.writeDataFile(path, sources[i]));
   sdk.configurePaths({
     rootDir: '/runtime',

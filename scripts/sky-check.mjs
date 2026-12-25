@@ -228,7 +228,19 @@ for (const [name, width, height, mobile] of [['laptop', 1280, 800, false], ['pho
       };
     })()`);
   }
-  menuLayout.push({ name, width, height, seen });
+  // While the menu is up and nothing has been chosen, the flight model should
+  // already be on its way: it is the one large file every flight needs, and
+  // asked for only after the choice it was three requests in a row between
+  // the click and the aeroplane. Asked once per run, on the first screen.
+  let engine = null;
+  if (seen && !menuLayout.length) {
+    for (let i = 0; i < 40 && !engine; i += 1) {
+      engine = await evaluate(`performance.getEntriesByType('resource')
+        .some((entry) => entry.name.endsWith('jsbsim_wasm.wasm') && entry.responseEnd > 0)`);
+      if (!engine) await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  menuLayout.push({ name, width, height, seen, engine });
 }
 await send('Emulation.clearDeviceMetricsOverride');
 await send('Network.setBlockedURLs', { urls: [] });
@@ -244,6 +256,13 @@ if (!(await evaluate('!!window.__fly'))) {
   process.exit(1);
 }
 console.log('geladen:', await evaluate('window.__fly.type.name'));
+// What the early request must not become is a second one: the engine and the
+// aeroplane asked for when the page opens are the ones the flight uses.
+const fetched = await evaluate(`(() => {
+  const names = performance.getEntriesByType('resource').map((entry) => entry.name);
+  const count = (tail) => names.filter((name) => name.split('?')[0].endsWith(tail)).length;
+  return { wasm: count('jsbsim_wasm.wasm'), loader: count('jsbsim_wasm.mjs'), model: count('pc24/pc24.xml') };
+})()`);
 
 // Everything below hands sky.update an observation and an aeroplane and reads
 // back what it made of them. `heightOf` is the page's own conversion, one
@@ -362,11 +381,16 @@ const check = (name, ok, saw) => {
   if (!ok) fails.push(name);
 };
 
-for (const { name, width, height, seen } of menuLayout) {
+check('het vluchtmodel wordt één keer opgehaald', fetched.wasm === 1 && fetched.loader === 1 && fetched.model === 1,
+  `wasm ${fetched.wasm}×, lader ${fetched.loader}×, pc24.xml ${fetched.model}×`);
+for (const { name, width, height, seen, engine } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {
     check(`startmenu op ${where} verschijnt`, false, 'geen menu');
     continue;
+  }
+  if (engine !== null) {
+    check('het vluchtmodel is al binnen terwijl het menu nog openstaat', engine === true);
   }
   check(`startmenu op ${where} staat in het midden`, Math.abs(seen.left - seen.right) <= 2,
     `links ${seen.left} px, rechts ${seen.right} px`);
