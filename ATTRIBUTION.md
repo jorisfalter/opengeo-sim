@@ -64,6 +64,7 @@ visitor switches sound on.
 | **OpenFlights** routes and airlines | The robot traffic's airlines and city pairs | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
 | **EOX Sentinel-2 cloudless** | Global base imagery in the flight view | CC BY 4.0 | Attribution |
 | **Natural Earth** (vectors and populated places) | Africa base map, rivers, city populations | Public domain | Nothing |
+| **OpenFreeMap** vector tiles (`tiles.openfreemap.org`, OpenMapTiles schema) — OpenStreetMap data | Roads painted on the ground where the photograph is Sentinel-2 (`src/fly/roaddrape.js`) | ODbL 1.0 (the data); OpenMapTiles schema CC BY 4.0 | Attribution: "OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors"; read live, nothing is redistributed |
 | **Overture Maps Foundation** buildings (PMTiles, `tiles.overturemaps.org`) — OpenStreetMap, Google Open Buildings, Microsoft ML Buildings and others | Buildings streamed around the aeroplane outside the baked boxes (`src/fly/buildingstream.js`) | ODbL 1.0 (the buildings theme) | Attribution: "© OpenStreetMap contributors, Overture Maps Foundation"; read live, nothing is redistributed |
 | **OpenFreeMap** vector tiles (`tiles.openfreemap.org`, OpenMapTiles schema) — OpenStreetMap data | Street lamps laid along the roads in built-up land around the aeroplane at night (`src/fly/streetlights.js`) | ODbL 1.0 (OSM data); OpenMapTiles schema CC BY 4.0 | Attribution: "OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors"; read live at night only, nothing is redistributed |
 

@@ -492,6 +492,14 @@ if (standing) {
 } else {
   console.log('  stadsvakken: scenery niet aangemeld');
 }
+// The drawn roads (roaddrape.js): how many imagery tiles were painted, how
+// many were inside an orthophoto's box and left alone, and what it cost.
+const roads = JSON.parse(await evaluate('JSON.stringify(window.__fly?.roads?.state ?? null)') || 'null');
+if (roads) {
+  console.log(`  wegen${roads.shown ? '' : ' (uit)'}: ${roads.drawn} tegels getekend, ${roads.blank} leeg, `
+    + `${roads.skipped} onder een luchtfoto, ${roads.tiles} vectortegels, ${Math.round(roads.bytes / 1024)} kB uitgepakt, `
+    + `${roads.paintMs.toFixed(0)} ms schilderen`);
+}
 const ground = JSON.parse(field || '{}');
 if (ground.icao) {
   console.log(`  veldzicht ${ground.visibility} m, lampen tot ${ground.reach} m`);

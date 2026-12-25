@@ -32,6 +32,7 @@ import { createLookahead } from './lookahead.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
+import { createRoadDrape } from './roaddrape.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
@@ -1211,6 +1212,15 @@ async function main() {
     onStatus: (message) => panel.notice(message),
   });
   if (params.get('buildings') === '0') buildings.toggle(false);
+
+  // The roads everywhere the photograph is too coarse to show them
+  // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
+  // the Sentinel-2 base, so every national orthophoto still covers it.
+  // Google's photogrammetry is its own ground and hides the globe, so it
+  // gets none. `?roads=0` leaves it out — out of the globe altogether and
+  // not merely hidden, because a hidden layer is still asked for its tiles.
+  const roads = createRoadDrape(viewer, { coarse: window.matchMedia('(pointer: coarse)').matches });
+  if (!googleMode && params.get('roads') !== '0') viewer.imageryLayers.add(roads.layer, 1);
 
   const mapRoot = document.createElement('div');
   mapRoot.className = 'fly-map';
@@ -3857,6 +3867,7 @@ async function main() {
     controls,
     panel,
     scenery,
+    roads,
     // For scripts/shot.mjs. A photograph of the weather is worth nothing
     // unless it says which weather: a local `dist/` has no `/metar` proxy on
     // its origin, so the observation quietly fails there and the Open-Meteo

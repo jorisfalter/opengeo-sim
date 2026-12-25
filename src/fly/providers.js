@@ -92,6 +92,7 @@ export const ATTRIBUTION =
   'Data source: basemap.at CC BY 4.0 · ' +
   '© DGT Ortofotos 25 cm 2018, Portugal continental CC BY 4.0 · ' +
   '© EOX Sentinel-2 cloudless CC BY 4.0 · © OpenStreetMap contributors ODbL · ' +
+  'roads: OpenFreeMap © OpenMapTiles · ' +
   '© OpenFlights routes and airlines ODbL';
 
 // Mainland France. It is a rectangle and France is not, so the layer is also
