@@ -133,7 +133,7 @@ something seen in a photograph of the result:
 - **Green is not believed.** A house under trees reads as trees, and at
   Indore and Rockhampton almost every sample leaned olive. A sample is pulled
   toward the mean of the tile's roofs that are not green (large roofs
-  counting most), and what green is left is taken out.
+  counting most), and what green is left is taken out, a little past neutral (held exactly at the line, Chiang Mai was khaki).
 - **Lifted 12 % and 15 % more saturated**, because a pixel is the roof mixed
   with the yard. At the first try (22 % and 30 %) Kumasi was butter yellow.
 - **Each building a few per cent lighter or darker** by its position, so a
