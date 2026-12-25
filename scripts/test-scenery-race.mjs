@@ -34,6 +34,7 @@
 import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { inSlices } from '../src/fly/trees.js';
 
 const PORT = 4523;
 const CDP = 9833;
@@ -111,6 +112,55 @@ const check = (what, got, want) => {
   if (!good) fails.push(what);
 };
 
+// 0. Trees go into the ground a slice at a time, and the slicing is plain
+//    arithmetic on a clock, so it is checked here against a clock that is
+//    not real: every tree costs one millisecond, and the next slice comes
+//    `gap` milliseconds after the last. Planting a box in one go held the
+//    page for two seconds per town (measured at Chambéry); what has to stay
+//    true is that no slice is longer than its allowance plus one tree.
+{
+  const run = (count, { gap = 16, cost = () => 1, stopAfter = Infinity } = {}) => {
+    let clock = 0;
+    const queue = [];
+    const seen = [];
+    let tally = null;
+    tally = inSlices(Array.from({ length: count }, (_, i) => i), (i) => {
+      seen.push(i);
+      clock += cost(i);
+    }, {
+      now: () => clock,
+      schedule: (next) => queue.push(next),
+      // Null during the first slice, which runs before inSlices returns.
+      alive: () => !tally || tally.slices < stopAfter,
+    });
+    let turns = 0;
+    while (queue.length && turns < 100000) {
+      clock += gap;
+      queue.shift()();
+      turns += 1;
+    }
+    return { tally, seen, clock };
+  };
+  const smooth = run(1000);
+  check('bomen: alle duizend geplant', smooth.tally.done, 1000);
+  check('bomen: in volgorde', smooth.seen.every((v, i) => v === i), true);
+  check('bomen: vier milliseconde per keer bij 60 beelden', smooth.tally.longest, 4);
+  check('bomen: dus in 250 keer', smooth.tally.slices, 250);
+  check('bomen: klaar gemeld', smooth.tally.finished, true);
+  const slow = run(1000, { gap: 1000 });
+  check('bomen: een trage pagina krijgt meer per keer, maar nooit meer dan 12 ms', slow.tally.longest, 12);
+  const medium = run(1000, { gap: 40 });
+  check('bomen: een vijfde van de tijd bij 25 beelden', medium.tally.longest, 8);
+  const lump = run(10, { cost: (i) => (i === 3 ? 70 : 1) });
+  check('bomen: een dure boom houdt de rest niet tegen', lump.tally.done, 10);
+  check('bomen: en kost alleen zichzelf', lump.tally.longest, (ms) => ms >= 70 && ms <= 74);
+  const felled = run(1000, { stopAfter: 3 });
+  check('bomen: een opgeruimd vak plant niet verder', felled.tally.done, 12);
+  check('bomen: en meldt zich af', felled.tally.finished, true);
+  const none = run(0);
+  check('bomen: niets te planten is meteen klaar', none.tally.finished && none.tally.slices === 0, true);
+}
+
 await send('Page.enable');
 await send('Runtime.enable');
 
@@ -125,6 +175,17 @@ for (let i = 0; i < 60 && over.built === 0; i += 1) {
 check('vakken geregistreerd', over.registered, (n) => n > 0);
 check('boven JFK gebouwd', over.built, (n) => n > 0);
 check('en er staan gebouwen', over.buildings, (n) => n > 0);
+// The trees of those boxes are on their way and not all there yet: that they
+// arrive in more than one go is the point. Not waited to the end — a
+// software renderer gives planting twelve milliseconds a frame — only until
+// it has visibly been at it more than once.
+for (let i = 0; i < 90 && (over.treeSlices < 3 || over.trees === 0); i += 1) {
+  await sleep(1000);
+  over = await state();
+}
+check('en er worden bomen geplant', over.trees, (n) => n > 0);
+check('niet meer dan er gevraagd zijn', over.trees <= over.treesWanted, true);
+check('in meer dan een keer', over.treeSlices, (n) => n >= 3);
 
 // 1b. `destroy()` is the half randomlander asked for, and the rest of this
 //     test never touches it: it mimics a thrown-away viewer by silencing
@@ -136,6 +197,7 @@ const swept = await state();
 check('na destroy() niets meer gebouwd', swept.built, 0);
 check('en geen gebouwen meer', swept.buildings, 0);
 check('en Nederland is weg', swept.dutch, false);
+check('en de bomen ook', swept.trees + swept.treesWanted, 0);
 
 // 2. The race, as it actually happens: near a box, then away from it, then
 //    the flight ends with the fetch still in the air.
