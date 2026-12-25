@@ -379,6 +379,37 @@ export function osmRunways(ground) {
 }
 
 /**
+ * The runway designators in a name, as numbers and sides: "09L/27R" and
+ * "RWY 09L" give 9 L and 27 R. Only words that are a designator count, so a
+ * ref such as "2700m" says nothing rather than something wrong.
+ */
+export function designators(text) {
+  return String(text ?? '').toUpperCase().split(/[\s/;,-]+/)
+    .map((word) => /^(\d{1,2})([LRC]?)$/.exec(word))
+    .filter((hit) => hit && Number(hit[1]) >= 1 && Number(hit[1]) <= 36)
+    .map(([, n, side]) => ({ n: Number(n), side }));
+}
+
+/**
+ * Whether an OSM `ref` can be this runway's name. A runway number is a
+ * magnetic heading in tens of degrees, so a step or two of difference is the
+ * same strip renumbered as the pole moved, or an OSM ref that has not caught
+ * up with it; a different side is a different strip — 09L is not 09R,
+ * however close and parallel. Both ends are compared, so OSM's "27R" finds
+ * the index's "09L/27R". Without a designator on either side there is
+ * nothing to disagree about.
+ */
+function sameNumber(runway, ref) {
+  const ours = designators(`${runway.leId ?? ''} ${runway.heId ?? ''}`);
+  const theirs = designators(ref);
+  if (!ours.length || !theirs.length) return true;
+  return ours.some((a) => theirs.some((b) => {
+    const step = Math.abs(a.n - b.n) % 36;
+    return Math.min(step, 36 - step) <= 2 && (!a.side || !b.side || a.side === b.side);
+  }));
+}
+
+/**
  * Checks the index's runway against the asphalt, and says where it is wrong.
  *
  * It matches on direction, not on name: an OSM `ref` is "10/28" or "10" or
@@ -404,6 +435,7 @@ export function checkRunways(airport, ground) {
     const length = spanOf(le, he);
     let match = null;
     for (const line of lines) {
+      if (!sameNumber(runway, line.ref)) continue;
       const off = Math.abs(wrap180(line.bearing - bearing));
       const flipped = off > 90;
       const skew = flipped ? 180 - off : off;
@@ -441,15 +473,26 @@ export function checkRunways(airport, ground) {
     };
     const offsetM = Math.max(sideways(le), sideways(he));
     const centreM = sideways(centre);
+    // And how far the index's middle is from the asphalt's middle ALONG it,
+    // signed, positive in the direction OSM's line runs. Across is what LERL
+    // showed; along is LICP Palermo-Boccadifalco, where the line is the right
+    // length on the right bearing, a few metres to the side and 550 m down
+    // the axis, so that its 35 threshold is in the houses.
+    const alongM =
+      (centre.lat - match.line.lat) * M * Math.cos(rad) +
+      (centre.lon - match.line.lon) * lonScaleAt(centre.lat) * Math.sin(rad);
     out.push({
       runway,
       ref: match.line.ref,
       offsetM,
       centreM,
+      alongM,
       // The angle between the two lines, as the smaller of the two
       // readings: a line and the same line the other way round are not 180
       // degrees apart, they are zero.
       skewDeg: ((wrap180(match.line.bearing - bearing) + 270) % 180) - 90,
+      line: match.line,
+      awayM: match.away,
       lengthM: match.line.lengthM,
       bearing: match.line.bearing,
       le: match.a,
@@ -458,14 +501,124 @@ export function checkRunways(airport, ground) {
       indexBearing: bearing,
     });
   }
-  return out;
+  // One asphalt, one runway. Where OSM has traced one of two parallel strips
+  // and not the other, both index runways find the traced one, and the
+  // untraced one would be moved on top of it. The nearer keeps it.
+  return out.filter((row) => !out.some((other) => other !== row && other.line === row.line
+    && (other.awayM < row.awayM || (other.awayM === row.awayM && out.indexOf(other) < out.indexOf(row)))));
+}
+
+/**
+ * Why the index's runway is in the wrong place according to one row of
+ * `checkRunways`, or null when it is not: 'sideways', 'along' or 'short'.
+ *
+ * The same test decides what `fixRunways` moves at the field you are at and
+ * what `scripts/build-runway-fixes.mjs` bakes for every field in the index,
+ * so a field that was baked and one that is checked live agree about it.
+ */
+export function misplaced(found, { limit = 25, longer = 0.15 } = {}) {
+  const declaredM = (found.runway.lengthFt ?? 0) * 0.3048;
+  // A line that does not overlap the asphalt it matched is not a runway in
+  // the wrong place, it is probably another strip: SCLM's index runway is
+  // 725 m long and the OSM runway it found starts beyond its far end, 973 m
+  // down the same axis. LICP's is 550 m out on 1,224 m and Rozas' 550 m on
+  // 1,200 and Corte's 345 m on 940, so three quarters of the runway's length
+  // still takes in every displaced line that has been seen.
+  if (found.awayM > 0.75 * Math.max(declaredM, found.lengthM)) return null;
+  // And a move of more than three hundred metres is only made on OSM's word
+  // when OSM also says which runway it is: `checkRunways` has already turned
+  // down a line whose number is another runway's, but a line without a
+  // number cannot disagree, and a field's strip and an unnamed farm strip
+  // three hundred metres along have the same shape.
+  if (found.awayM > 300 && !designators(found.ref).length) return null;
+  // Three ways for the index to be wrong about a runway, and they need
+  // different tests; the third, along, is further down.
+  //
+  // Sideways is the one LERL showed: the line is the right length and
+  // points the right way and is not over the asphalt.
+  //
+  // *Short* is the one Twente showed, and it hides from the first test
+  // completely — EHTW's index runway is collinear with the asphalt to
+  // within 0.66 m and 550 m shorter than it, so both its thresholds sit a
+  // quarter of a kilometre inside the paved surface. Everything that hangs
+  // off a threshold then hangs in the wrong place: the glide path aims
+  // 275 m down the runway, and the approach lights, which belong in front
+  // of the threshold, are painted along the first third of the asphalt.
+  // That is what "de lichten liggen helemaal fout" looked like from the
+  // cockpit.
+  //
+  // Only when OpenStreetMap's is the LONGER one. A traced way that is
+  // shorter than the published length is usually a way that was not traced
+  // all the way, and OurAirports' figure is a published declared distance;
+  // it is only overruled where there is visibly more asphalt than it
+  // accounts for.
+  const stretch = (found.lengthM - found.indexLengthM) / Math.max(1, found.indexLengthM);
+  // Off the asphalt is what matters, and that depends on how wide the
+  // asphalt is. Twenty-five metres is nothing on a 60 m runway and the
+  // grass on a 30 m one: Spa's index line is 20 m to the side of a 30 m
+  // runway, which put the aeroplane's wheels in the verge.
+  const halfWidth = ((found.runway.widthFt ?? 0) * 0.3048) / 2;
+  const tolerance = halfWidth > 0 ? Math.min(limit, Math.max(6, halfWidth - 4)) : limit;
+  const sideways = found.offsetM >= tolerance;
+  const short = stretch >= longer;
+  if (sideways) return 'sideways';
+  // *Along* is LICP's: right length, right bearing, on the centreline, and
+  // the whole line slid down its own axis, so one threshold is in the houses
+  // and a stretch of real runway has no line on it at all. Neither test above
+  // can see it. It is only believed when OSM's asphalt is nearly as long as
+  // the published runway (nine tenths), because a way that was traced over two thirds of
+  // the strip has its middle somewhere else for a reason that is OSM's and
+  // not the index's. Pavement longer than the published length — a stopway,
+  // a turn pad — lets the published runway sit anywhere on it, so that slack
+  // is allowed for on top of the sixty metres.
+  const along = declaredM > 0 && found.lengthM >= declaredM * 0.9
+    && Math.abs(found.alongM ?? 0) >= 60 + Math.max(0, found.lengthM - declaredM) / 2;
+  if (along) return 'along';
+  return short ? 'short' : null;
+}
+
+/**
+ * Where a misplaced runway goes: onto OSM's axis, and down it no further than
+ * it has to.
+ *
+ * Not simply OSM's two ends. OSM's runway is the asphalt, and the asphalt is
+ * often longer than the published runway — RAF Mildenhall's is 600 m longer,
+ * with the overrun mapped as runway — and taking its ends would centre the
+ * published length on the asphalt and slide the runway 115 m down it at a
+ * field whose only fault is a bearing. So the index's middle is projected
+ * onto OSM's line, which fixes across and bearing, and is moved along only as
+ * far as it takes to put the published length on the asphalt. Where the
+ * asphalt is shorter than the published length the middle is the asphalt's,
+ * which is LICP: 1,213 m of OSM for 1,224 m published.
+ *
+ * Returns the two ends, the index's low end first, the published length
+ * apart.
+ */
+export function onAsphalt(found) {
+  const a = found.le;
+  const b = found.he;
+  const total = found.lengthM;
+  const declared = (found.runway.lengthFt ?? 0) * 0.3048;
+  if (!(declared > 0) || !(total > 0)) return { le: a, he: b };
+  const scale = lonScaleAt(a.lat);
+  const ux = ((b.lon - a.lon) * scale) / total;
+  const uy = ((b.lat - a.lat) * M) / total;
+  const mid = {
+    lat: (found.runway.leLat + found.runway.heLat) / 2,
+    lon: (found.runway.leLon + found.runway.heLon) / 2,
+  };
+  const at = (mid.lon - a.lon) * scale * ux + (mid.lat - a.lat) * M * uy;
+  const half = declared / 2;
+  const centre = total >= declared ? Math.min(total - half, Math.max(half, at)) : total / 2;
+  const point = (s) => ({ lat: a.lat + (s * uy) / M, lon: a.lon + (s * ux) / scale });
+  return { le: point(centre - half), he: point(centre + half) };
 }
 
 /**
  * Moves the index's runways onto the asphalt, in place.
  *
- * Only when the index is wrong by more than `limit` metres across the
- * runway, because OSM is traced by hand and a few metres of disagreement is
+ * Only when `misplaced` says so — more than `limit` metres across the
+ * runway, sixty along it, or visibly short — because OSM is traced by hand and a few metres of disagreement is
  * not evidence of anything. The identifiers, the length, the surface, the
  * lighting and the threshold elevations stay OurAirports' — they are
  * published data and OSM does not have them. Only the coordinates change.
@@ -476,60 +629,35 @@ export function checkRunways(airport, ground) {
 export function fixRunways(airport, ground, { limit = 25, longer = 0.15 } = {}) {
   const moved = [];
   for (const found of checkRunways(airport, ground)) {
-    // Two ways for the index to be wrong about a runway, and they need
-    // different tests.
-    //
-    // Sideways is the one LERL showed: the line is the right length and
-    // points the right way and is not over the asphalt.
-    //
-    // *Short* is the one Twente showed, and it hides from the first test
-    // completely — EHTW's index runway is collinear with the asphalt to
-    // within 0.66 m and 550 m shorter than it, so both its thresholds sit a
-    // quarter of a kilometre inside the paved surface. Everything that hangs
-    // off a threshold then hangs in the wrong place: the glide path aims
-    // 275 m down the runway, and the approach lights, which belong in front
-    // of the threshold, are painted along the first third of the asphalt.
-    // That is what "de lichten liggen helemaal fout" looked like from the
-    // cockpit.
-    //
-    // Only when OpenStreetMap's is the LONGER one. A traced way that is
-    // shorter than the published length is usually a way that was not traced
-    // all the way, and OurAirports' figure is a published declared distance;
-    // it is only overruled where there is visibly more asphalt than it
-    // accounts for.
-    const stretch = (found.lengthM - found.indexLengthM) / Math.max(1, found.indexLengthM);
-    // Off the asphalt is what matters, and that depends on how wide the
-    // asphalt is. Twenty-five metres is nothing on a 60 m runway and the
-    // grass on a 30 m one: Spa's index line is 20 m to the side of a 30 m
-    // runway, which put the aeroplane's wheels in the verge.
-    const halfWidth = ((found.runway.widthFt ?? 0) * 0.3048) / 2;
-    const tolerance = halfWidth > 0 ? Math.min(limit, Math.max(6, halfWidth - 4)) : limit;
-    const sideways = found.offsetM >= tolerance;
-    const short = stretch >= longer;
-    if (!sideways && !short) continue;
+    const why = misplaced(found, { limit, longer });
+    if (!why) continue;
     const { runway } = found;
-    runway.leLat = found.le.lat;
-    runway.leLon = found.le.lon;
-    runway.heLat = found.he.lat;
-    runway.heLon = found.he.lon;
+    // The length first, because it decides where the ends go: a runway that
+    // turned out short is the whole of OSM's asphalt. It has to come with the
+    // ends, because runwayLine() lays the strip out from the published length
+    // around their middle, so moving the ends without it would move nothing.
+    if (found.lengthM >= found.indexLengthM * (1 + longer)) runway.lengthFt = found.lengthM / 0.3048;
+    const { le, he } = onAsphalt(found);
+    runway.leLat = le.lat;
+    runway.leLon = le.lon;
+    runway.heLat = he.lat;
+    runway.heLon = he.lon;
     // `measured` is what airports.js uses to decide whether the two end
     // coordinates can be trusted against the published length; they can now,
     // because they are the drawn asphalt.
     runway.measured = true;
     runway.fromOsm = true;
-    // The length has to come with the ends, because runwayLine() lays the
-    // strip out from the published length around the middle of the two
-    // coordinates: moving the ends without it would move nothing at all.
     // Everything else stays OurAirports' — the identifiers, the surface, the
     // lighting, the displaced thresholds and the threshold elevations are
     // published facts that OpenStreetMap does not have.
-    if (short) runway.lengthFt = found.lengthM / 0.3048;
     moved.push({
       ref: runway.leId || found.ref || '?',
-      offsetM: found.offsetM,
+      // How far from where the index put it: across, or for a line slid
+      // down its own axis, along.
+      offsetM: why === 'along' ? Math.abs(found.alongM) : found.offsetM,
       lengthM: found.lengthM,
       wasM: found.indexLengthM,
-      why: sideways ? 'sideways' : 'short',
+      why,
     });
   }
   return moved;

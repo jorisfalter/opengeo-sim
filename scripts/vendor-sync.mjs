@@ -37,6 +37,10 @@ const PUBLISHED = [
   ['src/fly/terrain.js', 'src/vendor/opengeo/terrain.js'],
   // The aerodrome: where the runways are, which lights they have, the PAPI.
   ['src/fly/airports.js', 'src/vendor/opengeo/airports.js'],
+  // What airports.js reads beside the index to put misplaced runways on
+  // OpenStreetMap's asphalt. Without it the index loads as OurAirports has
+  // it, so a consumer that lacks it is wrong quietly rather than broken.
+  ['public/airports/runwayfixes.json', 'public/airports/runwayfixes.json'],
   ['src/fly/approach.js', 'src/vendor/opengeo/approach.js'],
   ['src/fly/runwaylamps.js', 'src/vendor/opengeo/runwaylamps.js'],
   ['src/fly/lights.js', 'src/vendor/opengeo/lights.js'],

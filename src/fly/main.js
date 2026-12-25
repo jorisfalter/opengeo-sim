@@ -1839,7 +1839,7 @@ async function main() {
         .map((row) =>
           row.why === 'short'
             ? `${row.ref} ${row.wasM.toFixed(0)} m -> ${row.lengthM.toFixed(0)} m`
-            : `${row.ref} ${row.offsetM.toFixed(0)} m sideways`,
+            : `${row.ref} ${row.offsetM.toFixed(0)} m ${row.why === 'along' ? 'along' : 'sideways'}`,
         )
         .join(', ')} — ${stillThere ? 'moving the aeroplane onto it' : 'left where it is'}`,
     );

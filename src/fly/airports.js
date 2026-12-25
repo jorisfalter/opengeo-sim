@@ -205,52 +205,105 @@ function measuredFor(ident, leId) {
   return near.length === 1 ? ends[near[0]] : null;
 }
 
+/**
+ * Where OpenStreetMap's asphalt is, for an index runway whose line is not on
+ * it: public/airports/runwayfixes.json, baked for the whole index by
+ * `scripts/build-runway-fixes.mjs`.
+ *
+ * The hand measurements above were the photograph read field by field; this
+ * is the same correction for every field OSM has traced, so that the map, the
+ * drawn runway of a field you fly past and the approach to it are on the
+ * asphalt without anybody having to land there first. LICP is the one that
+ * was seen: the whole line 550 m down its own axis.
+ *
+ * A row is `[fingerprint, dN, dE, dN, dE]`: how many metres north and east
+ * each end moves, and a fingerprint of the ends it was measured against. It
+ * only applies while the index still carries those ends, so when OurAirports
+ * corrects a record the row stops applying instead of moving it a second time.
+ */
+export const endsPrint = (...ends) =>
+  // Each coordinate to a tenth of a millidegree, mixed in turn rather than
+  // added up: a sum stays the same when a record is corrected by turning it,
+  // one end one way and the other end the other. Found by review.
+  ends.reduce((hash, value) => (Math.imul(hash, 0x01000193) ^ Math.round(value * 1e4)) | 0, 0x811c9dc5 | 0);
+
+function osmEndsFor(fixes, ident, leId, leLat, leLon, heLat, heLon) {
+  const row = fixes?.[ident]?.[leId ?? ''];
+  if (!row || row[0] !== endsPrint(leLat, leLon, heLat, heLon)) return null;
+  const scale = METERS_PER_DEGREE * Math.cos((leLat * Math.PI) / 180);
+  return [
+    leLat + row[1] / METERS_PER_DEGREE, leLon + row[2] / scale,
+    heLat + row[3] / METERS_PER_DEGREE, heLon + row[4] / scale,
+  ];
+}
+
+/**
+ * One row of public/airports/index.json, as every reader of the index sees
+ * it. `fixes` is the `fields` table of runwayfixes.json, or nothing.
+ */
+export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runways], fixes = null) {
+  return {
+    ident,
+    name,
+    lat,
+    lon,
+    elevationFt,
+    country,
+    runways: runways.map(
+      ([
+        leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId,
+        leDisp, heDisp, leElev, heElev, lighted,
+      ]) => {
+        // The index is a faithful copy of OurAirports; the handful of
+        // rows measured off an orthophoto by hand, and the rows OSM's
+        // asphalt puts somewhere else, are corrected here, on the way in,
+        // so that every reader of it sees the same runway. The hand wins.
+        const measured = measuredFor(ident, leId);
+        const fromOsm = measured ? null : osmEndsFor(fixes, ident, leId, leLat, leLon, heLat, heLon);
+        const [a, b, c, d] = measured ?? fromOsm ?? [leLat, leLon, heLat, heLon];
+        return {
+          leLat: a, leLon: b, heLat: c, heLon: d,
+          // OSM's ends are traced over the photograph and are trusted
+          // like a measurement: no slide towards the airport point.
+          measured: Boolean(measured ?? fromOsm),
+          fromOsm: Boolean(fromOsm),
+          lengthFt, widthFt, surface, leId, heId,
+          leDisplacedFt: leDisp ?? 0,
+          heDisplacedFt: heDisp ?? 0,
+          // Null rather than the field elevation when OurAirports does
+          // not have them, so that a reader can tell "the threshold is
+          // at 1961 ft" from "nobody surveyed this threshold" instead of
+          // being handed a plausible number for both.
+          leElevationFt: Number.isFinite(leElev) ? leElev : null,
+          heElevationFt: Number.isFinite(heElev) ? heElev : null,
+          lighted: lighted === 1,
+        };
+      },
+    ),
+  };
+}
+
 let loading = null;
 let index = null;
 
 export function loadAirports() {
   if (index) return Promise.resolve(index);
+  // The corrections are asked for alongside the index and are not needed for
+  // it: a copy of the site without the file, or a request that fails, gets
+  // the index exactly as OurAirports has it, which is what it always got.
   loading =
     loading ??
-    fetch(asset('airports/index.json'))
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((data) => {
-        index = data.airports.map(([ident, name, lat, lon, elevationFt, country, runways]) => ({
-          ident,
-          name,
-          lat,
-          lon,
-          elevationFt,
-          country,
-          runways: runways.map(
-            ([
-              leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId,
-              leDisp, heDisp, leElev, heElev, lighted,
-            ]) => {
-              // The index is a faithful copy of OurAirports; the handful of
-              // rows measured off an orthophoto are corrected here, on the way
-              // in, so that every reader of it sees the same runway.
-              const measured = measuredFor(ident, leId);
-              const [a, b, c, d] = measured ?? [leLat, leLon, heLat, heLon];
-              return {
-                leLat: a, leLon: b, heLat: c, heLon: d,
-                measured: Boolean(measured),
-                lengthFt, widthFt, surface, leId, heId,
-                leDisplacedFt: leDisp ?? 0,
-                heDisplacedFt: heDisp ?? 0,
-                // Null rather than the field elevation when OurAirports does
-                // not have them, so that a reader can tell "the threshold is
-                // at 1961 ft" from "nobody surveyed this threshold" instead of
-                // being handed a plausible number for both.
-                leElevationFt: Number.isFinite(leElev) ? leElev : null,
-                heElevationFt: Number.isFinite(heElev) ? heElev : null,
-                lighted: lighted === 1,
-              };
-            },
-          ),
-        }));
-        return index;
-      });
+    Promise.all([
+      fetch(asset('airports/index.json'))
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))),
+      fetch(asset('airports/runwayfixes.json'))
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => data?.fields ?? null)
+        .catch(() => null),
+    ]).then(([data, fixes]) => {
+      index = data.airports.map((row) => fromIndexRow(row, fixes));
+      return index;
+    });
   return loading;
 }
 
