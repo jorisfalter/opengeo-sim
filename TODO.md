@@ -24,6 +24,9 @@
   Eén dienstregeling voor veld en lucht in `movements.js`: een route 1,76× per dag, binnenlands 2,65× zo vaak, gefit op 29 velden (2019, binnen 20 %). Schiphol 1069/dag (echt 1362), Denver 2055 (1729), Haneda 985 (1255), Lilongwe 32 (~25, was 233), grasveld 10 GA. Dagcurve per lokaal uur (zon), klok = scènetijd. Toren kiest maatschappijen naar frequentie (KLM 31 %), GA met landsregistratie (PH-…). Lucht: semicirkel (oneven oost, even west), klim/daling naar afstand, niets binnen 25 km van het eigen veld. Kassel 03:00 65 → 3 toestellen, verkeerde kant van de semicirkel 50 % → 0. `npm run test:traffic`.
 - [ ] **Grasvelden hebben de getallen maar geen verkeer**: de toren opent alleen bij een baan > 4600 ft. Hoe een veld zonder toren op de radio klinkt is een keuze voor Joris.
 - [ ] **Hubs getekend op max 44/uur** (één lander- en één vertrekbaan); echt ~100.
+- [x] **Vertrekkers wachten niet meer op het hele platform** (2026-12-25)
+  Een push werd tegengehouden zolang er iemand binnen 1,1 km binnen taxiede (Schiphol: 627 van 710 pogingen). Nu alleen als iemand de komende ~90 s achter die stand langs komt, of een aankomer de eenrichtingszone direct achter de stand in gaat rijden. En de derde in de rij voor de baan reed na 90 s over de tweede heen; nu niet meer. Schiphol 36/u gevraagd, seeds 2/5/7: vertrek 25-28 → 33-34 per twee uur. Genève faalde op de nieuwe check `niemand rijdt over een stilstaande heen` (46-78 s), nu 0 s (nagelopen door review).
+- [ ] **Aankomsten halen ~75 % van het gevraagde**: een korte straight-in wacht achter een lange downwind (`room`), waar een verkeersleider de downwind zou verlengen.
 - [ ] **Overdag iets leger dan het echt is** (Brussel 15:00: 60 binnen 130 km, was 86): zakenjets en vracht buiten de 2014-tabel ontbreken.
 
 

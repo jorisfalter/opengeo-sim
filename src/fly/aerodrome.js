@@ -29,6 +29,9 @@ const GIVE_UP_S = 420; // longer than anybody waits for a one-way zone; then it 
 const GIVE_WAY_M = 45; // where to wait for somebody coming the other way
 const SPACING_S = 110; // between two arrivals over the threshold
 const LINE_UP_S = 120; // the least time to the next arrival that a departure lines up in
+const PUSH_LOOK_M = 700; // how far ahead of a taxiing aeroplane a push is held for it
+const PUSH_CLEAR_M = 60; // and how close to the push counts as in the way
+const PUSH_S = 90; // about how long a push takes, tug off included
 const G = 9.81;
 
 /** Anything small enough to fly a circuit rather than be vectored. */
@@ -483,6 +486,18 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     return null;
   }
 
+  /**
+   * Whether this one is standing still for a reason that ends by itself: it
+   * is giving way, at the holding point, lining up, or in a queue behind one
+   * of those. A ring of aeroplanes each waiting for the next has no such
+   * reason, and is left to the clock that breaks it.
+   */
+  function waitingTurn(o, depth = 0) {
+    if (!o || depth > 8) return false;
+    if (o.yieldTo != null || o.phase === 'hold' || o.phase === 'lineup') return true;
+    return o.phase?.startsWith('taxi') ? waitingTurn(o.blocker, depth + 1) : false;
+  }
+
   function step(c, dt) {
     const t = clock - c.since;
     if (c.phase === 'final') {
@@ -568,8 +583,12 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
         if (o.phase === 'parked' && d > 45) return false;
         return d < 40 + GAP_M;
       });
-      // Queueing behind somebody who is waiting their turn is not being stuck.
-      c.stuck = !blocked ? 0 : blocked.yieldTo != null ? c.stuck ?? 0 : (c.stuck ?? 0) + dt;
+      // Queueing behind somebody who is waiting their turn is not being stuck,
+      // and nor is the queue for the runway, however long: whoever is at its
+      // head goes when the runway is free, and the third in line is not to
+      // drive over the second.
+      c.blocker = blocked ?? null;
+      c.stuck = !blocked ? 0 : waitingTurn(blocked) ? c.stuck ?? 0 : (c.stuck ?? 0) + dt;
       if (blocked && c.stuck < 90) want = 0;
       c.speed += clamp(want - c.speed, -1.4 * dt, 0.6 * dt);
       c.s += Math.max(0, c.speed) * dt;
@@ -662,6 +681,69 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
   }
 
   let player = null;
+
+  /**
+   * Down and not yet off the runway, or about to be: it will be taxiing in
+   * before a push that began now is done.
+   */
+  const comingIn = (c) => (c.phase === 'landing' || (c.phase === 'final' && eta(c.out, c.scale) < PUSH_S)) && c.stand?.canArrive;
+  /** Seconds until an arrival drives into one of these one-way zones, if it will. */
+  function untilZone(c, zones) {
+    const taxiing = c.phase === 'taxiIn';
+    if (!taxiing && !(['final', 'landing'].includes(c.phase) && c.stand?.canArrive)) return Infinity;
+    const s = taxiing ? c.s : 0;
+    const e = (taxiing ? c.path : c.stand.in).edges.find((x) => x.to > s && zones.has(x.zone));
+    if (!e) return Infinity;
+    const exit = routes?.exit?.along ?? landing.lengthM;
+    // The same reckoning as giveWay: down the glide path, off the runway, along the taxiway.
+    const off = c.phase === 'final' ? eta(c.out, c.scale) + exit / 30 : c.phase === 'landing' ? (exit - c.at) / 20 : 0;
+    return off + Math.max(0, e.from - s) / TAXI;
+  }
+  /** How far back a stand's aeroplane is pushed before it taxis. */
+  const pushReach = (stand) => Math.min(70, stand.out.length * 0.4);
+  /**
+   * Where everybody moving on the ground will be in the next minute and a
+   * half or so, which is how long a push takes: points every twenty metres
+   * along the rest of the push, or the next seven hundred metres of taxiway.
+   */
+  function taxiing() {
+    const ahead = [];
+    for (const c of crafts) {
+      const push = c.phase === 'push';
+      const line = push ? c.stand.out : comingIn(c) ? c.stand.in : c.phase === 'taxiIn' || c.phase === 'taxiOut' ? c.path : null;
+      if (!line) continue;
+      const from = push || c.phase.startsWith('taxi') ? c.s : 0;
+      const to = Math.min(line.length, push ? c.reach + 100 : from + PUSH_LOOK_M);
+      for (let s = from; s <= to; s += 20) ahead.push(on(line, s));
+    }
+    // You, if you are taxiing; standing on your own stand is in nobody's way.
+    if (player && player.speed > 1) ahead.push(player);
+    return ahead;
+  }
+  /**
+   * Whether a push from this stand would be into somebody's way: the stretch
+   * the tail swings over and the first of the taxiway after it, against
+   * where everybody else will be. Ground holds a push for traffic that is
+   * about to pass behind the stand, not for traffic on the other side of
+   * the apron, which is what lets a hub push one aeroplane while another
+   * taxis in a pier away.
+   */
+  function inTheWay(stand, ahead) {
+    const line = stand.out;
+    // Nor onto a one-way stretch of taxiway, beginning just behind the stand,
+    // that somebody coming in is about to drive the other way: it would wait
+    // for them where the push ends, which is in their way. A stretch further
+    // on has its own place to wait short of it, and somebody a few minutes
+    // away gets there after this one is through.
+    const zones = new Set(line.edges.filter((e) => e.zone >= 0 && e.from < pushReach(stand) + GIVE_WAY_M + 80 + PUSH_CLEAR_M).map((e) => e.zone));
+    if (zones.size && crafts.some((c) => untilZone(c, zones) < PUSH_S + 60)) return true;
+    const to = Math.min(line.length, pushReach(stand) + 40);
+    for (let s = 0; s <= to; s += 15) {
+      const p = on(line, s);
+      if (ahead.some((q) => metres(p, q) < PUSH_CLEAR_M)) return true;
+    }
+    return false;
+  }
   let queued = null; // the next arrival, until there is room for it
   function control() {
     // Arrivals, from where they come from, each given room behind the last
@@ -693,11 +775,14 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     }
     if (routes && clock > nextDeparture) {
       const moving = crafts.filter((c) => ['push', 'taxiOut', 'hold'].includes(c.phase)).length;
-      const ready = crafts.filter((c) => c.phase === 'parked' && clock - c.since > c.until * 0.15).sort((a, b) => (a.since + a.until) - (b.since + b.until))[0];
-      // Nobody is pushed into the way of somebody coming in.
-      const coming = ready && crafts.some((c) => c.phase === 'taxiIn' && metres(c, ready) < 1100);
-      if (ready && moving < 4 && !coming) {
-        ready.nose = ready.heading; ready.s = 0; ready.reach = Math.min(70, ready.stand.out.length * 0.4); ready.end = departing;
+      const due = crafts.filter((c) => c.phase === 'parked' && clock - c.since > c.until * 0.15).sort((a, b) => (a.since + a.until) - (b.since + b.until));
+      // Nobody is pushed into the way of somebody coming in: the first one
+      // due whose push nobody will drive through, as ground would do it.
+      const busy = moving < 4 && due.length ? taxiing() : [];
+      const ready = moving < 4 ? due.find((c) => !inTheWay(c.stand, busy)) : null;
+      const coming = moving < 4 && due.length > 0 && !ready;
+      if (ready) {
+        ready.nose = ready.heading; ready.s = 0; ready.reach = pushReach(ready.stand); ready.end = departing;
         ready.turn = (random() < 0.5 ? -1 : 1) * (30 + random() * 110);
         enter(ready, 'push');
         say('push', ready);
@@ -735,7 +820,7 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
 
     /** @param {object|null} me  { lat, lon, aglM, onGround, heading } */
     update(dt, me = null) {
-      player = me && me.onGround ? { lat: me.lat, lon: me.lon, alt: 0, heading: me.heading, phase: 'player' } : null;
+      player = me && me.onGround ? { lat: me.lat, lon: me.lon, alt: 0, heading: me.heading, speed: me.speed ?? 0, phase: 'player' } : null;
       playerOn = null; playerOut = Infinity;
       if (me) {
         for (const end of same ? [landing] : [landing, departing]) {

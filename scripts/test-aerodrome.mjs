@@ -95,7 +95,7 @@ const field = createAerodrome({
 });
 check('er staan toestellen op het platform', field.crafts.length > 2, `${field.crafts.length} op ${field.stands.length} plaatsen`);
 
-let maxWait = 0; let two = 0; let close = 0; let touch = 0; let steep = 0; let climbs = 0; let skew = 0; let swing = 0;
+let maxWait = 0; let two = 0; let close = 0; let touch = 0; let over = 0; let steep = 0; let climbs = 0; let skew = 0; let swing = 0;
 const joins = {}; const turned = new Set(); const low = new Map(); const kinds = new Map(); let jump = 0; let worst = 0; let stuck = 0;
 const last = new Map();
 for (let t = 0; t < 7200; t += 0.5) {
@@ -131,10 +131,16 @@ for (let t = 0; t < 7200; t += 0.5) {
   }
   const moving = field.crafts.filter((c) => c.phase.startsWith('taxi') && c.speed > 1);
   for (let i = 0; i < moving.length; i += 1) for (let k = i + 1; k < moving.length; k += 1) if (metres(moving[i], moving[k]) < 18) touch += 1;
+  // And nobody drives over one that is standing still on the taxiway: the
+  // third in a queue for the runway used to, once it had waited ninety seconds.
+  for (const a of moving) {
+    if (field.crafts.some((b) => b !== a && b.speed <= 1 && ['taxiIn', 'taxiOut', 'push', 'hold'].includes(b.phase) && metres(a, b) < 18)) over += 1;
+  }
 }
 console.log('  ', JSON.stringify(said));
 check('nooit twee op de baan', two === 0, `${two / 2} s`);
 check('niemand rijdt door een ander heen', touch < 20, `${touch / 2} s`);
+check('niemand rijdt over een stilstaande heen', over < 40, `${over / 2} s`);
 check('in de lucht komt niemand dichtbij', close < 60, `${close / 2} s binnen 2,4 km en 150 m`);
 console.log('   langste wachttijd', Math.round(maxWait), 's');
 console.log('   aanvliegen:', JSON.stringify(joins), `— ${turned.size} vertrekkers draaiden weg van de baan`);
