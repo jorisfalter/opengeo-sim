@@ -1,5 +1,12 @@
 # TODO
 
+## Gat in de grond onder een laag dek (2026-12-25)
+
+- [x] **Huizen zweefden in een gat vlak onder de wolken** (2026-12-25, vlucht van Joris vanaf LFPB, bij Villacoublay)
+  `sky.js` noemde 30 m onder de basis al "in de wolk": 60 m zicht, en Cesium gooit dan alle tegels voorbij ~200 m weg, terwijl `air.js` terecht heldere lucht tekende. De getekende wolk beslist nu zelf, en in de wolk blijft de grond geladen voor het moment dat je eruit zakt.
+- [x] **Pauze kon het beeld stoppen** (2026-12-25): veldverkeer zonder eerste stap had geen positie (NaN).
+- [ ] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdwijnt de grond in de wolk nog wel, terwijl de gebouwen blijven staan.
+
 ## Wegen op de grond (2026-12-25)
 
 - [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)

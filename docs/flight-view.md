@@ -5936,6 +5936,11 @@ when frames take longer than 36 ms. `sky.js` said a post-process stage cannot
 know distances; it can, if the logarithm in the depth texture is undone by
 hand instead of through `czm_readDepth`.
 
+With the air on, only the drawn cloud says whether you are in cloud, and being
+in it never reaches `scene.fog.density`: Cesium drops tiles by that number, and
+at sixty metres of visibility it dropped all ground past 200 m, which has to be
+there when you come out of the base. `test:sky` checks it under, in and above.
+
 **The sea is not a photograph.** `water.js` replaces the imagery wherever the
 water mask says so: sixteen wave trains before the reported wind, Fresnel,
 the Cox-Munk sun road, and Monahan's whitecaps. Waves narrower than a pixel

@@ -480,6 +480,47 @@ await browserSoundChecks(evaluate, check);
     `${jump.built.join(' ')}; ${jump.off?.toFixed(1)} m van de baanas, datum ${jump.datum?.toFixed(1)} m`);
 }
 
+// The same clouds with the marched air on, which is what everybody flies
+// with and what nothing above does. Ten metres under a closed deck used to
+// count as inside it, and inside it Cesium was told sixty metres: every tile
+// past 200 m was dropped while the air, rightly, drew clear sky. A flight
+// over Villacoublay on 25 December saw houses floating in a hole. Paused as
+// well, because a paused flight whose traffic had not moved yet put a NaN in
+// front of the renderer and stopped it.
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&fdm=jsbsim&rain=0` });
+await new Promise((r) => setTimeout(r, 3000));
+for (let i = 0; i < 180; i += 1) {
+  if (await evaluate('!!window.__fly?.sky?.state?.air')) break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+const deck = await evaluate(`(() => {
+  const f = window.__fly;
+  if (!f?.sky?.state?.air) return null;
+  f.pause(true);
+  const heightOf = (ft) => 235 + ft * 0.3048 + f.datum;
+  const report = {
+    source: 'metar', station: 'TEST', elevM: 235, visM: 40000, tempC: 9, dewC: 9,
+    cover: 'OVC', cloudsFt: [{ cover: 'OVC', baseFt: 1000 }], precipMmH: 0, frozen: false, wx: '',
+  };
+  const look = (ft) => {
+    const at = { lat: f.aircraft.lat, lon: f.aircraft.lon, alt: heightOf(ft), agl: ft * 0.3048 };
+    // Twice: the first lays the deck, the second is asked about it.
+    f.sky.update(report, at, heightOf);
+    f.sky.update(report, at, heightOf);
+    // Where Cesium's exp(-(d * density)^2) stops being a number above zero.
+    return { inCloud: f.sky.state.inCloud, keepsM: Math.round(6 / f.scene.fog.density) };
+  };
+  return { under: look(967), within: look(1600), above: look(3300) };
+})()`);
+check('de lucht wordt getekend', deck !== null);
+if (deck) {
+  check('tien meter onder een gesloten dek is niet in de wolk', !deck.under.inCloud);
+  check('erin wel, en erboven niet', deck.within.inCloud && !deck.above.inCloud);
+  for (const [where, seen] of Object.entries(deck)) {
+    check(`de grond blijft liggen (${where})`, seen.keepsM >= 10000, `tot ${seen.keepsM} m`);
+  }
+}
+
 if (run.live) {
   console.log(
     `live: ${run.live.source}${run.live.station ? ` ${run.live.station}` : ''} — ` +

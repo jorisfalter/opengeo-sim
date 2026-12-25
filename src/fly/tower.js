@@ -172,7 +172,9 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
   const hpr = new HeadingPitchRoll();
   function draw(me) {
     const seen = new Set();
-    const near = sim.crafts.map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, max);
+    // An aeroplane has no position until its first step, and a paused flight
+    // takes none: drawn like that it is NaN, and one NaN stops the renderer.
+    const near = sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, max);
     for (const { c } of near) {
       const end = c.phase === 'final' || c.phase === 'landing' ? sim.landing : c.end ?? sim.departing;
       let ground;
@@ -238,7 +240,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     get clearance() { return mine; },
     /** For the map. */
     get list() {
-      return sim ? sim.crafts.map((c) => ({
+      return sim ? sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({
         lat: c.lat, lon: c.lon, heading: c.heading * DEG, callsign: c.sign, spoken: c.sign, type: c.type,
         ft: (c.alt / FT) + (field?.elevationFt ?? 0), vsFt: 0, relativeFt: 0, from: '', to: '', airline: c.airline,
       })) : [];

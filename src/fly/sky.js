@@ -80,6 +80,9 @@ const FT = 0.3048;
 // for tile culling and choose v so the shader also reaches exp(-3).
 const FOG_VISUAL = 0.44;
 const FOG_K = 1.7320508;
+// With `air` painting the haze, the least visibility the globe is told about.
+// Cesium stops drawing tiles at about three and a half times this.
+const GROUND_KEPT_M = 3000;
 
 // What this file calls a layer, from what a METAR calls one. Thickness is not
 // reported anywhere — a METAR gives bases and nothing else — so it is assumed,
@@ -845,10 +848,10 @@ export function createSky(viewer) {
         const band = BANDS[layer.band];
         const top = layer.height + THICKNESS[layer.cover] * band.thick;
         const inside = aircraft.alt > layer.height - 30 && aircraft.alt < top;
-        // Broken cloud closes in wherever you meet it. Two oktas is mostly
-        // holes, so where the cloud's real shape is known it is asked.
-        const holes = owned && (DENSITY[layer.cover] ?? 0) < SHEET_FROM;
-        if (inside && band.whiteout && !holes) inCloud = true;
+        // Where the cloud has a real shape, `air` is asked below and this
+        // band is not: it starts 30 m under the base and has its own idea of
+        // the top, so an aeroplane in clear air was told it was blind.
+        if (inside && band.whiteout && !owned) inCloud = true;
         if (inside && !band.whiteout) veil = true;
         if (aircraft.alt < layer.height) {
           // Layers add up: a day with three decks is darker underneath than a
@@ -907,10 +910,13 @@ export function createSky(viewer) {
       // even with the wheels on the runway.
       scene.fog.heightScalar = 1;
       scene.fog.heightFalloff = 0;
-      // `air` paints the haze itself; the density still decides which
-      // tiles are worth fetching.
+      // `air` paints the haze itself; the density still decides which tiles
+      // are drawn at all, so it must never hide ground the haze does not.
+      // Being in cloud is left out of it: sixty metres drops everything past
+      // 200 m, and an approach that breaks out at 300 ft came out over a hole
+      // with the houses floating in it.
       scene.fog.visualDensityScalar = owned ? 0 : FOG_VISUAL;
-      scene.fog.density = clamp(FOG_K / visibility, 2e-5, 0.03);
+      scene.fog.density = clamp(FOG_K / (owned ? Math.max(base, GROUND_KEPT_M) : visibility), 2e-5, 0.03);
       // How dark the fog may get, for a globe that is lit. This one is not —
       // `enableLighting` is off in scene.js — so this never reaches the
       // shader; it is kept so that turning the sun on later does not also
