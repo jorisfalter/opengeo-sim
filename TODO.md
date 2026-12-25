@@ -1,5 +1,15 @@
 # TODO
 
+## Laatste twee minuten (2026-12-25)
+
+- [x] **Gebouwen staan op de grond** (2026-12-25)
+  Gebakken steden kregen één hoogte-offset voor de hele wereld (die van het startveld): start bij Chambéry en heel Los Angeles hing 85 m in de lucht. Elk vak meet nu zijn eigen offset (mediaan over 9 gebouwen), muren 4 m de grond in. Gestreamde huizen op een fijner rooster (25 × 25 dichtbij, 17 × 17 ver op niveau 13; telefoon 17 × 17, niveau 12) en op steile roostervakken de exacte hoogte (max 600 per tegel, telefoon 150); de ramen van `windowspots.js` volgen die hoogte ook. Geen sterren meer in de daglucht, gebakken bossen 's nachts donker. Bij de review: het eigen baanfilter van deze branch eruit, want main had er al een (`runwayStrips`, alleen getraceerde voetafdrukken). `npm run test:footing`, één volledige run op de GPU: alle zeven plekken groen, Genova 2,0 % zwevend / 2,0 % gezonken (was 21,7 % gezonken), LA 0 % zwevend (was 100 %).
+- [ ] **randomlander: `scenery.js` is veranderd** (eigen offset per vak, bomen 's nachts donker); `npm run check:vendor ../randomlander` draaien en melden met `bot-msg`, nog niet gedaan.
+- [ ] **Frametijd op een tablet meten**: een dichte tegel kost nu ~12 ms terreinmonsters bij aankomst, op een helling tot ~10 ms extra. Verre ring: Innsbruck 137 → 202 terreintegels op desktop.
+- [ ] **Schemering: de lucht is niet lichter dan de grond** (zon −4°, 2 nm: lucht 50–56/255, grond 35–68; bij KJAC en LOWI is de grond lichter).
+- [ ] **Taxibaanlampen als een tapijt blauwe schijven** in de schemering (LFLB, LFMN, EHAM op 0,5 nm).
+- [ ] **Zee met een herhaald ruitpatroon** op 2 nm (Calvi, Nice): `water.js`.
+
 ## Licht 's nachts, overal (2026-12-25)
 
 - [x] **Straten, ramen en taxibanen ook buiten de 44 gebakken velden** (2026-12-25)

@@ -449,6 +449,16 @@ void main() {
     }
     scene *= u_warm;
   } else {
+    // What is behind the sky here is Cesium's star box and the moon, and the
+    // star box does not know what time it is: by day it was carried through
+    // the air like any background, and the blue over a noon approach was
+    // dotted with stars. A star is a point that has to beat the sky round it,
+    // so the dim ones go as the sky brightens — the faint ones by late civil
+    // twilight, all of them by day — and the moon, which is bright enough to
+    // see at noon, stays.
+    float skyL = dot(air.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float dim = 1.0 - smoothstep(0.35, 0.8, max(scene.r, max(scene.g, scene.b)));
+    scene *= 1.0 - dim * smoothstep(0.004, 0.05, skyL);
     float mu = dot(dir, u_sun);
     // Half a degree across, and dimmer at the limb.
     float disc = smoothstep(0.9999885, 0.9999925, mu);
