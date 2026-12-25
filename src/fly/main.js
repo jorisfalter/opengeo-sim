@@ -3298,6 +3298,10 @@ async function main() {
     // The concrete's grain is measured from the camera, so it has to be told
     // where the camera is before the frame is drawn, every frame.
     pavement.aim();
+    // And the light on it, which is the light the photograph around it gets:
+    // drawn concrete in its own colour is white at midnight otherwise.
+    pavement.light(sky.gloom);
+    for (const field of Object.values(built)) field.light(sky.gloom);
     nightscape.update(
       atField?.ident ?? null,
       aircraft.lat,
@@ -3751,6 +3755,9 @@ async function main() {
     optics,
     pavement,
     pavingSource,
+    // The surveyed fields, for the checks in scripts/: `light`, and the
+    // primitives it turns down.
+    fields: built,
     landmarks,
     windows,
     detail,

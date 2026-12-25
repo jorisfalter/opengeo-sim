@@ -380,6 +380,75 @@ report('korrel tegen vlak', echt);
 report('korrel tegen alleen verf', foto);
 report('korrel tegen zichzelf', rust);
 
+// Het licht op het beton.
+//
+// De luchtfoto wordt 's nachts en onder een wolkendek teruggedraaid
+// (sky.js, setGloom), en het getekende beton en de verf deden dat niet:
+// elke getekende baan stond 's nachts wit in een zwart landschap, LFLB en
+// KJAC voorop. De pagina geeft elke frame sky.gloom door; hier krijgt die
+// lus in plaats daarvan een opgelegd licht, 0,06 voor de nacht, zodat het
+// overdag gemeten kan worden: de foto eromheen blijft licht, en alleen wat
+// wij tekenen mag donker worden. De lus zelf blijft lopen, want die haalt
+// een laag in die nog aan het laden was toen het licht veranderde — de
+// eerste versie van deze test zette hem stil en zag dat dus niet gebeuren.
+await evaluate(`(() => {
+  const p = window.__fly.pavement;
+  const echt = p.light.bind(p);
+  window.__lichtWil = 1;
+  window.__licht = (value) => { window.__lichtWil = value; return echt(value); };
+  p.light = () => echt(window.__lichtWil);
+  for (const field of Object.values(window.__fly.fields)) {
+    field.__licht = field.light;
+    field.light = () => field.__licht(window.__lichtWil);
+  }
+  return true;
+})()`);
+const nacht = 0.06;
+for (const [stand, zet] of [['korrel', 1], ['vlak', 0]]) {
+  await evaluate(`window.__fly.pavement.quality(${zet})`);
+  await evaluate('window.__licht(1)');
+  await lay('EHAM');
+  await settle();
+  await keep(`dag-${stand}`);
+  check(`${stand}: het licht gaat op ${nacht}`, await evaluate(`window.__licht(${nacht})`), nacht);
+  await settle();
+  await keep(`nacht-${stand}`);
+  const donker = await compare(`nacht-${stand}`, `dag-${stand}`);
+  const licht = await compare(`dag-${stand}`, `nacht-${stand}`);
+  // Niet precies 0,06: de luchtfotoschijn, de mist en de randen van het
+  // stuk dat gemeten wordt zitten er ook in. Wel ver onder de helft.
+  check(`${stand}: de baan wordt donker (${licht.helder.toFixed(0)} -> ${donker.helder.toFixed(0)})`,
+    donker.helder < licht.helder * 0.25 && licht.helder > 60, true);
+  // En terug: een veld dat in het donker gelegd is, moet bij dag weer licht
+  // zijn — dat is de kleur die elke instantie onthoudt.
+  await lay('EHAM');
+  await evaluate('window.__licht(1)');
+  await settle();
+  await keep(`terug-${stand}`);
+  const terug = await compare(`terug-${stand}`, `nacht-${stand}`);
+  check(`${stand}: in het donker gelegd en weer licht (${terug.helder.toFixed(0)})`,
+    Math.abs(terug.helder - licht.helder) < 8, true);
+}
+await evaluate('window.__fly.pavement.quality(1)');
+
+// De ingemeten velden (airport.js) staan los van pavement.js: hun eigen
+// platen in een kleur per instantie, en een strook met eigen verf in de
+// shader. Allemaal in JavaScript na te lezen, op LFLB.
+const veld = JSON.parse(await evaluate(`(() => {
+  const field = window.__fly.fields.lflb;
+  field.__licht(${nacht});
+  const plaat = field.pavement.get(field.pavement.length - 1);
+  const voor = Array.from(plaat.getGeometryInstanceAttributes('slab').color);
+  const strook = field.paint.get(0).appearance.material.uniforms.light;
+  field.__licht(1);
+  const na = Array.from(plaat.getGeometryInstanceAttributes('slab').color);
+  return JSON.stringify({ voor, na, strook, terug: field.paint.get(0).appearance.material.uniforms.light });
+})()`));
+check(`LFLB: de plaat gaat mee (${veld.na.slice(0, 3)} -> ${veld.voor.slice(0, 3)})`,
+  veld.voor[0] <= Math.ceil(veld.na[0] * nacht) && veld.na[0] > 100 && veld.voor[3] === veld.na[3], true);
+check('LFLB: de strook en zijn verf ook', veld.strook, nacht);
+check('LFLB: en weer terug', veld.terug, 1);
+
 stop();
 if (fails.length) { console.error(`\n${fails.length} van de controles faalde.`); process.exit(1); }
 console.log('\nAlles goed.');
