@@ -15,11 +15,18 @@ import {
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { createScene } from './scene.js';
-import { askZone, cloudsFromParam, fieldInstant, parseClock } from './pilotparams.js';
+import {
+  DEFAULT_TIME,
+  askZone,
+  cloudsFromParam,
+  fieldInstant,
+  morningInstant,
+  parseClock,
+} from './pilotparams.js';
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
 import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
-import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot } from './jsbsim.js';
+import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot, warmFdm } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
 import { createControls, groundSteer } from './controls.js';
 import { createPanel } from './panel.js';
@@ -77,7 +84,7 @@ import { ATTRIBUTION, googleTiles } from './providers.js';
 import { loadKeys } from './keys.js';
 import './fly.css';
 
-const SUN_TIME = '2026-09-30T10:20:00+02:00';
+const SUN_TIME = DEFAULT_TIME;
 
 /**
  * What the clock is set to, and therefore where the sun is.
@@ -85,7 +92,9 @@ const SUN_TIME = '2026-09-30T10:20:00+02:00';
  * A late September morning by default: low enough to throw shadows down the
  * valleys, high enough to fly in. It stays the default while the night has
  * nothing lit in it — a world with the sun down and no street below it is a
- * black screen, which is accurate and useless.
+ * black screen, which is accurate and useless. It is that morning wherever
+ * the flight starts: the start moves the clock to where the sun stands the
+ * same over its own longitude (`morningInstant`), and so does a jump.
  *
  *   ?time=now                    the real moment, wherever you are
  *   ?time=22:30                  that time today on the field's own clock
@@ -183,6 +192,29 @@ let googleWorld = false;
 // goes to a different host anyway, so it never had this queue's problem.
 const keysReady = googleMode ? loadKeys().catch(() => ({})) : null;
 const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
+// The same reasoning as the key above, for the two large files of our own that
+// a flight waits for. Both used to be asked for at the point start-up needed
+// them, which is late and one after the other: the flight model after the
+// scene and the survey, the world index after that when the start is an
+// ident. Neither depends on anything in between, so they are asked for here
+// and are on their way while the scene is being built.
+//
+// The flight model always: with the menu up it is ready by the time a field
+// has been picked. The aeroplane is the one the URL names, or the menu's
+// default; if the menu changes it, createFdm fetches the right files as it
+// always did and these few kilobytes were the cost of guessing.
+//
+// The index only when this start needs it before the aeroplane can be
+// placed. A megabyte and a half that is not on the critical path should not
+// compete with what is: from Chambéry it is still fetched last, once you are
+// flying, and with the menu up the dice ask for it themselves.
+if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
+{
+  const named = params.get('start');
+  const place = named ? findPlace(named) : null;
+  const byIdent = place ? Boolean(place.icao) : /^[a-z0-9]{3,4}$/i.test(named ?? '');
+  if (byIdent && !(params.has('lat') && params.has('lon'))) loadAirports().catch(() => {});
+}
 const loading = document.querySelector('#loading');
 // The menu goes up first and reports the loading underneath itself, so the two
 // run at once: by the time the regions have been read the aeroplane is ready
@@ -225,6 +257,8 @@ async function main() {
 
   status('Connecting terrain and aerial imagery…');
   let sceneTime = clockFrom(params.get('time'));
+  // Whether the link left the time to us, which is when it follows the field.
+  const defaultTime = sceneTime === SUN_TIME;
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
     time: sceneTime,
   });
@@ -796,6 +830,11 @@ async function main() {
   if (fieldClock && !fieldClock.utc) {
     const zone = await (zoneAnswer ?? askZone(start.lat, start.lon));
     sceneTime = new Date(fieldInstant(fieldClock, { zone, lon: start.lon })).toISOString();
+    viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
+  } else if (defaultTime) {
+    // No time asked for: the default morning, at this field and not at
+    // Chambéry, or half the world's airfields open in the dark.
+    sceneTime = new Date(morningInstant(start.lon)).toISOString();
     viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
   }
   if (start.elevationFt !== undefined && Number.isFinite(start.groundHeight)) {
@@ -2501,6 +2540,16 @@ async function main() {
     }
     lastGround = resolved.groundHeight;
     sim.teleport(resolved);
+    if (defaultTime) {
+      // The default morning comes along: a jump from Chambéry to Telluride
+      // is eight hours of sun, and it would arrive at two at night. The
+      // other traffic keeps the same clock, so it moves by as much.
+      const was = Date.parse(sceneTime);
+      const now = morningInstant(resolved.lon);
+      sceneTime = new Date(now).toISOString();
+      viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
+      trafficClock += (now - was) / 1000;
+    }
     // The map's breadcrumbs do not survive being somewhere else.
     minimap.clear();
     controls.setThrottle(resolved.throttle ?? 0);
