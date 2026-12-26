@@ -50,6 +50,7 @@ jobs:
       # The colour of the light: monotonic, bounded, and off after dark.
       - run: npm run test:airtint
       - run: npm run test:pieken
+      - run: npm run test:eiffel
       - run: npm run test:lucht
       - run: npm run test:veld
       # The grain: that the wrap leaves the noise where the world is.
