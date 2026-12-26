@@ -241,7 +241,9 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     const near = new Set(still.map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, mostStanding).map(({ c }) => c));
     for (const c of near) {
       if (placed.has(c.id) || !Number.isFinite(c.h)) continue;
+      // Its paint not there yet: tried again next time round.
       const entity = entityFor(c);
+      if (!entity) continue;
       const position = Cartesian3.fromDegrees(c.lon, c.lat, c.h + WHEELS * c.size + 0.06);
       entity.position = position;
       entity.orientation = Transforms.headingPitchRollQuaternion(position, new HeadingPitchRoll(c.heading * DEG, 0, 0));
