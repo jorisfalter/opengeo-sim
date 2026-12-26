@@ -296,6 +296,15 @@ export function createStreetLights(viewer, { owned = () => ({ key: '', has: () =
       showAll(true);
     },
 
+    /**
+     * How far round the eye the streets are this stream's to light, in
+     * metres: nothing when it is off or the aeroplane is too high for it.
+     * citylights.js leaves that much to the real streets.
+     */
+    cover(agl) {
+      return enabled && !gone && agl <= HIGH_AGL_M ? budget.reach : 0;
+    },
+
     /** For a test or the console: what is wanted, loaded and standing. */
     state() {
       const all = [...cells.values()];

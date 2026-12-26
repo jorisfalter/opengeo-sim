@@ -60,7 +60,8 @@
     "test:bakens": "node scripts/test-landmarks.mjs",
     "test:buildings": "node scripts/test-buildings.mjs",
     "test:buildings:sky": "node scripts/test-buildings-sky.mjs",
-    "test:streets": "node scripts/test-streets.mjs"
+    "test:streets": "node scripts/test-streets.mjs",
+    "test:citylights": "node scripts/test-citylights.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",
