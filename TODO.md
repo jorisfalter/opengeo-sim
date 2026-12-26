@@ -1,5 +1,15 @@
 # TODO
 
+## Vlucht Brussel - Charleroi van Joris (2026-12-26)
+
+- [x] **Schokkerig taxien**: natuurkundestappen niet meer afgerond, stadsnaam niet elke seconde herrekend, grond naast het asfalt geen trap meer.
+- [x] **Toren volgt het plan** en is te wisselen (knop onder de radio, shift+Y).
+- [x] **Radiostemmen**: alleen de goede van het systeem, geen grapstemmen.
+- [x] **Lijn via JOIN en FINAL naar de baan** in plaats van recht naar het veld.
+- [ ] Beeldsnelheid op Joris' MacBook aflezen uit `/var/log/opengeo-flights.log` (`ms`, `ms95`, `hitches`, `air` in elke `mark`) na zijn volgende vlucht, en dan beslissen of de lucht op de grond lichter moet.
+- [ ] De autopiloot daalt niet uit zichzelf naar de hoogtes van JOIN en FINAL.
+- [ ] Echte namen van aanvliegpunten: geen vrije wereldwijde lijst gevonden; niet diep gezocht.
+
 ## Gebakken steden na een haperende verbinding (2026-12-26)
 
 - [x] **Eén afgebroken download kostte een gebakken stad, of alle 32** (2026-12-26)

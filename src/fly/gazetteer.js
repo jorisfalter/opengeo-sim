@@ -57,6 +57,7 @@ export function cellsAround(lat, lon, reach = 3) {
 
 export function createGazetteer({ base = '/places/', fetchImpl = (...args) => fetch(...args) } = {}) {
   const cells = new Map(); // name -> places[], once it is here
+  let said = null; // the last answer of describe(), and where it was for
   const asked = new Map(); // name -> the promise of it, so everybody waits for the same one
   let known = null;
   let index = null;
@@ -132,6 +133,15 @@ export function createGazetteer({ base = '/places/', fetchImpl = (...args) => fe
      * three kilometres more or less never settle it (Amiens, not its suburb).
      */
     describe(lat, lon) {
+      // A few thousand distances: a hitch once a second if it is done afresh
+      // for an aeroplane that has rolled ten metres.
+      if (said && said.size === cells.size && kmTo(said, lat, lon) < 0.4) return said.where;
+      const where = this.work(lat, lon);
+      said = { lat, lon, size: cells.size, where };
+      return where;
+    },
+
+    work(lat, lon) {
       let town = null;
       let city = null;
       const far = [];

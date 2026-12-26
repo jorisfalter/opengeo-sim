@@ -48,6 +48,16 @@ export function createPlan({ onNotice } = {}) {
   // Where the aeroplane was when the plan was armed, so the first leg is a
   // line from there rather than from nowhere.
   let origin = null;
+  // The fixes between the last leg and the runway, from arrival.js, and the
+  // threshold they lead to. They are not the pilot's own waypoints, so they
+  // are kept apart: the plan sheet lists what was planned.
+  let via = [];
+  let aim = null;
+  const last = () => (aim ? { ...points[points.length - 1], lat: aim.lat, lon: aim.lon } : points[points.length - 1]);
+  /** What is still to be flown, the active one first. */
+  const ahead = () => (index >= points.length ? [] : [...points.slice(index, -1), ...via, last()]);
+  const total = (from, list) => list.reduce(
+    (sum, point, i) => sum + distanceBetween(i ? list[i - 1] : from, point), 0);
 
   const api = {
     get points() {
@@ -59,6 +69,19 @@ export function createPlan({ onNotice } = {}) {
     get finished() {
       return index >= points.length;
     },
+    /** The way in, as arrival.js has it now. Nothing clears it. */
+    approach(fixes = [], threshold = null) {
+      // A fix behind you: the leg to the next one starts there.
+      if (index === points.length - 1 && via.length && fixes[0] !== via[0] && fixes[0] === (via[1] ?? undefined)) {
+        origin = { lat: via[0].lat, lon: via[0].lon };
+      }
+      via = fixes;
+      aim = threshold;
+    },
+    /** The whole line for the map: what is behind, then what is ahead. */
+    get line() {
+      return [...points.slice(0, Math.min(index, points.length)), ...ahead()];
+    },
     add(point) {
       points.push({ name: point.name, lat: point.lat, lon: point.lon, alt: point.alt ?? null });
       return points.length;
@@ -69,6 +92,8 @@ export function createPlan({ onNotice } = {}) {
     },
     clear() {
       points.length = 0;
+      via = [];
+      aim = null;
       index = 0;
       origin = null;
     },
@@ -107,18 +132,17 @@ export function createPlan({ onNotice } = {}) {
      */
     preview(aircraft) {
       if (index >= points.length) return null;
-      const target = points[index];
+      const list = ahead();
+      const target = list[0];
       const distance = distanceBetween(aircraft, target);
-      let remaining = distance;
-      for (let i = index; i < points.length - 1; i += 1) {
-        remaining += distanceBetween(points[i], points[i + 1]);
-      }
+      const remaining = total(aircraft, list);
       return {
         name: target.name,
         lat: target.lat,
         lon: target.lon,
         alt: target.alt ?? null,
         index,
+        ft: target.ft ?? null,
         last: points[points.length - 1],
         bearing: ((bearingBetween(aircraft, target) / DEG) % 360 + 360) % 360,
         distance,
@@ -130,7 +154,7 @@ export function createPlan({ onNotice } = {}) {
     /** Everything the autopilot and the glass need, or null when it is done. */
     guide(aircraft) {
       if (index >= points.length) return null;
-      let target = points[index];
+      let target = ahead()[0];
       const distance = distanceBetween(aircraft, target);
 
       // Turn early, and know when you have missed.
@@ -148,22 +172,24 @@ export function createPlan({ onNotice } = {}) {
       const groundSpeed = Math.max(40, aircraft.speed ?? 120);
       const radius = (groundSpeed * groundSpeed) / (9.81 * Math.tan(25 * DEG));
       const capture = Math.max(700, radius * 0.9);
-      const legCourse = bearingBetween(index > 0 ? points[index - 1] : (origin ?? aircraft), target);
+      const legCourse = bearingBetween(origin ?? points[index - 1] ?? aircraft, target);
       let behind = bearingBetween(aircraft, target) - legCourse;
       while (behind > Math.PI) behind -= 2 * Math.PI;
       while (behind < -Math.PI) behind += 2 * Math.PI;
-      if (distance < capture || Math.abs(behind) > Math.PI / 2) {
+      // The fixes of the way in are ticked off by arrival.js, for hands and
+      // autopilot alike.
+      if (!target.via && (distance < capture || Math.abs(behind) > Math.PI / 2)) {
         index += 1;
         origin = { lat: target.lat, lon: target.lon };
         if (index >= points.length) {
           onNotice?.(`${target.name} — plan complete`);
           return null;
         }
-        onNotice?.(`Next: ${points[index].name}`);
-        target = points[index];
+        target = ahead()[0];
+        onNotice?.(`Next: ${target.name}`);
       }
 
-      const from = index > 0 ? points[index - 1] : (origin ?? aircraft);
+      const from = origin ?? points[index - 1] ?? aircraft;
       const direct = bearingBetween(aircraft, target);
       const left = distanceBetween(aircraft, target);
       // Close in, go straight at it; further out, fly the line between the
@@ -175,10 +201,7 @@ export function createPlan({ onNotice } = {}) {
         heading = course + clamp(-off * 0.03, -35, 35) * DEG;
       }
 
-      let remaining = left;
-      for (let i = index; i < points.length - 1; i += 1) {
-        remaining += distanceBetween(points[i], points[i + 1]);
-      }
+      const remaining = total(aircraft, ahead());
 
       return {
         heading,

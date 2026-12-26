@@ -10,6 +10,7 @@
 // The aircraft and engine definitions in public/fdm are our own work, written
 // against published PC-24 figures and checked by scripts/test-fdm.mjs. JSBSim
 // itself is LGPL 2.1 and is loaded as an unmodified library; see ATTRIBUTION.md.
+import { createPace } from './pace.js';
 import { asset } from '../base.js';
 import { FLEET, floorFor } from './fleet.js';
 
@@ -291,6 +292,7 @@ class Fdm {
     if (!this.tanks.length) this.readTanks();
     else for (const tank of this.tanks) this.set(this.tank(tank.index, 'contents-lbs'), tank.load);
     this.sample();
+    this.pace?.settle();
     if (start.onGround) this.settle();
   }
 
@@ -328,6 +330,7 @@ class Fdm {
     }
     this.cmdPitch = this.get('attitude/theta-rad');
     this.sample();
+    this.pace?.settle();
   }
 
   /** Copies JSBSim's state into the plain object the view code reads. */
@@ -584,7 +587,9 @@ class Fdm {
       // that is the limit: a hundred per cent gradient at the current speed.
       // The floor is low enough that running off the end into a hillside
       // stops the aeroplane rather than quietly lifting it up the slope.
-      const rate = Math.max(8, this.aircraft.speed ?? 0) * Math.max(dt, DT);
+      // On the wheels at walking pace it may only creep, so that a better
+      // height arriving for the ground you stand on is not a kick.
+      const rate = Math.max(this.aircraft.onGround ? 0.5 : 8, this.aircraft.groundSpeed ?? this.aircraft.speed ?? 0) * Math.max(dt, DT);
       this.ground += clamp(groundHeight - this.ground, -rate, rate);
     }
     const a = this.aircraft;
@@ -654,12 +659,14 @@ class Fdm {
     // means landing a few hundred metres under the runway.
     this.set('position/terrain-elevation-asl-ft', this.ground / FT);
 
-    const steps = Math.min(MAX_STEPS, Math.max(1, Math.round(dt / DT)));
-    for (let i = 0; i < steps; i += 1) {
+    // Whole steps, with what is left over carried to the next frame; pace.js.
+    this.pace ??= createPace(DT, MAX_STEPS);
+    this.pace.run(a, dt, () => {
       this.fly(a.onGround);
-      if (!this.sdk.run()) break;
+      if (!this.sdk.run()) return false;
       this.sample();
-    }
+      return true;
+    });
     return this.aircraft;
   }
 

@@ -18,14 +18,13 @@ import { windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { createLiveries } from './livery.js';
 import { phrase, windWords } from './radio.js';
+import { landsHere, letsGo, nextStation, saidName, wantedField } from './station.js';
 
 const FT = 0.3048;
 const DEG = Math.PI / 180;
 // The model stands on its wheels this far below its own middle.
 const WHEELS = 3.95;
 const LIVERIES = 8;
-const TAKE_ON_M = 26000;
-const LET_GO_M = 45000;
 const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
@@ -37,7 +36,7 @@ const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCo
 // aeroplanes on one runway.
 const MOST_PER_HOUR = 44;
 
-export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30 }) {
+export function createTower(viewer, { radio, traffic, nearest, around = () => [], report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30 }) {
   let sim = null;
   let field = null;
   let building = null;
@@ -55,10 +54,12 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
   let waitingSince = 0;
   let wasAirborne = false;
   let lastOffer = null;
+  let tuned = null; // the field you chose yourself
+  let goal = null; // where the plan ends, as last heard
 
-  const station = (kind = 'Tower') => `${(field?.name ?? '').split(/[\s/–-]/)[0] || field?.ident || ''} ${kind}`.trim();
+  const station = (kind = 'Tower') => `${saidName(field)} ${kind}`.trim();
   const facts = (extra = {}) => ({
-    sign: sign(), runway: sim?.departing.runway, wind: windWords(report()), qnh: qnh(), ...extra,
+    sign: sign(), runway: sim?.departing.runway, wind: windWords(report(field)), qnh: qnh(), ...extra,
   });
   const tell = (kind, extra = {}, options = {}) =>
     radio.transmit(phrase(kind, facts(extra)), { station: station(options.station), sign: sign(), mine: true, ...options });
@@ -68,7 +69,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       groundAt(place_.lat, place_.lon).catch(() => null),
       traffic.load().catch(() => null),
     ]);
-    const wind = report();
+    const wind = report(place_);
     const ends = windRunways(place_, wind, Math.max(1400, minRunwayM)).filter((e) => e.usable);
     if (!ends.length) return null;
     const landing = ends[0].end;
@@ -137,7 +138,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
     if (!sim) return;
     const words = {
       sign: craft.sign, runway: ['inbound', 'clearedLand'].includes(kind) ? sim.landing.runway : sim.departing.runway,
-      wind: windWords(report()), qnh: qnh(), stand: craft.stand?.ref, tower: station(),
+      wind: windWords(report(field)), qnh: qnh(), stand: craft.stand?.ref, tower: station(),
     };
     const lines = phrase(kind, words);
     if (lines.length) {
@@ -227,7 +228,7 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
 
   /** Knots of wind from behind on this runway. */
   function tailwind(end) {
-    const wind = report();
+    const wind = report(field);
     if (!wind || !Number.isFinite(wind.windKt) || !Number.isFinite(wind.windDeg)) return 0;
     return -wind.windKt * Math.cos((wind.windDeg - end.course) * DEG);
   }
@@ -277,9 +278,25 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
         return 'taxi';
       }
       if (sim.player.on === 'final') return null;
+      // Going somewhere else: this tower has nothing to clear you for.
+      if (!landsHere(me, { field, going: goal, tuned }) && goal) return null;
       mine = 'inbound';
       tell('joinFinal', { runway: sim.landing.runway, ahead: sim.ahead(metres(me, sim.landing)).length });
       return null;
+    },
+
+    /** The next tower round, in the air. Returns the field, or null. */
+    tune(me) {
+      if (me.onGround) return null;
+      const list = around(me);
+      if (goal && !list.some((f) => f.ident === goal.ident) && metres(me, goal) < 80000) list.unshift(goal);
+      const next = nextStation(list, tuned?.ident ?? field?.ident);
+      if (!next || next.ident === field?.ident) return null;
+      tuned = next;
+      failed.delete(next.ident);
+      close();
+      asked = 0;
+      return next;
     },
 
     /**
@@ -293,18 +310,18 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
       const now = performance.now();
       if (now - asked > 3000) {
         asked = now;
-        // The field you are going to, once it is near; else the one you are at.
-        const want = going && metres(me, going) < TAKE_ON_M ? going : nearest(me);
-        const far = field && metres(me, field) > LET_GO_M;
-        if (field && (far || (want && want.ident !== field.ident && metres(me, want) < 12000 && metres(me, field) > 9000))) close();
+        if (me.onGround || going?.ident !== goal?.ident) tuned = null;
+        goal = going;
+        const want = wantedField(me, { field, going, tuned, nearest: nearest(me) });
+        if (letsGo(me, { field, want, going, tuned })) close();
         // A runway chosen before the weather was in, or before it turned: with
         // the wind now behind it, start the field again the right way round.
         // Not while you are working with the one you were given.
-        if (sim && mine === null && sim.player.on === null && tailwind(sim.landing) > 4 && windRunways(field, report(), Math.max(1400, minRunwayM)).some((e) => e.usable && e.head > 0)) close();
+        if (sim && mine === null && sim.player.on === null && tailwind(sim.landing) > 4 && windRunways(field, report(field), Math.max(1400, minRunwayM)).some((e) => e.usable && e.head > 0)) close();
         // The wind decides everything here, so give the report time to come.
         if (want && firstAsked === null) firstAsked = now;
-        const ready = report() !== null || now - firstAsked > 20000;
-        if (!field && !building && ready && want && metres(me, want) < TAKE_ON_M && (failed.get(want.ident) ?? 0) < now) {
+        const ready = report(field) !== null || now - firstAsked > 20000;
+        if (!field && !building && ready && want && (failed.get(want.ident) ?? 0) < now) {
           building = open(want).then((made) => {
             if (!enabled) return;
             if (!made) { failed.set(want.ident, now + 1e9); return; }
@@ -313,12 +330,15 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
               const c = made.crafts[i];
               if (me.onGround && c.stand && metres(me, c.stand.at) < 55) { c.stand.taken = null; made.crafts.splice(i, 1); }
             }
+            // Changed your mind while it was being made ready.
+            if (tuned && tuned.ident !== want.ident) return;
             sim = made; field = want;
             wasAirborne = !me.onGround;
           }).catch((error) => { console.warn('veldverkeer', error); failed.set(want.ident, now + 60000); })
             .finally(() => { building = null; });
         }
       }
+      radio.station(me.onGround || !(sim || building) ? null : sim ? station() : 'Changing…');
       if (!sim) { radio.offer(null); radio.status(null); return; }
       sim.update(dt, me);
       draw(me);
@@ -369,10 +389,9 @@ export function createTower(viewer, { radio, traffic, nearest, report, qnh, sign
         else if (on === 'runway' && me.speed < 15 && mine !== 'down') offer = 'takeoff';
         else if (on !== 'runway' && (atHold || (mine === 'taxi' && close_))) offer = 'takeoff';
         else if (on !== 'runway' && mine !== 'taxi' && me.speed < 3) offer = 'taxi';
-      } else if (airborne && mine === null && on !== 'final' && metres(me, field) < 30000
-        && (going?.ident === field.ident || (me.aglM < 2500 && metres(me, field) > 7000))) offer = 'inbound';
+      } else if (airborne && mine === null && on !== 'final' && landsHere(me, { field, going, tuned })) offer = 'inbound';
       lastOffer = offer;
-      radio.offer(offer && { takeoff: 'Request take-off', taxi: 'Request taxi', inbound: 'Request landing' }[offer]);
+      radio.offer(offer && { takeoff: 'Request take-off', taxi: 'Request taxi', inbound: `Request landing at ${saidName(field)}` }[offer]);
       const [out_, in_] = [sim.departing.runway, sim.landing.runway];
       radio.status(offer ? null : {
         taxi: `Taxi to runway ${out_}`, hold: 'Hold position, wait for clearance', takeoff: `Cleared for take-off, runway ${out_}`,

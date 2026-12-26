@@ -62,17 +62,40 @@ export function phrase(kind, o) {
   }
 }
 
-export function createRadio(root, { audible = () => true, onCall, onTalk } = {}) {
+// macOS hands the browser its joke voices and its forty-year-old ones with
+// the rest, all of them "English": Zarvox, Bells and Fred among them, and the
+// Eloquence set that reads like a pocket translator.
+const JOKES = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph|deranged|hysterical|pipe organ|princess|agnes|bruce|vicki|victoria|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|espeak)\b/i;
+const GOOD = /natural|neural|premium|enhanced|siri|^google/i;
+const FAIR = /^(samantha|daniel|karen|moira|tessa|rishi|alex|ava|allison|susan|tom|evan|nathan|zoe|joelle|noelle|serena|kate|oliver|jamie|stephanie|matilda|lee|fiona|isha|sangeeta|microsoft)\b/i;
+
+/**
+ * The voices worth listening to: the recorded-sounding ones when there are
+ * enough of them to tell a controller from a pilot, then the decent ones,
+ * and whatever is not a joke when that is all there is.
+ */
+export function pickVoices(all) {
+  const english = all.filter((v) => /^en/i.test(v.lang) && !JOKES.test(v.name));
+  const good = english.filter((v) => GOOD.test(v.name));
+  if (good.length >= 3) return good;
+  const decent = english.filter((v) => GOOD.test(v.name) || FAIR.test(v.name));
+  return decent.length ? decent : english;
+}
+
+export function createRadio(root, { audible = () => true, onCall, onTune, onTalk } = {}) {
   const box = document.createElement('div');
   box.className = 'fly-radio';
   box.innerHTML = '<ol class="fly-radio__log" aria-live="polite"></ol>'
     + '<button type="button" class="fly-radio__call" title="Call the controller (Y)"></button>'
-    + '<div class="fly-radio__status" hidden></div>';
+    + '<div class="fly-radio__status" hidden></div>'
+    + '<button type="button" class="fly-radio__tune" title="Talk to another tower (Shift+Y)" hidden></button>';
   root.append(box);
   const log = box.querySelector('ol');
   const button = box.querySelector('button');
   const standing = box.querySelector('.fly-radio__status');
   button.addEventListener('click', () => { button.blur(); onCall?.(); });
+  const tune = box.querySelector('.fly-radio__tune');
+  tune.addEventListener('click', () => { tune.blur(); onTune?.(); });
   const queue = [];
   let offered = '';
   let busyUntil = 0;
@@ -80,7 +103,7 @@ export function createRadio(root, { audible = () => true, onCall, onTalk } = {})
   let on = true;
   let sound = null;
   const synth = window.speechSynthesis ?? null;
-  const voices = () => (synth?.getVoices() ?? []).filter((v) => /^en/i.test(v.lang));
+  const voices = () => pickVoices(synth?.getVoices() ?? []);
 
   const hash = (text) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
@@ -139,8 +162,10 @@ export function createRadio(root, { audible = () => true, onCall, onTalk } = {})
       const h = hash(item.voice);
       u.voice = list[h % list.length];
       u.lang = u.voice.lang;
-      u.rate = 1.12 + ((h >> 8) % 20) / 100;
-      u.pitch = 0.8 + ((h >> 16) % 45) / 100;
+      // A little either way: bending the pitch further is what makes a good
+      // voice sound like a machine.
+      u.rate = 1.05 + ((h >>> 8) % 11) / 100;
+      u.pitch = 0.94 + ((h >>> 16) % 13) / 100;
       u.volume = 1;
       u.onend = done; u.onerror = done;
       synth.speak(u);
@@ -173,6 +198,12 @@ export function createRadio(root, { audible = () => true, onCall, onTalk } = {})
     status(text) {
       if (standing.textContent !== (text ?? '')) standing.textContent = text ?? '';
       standing.hidden = !text;
+    },
+    /** Who is on the other end, on the button that changes it. */
+    station(text) {
+      const words = text ? `${text} · change` : '';
+      if (tune.textContent !== words) tune.textContent = words;
+      tune.hidden = !text;
     },
     /** An exchange. Yours jumps the queue; other people's wait or are lost. */
     transmit(lines, { station, sign, mine = false, urgent = false }) {

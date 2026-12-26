@@ -6539,3 +6539,36 @@ a wingtip or an engine on the ground, a building, another aeroplane, and
 water: none of them is an arrival from the air and none ends the flight. The
 point-mass model (`?fdm=simple`) is left alone. A gamepad cannot press the
 card's buttons.
+
+## Brussels to Charleroi (2026-12-26)
+
+One flight by Joris, five things.
+
+**The taxi juddered.** Three causes that could be found without his machine.
+Frames were split into whole steps of the flight model and the rest was
+rounded away, so between 18 and 35 ms a frame a steady roll was drawn up to a
+fifth too fast or too slow; the time left over is now owed to the next frame
+and drawn on (`pace.js`, `test-soepel.mjs`). The nearest town was worked out
+afresh every second over a few thousand towns; now only after 400 m. And off
+the drawn pavement the ground was read as the highest of four samples, which
+is a staircase; on the wheels it is read as a slope. What is left is the
+frame rate itself, and the flight log now has it: every heartbeat carries
+`ms`, `ms95`, `msMax`, `hitches` and the level of the air.
+
+**The tower followed the wrong field.** Off from Brussels with a plan to
+Charleroi, the button asked Brussels for the landing. `station.js` decides
+now: on the wheels the field you are on, in the air the one your plan ends at
+from nine kilometres out, and one you pick yourself (the button under the
+radio, or shift+Y) before either. The call button names the field.
+
+**The voices** are drawn from the good ones the machine has, not from every
+voice that calls itself English; macOS ships two dozen that are jokes. The
+pitch is hardly bent any more.
+
+**The line goes to the centreline** (`arrival.js`). Once the runway in use at
+the destination is known, the plan ends in a JOIN fix at nine miles, a FINAL
+fix at five and the threshold, with a BASE and a DOWNWIND when you come from
+the other side. Each has the height a three degree path has there, or a
+thousand feet above the ground if that is higher. They are worked out from the
+runway: the published names are not in any free worldwide list. The autopilot
+flies them and holds the height it has. `?arrival=0` is the straight line.
