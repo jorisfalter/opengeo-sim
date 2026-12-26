@@ -212,7 +212,7 @@ const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
 // always did and these few kilobytes were the cost of guessing.
 //
 // The index only when this start needs it before the aeroplane can be
-// placed. A megabyte and a half that is not on the critical path should not
+// placed. A megabyte that is not on the critical path should not
 // compete with what is: from Chambéry it is still fetched last, once you are
 // flying, and with the menu up the dice ask for it themselves.
 if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
