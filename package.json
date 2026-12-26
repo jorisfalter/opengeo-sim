@@ -57,7 +57,7 @@
     "test:beeld:sky": "node scripts/test-imagery.mjs",
     "test:data": "node scripts/test-fetchdata.mjs",
     "test:lucht": "node scripts/test-air.mjs",
-    "test:veld": "node scripts/test-station.mjs && node scripts/test-soepel.mjs && node scripts/test-arrival.mjs && node scripts/test-cars.mjs && node scripts/test-where.mjs && node scripts/test-dice.mjs && node scripts/test-aerodrome.mjs && node scripts/test-traffic.mjs",
+    "test:veld": "node scripts/test-station.mjs && node scripts/test-desks.mjs && node scripts/test-soepel.mjs && node scripts/test-arrival.mjs && node scripts/test-cars.mjs && node scripts/test-film.mjs && node scripts/test-where.mjs && node scripts/test-dice.mjs && node scripts/test-aerodrome.mjs && node scripts/test-traffic.mjs",
     "test:traffic": "node scripts/test-traffic.mjs",
     "test:bakens": "node scripts/test-landmarks.mjs",
     "test:buildings": "node scripts/test-buildings.mjs",

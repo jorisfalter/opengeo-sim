@@ -2663,3 +2663,58 @@ body {
     padding: 8px 16px;
   }
 }
+
+/* ------------------------------------------------- the film of the flight
+
+   film.js. Everything of the flight deck steps aside; what is left is the
+   picture between two bars, a title, and the two keys. */
+body.is-film > :not(#scene):not(.fly-film):not(script) { display: none !important; }
+.fly-film[hidden], .fly-film-offer[hidden] { display: none; }
+.fly-film {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  color: #f3f5f4;
+  border: solid #000;
+  border-width: 7vh 0;
+}
+.fly-film__card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  background: #000;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.is-dark .fly-film__card { opacity: 1; transition: none; }
+.fly-film__card strong { font-size: clamp(24px, 4vw, 44px); font-weight: 600; }
+.fly-film__card span { font-size: 16px; opacity: 0.7; }
+.fly-film__caption { position: absolute; left: 24px; bottom: 16px; margin: 0; font-size: 17px; text-shadow: 0 1px 4px #000; }
+.is-dark .fly-film__caption { opacity: 0; }
+.fly-film__keys { position: absolute; right: 16px; bottom: 12px; display: flex; gap: 8px; pointer-events: auto; }
+.fly-film__keys button, .fly-film-offer button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(10, 14, 18, 0.72);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.fly-film-offer {
+  position: fixed;
+  left: 50%;
+  bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  gap: 8px;
+  color: #f3f5f4;
+  white-space: nowrap;
+}
+.fly-film-offer [data-film="play"] { background: #1f8f63; border-color: #41c48f; font-weight: 600; }

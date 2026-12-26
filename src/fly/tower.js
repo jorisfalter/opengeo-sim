@@ -18,7 +18,8 @@ import { windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { createLiveries } from './livery.js';
 import { phrase, windWords } from './radio.js';
-import { landsHere, letsGo, nextStation, saidName, wantedField } from './station.js';
+import { landsHere, letsGo, nextStation, wantedField } from './station.js';
+import { createDesks } from './desks.js';
 
 const FT = 0.3048;
 const DEG = Math.PI / 180;
@@ -57,17 +58,31 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let tuned = null; // the field you chose yourself
   let goal = null; // where the plan ends, as last heard
 
-  const station = (kind = 'Tower') => `${saidName(field)} ${kind}`.trim();
+  let table = null; // the frequencies, when they are in
+  let asking = null;
+  const loadTable = () => (asking ??= fetch(asset('airports/frequencies.json')).then((res) => (res.ok ? res.json() : null))
+    .then((json) => { table = json?.airports ?? null; }).catch(() => { asking = null; }));
+  // Who you talk to: desks.js. What it says goes out under that desk's name,
+  // which can be a field that is no longer drawn here.
+  const desks = createDesks({
+    table: () => table,
+    say: (kind, from, extra) => transmit(kind, from, { ...extra, bye: extra.to?.field.ident !== from.field.ident }),
+  });
+  const transmit = (kind, from, extra = {}, options = {}) =>
+    radio.transmit(phrase(kind, { sign: sign(), ...extra }), { station: from.name, sign: sign(), mine: true, ...options });
   const facts = (extra = {}) => ({
     sign: sign(), runway: sim?.departing.runway, wind: windWords(report(field)), qnh: qnh(), ...extra,
   });
-  const tell = (kind, extra = {}, options = {}) =>
-    radio.transmit(phrase(kind, facts(extra)), { station: station(options.station), sign: sign(), mine: true, ...options });
+  // Answering is being on that frequency.
+  const tell = (kind, extra = {}, { unit = 'tower', ...options } = {}) => transmit(kind, desks.on(field, unit), facts(extra), options);
+  const label = (desk) => `${desk.name}${desk.mhz ? ` ${desk.mhz}` : ''}`;
+  const passing = (me) => (Number.isFinite(me.altFt) ? `${Math.max(1, Math.round(me.altFt / 100)) * 100} feet` : 'with you');
 
   async function open(place_) {
     const [ground] = await Promise.all([
       groundAt(place_.lat, place_.lon).catch(() => null),
       traffic.load().catch(() => null),
+      loadTable(),
     ]);
     const wind = report(place_);
     const ends = windRunways(place_, wind, Math.max(1400, minRunwayM)).filter((e) => e.usable);
@@ -136,15 +151,16 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   /** Something happened out there; is it worth hearing? */
   function heard(kind, craft) {
     if (!sim) return;
+    // You hear the frequency you are on, and nothing of the others.
+    const works = desks.at(field, ['push', 'taxi', 'vacated'].includes(kind) ? 'ground' : 'tower');
+    if (!desks.is(field, works.unit)) return;
     const words = {
       sign: craft.sign, runway: ['inbound', 'clearedLand'].includes(kind) ? sim.landing.runway : sim.departing.runway,
-      wind: windWords(report(field)), qnh: qnh(), stand: craft.stand?.ref, tower: station(),
+      wind: windWords(report(field)), qnh: qnh(), stand: craft.stand?.ref, tower: works.name,
     };
     const lines = phrase(kind, words);
     if (lines.length) {
-      radio.transmit(lines, {
-        station: station(['push', 'taxi', 'vacated'].includes(kind) ? 'Ground' : 'Tower'), sign: craft.sign,
-      });
+      radio.transmit(lines, { station: works.name, sign: craft.sign });
     }
   }
 
@@ -240,6 +256,38 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     if (found.kind === 'final') return `traffic on ${Math.max(1, Math.round(found.craft.out / 1852))} mile final`;
     return found.craft.phase === 'landing' ? 'landing traffic on the runway' : 'departing traffic on the runway';
   }
+  /** To the frequency you were given: the readback, and the call over there. */
+  function change(me) {
+    const landed = desks.landed;
+    const { from, to } = desks.go();
+    if (from) transmit('readback', from, { to });
+    const call = (text) => transmit('checkIn', to, { to, text });
+    if (to.unit === 'departure' || (to.unit === 'approach' && to.field.ident !== goal?.ident && me.aglM < 2500 && !landsHere(me, { field: to.field, going: goal, tuned }))) {
+      call(`passing ${passing(me)}`);
+      transmit('identified', to, { text: goal ? 'resume own navigation' : 'own navigation, report leaving the area', back: 'Own navigation' });
+    } else if (to.unit === 'approach') {
+      call(`${passing(me)}, inbound for landing`);
+      join(me);
+    } else if (to.unit === 'ground' || (landed && me.onGround)) {
+      call('runway vacated');
+      transmit('welcome', to);
+      mine = null;
+    } else if (me.onGround) {
+      call(`holding point runway ${sim?.departing.runway ?? ''}, ready for departure`.replace('  ', ' '));
+      if (sim) askTakeoff(me);
+    } else call(sim ? `${Math.max(1, Math.round(sim.player.out / 1852))} mile final runway ${sim.landing.runway}` : 'inbound');
+  }
+  function join(me) {
+    if (!sim) return;
+    mine = 'inbound';
+    tell('joinFinal', { runway: sim.landing.runway, ahead: sim.ahead(metres(me, sim.landing)).length }, { unit: 'approach' });
+  }
+  function askTakeoff() {
+    const on = sim.player.on === 'runway';
+    const why = on ? (sim.conflict(sim.departing)?.kind === 'runway' ? blocked(sim.departing) : null) : blocked(sim.departing);
+    if (!why) clearTakeoff();
+    else { mine = 'hold'; waitingSince = performance.now(); tell(on ? 'say' : 'holdShort', { why, text: `hold position, ${why}` }); }
+  }
   const clearTakeoff = () => { mine = 'takeoff'; sim.hold(true); tell('clearedTakeoff'); };
 
   return {
@@ -257,31 +305,30 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
 
     toggle(on) {
       enabled = on ?? !enabled;
-      if (!enabled) { close(); radio.offer(null); radio.status(null); }
+      if (!enabled) { close(); desks.drop(); radio.station(null); radio.offer(null); radio.status(null); }
       return enabled;
     },
 
     /** You pressed the button. Returns 'taxi' when a route should be drawn. */
     call(me) {
+      if (desks.due) { change(me); return null; }
       if (!sim) { radio.transmit([{ from: 'pilot', text: `Radio check, ${sign()}` }], { station: '', sign: sign(), mine: true }); return null; }
       if (me.onGround) {
         const on = sim.player.on === 'runway';
         if (mine === 'takeoff') { tell('clearedTakeoff'); return null; }
         if (on || lastOffer === 'takeoff') {
-          const why = on ? (sim.conflict(sim.departing)?.kind === 'runway' ? blocked(sim.departing) : null) : blocked(sim.departing);
-          if (!why) clearTakeoff();
-          else { mine = 'hold'; waitingSince = performance.now(); tell(on ? 'say' : 'holdShort', { why, text: `hold position, ${why}` }); }
+          askTakeoff();
           return null;
         }
         mine = 'taxi';
-        tell('taxi', {}, { station: 'Ground' });
+        tell('taxi', {}, { unit: 'ground' });
         return 'taxi';
       }
       if (sim.player.on === 'final') return null;
       // Going somewhere else: this tower has nothing to clear you for.
       if (!landsHere(me, { field, going: goal, tuned }) && goal) return null;
-      mine = 'inbound';
-      tell('joinFinal', { runway: sim.landing.runway, ahead: sim.ahead(metres(me, sim.landing)).length });
+      transmit('checkIn', desks.on(field, 'approach'), { to: desks.desk, text: `${passing(me)}, inbound for landing` });
+      join(me);
       return null;
     },
 
@@ -293,6 +340,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const next = nextStation(list, tuned?.ident ?? field?.ident);
       if (!next || next.ident === field?.ident) return null;
       tuned = next;
+      desks.drop();
       failed.delete(next.ident);
       close();
       asked = 0;
@@ -338,22 +386,38 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
             .finally(() => { building = null; });
         }
       }
-      radio.station(me.onGround || !(sim || building) ? null : sim ? station() : 'Changing…');
-      if (!sim) { radio.offer(null); radio.status(null); return; }
-      sim.update(dt, me);
-      draw(me);
+      if (sim) { sim.update(dt, me); draw(me); }
+      const closeBy = sim && (() => { const p = place(sim.departing, me); return Math.abs(p.right) < 130 && p.along > -150 && p.along < sim.departing.lengthM * 0.6; })();
+      if (dt > 0) {
+        desks.update(dt, me, {
+          field, going, on: sim?.player.on ?? null, out: sim?.player.out,
+          atHold: Boolean(sim) && sim.player.on !== 'runway' && (atHold || (mine === 'taxi' && closeBy)),
+        });
+      }
+      const { desk, due } = desks;
+      radio.station(desk ? label(desk) : building && !me.onGround ? 'Changing…' : sim && !me.onGround ? 'No frequency' : null, !me.onGround);
+      if (!sim) {
+        lastOffer = null;
+        radio.offer(due && `Contact ${label(due)}`); radio.status(null);
+        return;
+      }
 
       const { on, out } = sim.player;
       const airborne = !me.onGround && me.aglM > 30;
       if (airborne && !wasAirborne) {
         // Off the ground. Cleared or not is a fact by now.
-        if (mine === 'takeoff') setTimeout(() => sim && tell('airborne'), 9000);
         // Only worth a word if you had been told to wait.
-        else if (mine === 'hold') tell('noClearance', {}, { urgent: true });
+        if (mine === 'hold') tell('noClearance', {}, { urgent: true });
+        const from = field;
+        setTimeout(() => {
+          if (!enabled || !wasAirborne || !desks.desk || desks.desk.field.ident !== from.ident) return;
+          if (desks.at(from, 'departure')) desks.airborne(from);
+          else { transmit('freeToGo', desks.desk); desks.drop(); }
+        }, 9000);
         mine = null; sim.hold(false);
       }
-      if (!airborne && wasAirborne) { mine = 'down'; sim.hold(false); }
-      wasAirborne = airborne;
+      if (!airborne && wasAirborne && me.onGround) { mine = 'down'; sim.hold(false); desks.touchdown(); }
+      if (airborne || me.onGround) wasAirborne = airborne;
 
       // Rolling without having asked: the tower has eyes. It clears you if the
       // runway is yours to have, and says so if it is not.
@@ -371,7 +435,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         if (!why) clearTakeoff();
         waitingSince = now - 4000;
       }
-      if (airborne && on === 'final' && mine !== 'land') {
+      // Cleared by the tower, so not before you are on its frequency.
+      if (airborne && on === 'final' && mine !== 'land' && desks.is(field, 'tower')) {
         const busy = sim.conflict(sim.landing);
         const runwayBusy = busy?.kind === 'runway' ? busy.craft : null;
         const firstIn = !sim.ahead(out).length;
@@ -384,16 +449,16 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       // What the button would say.
       let offer = null;
       if (me.onGround) {
-        const close_ = Math.abs(place(sim.departing, me).right) < 130 && place(sim.departing, me).along > -150 && place(sim.departing, me).along < sim.departing.lengthM * 0.6;
         if (mine === 'takeoff' || mine === 'hold') offer = null;
         else if (on === 'runway' && me.speed < 15 && mine !== 'down') offer = 'takeoff';
-        else if (on !== 'runway' && (atHold || (mine === 'taxi' && close_))) offer = 'takeoff';
+        else if (on !== 'runway' && (atHold || (mine === 'taxi' && closeBy))) offer = 'takeoff';
         else if (on !== 'runway' && mine !== 'taxi' && me.speed < 3) offer = 'taxi';
       } else if (airborne && mine === null && on !== 'final' && landsHere(me, { field, going, tuned })) offer = 'inbound';
       lastOffer = offer;
-      radio.offer(offer && { takeoff: 'Request take-off', taxi: 'Request taxi', inbound: `Request landing at ${saidName(field)}` }[offer]);
+      radio.offer(desks.due ? `Contact ${label(desks.due)}`
+        : offer && { takeoff: 'Request take-off', taxi: 'Request taxi', inbound: `Call ${label(desks.at(field, 'approach'))} for landing` }[offer]);
       const [out_, in_] = [sim.departing.runway, sim.landing.runway];
-      radio.status(offer ? null : {
+      radio.status(offer || desks.due ? null : {
         taxi: `Taxi to runway ${out_}`, hold: 'Hold position, wait for clearance', takeoff: `Cleared for take-off, runway ${out_}`,
         inbound: `Join final, runway ${in_}`, continue: 'Continue approach, not cleared yet', land: `Cleared to land, runway ${in_}`,
       }[mine]);

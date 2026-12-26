@@ -15,6 +15,7 @@ export const digits = (value) => String(value).split('').map((c) => DIGITS[c] ??
 /** The written line as it is spoken. */
 export function spoken(text) {
   return text
+    .replace(/\b(1[1-3]\d)\.(\d{1,3})\b/g, (_, a, b) => `${digits(a)} decimal ${digits(b)}`)
     .replace(/\brunway (\d{1,2})([LRC]?)\b/gi, (_, n, side) => `runway ${digits(n)}${side ? ` ${LETTERS[side.toUpperCase()]}` : ''}`)
     .replace(/\bstand ([A-Z]{0,2})(\d+)([A-Z]?)\b/g, (_, a, n, b) => `stand ${[...a].map((c) => ALPHA[c]).join(' ')} ${digits(n)} ${[...b].map((c) => ALPHA[c]).join(' ')}`.replace(/\s+/g, ' ').trim())
     .replace(/\bQNH (\d+)/g, (_, n) => `Q N H ${digits(n)}`)
@@ -52,9 +53,16 @@ export function phrase(kind, o) {
     case 'lineUp': return [atc(`${rwy}, line up and wait`), pilot(`Line up and wait ${rwy}`)];
     case 'clearedTakeoff': return [atc(`${wind}, ${rwy}, cleared for take-off`), pilot(`Cleared for take-off ${rwy}`)];
     case 'goAround': return [atc('go around, I say again, go around, runway occupied'), pilot('Going around')];
-    case 'airborne': return [atc('contact departure, good day'), pilot('Departure, good day')];
+    // Who next, and on what. The readback is yours, when you press the button.
+    case 'contact': return [atc(`contact ${o.to.name}${o.to.mhz ? ` on ${o.to.mhz}` : ''}${o.bye ? ', good day' : ''}`)];
+    case 'readback': return [pilot(o.to.mhz ? `${o.to.mhz}` : o.to.name)];
+    case 'leaving': return [atc('leaving my area, frequency change approved, good day'), pilot('Frequency change approved, good day')];
+    case 'freeToGo': return [atc('frequency change approved, good day'), pilot('Good day')];
+    case 'checkIn': return [{ from: 'pilot', text: `${o.to.name}, ${sign}, ${o.text}` }];
+    case 'identified': return [atc(`identified, ${o.text}`), pilot(o.back ?? 'Wilco')];
+    case 'welcome': return [atc('taxi to the apron, follow the line'), pilot('To the apron')];
     case 'holdShort': return [atc(`hold short of ${rwy}, ${o.why ?? 'traffic on final'}`), pilot(`Holding short ${rwy}`)];
-    case 'joinFinal': return [atc(`${rwy} in use, ${wind}${qnh ? `, QNH ${qnh}` : ''}, join final${o.ahead ? `, number ${o.ahead + 1}` : ''}, report 5 mile final`), pilot(`Join final ${rwy}, wilco`)];
+    case 'joinFinal': return [atc(`${rwy} in use, ${wind}${qnh ? `, QNH ${qnh}` : ''}, join final${o.ahead ? `, number ${o.ahead + 1}` : ''}, report established`), pilot(`Join final ${rwy}, wilco`)];
     case 'continue': return [atc(`continue approach, ${o.why ?? 'traffic on the runway'}`), pilot('Continue approach')];
     case 'noClearance': return [atc(`be advised, you departed ${rwy} without a clearance`)];
     case 'say': return [atc(o.text)];
@@ -200,9 +208,10 @@ export function createRadio(root, { audible = () => true, onCall, onTune, onTalk
       standing.hidden = !text;
     },
     /** Who is on the other end, on the button that changes it. */
-    station(text) {
-      const words = text ? `${text} · change` : '';
+    station(text, changes = true) {
+      const words = text ? `${text}${changes ? ' · change' : ''}` : '';
       if (tune.textContent !== words) tune.textContent = words;
+      tune.disabled = !changes;
       tune.hidden = !text;
     },
     /** An exchange. Yours jumps the queue; other people's wait or are lost. */
