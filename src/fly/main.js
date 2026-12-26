@@ -11,10 +11,12 @@ import {
   JulianDate,
   Math as CesiumMath,
   Matrix4,
+  RequestState,
   Transforms,
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { createScene } from './scene.js';
+import { retryImagery } from './imageryretry.js';
 import {
   DEFAULT_TIME,
   askZone,
@@ -261,6 +263,15 @@ async function main() {
   const defaultTime = sceneTime === SUN_TIME;
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
     time: sceneTime,
+  });
+  // The global photograph under everything is asked for again when a tile of
+  // it does not arrive; Cesium on its own asks once and leaves the ground
+  // bare or blurred. Done here, before the first frame is drawn, rather than
+  // in providers.js: that file is copied by randomlander, and this needs
+  // nothing from it. Only this layer — on the national ones a failed tile is
+  // how "not our country" is said. See imageryretry.js.
+  retryImagery(viewer.imageryLayers.get(0).imageryProvider, {
+    cancelled: (request) => request?.state === RequestState.CANCELLED,
   });
 
   // IGN heights are above sea level, the terrain renders above the ellipsoid.

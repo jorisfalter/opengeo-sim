@@ -69,6 +69,7 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
   const el = (name) => root.querySelector(`[data-el="${name}"]`);
   const centreButton = root.querySelector('[data-map="centre"]');
   const tiles = new Map(); // key -> Image | 'pending' | 'failed'
+  let downSince = null; // when tiles began to fail, while none has arrived since
   const trail = [];
   // The fields under the map, asked for again only when the map has moved or
   // been zoomed: the index is 28,000 entries and this runs on every draw.
@@ -105,8 +106,26 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
     const image = new Image();
     image.crossOrigin = 'anonymous';
     tiles.set(key, 'pending');
-    image.addEventListener('load', () => tiles.set(key, image));
-    image.addEventListener('error', () => tiles.set(key, 'failed'));
+    image.addEventListener('load', () => {
+      tiles.set(key, image);
+      downSince = null;
+    });
+    // A tile that did not arrive is forgotten after a while, so the next
+    // draw asks again. It used to be 'failed' for the life of the page: a
+    // few seconds without a connection and the map was black wherever it
+    // had been looking, until a reload. The wait is as long as the outage
+    // has lasted so far, between 5 and 30 s, so a server that is away is
+    // asked for the dozen tiles in view a few times a minute and not ten
+    // times a second.
+    image.addEventListener('error', () => {
+      tiles.set(key, 'failed');
+      const now = performance.now();
+      downSince ??= now;
+      const wait = Math.min(30000, Math.max(5000, now - downSince));
+      setTimeout(() => {
+        if (tiles.get(key) === 'failed') tiles.delete(key);
+      }, wait);
+    });
     // WMTS path order is z/row/col, the same as the scene's imagery layer.
     image.src = `${TILE}/${z}/${y}/${wrapped}.jpg`;
     return null;
