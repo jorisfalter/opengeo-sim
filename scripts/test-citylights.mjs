@@ -16,7 +16,7 @@
 //   tile service not hammered, and nothing left behind.
 import assert from 'node:assert/strict';
 import {
-  BLOCKS, BLOCK_PX, NEAR_DENSITY, PIXEL_M, TILE_PX,
+  BLOCKS, BLOCK_PX, GROUND_SIDE, GROUND_STEP, NEAR_DENSITY, PIXEL_M, TILE_PX,
   blockWish, densityAt, glowMap, glowOf, horizonM, latOf, lonOf, scatterBlock, tilesAround,
 } from '../src/fly/citylamps.js';
 
@@ -57,7 +57,7 @@ function paint(cities) {
 const TX = 132;
 const TY = 89;
 const makeTile = (cities, x = TX, y = TY) => ({
-  key: `${x}/${y}`, x, y, ...glowMap(paint(cities)), ground: new Float32Array(TILE_PX * TILE_PX),
+  key: `${x}/${y}`, x, y, ...glowMap(paint(cities)), ground: new Float32Array(GROUND_SIDE * GROUND_SIDE),
 });
 const CITY = [128, 128, 12];
 const tile = makeTile([CITY]);
@@ -160,33 +160,35 @@ await check('lamps: one in three is white, and they are not all one brightness',
   assert.ok(shines.size > 50 && Math.min(...shines) >= 140);
 });
 
-await check('lamps: a pixel with no ground yet gets none, and says so', () => {
+await check('lamps: a pixel with no ground yet gets none, and says which nodes it wants', () => {
   const bare = makeTile([CITY]);
   bare.ground.fill(NaN);
   const bx = Math.floor(CITY[0] / BLOCK_PX);
   const by = Math.floor(CITY[1] / BLOCK_PX);
   const none = scatterBlock(bare, bx, by, over);
   assert.equal(none.count, 0);
-  assert.ok(none.missing.length > 50);
-  // Half the block answered: lamps there, the rest still owed.
-  for (const index of none.missing.slice(0, 60)) bare.ground[index] = 400;
+  // A lattice node every four pixels: a 16-pixel block has 25 at most.
+  assert.ok(none.missing.length >= 4 && none.missing.length <= 25, `${none.missing.length}`);
+  assert.equal(new Set(none.missing).size, none.missing.length);
+  // Most of the block answered: lamps there, the rest still owed.
+  const answered = none.missing.length - 2;
+  for (const node of none.missing.slice(0, answered)) bare.ground[node] = 400;
   const some = scatterBlock(bare, bx, by, over);
-  assert.ok(some.count > 0 && some.missing.length === none.missing.length - 60);
+  assert.ok(some.count > 0 && some.missing.length === 2, `${some.count}, ${some.missing.length}`);
   for (let k = 0; k < some.count; k += 1) assert.equal(some.height[k], 400);
 });
 
-await check('lamps: on a slope a lamp stands between its pixel and the next, not on a terrace', () => {
+await check('lamps: on a slope a lamp stands on the slope, not on a terrace', () => {
   const slope = makeTile([CITY]);
   // 100 m higher every pixel to the east.
-  for (let row = 0; row < TILE_PX; row += 1) for (let col = 0; col < TILE_PX; col += 1) slope.ground[row * TILE_PX + col] = col * 100;
+  for (let j = 0; j < GROUND_SIDE; j += 1) for (let i = 0; i < GROUND_SIDE; i += 1) slope.ground[j * GROUND_SIDE + i] = i * GROUND_STEP * 100;
   const all = lampsFrom(slope, over).lamps;
   let worst = 0;
   for (const [, lon, , , height] of all) {
-    const col = ((lon + 180) / 360) * TILE_PX * 256 - TX * TILE_PX - 0.5;
+    const col = ((lon + 180) / 360) * TILE_PX * 256 - TX * TILE_PX;
     worst = Math.max(worst, Math.abs(height - col * 100));
   }
-  // Exact inside the city; at its edge the unlit neighbour is flat, so half a pixel at most.
-  assert.ok(worst <= 50.5, `${worst.toFixed(1)} m off the slope`);
+  assert.ok(worst <= 0.5, `${worst.toFixed(1)} m off the slope`);
 });
 
 await check('tiles: one tile in the middle of nowhere, its neighbours near an edge, the date line crossed', () => {
@@ -255,6 +257,8 @@ await check('tiles: one tile in the middle of nowhere, its neighbours near an ed
     assert.equal(shownLamps(), st.lamps);
     assert.equal(st.queued, 0);
     assert.equal(groundCalls, 1);
+    // The ground is asked on a lattice, not under each of the town's 450 pixels.
+    assert.ok(st.groundAsked > 20 && st.groundAsked < 120, `${st.groundAsked} nodes`);
   });
 
   const laid = added;

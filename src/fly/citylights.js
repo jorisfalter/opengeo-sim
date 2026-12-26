@@ -20,7 +20,7 @@
 // - network: the night photograph at level 8, where one tile is 150 km of
 //   country and 20 to 80 kB — one to four for a whole flight's surroundings,
 //   two in flight, a failed one left alone for a minute. And the terrain
-//   under the lit pixels, asked at level 9 in batches: a handful of tiles;
+//   on a 2.4 km lattice under the lit ground, at level 9: a handful of tiles;
 // - memory and frame: a cap on the lamps standing (36,000 on a desktop,
 //   9,000 on a touch screen) kept by thinning every pixel alike; the ground
 //   is cut into blocks of 16 × 16 pixels, each one point collection, and a
@@ -43,8 +43,8 @@ import {
   sampleTerrain,
 } from 'cesium';
 import {
-  BLOCKS, GLOW_ZOOM, TILE_PX,
-  blockWish, glowMap, horizonM, pixelCentre, scatterBlock, tilesAround,
+  BLOCKS, GLOW_ZOOM, GROUND_SIDE, TILE_PX,
+  blockWish, glowMap, horizonM, nodePlace, scatterBlock, tilesAround,
 } from './citylamps.js';
 
 const TILES = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble'
@@ -53,10 +53,10 @@ const TILES = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Ma
 const TICK_MS = 500;
 const IN_FLIGHT = 2;
 const RETRY_MS = 60000;
-// Terrain for the lamps to stand on. Level 9 has a post about every 600 m,
-// which is the size of the pixel being stood on.
+// Terrain for the lamps to stand on, asked at the nodes of a 2.4 km lattice
+// (citylamps.js says why not finer). Level 9 has a post about every 600 m.
 const GROUND_LEVEL = 9;
-const GROUND_BATCH = 6000;
+const GROUND_BATCH = 800;
 // Above the ground by this much: the terrain drawn close to the eye is finer
 // than level 9, and a lamp a few metres inside a rise is a lamp not drawn.
 const LIFT_M = 25;
@@ -100,9 +100,12 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
   let planned = null; // the eye the standing plan was made for
   let dirty = false;
   let sampling = false;
-  let owed = []; // pixels whose ground is still to be asked
+  let owed = []; // lattice nodes whose ground is still to be asked
   let groundRetryAt = 0; // when a terrain request that failed may be made again
   let eye = null;
+  // What it has cost, for state(): the last terrain request from asking to
+  // answer, the nodes asked in all, and the longest a frame spent laying.
+  const stats = { groundMs: 0, groundAsked: 0, layMs: 0 };
 
   const scene = () => (viewer.isDestroyed?.() ? null : viewer.scene);
 
@@ -125,8 +128,8 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
       .then((rgba) => {
         if (signal.aborted || gone) return;
         Object.assign(tile, glowMap(rgba));
-        tile.ground = new Float32Array(TILE_PX * TILE_PX).fill(NaN);
-        tile.asked = new Uint8Array(TILE_PX * TILE_PX);
+        tile.ground = new Float32Array(GROUND_SIDE * GROUND_SIDE).fill(NaN);
+        tile.asked = new Uint8Array(GROUND_SIDE * GROUND_SIDE);
         tile.status = 'ready';
         dirty = true;
       })
@@ -138,19 +141,22 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
   }
 
   /**
-   * Ask the terrain under the pixels that wanted lamps and had no ground:
+   * Ask the terrain at the lattice nodes lamps were wanted round:
    * what a whole plan's blocks are owed, in one request, one at a time.
    */
   function askGround() {
     if (sampling || !owed.length) return;
     const batch = owed.splice(0, GROUND_BATCH);
     const points = batch.map(({ tile, index }) => {
-      const { lat, lon } = pixelCentre(tile, index);
+      const { lat, lon } = nodePlace(tile, index);
       return Cartographic.fromDegrees(lon, lat);
     });
     sampling = true;
+    const began = performance.now();
     const settle = (ok) => {
       sampling = false;
+      stats.groundMs = Math.round(performance.now() - began);
+      stats.groundAsked += points.length;
       if (gone) return;
       let known = 0;
       let sum = 0;
@@ -307,6 +313,7 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
       const spend = Math.min(40, Math.max(4, (now - lastFrame) * 0.1));
       lastFrame = now;
       while (eye && queue.length && performance.now() - now < spend) lay(queue.shift());
+      stats.layMs = Math.max(stats.layMs, Math.round(performance.now() - now));
       if (!queue.length || owed.length >= GROUND_BATCH) askGround();
       if (now - lastTick < TICK_MS) return;
       lastTick = now;
@@ -347,6 +354,7 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
         queued: queue.length,
         reach: eye?.far ?? 0,
         near: eye?.near ?? 0,
+        ...stats,
       };
     },
 

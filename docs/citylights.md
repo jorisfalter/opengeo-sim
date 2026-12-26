@@ -32,9 +32,13 @@ of as a picture, and stands lamps where the light came from.
 - **The same lamp in the same place.** Positions come from a hash of the
   pixel and the lamp's number, so laying a block again as the aeroplane moves
   adds and removes lamps at the thin end and leaves the rest where they were.
-- **On the ground.** The terrain is asked under each lit pixel at level 9
-  (a post about every 600 m), in one batch per plan, and a lamp stands
-  between its pixel's height and its neighbours' plus 25 m.
+- **On the ground.** The terrain is asked at level 9 on a lattice with a
+  node every four pixels (2.4 km), only round lit ground, at most 800 nodes
+  a request, and a lamp stands 25 m above the plane between its four nodes.
+  Not under every lit pixel: Cesium finds a height by walking every triangle
+  of a terrain tile, so the cost is the number of points, and the first
+  version — 6,000 points a request — stopped the page for minutes in
+  software rendering.
 - **Blocks.** The ground is cut into 16 × 16 pixel blocks (about 8 km), each
   one point collection. A frame spends a few milliseconds laying blocks; a
   block is laid again only when what it should hold has changed by an eighth.
@@ -68,6 +72,7 @@ a dead tile service, and that nothing is left standing.
 - The photograph is from 2016 and its pixel is 600 m: lamps are *where the
   light is*, not along streets. From more than a few kilometres that is what
   a town looks like; close in it is the street lamps' job.
-- A lamp's height is from coarse terrain. On a steep slope close to the eye
-  some stand inside the hill and are not drawn.
+- A lamp's height is from a 2.4 km lattice. In a narrow valley a lamp near
+  the valley's edge stands tens of metres up the slope, and on a ridge some
+  stand inside the hill and are not drawn.
 - Not measured on a real tablet or a real GPU.
