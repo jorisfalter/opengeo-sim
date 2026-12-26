@@ -126,7 +126,7 @@ export function stretched(way, seconds, scale = 1) {
 }
 
 /** A polyline with every corner rounded into an arc, as dense points. */
-function fillet(corners, radii) {
+export function fillet(corners, radii) {
   const pts = [{ x: corners[0].x, y: corners[0].y, k: 0 }];
   for (let i = 1; i < corners.length - 1; i += 1) {
     const [a, p, b] = [corners[i - 1], corners[i], corners[i + 1]];

@@ -301,5 +301,13 @@ console.log('\nInto the ground');
   if (run.status !== 0) bad += 1;
 }
 
+// And the last 26 km at every other airport, flown for a day.
+{
+  const { spawnSync } = await import('node:child_process');
+  console.log('\nscripts/test-terminal.mjs');
+  const run = spawnSync(process.execPath, ['scripts/test-terminal.mjs'], { stdio: 'inherit' });
+  if (run.status !== 0) bad += 1;
+}
+
 console.log(bad ? `\n${bad} wrong` : '\nall good');
 process.exit(bad ? 1 : 0);
