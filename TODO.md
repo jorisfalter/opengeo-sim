@@ -3,10 +3,11 @@
 ## Luchtfoto na een storing (2026-12-25)
 
 - [x] **De grond en de kaart kwamen niet terug na een storing van de beeldserver** (2026-12-25)
-  Cesium vraagt een beeldtegel één keer; mislukt die, dan bleef dat stuk grond kaal of wazig, en de kaart in de hoek zwart tot herladen. Nu `src/fly/imageryretry.js` op de basislaag: één proefvraag na 1, 2, 4, 8, 15, daarna elke 30 s; bij het eerste antwoord herlaadt de laag via Cesiums eigen `_reload` (geen flits). Kaart: mislukte tegel na 5–30 s opnieuw. Nairobi, EOX 20 s geblokkeerd: voor 88 tegels blijvend mislukt, na 0 mislukt, 88 op de grond, 1 herlading, 4–5 proefvragen (nagelopen door review). `npm run test:beeld`, `npm run test:beeld:sky`.
+  Cesium vraagt een beeldtegel één keer; mislukt die, dan bleef dat stuk grond kaal of wazig, en de kaart in de hoek zwart tot herladen. Nu `src/fly/imageryretry.js` op de basislaag: één proefvraag na 1, 2, 4, 8, 15, daarna elke 30 s; bij het eerste antwoord herlaadt de laag via Cesiums eigen `_reload` (geen flits). Kaart: mislukte tegel na 5–30 s opnieuw. Nairobi, EOX 20 s geblokkeerd: voor 88 tegels blijvend mislukt, na 0 mislukt, 88 op de grond, 1 herlading, 4–5 proefvragen (nagelopen door review; tweede review na rebase op #94: 12 mislukt → 0, 88 op de grond, 1 herlading, kaart 12 → 61 kleuren). `npm run test:beeld`, `npm run test:beeld:sky`.
 - [ ] **randomlander: `minimap.js` is veranderd** (achterwaarts compatibel). Melden + `npm run check:vendor ../randomlander`.
 - [ ] `test:beeld` in de `build`-job en `test:beeld:sky` in de `sky`-job van CI (`.github/`, wacht op Joris). Alleen de tweede merkt het als een Cesium-upgrade `_reload` weghaalt.
 - [ ] Storing midden in de vlucht niet in de pagina gemeten (alleen bij de start en in de node-test).
+- [ ] `test:beton` blijft op de gehuurde GPU hangen ("Runtime.evaluate zweeg"), op `main` net zo (2026-12-26): de GPU-omgeving, niet deze wijziging. Herladen na een storing niet op een tablet gemeten.
 - [ ] Nationale luchtfotolagen vragen ook maar één keer; daar is een 404 "niet ons land", dus eerst de HTTP-status nodig.
 - [ ] Zes velden zetten het toestel ver van het veld (SASQ 1350 km, YKDD 5010 km, 19NY 82 km, 89VA 34 km, EGAH 21 km, 3LA8 8 km): `runwayLine` moet een lijn wantrouwen waarvan het midden kilometers van het veldpunt ligt.
 
