@@ -37,7 +37,7 @@ import {
 } from 'cesium';
 import { createLoader, plan, tileOwned, tilesOf } from './buildingtiles.js';
 import { tileBounds } from './vectortile.js';
-import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
+import { READ_ROOFS, WINDOW_COLOURS, colourOf, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
 import { startLoader } from './tileworker.js';
 
@@ -236,7 +236,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
           extrudedHeight: ground.h + b.h,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
         }),
-        attributes: { color: ColorGeometryInstanceAttribute.fromColor(pick(b.lat, b.lon)) },
+        attributes: { color: ColorGeometryInstanceAttribute.fromColor(colourOf(b)) },
       }));
     }
     tile.count = instances.length;
@@ -277,7 +277,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     } catch {
       // Without the index a tile is drawn as it comes, markings and all.
     }
-    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: tile.z >= 14 ? budget.nearCap : budget.farCap, boxes, netherlands, runways: strips }, signal)
+    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: tile.z >= 14 ? budget.nearCap : budget.farCap, boxes, netherlands, runways: strips, roofs: READ_ROOFS }, signal)
       .then(async (buildings) => {
         if (signal.aborted || gone) return;
         tile.buildings = buildings;
