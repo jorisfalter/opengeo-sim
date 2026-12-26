@@ -5903,6 +5903,36 @@ than at the displaced threshold. The index knows where the thresholds are;
 this module deliberately does not take the index, because it draws
 randomlander's payload as readily as our own.
 
+## The aeroplane's own files, asked for again (26 December 2026)
+
+A flight needs five requests before there is an aeroplane: JSBSim's loader,
+its WebAssembly, and three XML files (airframe, engine, thruster). They were
+each asked for once or twice, and the status of the XML answers was never
+read. `scripts/test-fdm-load.mjs` (`npm run test:fdmload`) spoils exactly one
+of them in a real browser and waits for the aeroplane at Chambéry:
+
+| what goes wrong | before | after |
+| --- | --- | --- |
+| aircraft XML answered 502, once | "JSBSim refused the aircraft model" | flies, asked 2× |
+| aircraft XML connection reset, twice | "Failed to fetch" | flies, asked 3× |
+| engine XML answered 503, twice | "JSBSim refused the aircraft model" | flies, asked 3× |
+| loader script answered 502, twice | "Failed to fetch dynamically imported module" | flies, asked 3× |
+| WebAssembly reset twice, or 502 once | flies | flies |
+| loader script reset once | flies | flies |
+| aircraft XML is a 404 | "JSBSim refused the aircraft model" | "aircraft/pc24/pc24.xml: HTTP 404" |
+
+Every "before" in the left column was the end of the page until a reload. The
+502 is the interesting one: the error page itself was written into JSBSim as
+the aeroplane, which is why the message blamed the model. A 502 for a second
+is what a static server gives while a new build is being copied onto it.
+
+The files now go through `fetchData` in `src/base.js` (0.4, 1.2 and 3.6 s,
+for a dropped connection, 408, 429 and 5xx; a 404 is an answer), and the
+engine is created in the same loop. A retry of the loader script carries
+`?try=N`, because a browser is allowed to remember a module that failed.
+What is left: a host that answers a missing file with its front page and a
+200 still ends on "JSBSim refused the aircraft model".
+
 ## Next
 
 **1. Other aeroplanes.** The black box has been running since the end of

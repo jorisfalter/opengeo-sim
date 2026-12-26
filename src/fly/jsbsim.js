@@ -10,7 +10,7 @@
 // The aircraft and engine definitions in public/fdm are our own work, written
 // against published PC-24 figures and checked by scripts/test-fdm.mjs. JSBSim
 // itself is LGPL 2.1 and is loaded as an unmodified library; see ATTRIBUTION.md.
-import { asset } from '../base.js';
+import { asset, fetchData, retryDelayMs } from '../base.js';
 import { FLEET, floorFor } from './fleet.js';
 
 import { JSBSimSdk } from '@0x62/jsbsim-wasm';
@@ -34,13 +34,48 @@ const KT_FPS = 1 / 1.68781; // knots per foot-a-second
 // 120° and not 180°.
 const REVERSE_RAD = (120 * Math.PI) / 180;
 
-const loadSdk = () =>
-  JSBSimSdk.create({
-    moduleUrl: asset('fdm/wasm/jsbsim_wasm.mjs'),
-    wasmUrl: asset('fdm/wasm/jsbsim_wasm.wasm'),
-    log: { console: false },
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The five requests a flight cannot do without, each asked for again when it
+// does not come.
+//
+// Measured by spoiling exactly one of them, once, in a real browser
+// (scripts/test-fdm-load.mjs). An aircraft or engine file answered with a 502
+// — a server in the second a new build is copied onto it, a proxy having a
+// bad moment — ended on "Could not load the flight: JSBSim refused the
+// aircraft model" until the page was reloaded: the answer's status was never
+// looked at, so the error page itself was written into JSBSim as the
+// aeroplane. A connection that dropped was survived once, by the second ask
+// in createFdm, and not twice.
+//
+// The files now go through `fetchData`, which reads the status, asks again
+// after 0.4, 1.2 and 3.6 s for a dropped connection or a "not now", and takes
+// a 404 as the answer it is. The engine is asked for the same number of times.
+// A file that stays away is named in the error, because "HTTP 404" on the
+// loading line tells nobody which of five.
+async function loadSdk({ tries = 4 } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    // A browser may remember that a module failed to load and hand the same
+    // failure back without asking the server; a different address is a
+    // different module. Only the loader needs it: the WebAssembly is a plain
+    // fetch, and it is found through `wasmUrl`, not relative to the loader.
+    const again = attempt > 1 ? `?try=${attempt}` : '';
+    try {
+      return await JSBSimSdk.create({
+        moduleUrl: asset(`fdm/wasm/jsbsim_wasm.mjs${again}`),
+        wasmUrl: asset('fdm/wasm/jsbsim_wasm.wasm'),
+        log: { console: false },
+      });
+    } catch (error) {
+      if (attempt >= tries) throw error;
+      await pause(retryDelayMs(attempt));
+    }
+  }
+}
+const fetchText = (path) =>
+  fetchData(asset(`fdm/${path}`), { as: 'text' }).catch((error) => {
+    throw new Error(`${path}: ${error.message}`);
   });
-const fetchText = (path) => fetch(asset(`fdm/${path}`)).then((res) => res.text());
 
 // One engine, asked for before anybody needs it.
 //
@@ -90,7 +125,7 @@ export async function createFdm(start, { onStatus, type = FLEET.pc24 } = {}) {
     (path) => early?.files.get(path)?.catch(() => fetchText(path)) ?? fetchText(path),
   );
   for (const text of texts) text.catch(() => {});
-  const sdk = await (early ? early.sdk.catch(loadSdk) : loadSdk());
+  const sdk = await (early ? early.sdk.catch(() => loadSdk()) : loadSdk());
 
   onStatus?.(`Loading the ${type.name}…`);
   const sources = await Promise.all(texts);
