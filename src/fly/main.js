@@ -68,6 +68,7 @@ import { createLights } from './lights.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
+import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
 import { createSky, cloudName } from './sky.js';
@@ -1355,6 +1356,7 @@ async function main() {
   if (params.get('tower') === '0') { tower.toggle(false); radio.toggle(false); }
   const towerMe = () => ({
     lat: aircraft.lat, lon: aircraft.lon, aglM: aircraft.agl ?? 0, onGround: Boolean(aircraft.onGround),
+    altFt: (aircraft.alt - datum) / FT,
     heading: (aircraft.heading ?? 0) / DEG, speed: aircraft.groundSpeed ?? (aircraft.kias ?? 0) * 0.514,
   });
   function callTower() {
@@ -3208,6 +3210,116 @@ async function main() {
   sim.setBrakes(brakes);
   panel.setBrakeRelease(() => setBrakes(false));
 
+  // The world round the aeroplane, in two halves because the loop does the
+  // first only while the clock runs. The film draws both.
+  const dressTowns = (delta) => {
+    if (!params.has('bare') && !googleWorld) {
+      scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
+      buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+      monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
+      skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+      cars.update(aircraft.lat, aircraft.lon, delta, {
+        night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
+      });
+      streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
+        sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
+    }
+  };
+  const dressField = () => {
+    // The city glow is a question of height above the ground and nothing
+    // else: at circuit height the street lamps have it, and by three
+    // thousand feet they are too small to see and this is all there is.
+    nightglow.update(sky.state?.night ?? 0, Math.max(0, aircraft.agl ?? 0));
+    // The field you are at, which is not the runway you are flying to: taxi
+    // lighting is worth seeing from the circuit as well as from the approach.
+    const atField = airportsReady()
+      ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
+    // A surveyed field has its own slabs; paving laid over them shows through
+    // in patches wherever the two disagree by a centimetre.
+    const atPaved = atField && !loaded[atField.ident.toLowerCase()] ? atField : null;
+    pavement.update(atPaved?.ident ?? null, atPaved);
+    warmPaving(atPaved);
+    landmarks.update(atField?.ident ?? null);
+    // The concrete's grain is measured from the camera, so it has to be told
+    // where the camera is before the frame is drawn, every frame.
+    pavement.aim();
+    // And the light on it, which is the light the photograph around it gets:
+    // drawn concrete in its own colour is white at midnight otherwise.
+    pavement.light(sky.gloom);
+    for (const field of Object.values(built)) field.light(sky.gloom);
+    nightscape.update(
+      atField?.ident ?? null,
+      aircraft.lat,
+      aircraft.lon,
+      sky.state?.night ?? 0,
+      // sky.update() returns at once while the sky is switched off, so its
+      // state keeps whatever weather was last drawn. The scene is clear air
+      // by then, and the lamps have to be told the same thing, or `?sky=0`
+      // in fog leaves the field murked away under a perfectly clear sky.
+      sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
+      atField,
+    );
+    // The sky has its own switch. Turning the *wind* off is about what the
+    // aeroplane feels, not about what the weather is doing: the cloud and
+    // the visibility stay where the observation put them.
+    const reported = cloudForced.length
+      ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
+      : weather.report;
+    sky.update(
+      !reported ? reported : {
+        ...reported,
+        ...(visForced === null ? {} : { visM: visForced }),
+        ...(tempForced === null ? {} : { tempC: tempForced }),
+        ...(dewForced === null ? {} : { dewC: dewForced }),
+      },
+      aircraft,
+      cloudHeight,
+      datum,
+    );
+    // And the eye, which only now knows what it is looking at. After sky
+    // and before the glass: the exposure follows the weather, and the water
+    // on the windscreen is in front of the eye, not behind it.
+    optics.update(sky.state ?? null);
+  };
+
+  // The flight kept, and shown again when it is over: film.js. While it runs
+  // the aeroplane is where it was, and what it really is waits in `held`.
+  let held = null;
+  let stoodFor = 0;
+  let filmDue = false;
+  const POSED = ['lat', 'lon', 'alt', 'agl', 'heading', 'pitch', 'bank', 'speed', 'groundSpeed', 'onGround', 'throttle', 'kias'];
+  const film = createFilm(viewer, {
+    // The chase camera is set back by the size of the aeroplane; so are these.
+    span: type.chase.back * 0.274,
+    where: (lat, lon) => (airportsReady() ? nearestAirports(lat, lon, 1, 12)[0]?.name ?? '' : ''),
+    onStart: () => {
+      held = { paused, view, pose: Object.fromEntries(POSED.map((k) => [k, aircraft[k]])) };
+      paused = true;
+      model.setVisible(true);
+      scene.screenSpaceCameraController.enableInputs = false;
+    },
+    onEnd: () => {
+      Object.assign(aircraft, held.pose);
+      chaseEye = null;
+      paused = held.paused;
+      setView(held.view);
+      held = null;
+    },
+  });
+  function filmFrame(dt, wall) {
+    const pose = film.step(dt, wall);
+    if (!pose) return;
+    Object.assign(aircraft, pose, { groundSpeed: pose.speed, kias: pose.speed / KT });
+    updateClipping(aircraft.lat, aircraft.lon);
+    dressTowns(film.dark ? 0 : dt);
+    detailFor(aircraft);
+    if (aircraft.agl < 1500 && !googleWorld) wantStrip(aircraft.lat, aircraft.lon);
+    model.update(Cartesian3.fromDegrees(aircraft.lon, aircraft.lat, aircraft.alt), aircraft.heading, aircraft.pitch, aircraft.bank);
+    film.look(pose);
+    dressField();
+    sound.update(aircraft, {});
+  }
+
   // ---- the loop -----------------------------------------------------------
   function frame(now) {
     // Two clocks. The simulation step is clamped, so one slow frame cannot
@@ -3217,6 +3329,11 @@ async function main() {
     const wall = Math.min(0.5, (now - last) / 1000);
     const real = Math.min(0.1, wall);
     last = now;
+    if (film.playing) {
+      filmFrame(real, wall);
+      requestAnimationFrame(frame);
+      return;
+    }
     // The rate you asked for, and the rate you get: near the ground it is held
     // back, and the glass shows whichever is in force rather than whichever
     // was requested.
@@ -3338,17 +3455,7 @@ async function main() {
         surveyLookedAt = performance.now();
         surveyNear(aircraft.lat, aircraft.lon).catch((error) => console.warn('veld', error));
       }
-      if (!params.has('bare') && !googleWorld) {
-        scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
-        buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
-        monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
-        skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
-        cars.update(aircraft.lat, aircraft.lon, delta, {
-          night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
-        });
-        streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
-          sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
-      }
+      dressTowns(delta);
       detailFor(aircraft);
       lookahead.update(aircraft);
       // Below five thousand feet there is a field worth having a runway at.
@@ -3651,60 +3758,7 @@ async function main() {
       aircraft,
       sky.state ?? null,
     );
-    // The city glow is a question of height above the ground and nothing
-    // else: at circuit height the street lamps have it, and by three
-    // thousand feet they are too small to see and this is all there is.
-    nightglow.update(sky.state?.night ?? 0, Math.max(0, aircraft.agl ?? 0));
-    // The field you are at, which is not the runway you are flying to: taxi
-    // lighting is worth seeing from the circuit as well as from the approach.
-    const atField = airportsReady()
-      ? nearestAirports(aircraft.lat, aircraft.lon, 1, 12)[0] ?? null : null;
-    // A surveyed field has its own slabs; paving laid over them shows through
-    // in patches wherever the two disagree by a centimetre.
-    const atPaved = atField && !loaded[atField.ident.toLowerCase()] ? atField : null;
-    pavement.update(atPaved?.ident ?? null, atPaved);
-    warmPaving(atPaved);
-    landmarks.update(atField?.ident ?? null);
-    // The concrete's grain is measured from the camera, so it has to be told
-    // where the camera is before the frame is drawn, every frame.
-    pavement.aim();
-    // And the light on it, which is the light the photograph around it gets:
-    // drawn concrete in its own colour is white at midnight otherwise.
-    pavement.light(sky.gloom);
-    for (const field of Object.values(built)) field.light(sky.gloom);
-    nightscape.update(
-      atField?.ident ?? null,
-      aircraft.lat,
-      aircraft.lon,
-      sky.state?.night ?? 0,
-      // sky.update() returns at once while the sky is switched off, so its
-      // state keeps whatever weather was last drawn. The scene is clear air
-      // by then, and the lamps have to be told the same thing, or `?sky=0`
-      // in fog leaves the field murked away under a perfectly clear sky.
-      sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
-      atField,
-    );
-    // The sky has its own switch. Turning the *wind* off is about what the
-    // aeroplane feels, not about what the weather is doing: the cloud and
-    // the visibility stay where the observation put them.
-    const reported = cloudForced.length
-      ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
-      : weather.report;
-    sky.update(
-      !reported ? reported : {
-        ...reported,
-        ...(visForced === null ? {} : { visM: visForced }),
-        ...(tempForced === null ? {} : { tempC: tempForced }),
-        ...(dewForced === null ? {} : { dewC: dewForced }),
-      },
-      aircraft,
-      cloudHeight,
-      datum,
-    );
-    // And the eye, which only now knows what it is looking at. After sky
-    // and before the glass: the exposure follows the weather, and the water
-    // on the windscreen is in front of the eye, not behind it.
-    optics.update(sky.state ?? null);
+    dressField();
     windows.update(view === 'cockpit', controls.state.look);
     // And the glass. Inside cloud there is no rain and the windscreen is wet
     // anyway, which is why `inCloud` goes in as well as the rate.
@@ -3805,6 +3859,14 @@ async function main() {
       rainMmH: rainForced ?? weather.report?.precipMmH ?? 0,
       frozen: rainForced === null && Boolean(weather.report?.frozen),
     });
+    if (delta > 0) film.track.add(delta, aircraft);
+    // Standing still after a landing: the flight can be seen again.
+    if (aircraft.onGround && (aircraft.groundSpeed ?? 0) < 1.5) {
+      if (filmDue && (stoodFor += real) > 4) { filmDue = false; film.ready(); }
+    } else {
+      stoodFor = 0;
+      if (!aircraft.onGround && (aircraft.agl ?? 0) > 60) { filmDue = true; film.dismiss(); }
+    }
     trafficClock += delta;
     traffic.update(aircraft, trafficClock);
     tower.update(delta, towerMe(), {
@@ -4107,7 +4169,7 @@ async function main() {
     viewer,
     /** Where the plan ends and the runway in use there, for scripts/. */
     get destination() {
-      return { ident: dest.ident, runway: dest.end?.runway ?? null, head: dest.head, report: Boolean(dest.report) };
+      return { ident: dest.ident, runway: dest.end?.runway ?? null, head: dest.head, report: Boolean(dest.report), field: dest.field };
     },
     controls,
     panel,
@@ -4130,6 +4192,7 @@ async function main() {
     nightscape,
     streets,
     cars,
+    film,
     nightglow,
     sky,
     rain,

@@ -6587,3 +6587,30 @@ left (boxes, so a border strip can be wrong). After dark they are head and
 tail lamps. Cars do not stop at junctions and do not avoid each other, and a
 road in the tile can lie a few metres off the photograph. `?cars=0` leaves
 them out. Frame cost on a real graphics card is not measured.
+
+## From one frequency to the next (2026-12-26)
+
+`desks.js` decides who you are talking to: Ground, Tower, Departure, the
+Approach of the field the plan ends at, its Tower, its Ground. Each says
+"contact ... on ..."; the button under the radio (or Y) reads it back,
+changes over and makes the first call there. A hand-off you leave alone is
+said once more after forty seconds and then stays on the button. The tower
+clears you to land only when you are on its frequency, and you hear the other
+traffic only on the frequency it is on. The numbers are OurAirports' (public
+domain, `scripts/build-frequencies.mjs`, 3,205 fields); a field without a
+ground or departure frequency skips that step. There is no area control
+between departure and approach, and fields without a tower are not modelled.
+
+## The film of the flight (2026-12-26)
+
+The flight is kept as a track in memory, ten samples a second below 600 m
+and four above, and never leaves the browser. `highlights.js` picks the
+moments: the busiest part of the taxi, the take-off, the steepest turn (or
+the highest point), final, the landing, the taxi in. `film.js` plays them
+with a camera beside the runway or one flying along, a title before each, and
+the screen black until the ground at the next place is in. The offer appears
+when you stand still after a landing. "Save as video" plays it once more and
+records the canvas (mp4 where the browser can, else webm), without titles
+and without sound. The weather, the light and the other traffic are those of
+the moment you watch it, not of the flight; the landing gear and flaps of the
+model do not move.
