@@ -411,11 +411,11 @@ function scatter(seed, count, spread, grouped) {
 // night sky next to the first terrain tiles and never saw a star of it.
 //
 // Held back, the sky box is not hidden but given six black pixels instead.
-// Hiding it would do for the picture, where the day sky is drawn over it
-// either way, but the sky box is also what Cesium lights its models by: with
-// none there it falls back on a white one, and every airliner and every Dutch
-// roof would be lit from a white sky above the atmosphere instead of a black
-// one. A black pixel is what the star map is, between the stars.
+// `update` below hides it by day anyway, but only from its first call, and
+// the viewer draws frames before that — the first of which asks for the
+// star map. With `?sky=0` that call never comes, and the sky box keeps
+// Cesium's default of shown; black pixels there are what the star map is
+// between its stars, until `toggle(false)` gives the real one back.
 //
 // Once out they stay out: a flight that starts at night and lands after
 // sunrise keeps what it has, as it always did.

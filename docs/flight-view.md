@@ -4874,14 +4874,16 @@ that starts at night asks for them on its first frames, as it always did.
 Once fetched they stay. With `?sky=0` nobody follows the sun, so the stars go
 back to being always there.
 
-Held back does not mean hidden. The sky box is also what Cesium lights its
-models by (`frameState.environmentMap`, read by the environment map every
-glTF model and 3D tileset gets), and with none loaded it falls back on a
-1×1 *white* cube: above the atmosphere every airliner and every Dutch roof
-would have had a white sky instead of a black one. So by day the sky box is
-six black pixels (`holdStars` in `sky.js`), which is what the star map is
-between its stars, and the real one takes its place at dusk; Cesium keeps
-drawing the old cube until the new one has arrived, so there is no gap.
+Held back does not mean hidden. `sky.js` hides the sky box by day
+(`show = night > 0`), but only from its first update, and the viewer has
+drawn frames before then: the first of them asked for the star map. So
+`holdStars` gives the sky box six black pixels when the viewer is made,
+which is what the star map is between its stars, and the real one takes
+their place at dusk. (Model lighting does not depend on it: in this Cesium
+the scene reads `skyBox._cubeMap` for its environment map, which a sky box
+no longer has.) Because a hidden sky box loads nothing, the fetch itself
+starts when it is shown, at the first lamp (+2°), a few seconds of download
+well before the first star at −6°.
 
 Measured headless, `fly.html?start=EHAM`, first 40 s, clean profile: six
 `SkyBox/` requests and 868 kB before, none after. `scripts/sky-check.mjs`

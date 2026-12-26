@@ -96,7 +96,10 @@
 - [x] **Vluchtmodel wordt opgehaald zodra de pagina opent** (2026-12-25)
   JSBSim-lader, wasm (488 KB) en toestel-XML kwamen pas na de keuze in het menu, drie verzoeken na elkaar. Nu bij het openen (`warmFdm` in `jsbsim.js`); een start op ident haalt de wereldindex meteen. Volgens de auteur klik → vliegen 1,10 → 0,18 s bij 8 Mbit/s. sky-check controleert dat de wasm binnen is terwijl het menu openstaat en dat lader, wasm en `pc24.xml` elk één keer komen (bij de review, na rebase op main: goed; alle CI-tests groen; gefotografeerd LFLJ dag, EHAM met `aircraft=a380` 's nachts, LFLB nacht: toestel op de baan, JSBSim loopt). Kost wie het menu opent en weggaat 0,5 MB. Getallen nog in `docs/flight-view.md`; een ander toestel kiezen in het menu niet doorgeklikt.
 - [ ] **Wiebelende browsertests**: "de overtrekhoorn klinkt erbovenuit" (drempel +0,42 dB, gemeten +0,3…+0,7 op main én tak) en `test:google` "melding nooit op het scherm" (weermelding overschrijft hem; faalde ook op main).
-- [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; de sterrenhemel (0,87 MB) pas bij schemer laden; een kleinere Cesium-build is een keuze voor Joris.
+- [x] **De sterrenhemel wordt pas bij schemer opgehaald** (2026-12-26)
+  Cesium haalde bij elke start zes JPEG's van 1024² op (868 kB, 25 MB textuur), ook op de standaardochtend: de eerste beelden komen vóór de eerste `sky.update`, die hem overdag verbergt. Nu zet `scene.js` zes zwarte pixels in de plaats (`holdStars` in `sky.js`) en laat `sky.update` de echte los onder +4° zon (`starsOut` in `sun.js`); ophalen gebeurt zodra de hemel getoond wordt (+2°, eerste lamp). Bij de review (software, geen GPU vrij): `test:sky` overdag 0 bestanden, om middernacht alle zes. Niet op een echte GPU gefotografeerd.
+- [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
+- [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
 
 ## Licht 's nachts, overal (2026-12-25)
