@@ -1298,9 +1298,10 @@ async function main() {
   // own wood; the two rings round Los Angeles and Delhi are towers only and
   // forty kilometres across, so they are not boxes for this purpose — under
   // a third of a degree is a box that was baked with its woods. `?trees=0`
-  // gives back the photograph alone.
+  // gives back the photograph alone. The monuments' patches count as boxes
+  // too, or the Champ de Mars plants a tree between the Eiffel Tower's legs.
   const trees = createTreeStream(viewer, {
-    owned: () => scenery.owned().boxes.filter(([s, w, n, e]) => n - s < 0.3 && e - w < 0.3),
+    owned: () => ownedByScenery().boxes.filter(([s, w, n, e]) => n - s < 0.3 && e - w < 0.3),
     runways: ([south, west, north, east]) => (airportsReady()
       ? clearways(nearestAirports((south + north) / 2, (west + east) / 2, 40, 15), [south, west, north, east])
       : []),
