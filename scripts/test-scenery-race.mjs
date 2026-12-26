@@ -86,6 +86,34 @@ const send = (method, params = {}) =>
     });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
+// Answers given in a server's place, for part 4: which requests are caught,
+// and what each is told. `answer(n, url)` gets the number of times this rule
+// has been asked and returns 'reset' (the connection drops), a status code, or
+// nothing for the real answer.
+let rules = [];
+ws.addEventListener('message', (event) => {
+  const msg = JSON.parse(event.data);
+  if (msg.method !== 'Fetch.requestPaused') return;
+  const { requestId, request } = msg.params;
+  const rule = rules.find((r) => r.match.test(request.url));
+  let answer = null;
+  if (rule) {
+    rule.asked += 1;
+    answer = rule.answer(rule.asked, request.url) ?? null;
+  }
+  const done = answer === 'reset'
+    ? send('Fetch.failRequest', { requestId, errorReason: 'ConnectionReset' })
+    : answer
+      ? send('Fetch.fulfillRequest', { requestId, responseCode: answer, body: '' })
+      : send('Fetch.continueRequest', { requestId });
+  // A page that has navigated away has no request left to answer.
+  done.catch(() => {});
+});
+const rule = (match, answer) => {
+  const made = { match, answer, asked: 0 };
+  rules.push(made);
+  return made;
+};
 const evaluate = async (expression) => {
   const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
   if (r.result?.exceptionDetails) {
@@ -259,6 +287,114 @@ check('met alle drie de gebouwen', own.buildings, 3);
 check('de functie is een keer gevraagd, de verre niet', own.calls, 1);
 check('en niets opgehaald', own.asked, 0);
 check('en niets mislukt', own.failed, 0);
+
+// 4. A download that does not arrive. Every box used to be one plain request:
+//    reset once, and the town was written off until the page was reloaded —
+//    and the list of boxes was one request as well, so one reset there and
+//    not a single baked town on earth was built that session. Measured before
+//    the change with exactly the answers below: 0 boxes registered in 4a; in
+//    4b three boxes failed and none of them was ever asked for again.
+await send('Fetch.enable', {
+  patterns: [{ urlPattern: '*/scenery/*' }, { urlPattern: '*/gebouwen/3dtiles?f=json' }],
+});
+// Past the service worker: it keeps PDOK's answers (public/sw.js) and asks
+// for them itself, where the rules below cannot reach.
+await send('Network.enable');
+await send('Network.setBypassServiceWorker', { bypass: true });
+
+// The page of the part before is still flying and still asking; it must not
+// be the one that uses up the answers meant for the next.
+const leave = async () => {
+  await send('Page.navigate', { url: 'about:blank' });
+  await sleep(1000);
+};
+
+// 4a. The list is reset once, and comes the second time.
+await leave();
+rules = [];
+const list = rule(/scenery\/boxes\.json/, (n) => (n === 1 ? 'reset' : null));
+await open('lat=40.65&lon=-73.78&alt=1500&fdm=simple');
+// By the clock and not by the count: a software renderer takes seconds over
+// one question to the page.
+let listed = await state();
+for (const until = Date.now() + 30000; Date.now() < until && listed.registered === 0;) {
+  await sleep(500);
+  listed = await state();
+}
+check('de lijst is een keer afgebroken', list.asked >= 1, true);
+check('en toch zijn de vakken geregistreerd', listed.registered, (n) => n > 0);
+check('na twee vragen', list.asked, 2);
+
+// 4b. Three of the five boxes around JFK, each failing its own way:
+//     - jfk: reset, then a 503, then there — inside the first five seconds;
+//     - queens: reset four times, which is all of those tries, so it has
+//       to be asked again later;
+//     - brooklyn: a 404. That is an answer; it is not asked twice, and the
+//       building stream may have the place.
+await leave();
+rules = [];
+const jfk = rule(/scenery\/jfk\.json/, (n) => (n === 1 ? 'reset' : n === 2 ? 503 : null));
+const queens = rule(/scenery\/queens\.json/, (n) => (n <= 4 ? 'reset' : null));
+const brooklyn = rule(/scenery\/brooklyn\.json/, () => 404);
+await open('lat=40.65&lon=-73.78&alt=1500&fdm=simple');
+let hit = await state();
+let waited = 0;
+for (const until = Date.now() + 150000; Date.now() < until && hit.built < 4;) {
+  await sleep(500);
+  hit = await state();
+  waited = Math.max(waited, hit.waiting ?? 0);
+}
+check('jfk staat er na drie vragen', jfk.asked, 3);
+check('queens is een kwartminuut later opnieuw gevraagd', queens.asked, 5);
+check('en stond in de tussentijd te wachten', waited, (n) => n >= 1);
+check('vier van de vijf vakken staan', hit.built, 4);
+check('brooklyn is een keer gevraagd', brooklyn.asked, 1);
+check('en is het enige dat is afgeschreven', hit.failed, 1);
+const left = JSON.parse(await evaluate('JSON.stringify(window.__fly.scenery.owned().boxes)'));
+check('en is aan de stroom gelaten', left.some(([s, w]) => s === 40.63 && w === -74.02), false);
+
+// 4c. The Netherlands is one stream from PDOK, opened by one request. Only
+//     asked when PDOK answers at all today: it is somebody else's server.
+await leave();
+rules = [];
+const pdokUp = await fetch('https://api.pdok.nl/kadaster/3d-basisvoorziening/ogc/v1/collections/gebouwen/3dtiles?f=json', {
+  signal: AbortSignal.timeout(15000),
+}).then((res) => res.ok, () => false);
+if (pdokUp) {
+  const pdok = rule(/gebouwen\/3dtiles\?f=json$/, (n) => (n === 1 ? 'reset' : null));
+  await open('lat=52.31&lon=4.76&alt=1500&fdm=simple');
+  let dutch = await state();
+  for (const until = Date.now() + 90000; Date.now() < until && !dutch.dutch;) {
+    await sleep(500);
+    dutch = await state();
+  }
+  check('PDOK is een keer afgebroken', pdok.asked >= 1, true);
+  check('en Nederland staat er toch', dutch.dutch, true);
+  const nl = JSON.parse(await evaluate('JSON.stringify(window.__fly.scenery.owned().netherlands)'));
+  check('en is niet aan de stroom gegeven', nl, true);
+
+  // 4d. And PDOK down for good. Before the change there was a new request
+  //     the moment the last one had failed, for as long as the outage
+  //     lasted (5 in the seconds this part takes, where 4 is now the end of
+  //     it), and whenever one got through the country was drawn twice: in
+  //     4c the tileset stood and the stream had been given the country too.
+  await leave();
+  rules = [];
+  const down = rule(/gebouwen\/3dtiles\?f=json$/, () => 'reset');
+  await open('lat=52.31&lon=4.76&alt=1500&fdm=simple');
+  let given = true;
+  for (const until = Date.now() + 60000; Date.now() < until && given;) {
+    await sleep(500);
+    given = JSON.parse(await evaluate('JSON.stringify(window.__fly.scenery.owned().netherlands)'));
+  }
+  check('PDOK weg: Nederland gaat naar de stroom', given, false);
+  await sleep(8000);
+  check('na vier vragen, en daarna geen enkele meer', down.asked, 4);
+  check('en er staat geen tweede Nederland', (await state()).dutch, false);
+} else {
+  console.log('--    PDOK antwoordt nu niet: de Nederlandse stroom is niet getest');
+}
+await send('Fetch.disable');
 
 stop();
 if (fails.length) {
