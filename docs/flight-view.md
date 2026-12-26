@@ -3871,6 +3871,13 @@ checks what can be checked without one: every word's slot holds sound and is
 quiet again before the next word's begins, and an approach flown by the
 page's own loop is read its heights.
 
+Run in software on 26 December (no GPU to be had): all eleven words peak at
+0.34–0.36 on the callout bus and are over 0.46–0.92 s into their 1.25 s
+slots; nothing is fetched before sound is on and one request after. The last
+130 ft into Courchevel in the page's own loop, at 0.6 frames a second: "forty"
+at 38 ft and "twenty" at 15 ft, both sounding, the rest crossed between two
+frames. All five at a visitor's frame rate has only been measured in Node.
+
 ## The dice, rolled before you press them
 
 *"kunnen we misschien op voorhand altijd een lijst van de next 5 random
