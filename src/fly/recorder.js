@@ -41,6 +41,18 @@ const round = (value, places = 0) => {
  * @param {string} options.aircraft  type id
  * @param {string} options.where     what the flight started from
  */
+/** Frame times in ms: the usual one, the slow ones, the worst, and how many hitched. */
+export function smoothness(frames, air = null) {
+  if (!frames.length) return {};
+  const sorted = [...frames].sort((a, b) => a - b);
+  const at = (part) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))]);
+  const usual = at(0.5);
+  return {
+    ms: usual, ms95: at(0.95), msMax: Math.round(sorted[sorted.length - 1]),
+    hitches: sorted.filter((ms) => ms > Math.max(50, usual * 2.5)).length, frames: sorted.length, air,
+  };
+}
+
 export function createRecorder({ build = '', aircraft = '', where = '' } = {}) {
   // crypto.randomUUID is not on every browser this has to run on; the id only
   // has to be unlikely to collide with another tab of the same person.
@@ -49,6 +61,7 @@ export function createRecorder({ build = '', aircraft = '', where = '' } = {}) {
   let at = 0;
   let last = 0;
   let sentAt = -Infinity;
+  const frames = [];
   let beatAt = 0;
   let prevGround = null;
   let prevAgl = null;
@@ -115,8 +128,11 @@ export function createRecorder({ build = '', aircraft = '', where = '' } = {}) {
      * @param {object} a       the aeroplane
      * @param {object} context altFt/aglFt as the glass reads them, plus ground
      */
-    update(a, { altFt = 0, aglFt = 0, groundM = null, throttle = 0, paused = false } = {}) {
+    update(a, { altFt = 0, aglFt = 0, groundM = null, throttle = 0, paused = false, frameMs = 0, air = null } = {}) {
       if (!armed || paused) return;
+      // How smooth it was, for the heartbeat: "it judders" is a question
+      // about the machine it happened on, and no server here has that one.
+      if (frameMs > 0 && frames.length < 20000) frames.push(frameMs);
       const now = performance.now();
       if (now - last < 1000 / HZ) return;
       const dt = (now - last) / 1000;
@@ -187,7 +203,9 @@ export function createRecorder({ build = '', aircraft = '', where = '' } = {}) {
           lon: round(a.lon, 4),
           altFt: round(altFt),
           kias: round(a.kias),
+          ...smoothness(frames, air),
         });
+        frames.length = 0;
       }
     },
 

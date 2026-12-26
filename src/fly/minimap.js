@@ -39,7 +39,7 @@ const latToY = (lat, z) => {
  * the right thing in the plan and far too much on a 560-pixel map, where the
  * label would be a third of the way across it.
  */
-const tag = (name) => (/^[A-Za-z0-9]{3,4}\s/.test(name) ? name.split(/\s/)[0] : name.slice(0, 16));
+const tag = (name = '') => /^(JOIN|BASE|FINAL|DOWNWIND) /.test(name) ? name : (/^[A-Za-z0-9]{3,4}\s/.test(name) ? name.split(/\s/)[0] : name.slice(0, 16));
 
 /** Kilometres between two points, flat-earth: over a leg the error is metres. */
 const kmBetween = (a, b) =>
@@ -423,6 +423,9 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, to
         ctx.beginPath();
         ctx.arc(x, y, i === active ? 6 : 4, 0, Math.PI * 2);
         ctx.fill();
+        // The fixes of the way in are a finger apart: on the small map only
+        // the next one has its name.
+        if (point.via && i !== active && !big) return;
         taken.push(box(tag(point.name), x + 9, y + 5));
         label(tag(point.name), x + 9, y + 5, i === active ? live : 'rgba(230, 255, 240, 0.85)');
       });

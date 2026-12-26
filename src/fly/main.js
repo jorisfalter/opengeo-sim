@@ -13,6 +13,7 @@ import {
   Matrix4,
   RequestState,
   Transforms,
+  sampleTerrain,
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { createScene } from './scene.js';
@@ -43,6 +44,7 @@ import { createLookahead } from './lookahead.js';
 import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
 import { createPlan, distanceBetween } from './plan.js';
+import { createArrival } from './arrival.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
 import { createSkyline } from './skyline.js';
@@ -1330,13 +1332,19 @@ async function main() {
     audible: () => sound.enabled,
     onTalk: (yes) => sound.duck(yes),
     onCall: () => callTower(),
+    onTune: () => changeTower(),
   });
   const tower = createTower(viewer, {
     radio,
     traffic,
     nearest: (me) => (airportsReady()
       ? nearestAirports(me.lat, me.lon, 6, 26).find((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)) ?? null : null),
-    report: () => (windOn ? weather.report : null),
+    // The towers in reach, nearest first, for the button that changes them.
+    around: (me) => (airportsReady()
+      ? nearestAirports(me.lat, me.lon, 40, 60).filter((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)).slice(0, 6) : []),
+    // The destination's own wind once it is known, or the runway it gives you
+    // forty kilometres out is the one for the field behind you.
+    report: (at) => (windOn ? (at && at.ident === dest.field?.ident && dest.report) || weather.report : null),
     qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
     sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),
     when: () => trafficClock,
@@ -1350,6 +1358,11 @@ async function main() {
   });
   function callTower() {
     if (tower.call(towerMe()) === 'taxi' && !taxi.active && !taxi.busy) askTaxi();
+  }
+  function changeTower() {
+    const next = tower.tune(towerMe());
+    panel.notice(next ? `Radio: ${next.ident} ${next.name}` : aircraft.onGround
+      ? 'On the ground the radio stays with the field you are on' : 'No other tower in reach');
   }
   // The clock the other traffic keeps, in seconds: the time of day the sky is
   // lit for, so that the field is quiet when the scene is night and busy when
@@ -2629,6 +2642,21 @@ async function main() {
   // selected one is under what the aeroplane can fly as it is configured.
   let apMinKias = null;
   const plan = createPlan({ onNotice: (message) => panel.notice(message) });
+  const arrivalOn = params.get('arrival') !== '0';
+  const arrival = createArrival({
+    onNotice: (message) => panel.notice(message),
+    // Three degrees is a height above the runway, and in the Alps there can
+    // be a mountain at it: then a thousand feet above that is the number.
+    onPlot: (fixes) => {
+      const spots = fixes.map((fix) => Cartographic.fromDegrees(fix.lon, fix.lat));
+      sampleTerrain(terrain, 11, spots).then(() => {
+        fixes.forEach((fix, i) => {
+          const least = (spots[i].height - datum) / FT + 1000;
+          if (Number.isFinite(least) && least > fix.ft) fix.ft = Math.ceil(least / 100) * 100;
+        });
+      }).catch(() => {});
+    },
+  });
   // The glass has room for an identifier, not for "LFLJ Courchevel Altiport".
   const shortName = (name) =>
     /^[A-Z0-9]{3,4}\b/.test(name) ? name.split(' ')[0] : name.slice(0, 14);
@@ -2839,7 +2867,8 @@ async function main() {
           sound.toggle();
           break;
         case 'KeyY':
-          callTower();
+          if (event.shiftKey) changeTower();
+          else callTower();
           break;
         case 'KeyT':
           traffic.toggle();
@@ -3296,7 +3325,10 @@ async function main() {
       // With tilt, "touching the controls" has to mean a real deflection or
       // the autopilot would drop out from hand tremor alone.
 
-      lowFlying = (aircraft.agl ?? 1e9) < 150;
+      // Not on the wheels: the highest of four samples is one height for a
+      // whole cell of tens of metres and then a step to the next, and rolling
+      // over that off the drawn pavement is a staircase.
+      lowFlying = (aircraft.agl ?? 1e9) < 150 && !aircraft.onGround;
       updateClipping(aircraft.lat, aircraft.lon);
       if (performance.now() - surveyLookedAt > 2000) {
         surveyLookedAt = performance.now();
@@ -3588,6 +3620,19 @@ async function main() {
     retryDatum();
     const altFtMsl = (aircraft.alt - datum) / FT;
     updateDest(target);
+    // Once the runway there is known, the line goes round to its centreline
+    // and not to the middle of the field.
+    const before = plan.points[plan.points.length - 2];
+    const landed = aircraft.onGround && dest.end && distanceBetween(aircraft, dest.end) < 8000;
+    if (arrivalOn && target && dest.end && !landed) {
+      // With other waypoints first, it is from the last of those.
+      const early = plan.index < plan.points.length - 1;
+      plan.approach(arrival.update(dest.end, early ? { ...before, onGround: true } : aircraft), dest.end);
+    }
+    else if (target) {
+      arrival.clear();
+      plan.approach();
+    }
     const app = updateApproach(real, target, altFtMsl);
     papi.update(appOn ? app?.end ?? null : null, aircraft, altFtMsl);
     lights.update(
@@ -3711,7 +3756,7 @@ async function main() {
       // line, which meant that switching the autopilot off also switched off
       // the only readout of the thing you had asked for.
       dest: target
-        ? `${autoMode === 'nav' ? 'NAV' : 'DIRECT'} ${shortName(target.name)} · ` +
+        ? `${autoMode === 'nav' ? 'NAV' : 'DIRECT'} ${target.ft ? `${dest.ident} ${target.name} · ${target.ft} ft` : shortName(target.name)} · ` +
           `${targetKm < 10 ? targetKm.toFixed(1) : Math.round(targetKm)} km · ` +
           `${String(Math.round(target.bearing) % 360).padStart(3, '0')}° · ` +
           // Standing on the apron there is no time to arrive: the plan's
@@ -3767,10 +3812,12 @@ async function main() {
       groundM: Number.isFinite(ground) ? ground : null,
       throttle: axes.throttle,
       paused,
+      frameMs: wall * 1000,
+      air: sky.air?.state?.level ?? null,
     });
     minimap.update(aircraft, {
       traffic: tower.enabled ? [...tower.list, ...traffic.list] : traffic.list,
-      route: plan.points.length ? plan.points : autoMode === 'route' ? route : [],
+      route: plan.points.length ? plan.line : autoMode === 'route' ? route : [],
       // The active waypoint is the one the line is drawn to, which is a
       // question the autopilot does not have to be switched on to answer.
       leg: plan.points.length ? plan.index : autoMode === 'route' ? navState.leg : null,
