@@ -74,6 +74,7 @@ import { createCars } from './cars.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
+import { createCityLights } from './citylights.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
@@ -1478,6 +1479,11 @@ async function main() {
   // from the lamps that are placed one by one. `?glow=0` turns it off.
   const nightglow = createNightglow(viewer);
   if (params.get('glow') === '0') nightglow.toggle();
+  // And the same photograph read as numbers: lamps stood where the light
+  // came from, in every town in sight, out to eighty kilometres. This is
+  // what makes a city at night a city. `?citylights=0` leaves the glow alone.
+  const citylights = createCityLights(viewer);
+  if (params.get('citylights') === '0') citylights.toggle(false);
   // Cloud, visibility and the gloom under a deck, all from the same
   // observation the wind comes from. `?sky=0` keeps the clear blue day this
   // simulator had before it.
@@ -3256,6 +3262,10 @@ async function main() {
       });
       streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
         sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
+      // Beyond the streets, the towns: 0.9 so the two overlap by a street
+      // or two rather than leave a dark ring between them.
+      citylights.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
+        sky.enabled ? sky.state?.visibility ?? 60000 : 60000, streets.cover(aircraft.agl ?? 0) * 0.9);
     }
   };
   const dressField = () => {
@@ -4249,6 +4259,7 @@ async function main() {
     film,
     trees,
     nightglow,
+    citylights,
     sky,
     rain,
     // The sound, and the factory behind it so scripts/lib/sound-check.mjs
