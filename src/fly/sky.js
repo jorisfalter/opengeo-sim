@@ -29,7 +29,7 @@
 import { createSea } from './water.js';
 import { airSupported, createAir, sunlight } from './air.js';
 import { createVolume } from './volcloud.js';
-import { darkness } from './sun.js';
+import { darkness, starsOut } from './sun.js';
 import {
   Cartesian2,
   JulianDate,
@@ -403,6 +403,47 @@ function scatter(seed, count, spread, grouped) {
   return out;
 }
 
+// The stars, and when to fetch them.
+//
+// Cesium puts a star map behind every scene: six JPEGs of 1024 pixels square,
+// 0.87 MB together, asked for on the first frame and kept as 25 MB of
+// texture. The default flight is a morning, so every visitor downloaded a
+// night sky next to the first terrain tiles and never saw a star of it.
+//
+// Held back, the sky box is not hidden but given six black pixels instead.
+// Hiding it would do for the picture, where the day sky is drawn over it
+// either way, but the sky box is also what Cesium lights its models by: with
+// none there it falls back on a white one, and every airliner and every Dutch
+// roof would be lit from a white sky above the atmosphere instead of a black
+// one. A black pixel is what the star map is, between the stars.
+//
+// Once out they stay out: a flight that starts at night and lands after
+// sunrise keeps what it has, as it always did.
+const heldStars = new WeakMap();
+const FACES = ['positiveX', 'negativeX', 'positiveY', 'negativeY', 'positiveZ', 'negativeZ'];
+
+/** Before the first frame: no star map until `releaseStars`. */
+export function holdStars(scene) {
+  const box = scene.skyBox;
+  if (!box || heldStars.has(box)) return;
+  heldStars.set(box, box.sources);
+  box.sources = Object.fromEntries(FACES.map((face) => [
+    face, { width: 1, height: 1, arrayBufferView: new Uint8Array([0, 0, 0, 255]) },
+  ]));
+}
+
+/** Whether the star map is still waiting to be asked for. */
+export const starsHeld = (scene) => Boolean(scene.skyBox && heldStars.has(scene.skyBox));
+
+/** Puts the star map back, which is what makes Cesium fetch it. */
+export function releaseStars(scene) {
+  const box = scene.skyBox;
+  const stars = box && heldStars.get(box);
+  if (!stars) return;
+  heldStars.delete(box);
+  box.sources = stars;
+}
+
 export function createSky(viewer) {
   const scene = viewer.scene;
   const sea = createSea(viewer);
@@ -750,6 +791,9 @@ export function createSky(viewer) {
         scene.globe.atmosphereSaturationShift = clear.globeSaturation;
         scene.globe.atmosphereBrightnessShift = clear.globeBrightness;
         setGloom(1);
+        // With the sky switched off nobody here follows the sun any more, so
+        // the stars go back to being Cesium's: always there.
+        releaseStars(scene);
       }
       return enabled;
     },
@@ -808,6 +852,8 @@ export function createSky(viewer) {
         JulianDate.toDate(viewer.clock.currentTime),
         aircraft.lat, aircraft.lon, Math.max(0, aircraft.alt ?? 0),
       );
+      // The stars, which scene.js held back until they can be seen.
+      if (starsOut(sun.elevationDeg)) releaseStars(scene);
       const want = layers
         .map((layer) => `${layer.band}${layer.cover}${Math.round(layer.baseFt)}`)
         .join(',');
@@ -1111,6 +1157,8 @@ export function createSky(viewer) {
         // The sun, for everything that switches on after dark.
         night,
         sunDeg: Math.round(sun.elevationDeg * 10) / 10,
+        // Whether the star map has been asked for yet (see holdStars).
+        stars: !starsHeld(scene),
         // How warm and how damp the light is, for the checks in scripts/.
         warmth: Math.round((tint?.warmth ?? 0) * 100) / 100,
         damp: Math.round((tint?.damp ?? 0) * 100) / 100,

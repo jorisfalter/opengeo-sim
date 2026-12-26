@@ -4852,6 +4852,42 @@ latitude at the equinox, counted a minute at a time; the sun does not set at
 `90 − 78 − 23.44` and nothing else. As a by-product it prints the sunset at
 Amsterdam on 21 June: 22:07 local, which is the minute the newspaper prints.
 
+### The stars wait for dusk
+
+Cesium puts a star map behind every scene: six JPEGs, 1024 pixels square,
+0.87 MB together, fetched the first time the sky box is drawn. The default
+flight is a late September morning, so every visitor downloaded a night sky
+while the first terrain and photograph tiles were being asked for, and the
+graphics card kept 25 MB of it (6 × 1024² × 4 bytes, no mipmaps) for a flight
+that never saw a star. JPEG does not compress again on the wire: 0.87 MB is
+what crossed it, about a sixth of everything a first visit fetches from
+this site before the tiles (Cesium 1.78 MB, the airfield index 1.51 MB, the
+flight model 0.49 MB, all gzipped).
+
+`scene.js` now holds the star map back when it makes the viewer and `sky.js`
+lets it out when `starsOut` in `sun.js` says the sun is below +4°. Four
+degrees is two above where the first lamp comes on and ten above the end of
+civil twilight. At the equator at an equinox, where the sun goes down
+fastest, that is 8 minutes before the lamps and 40 before the stars
+(`scripts/test-sun.mjs` counts them); everywhere else it is longer. A flight
+that starts at night asks for them on its first frames, as it always did.
+Once fetched they stay. With `?sky=0` nobody follows the sun, so the stars go
+back to being always there.
+
+Held back does not mean hidden. The sky box is also what Cesium lights its
+models by (`frameState.environmentMap`, read by the environment map every
+glTF model and 3D tileset gets), and with none loaded it falls back on a
+1×1 *white* cube: above the atmosphere every airliner and every Dutch roof
+would have had a white sky instead of a black one. So by day the sky box is
+six black pixels (`holdStars` in `sky.js`), which is what the star map is
+between its stars, and the real one takes its place at dusk; Cesium keeps
+drawing the old cube until the new one has arrived, so there is no gap.
+
+Measured headless, `fly.html?start=EHAM`, first 40 s, clean profile: six
+`SkyBox/` requests and 868 kB before, none after. `scripts/sky-check.mjs`
+holds it: no star file after a quarter of a minute of the default morning,
+all six once the clock is put to midnight.
+
 ### What it measures
 
 Chambéry, 3 December, over two hours of one afternoon:

@@ -19,6 +19,7 @@ import {
   usLayer,
   terrainProvider,
 } from './providers.js';
+import { holdStars } from './sky.js';
 
 Ion.defaultAccessToken = '';
 
@@ -188,6 +189,10 @@ export async function createScene(container, { time }) {
   // the far field is a blur of haze anyway.
   scene.fog.screenSpaceErrorFactor = 4;
   scene.skyAtmosphere.show = true;
+  // No stars until it is getting dark: Cesium fetches its star map on the
+  // first frame, and a flight that starts in the morning never sees it.
+  // Here, before that frame; sky.js knows where the sun is and lets them out.
+  holdStars(scene);
   scene.screenSpaceCameraController.enableCollisionDetection = false;
   scene.msaaSamples = ratio > 1 ? 2 : 4;
   scene.postProcessStages.fxaa.enabled = ratio <= 1;
