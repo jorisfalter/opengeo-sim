@@ -3817,6 +3817,60 @@ wind together under 0 dBFS.
 halve it, and the stereo was kept because the beds are genuinely wide
 (left–right correlation 0.1–0.5).
 
+## The last feet, read out loud
+
+Below a thousand feet an aeroplane with a radio altimeter reads it to you:
+"one thousand", "five hundred", "minimums", "one hundred", and then the five
+that matter — fifty, forty, thirty, twenty, ten — which are how a pilot who
+is looking at the runway knows when to flare. Until now the simulator landed
+in silence and the flare was a guess from the `agl` figure on the glass,
+which is the one place you are not looking.
+
+**Which word, when** is `src/fly/callouts.js`, and it is only that: no audio,
+no browser, so `npm run test:callouts` flies it down an approach in Node.
+
+- The height is **wheels to ground**, not the centre of gravity's `agl`: on
+  the A380 those differ by nineteen feet, which is the whole of "ten".
+- A height is said once on the way down and not again until the aeroplane
+  has been a fifth above it (at least fifteen feet), so floating along the
+  runway at twenty feet is "twenty" once.
+- Several heights crossed in one slow frame: the lowest is said. A step of
+  more than 150 ft is the start menu moving the aeroplane, not a descent, and
+  says nothing.
+- **Gear down only.** A real radio altimeter calls regardless, but the
+  showcase fields are in the Alps and a low pass over a ridge would be read a
+  string of heights for ground nobody is landing on.
+- "Minimums" is at 200 ft, the decision height of an ordinary ILS, because
+  there is nowhere to set another.
+- **The two Airbuses** say "minimum", and "retard" from twenty feet for as
+  long as the thrust is not at idle — about once a second, given up after
+  eight seconds or on a go-around. The PC-24 and Concorde have the heights
+  only; on Concorde it was the flight engineer who read them, and the same
+  voice stands in for him.
+
+Measured in Node at 700 ft/min with a flare that halves the sink below 30 ft:
+all nine words once each, at most 0.19 ft late at sixty frames a second;
+fifty to forty to thirty are 0.85 s apart and the longest of those words is
+0.44 s, so each is finished before the next is due. At one frame a second
+"forty" is skipped rather than said late.
+
+**The voice** is one file, `public/sounds/callouts.mp3` (81 kB, eleven words,
+each in its own 1.25 s slot, so a word's place is its index and there is no
+table of offsets). It is CMU Flite's `rms` voice rendered by ffmpeg
+(`npm run build:callouts`; see ATTRIBUTION.md), a little faster, through the
+band of a cockpit speaker, and every word brought to the same -3 dB peak —
+measured, because a windowed normaliser left "ten" eleven decibels under
+"one thousand". It is fetched on the tap that switches sound on, like the
+other files, and it does not go through the engines' bus: the radio's duck
+would otherwise push "fifty" under a controller who happens to be talking.
+
+Nobody has listened to it. It was made and levelled on a server without a
+speaker, the same way the cabin sounds were mixed; whether `rms` saying
+"retard" is convincing is for an ear to say. `npm run test:callouts:sky`
+checks what can be checked without one: every word's slot holds sound and is
+quiet again before the next word's begins, and an approach flown by the
+page's own loop is read its heights.
+
 ## The dice, rolled before you press them
 
 *"kunnen we misschien op voorhand altijd een lijst van de next 5 random
