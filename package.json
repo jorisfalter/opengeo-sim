@@ -60,6 +60,7 @@
     "test:bakens": "node scripts/test-landmarks.mjs",
     "test:buildings": "node scripts/test-buildings.mjs",
     "test:buildings:sky": "node scripts/test-buildings-sky.mjs",
+    "test:skyline": "node scripts/test-skyline.mjs",
     "test:streets": "node scripts/test-streets.mjs"
   },
   "dependencies": {

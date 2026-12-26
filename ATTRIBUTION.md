@@ -68,6 +68,7 @@ visitor switches sound on.
 | **OpenFreeMap** vector tiles (`tiles.openfreemap.org`, OpenMapTiles schema) — OpenStreetMap data | Roads painted on the ground where the photograph is Sentinel-2 (`src/fly/roaddrape.js`) | ODbL 1.0 (the data); OpenMapTiles schema CC BY 4.0 | Attribution: "OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors"; read live, nothing is redistributed |
 | **Overture Maps Foundation** buildings (PMTiles, `tiles.overturemaps.org`) — OpenStreetMap, Google Open Buildings, Microsoft ML Buildings and others | Buildings streamed around the aeroplane outside the baked boxes (`src/fly/buildingstream.js`) | ODbL 1.0 (the buildings theme) | Attribution: "© OpenStreetMap contributors, Overture Maps Foundation"; read live, nothing is redistributed |
 | **OpenFreeMap** vector tiles (`tiles.openfreemap.org`, OpenMapTiles schema) — OpenStreetMap data | Street lamps laid along the roads in built-up land around the aeroplane at night (`src/fly/streetlights.js`) | ODbL 1.0 (OSM data); OpenMapTiles schema CC BY 4.0 | Attribution: "OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors"; read live at night only, nothing is redistributed |
+| **OpenFreeMap** vector tiles (`tiles.openfreemap.org`, OpenMapTiles schema) — OpenStreetMap data | Tall buildings at their height from 1.5 to 8 km around the aeroplane (`src/fly/skyline.js`) | ODbL 1.0 (OSM data); OpenMapTiles schema CC BY 4.0 | Attribution: "OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors"; read live, nothing is redistributed |
 
 ## What this means in practice
 
