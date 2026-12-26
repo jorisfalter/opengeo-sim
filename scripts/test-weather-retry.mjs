@@ -20,7 +20,7 @@
 //      that answer is a fact about the place and keeps for the full ten.
 //
 // Run: node scripts/test-weather-retry.mjs
-import { createWeather } from '../src/fly/weather.js';
+import { createWeather, MODEL_VIS_FLOOR_M } from '../src/fly/weather.js';
 
 const AT = { lat: 40.64, lon: -73.78 };
 
@@ -137,6 +137,30 @@ for (let tick = 0; tick < 24; tick += 1) {
 check('twee minuten met beide bronnen plat: pogingen', asked.length, 4);
 check('en het station staat er nog', dark.report?.station, 'KJFK');
 globalThis.fetch = modelWas;
+
+// 6. A model's fog is not fog. Against a thousand METARs taken at the same
+//    minute, the model's "under 5 km" was ten kilometres or more at two
+//    stations in five and its fog was fog at five in forty-three (see
+//    `modelVisibility` in weather.js), so below the floor its figure is read
+//    as the floor. Above it the figure is the model's own, and a station that
+//    reports fog is still believed to the metre.
+const visOf = async ({ model, metar }) => {
+  const was = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith('/metar')) return metar ? ok([{ ...METAR_ROW, visib: metar }]) : empty;
+    return ok({ ...MODEL, current: { ...MODEL.current, visibility: model } });
+  };
+  const fresh = createWeather({});
+  await fresh.refresh(AT.lat, AT.lon, { force: true });
+  globalThis.fetch = was;
+  return `${fresh.report?.source} ${fresh.report?.visM}`;
+};
+check('mist van 260 m uit het model wordt', await visOf({ model: 260 }), `model ${MODEL_VIS_FLOOR_M}`);
+check('4,9 km uit het model wordt', await visOf({ model: 4900 }), `model ${MODEL_VIS_FLOOR_M}`);
+check('12 km uit het model blijft', await visOf({ model: 12000 }), 'model 12000');
+check('een model zonder zicht blijft zonder', await visOf({ model: null }), 'model null');
+check('mist van een kwart mijl van een station blijft', await visOf({ model: 30000, metar: 0.25 }), 'metar 402');
+check('de vloer ligt in de heiigheid, niet in de mist', MODEL_VIS_FLOOR_M >= 5000 && MODEL_VIS_FLOOR_M <= 10000, true);
 
 if (fails.length) {
   console.error(`\n${fails.length} van de controles faalde.`);
