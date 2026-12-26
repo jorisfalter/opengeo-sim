@@ -1,5 +1,15 @@
 # TODO
 
+## De grond is geen trampoline (2026-12-26)
+
+- [x] **Tegen de grond vliegen beëindigt de vlucht** (2026-12-26)
+  Een PC-24 die met 4.500 ft/min en 211 kt de baan in vloog kreeg 20 g, stuiterde en vloog door (A320, A380, Concorde idem). Nu `src/fly/crash.js`: daalsnelheid ≥ 10 m/s (2.000 ft/min) of grond die ≥ 20 m/s nadert (helling), na ≥ 10 m hoogte en ≥ 0,5 s in de lucht, stopt de vlucht; kaart met wat het toestel deed, één advies in de woorden van toetsenbord/duim/gamepad, en "Try again from <veld>" (focus, Enter volstaat) of "Choose another field". Landingen blijven: PC-24 tot 1.800 ft/min, beide Courchevel-landingen. Alleen met JSBSim, niet met `?fdm=simple`. Bij de review nagelopen: `npm run test:crash` en `npm run test:crash:page` (bureau en 844×390, 22/22) groen. Cijfers in `docs/flight-view.md`.
+- [ ] `test:crash` en `test:crash:page` staan in `package.json`, nog niet in CI (`.github/`, wacht op Joris).
+- [ ] Beëindigt de vlucht nog niet: van de baan af een helling in rollen, vleugeltip of motor op de grond, een gebouw, ander verkeer, water, en terrein raken vanaf minder dan 10 m hoogte.
+- [ ] Een gamepad kan de knoppen op de kaart niet indrukken.
+- [ ] Op een echte telefoon en op een GPU nakijken (schrijver en review: geen GPU vrij, alleen software).
+- [ ] Na een goede landing zeggen hoe hard die was ("Touched down at 240 ft/min"): zelfde meting.
+- [ ] `fly.html`: titel, description en og-tekst zeggen nog "over the Alps".
 ## Zicht uit het weermodel (2026-12-26)
 
 - [x] **Velden zonder station openden in mist die er niet was** (2026-12-26)
