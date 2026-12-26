@@ -9,13 +9,16 @@
 //
 // What does have to be known is where not to bother. Under a photograph
 // that hides them the roads would still be fetched and painted, so tiles
-// inside the box of an orthophoto layer are answered blank, except in the
+// inside the box of an orthophoto layer are refused, except in the
 // foreign corners of such a box (UNCOVERED in roadtiles.js).
 import { ImageryLayer, Math as CesiumMath, UrlTemplateImageryProvider } from 'cesium';
 import {
   createRoadSource, drawRoads, MAX_LEVEL, MIN_LEVEL, ROADS_CREDIT, roadsWanted, sourceTile,
 } from './roadtiles.js';
 import { tileBounds } from './vectortile.js';
+
+// What a tile with no road is answered with; one object for all of them.
+const NO_ROADS_HERE = new Error('no roads on this tile');
 
 const SIZE = 512;
 // Vector tiles on the wire at once. Above it the globe is told to ask again
@@ -31,9 +34,13 @@ const WIDEST_SHARP_DEG = 70;
  */
 export function createRoadDrape(viewer, { coarse = false } = {}) {
   const source = createRoadSource();
-  const blank = document.createElement('canvas');
-  blank.width = 1;
-  blank.height = 1;
+  // A tile with no road on it is refused rather than answered with a
+  // transparent picture. Most of the world is that tile, and a picture —
+  // even of one pixel — is a texture on every ground tile it touches: a
+  // sampler in the shader and an entry in every per-tile array, each frame.
+  // A refused tile whose parents are refused as well is drawn without this
+  // layer at all. See "Empty road tiles" in docs/streets.md.
+  const nothing = () => Promise.reject(NO_ROADS_HERE);
   const state = { drawn: 0, blank: 0, skipped: 0, paintMs: 0 };
 
   const provider = new UrlTemplateImageryProvider({
@@ -44,6 +51,8 @@ export function createRoadDrape(viewer, { coarse = false } = {}) {
     maximumLevel: coarse ? MAX_LEVEL - 1 : MAX_LEVEL,
     credit: ROADS_CREDIT,
   });
+  // With nobody listening Cesium writes every refusal to the console.
+  provider.errorEvent.addEventListener(() => {});
   const layer = new ImageryLayer(provider);
 
   // The boxes of the orthophoto layers, read when first needed and again
@@ -69,30 +78,28 @@ export function createRoadDrape(viewer, { coarse = false } = {}) {
   };
 
   provider.requestImage = (x, y, level) => {
-    if (level < MIN_LEVEL) return Promise.resolve(blank);
+    if (level < MIN_LEVEL) return nothing();
     const [south, west, north, east] = tileBounds(level, x, y);
     if (!roadsWanted((south + north) / 2, (west + east) / 2, sharpBoxes())) {
       state.skipped += 1;
-      return Promise.resolve(blank);
+      return nothing();
     }
     const from = sourceTile(level, x, y);
     if (source.pending >= MAX_PENDING && !source.has(from.z, from.x, from.y)) return undefined;
     return source.tile(from.z, from.x, from.y).then((roads) => {
       if (!roads.lines) {
         state.blank += 1;
-        return blank;
+        return nothing();
       }
       const canvas = document.createElement('canvas');
       canvas.width = SIZE;
       canvas.height = SIZE;
-      // A tile with no road crossing it is the one-pixel canvas, not half
-      // a megabyte of transparent texture: most of the world is that tile.
       const began = performance.now();
       const lines = drawRoads(canvas.getContext('2d'), roads, { level, x, y, size: SIZE });
       state.paintMs += performance.now() - began;
       if (!lines) {
         state.blank += 1;
-        return blank;
+        return nothing();
       }
       state.drawn += 1;
       return canvas;

@@ -6207,7 +6207,7 @@ night, fade into the haze with it, and cost no triangles.
   a national photograph has pixels it covers the drawn roads with the real
   ones; where it has none, Sentinel shows through with the roads on it. No
   code has to know where a coverage ends. Tiles inside the box of an
-  orthophoto layer are answered blank without a fetch, except in the foreign
+  orthophoto layer are refused without a fetch, except in the foreign
   corners of such a box (`UNCOVERED`: Wallonia, Ontario, Tijuana, Zagreb…);
   a missing entry there costs that stretch its roads, a wide one costs a few
   hidden tiles.
@@ -6253,7 +6253,7 @@ Not done, and where it would go next:
 - A road that Sentinel does show (a motorway is two or three pixels of it)
   is drawn over itself, a few metres off where the two disagree.
 - Not measured on a tablet. The layer is textures only and most tiles of
-  the world are the one-pixel blank, but a city view holds 60 to 150
+  the world carry none (docs/streets.md, "Empty road tiles"), but a city view holds 60 to 150
   canvases of 1 MB each until the globe lets them go, the same as an
   orthophoto country does.
 - The service worker does not keep these tiles (`public/sw.js` lists hosts);

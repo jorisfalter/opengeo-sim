@@ -1,5 +1,14 @@
 # TODO
 
+## Snelheid: lege wegtegels (2026-12-25)
+
+- [ ] **Lege wegtegels kostten elke grondtegel een textuur** (gebouwd 2026-12-25, staat als pull request, nog niet live)
+  `groundpaintlayer.js` en `roaddrape.js` gaven een doorzichtig plaatje van 1 pixel waar niets te schilderen valt; onder een nationale luchtfoto is dat elke tegel. Nu weigeren ze de tegel en tekent Cesium hem zonder die laag. Volgens de auteur Chambéry 5,4 → 2,8 beeldtexturen per tegel, Coimbatore ongewijzigd. Review 2026-12-26: Cesium 1.146 nagelopen (geweigerde tegel zonder ouder wordt overgeslagen bij het tekenen en telt als geladen), `test:emptytiles` slaagt (7 van 12 falen op de oude code), node-tests en `test:fdm` goed. **Wat ontbreekt:** geen GPU beschikbaar, dus geen foto's voor/na en `test:sky`, `test:scenery`, `test:beton`, `test:paneel` liepen vast in software (`main` net zo bij `test:beton`). Eerst op de GPU: `test:sky` en foto's bij LFLB, VOCB, HKJK, dag en nacht.
+- [ ] `npm run test:emptytiles` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] **Twee lagen schilderen dezelfde wegen** (#85 zoom 14 en #86 zoom 11–13, over elkaar). Buiten de luchtfotolanden: twee wegtexturen per tegel, vectortegels twee keer opgehaald en gedecodeerd. Joris kiest welke blijft.
+- [ ] **44 van de 63 grondshaders bij de start zijn voor een toestand die binnen 15 s weer weg is** (nog geen watermateriaal, camera onder het terrein, Cesiums grondatmosfeer tot `air.js` de lucht overneemt): 2,6 van 3,3 s compileren op de hoofddraad. In `sky.js`/`air.js`.
+- [ ] Wat een tablet wint van 3 in plaats van 5 texturen per grondpixel is niet gemeten (geen apparaat).
+
 ## Luchtfoto na een storing (2026-12-25)
 
 - [x] **De grond en de kaart kwamen niet terug na een storing van de beeldserver** (2026-12-25)
