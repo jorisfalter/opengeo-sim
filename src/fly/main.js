@@ -1315,6 +1315,11 @@ async function main() {
     onNotice: (message) => panel.notice(message),
     max: smallScreen ? 14 : 40,
     enabled: params.get('traffic') === '1',
+    // The last 26 km at every other airport: its runways from the index, the
+    // wind from the weather here, and the tower's own field left to the tower.
+    fieldOf: (ident, lat, lon) => (airportsReady() ? nearestAirports(lat, lon, 6, 4).find((f) => f.ident === ident) ?? null : undefined),
+    report: () => (windOn ? weather.report : null),
+    own: () => tower.field?.ident ?? null,
   });
   // The aeroplanes at the field itself, and the controller they and you are
   // talking to. On unless `?tower=0`: this is not scenery three miles off but
