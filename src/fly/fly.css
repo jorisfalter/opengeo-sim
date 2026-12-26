@@ -1548,6 +1548,71 @@ body {
   line-height: 1.5;
 }
 
+/* The flight ended in the ground (crash.js). The same overlay as the other
+   sheets, but a card rather than a list: three sentences and two buttons,
+   in type large enough to be read by somebody who has just been startled.
+   Over any other sheet that happened to be open, and under the "turn your
+   device sideways" page, which a phone held upright has to read first. */
+.fly-crash {
+  z-index: 35;
+}
+
+.fly-crash__sheet {
+  width: min(460px, 100%);
+  border-color: rgba(255, 176, 96, 0.5);
+}
+
+.fly-crash .fly-crash__what {
+  margin: 0 0 10px;
+  color: var(--fly-text);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.fly-crash .fly-crash__advice {
+  margin: 0 0 18px;
+  color: var(--fly-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.fly-crash__go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* 44 px, the size a thumb can find, on every screen: this is the one moment
+   nobody should have to aim. */
+.fly-crash__go button {
+  flex: 1 1 180px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--fly-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--fly-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.fly-crash__go .fly-crash__again {
+  border-color: var(--fly-accent);
+  background: rgba(94, 200, 242, 0.18);
+  font-weight: 600;
+}
+
+.fly-crash__go button:focus-visible {
+  outline: 2px solid var(--fly-accent);
+  outline-offset: 2px;
+}
+
+.fly-crash__go button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* The explanation, folded away.
    These sheets each ended in two paragraphs explaining how the thing works —
    worth reading once and in the way every time after that, because the sheet

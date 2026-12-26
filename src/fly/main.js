@@ -76,7 +76,8 @@ import { createMonuments } from './monuments.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
-import { coachSeen, createCoach, lineFor } from './coach.js';
+import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
+import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
 import {
@@ -2591,6 +2592,10 @@ async function main() {
     }
     lastGround = resolved.groundHeight;
     sim.teleport(resolved);
+    // Where "try again" goes back to, and a flight that starts here: being
+    // put down on a runway is not an arrival from the height you were at.
+    lastPlace = place;
+    impact.reset();
     if (defaultTime) {
       // The default morning comes along: a jump from Chambéry to Telluride
       // is eight hours of sun, and it would arrive at two at night. The
@@ -2646,6 +2651,39 @@ async function main() {
   let rateIndex = RATES.indexOf(1);
   let paused = false;
   let brakes = start.onGround;
+  // Flying into the ground ends the flight (crash.js). `crashed` is what the
+  // aeroplane was doing when it did, or null; `lastPlace` is where it was
+  // last put down, which is where "try again" puts it back.
+  const impact = createImpactWatch();
+  let crashed = null;
+  let lastPlace = startPlace;
+  const crashCard = createCrashCard({
+    onAgain: async () => {
+      crashCard.busy();
+      try {
+        await goTo(lastPlace);
+      } catch (error) {
+        // The in-place way back needs the terrain service to answer. The URL
+        // names the same start, so the page can always get there.
+        console.warn('opnieuw', error);
+        window.location.reload();
+        return;
+      }
+      // Back on the runway is a new flight: parked on the brake as every
+      // start is, and not a landing the tower should hand a taxi route for.
+      impact.reset();
+      flown = false;
+      landedAt = null;
+      if (aircraft.onGround) {
+        brakes = true;
+        sim.setBrakes(true);
+      }
+      crashed = null;
+      paused = false;
+      crashCard.hide();
+    },
+    onMenu: () => backToStart(),
+  });
   // The take-off steps for a first visit, or null. Made once the aeroplane is
   // on the runway, at the bottom of main().
   let coach = null;
@@ -2774,6 +2812,8 @@ async function main() {
           cycleAutopilot();
           break;
         case 'Space':
+          // A flight that ended in the ground does not resume from there.
+          if (crashed) break;
           paused = !paused;
           panel.notice(paused ? 'Paused' : 'Running');
           break;
@@ -3291,6 +3331,17 @@ async function main() {
       updateWeather(delta, flightClock);
       feedDice();
       sim.step(input, delta, groundHeight(aircraft.lat, aircraft.lon));
+      // The point-mass model keeps no height above ground and has its own
+      // idea of a hard landing; this is about the real one.
+      const hit = useJsbsim && !crashed ? impact.step(aircraft, delta) : null;
+      if (hit) {
+        crashed = hit;
+        paused = true;
+        crashCard.show(
+          describeCrash(hit, deviceOf({ touch: smallScreen, source: axes.source }), vrefFor(type, hit.flaps)),
+          lastPlace?.name,
+        );
+      }
       // Say it out loud. The buckets take a second and a quarter to travel and
       // the deceleration arrives with them, so without a word on the glass the
       // first second of reverse feels like nothing happening.
@@ -4133,6 +4184,10 @@ async function main() {
     places: PLACES,
     pause: (value) => {
       paused = value;
+    },
+    // How the flight ended, if it ended in the ground: for scripts/.
+    get crashed() {
+      return crashed;
     },
     setAutopilot: (mode) => {
       autoMode = mode;

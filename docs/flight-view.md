@@ -6470,3 +6470,72 @@ says the nearest town; the coordinates are its tooltip.
 The towns are GeoNames' 64,000 of 5,000 people and more, in cells of ten
 degrees (`public/places/`, at most 132 kB each, `scripts/build-places.py`),
 read by `gazetteer.js`. Test: `scripts/test-where.mjs`.
+
+## The ground is not a trampoline (2026-12-26)
+
+Flying into the ground did nothing. JSBSim's undercarriage is three springs,
+and a spring has no opinion about how hard it is hit. Measured in the headless
+model, by taking off and holding the nose-down key:
+
+| aeroplane | arrived at | the model made of it | and then |
+|---|---|---|---|
+| PC-24 | 4,500 ft/min, 211 kt, nose 14° down | 20 g | bounced and flew on |
+| A320 | 7,600 ft/min, 240 kt, nose 19° down | 48 g | flew on |
+| A380 | 8,700 ft/min, 228 kt, nose 21° down | 36 g | flew on |
+| Concorde | 11,600 ft/min, 293 kt, nose 21° down | 33 g | flew on |
+
+A PC-24 rolled to 66° and left there arrived at 5,200 ft/min and came off the
+ground with its wings level. That is the first thing a new visitor finds out,
+and the only way back to a runway afterwards was Start…, a sheet and a choice.
+
+Now such an arrival ends the flight (`crash.js`). The page stops, and a card
+says what the aeroplane was doing when it hit, one thing to do differently in
+the words of whatever is in the visitor's hands (keyboard, thumb or gamepad,
+the same three the take-off steps speak), and offers two buttons: **Try again
+from** the place the aeroplane was last put down — the runway or the stand of
+the start, or the last jump — and **Choose another field**. The first has the
+focus, so Return is enough; it uses the same in-place jump as the picker, with
+the brake put back on and the tower told that this is not a landing.
+
+**What counts.** Two numbers, both generous, read on the last frame before the
+wheels (or, wheels up, the belly) touch:
+
+- the aeroplane was descending at 10 m/s or more, 2,000 ft/min. The gear of a
+  transport aeroplane is certified for 600; an unflared three-degree approach
+  is 600–800, a steep one 1,200. Nobody reaches 2,000 by landing badly.
+- or the height above ground was closing at 20 m/s or more, averaged over the
+  last quarter second: ground that came up to meet a level aeroplane. It is
+  higher than the first for Courchevel's sake. Its runway climbs at 18.5 per
+  cent, so flying level onto it at approach speed closes at about 10 m/s with
+  no descent at all — and that is a landing here, and stays one. A valley wall
+  at 230 kt closes at 60 to 80.
+
+Either way the aeroplane has to have been ten metres clear of the ground
+since it last touched it, and off it for half a second. Terrain that arrives
+late can drop the ground from under a parked aeroplane, which falls after it
+and lands at 3,000 ft/min from three metres up; that is not flying into
+anything, and neither is a bounce.
+
+What the model's springs made of it is deliberately not the measure: the same
+3,000 ft/min is 14 g in the PC-24 and 6 g in the A380.
+
+**What is kept.** `npm run test:crash` flies it in Node with the page's own
+flight-model class, for all four aeroplanes: twelve approaches each with the
+nose held somewhere between +12° and −15° and left there, at two power
+settings, and for every one the watch has to agree with what the test itself
+saw arrive (48 approaches, none wrong; a PC-24 with the nose held 9° down
+arrives at 1,800 ft/min and 6 g and keeps its landing). Also: an abandoned
+take-off roll, wheels skipping on the roll, unflared arrivals at 200 to
+1,600 ft/min, both Courchevel landings, the same dive at 15 frames a second
+and at 4× time, a jump between two frames, the ground dropping 15 m from
+under a parked aeroplane — and that the aeroplane put back
+on the runway after a 20 g arrival stands still and then flies.
+`npm run test:crash:page` does the page's half in a browser, at a desk and on
+a phone held sideways: the card, its words, the buttons' size, Return, and
+where the aeroplane is afterwards.
+
+**Not done.** Running off the end of a runway into a hillside on the wheels,
+a wingtip or an engine on the ground, a building, another aeroplane, and
+water: none of them is an arrival from the air and none ends the flight. The
+point-mass model (`?fdm=simple`) is left alone. A gamepad cannot press the
+card's buttons.
