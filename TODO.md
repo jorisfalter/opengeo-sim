@@ -1,5 +1,15 @@
 # TODO
 
+## Vluchtmodel na een haperende verbinding (2026-12-26)
+
+- [x] **Eén 502 op een toestelbestand kostte de vlucht** (2026-12-26)
+  De XML van toestel en motor werd gelezen zonder naar de status te kijken: een 502 tijdens een deploy ging als "vliegtuig" JSBSim in ("JSBSim refused the aircraft model", pagina dood tot herladen). Nu via `fetchData` (0,4 / 1,2 / 3,6 s; een 404 meteen, met bestandsnaam), en de JSBSim-lader even vaak opnieuw (`?try=N`). `npm run test:fdmload` bederft per geval één verzoek in een echte browser: 5 van 9 gevallen faalden, nu 0 (bij de review nagemeten op de GPU: main faalt op "XML 502" en "lader 502 twee keer", de tak vliegt in alle 9).
+- [ ] **Niet live gezet bij de review**: `test:sky` faalde op de tak 3 van 3 keer (2× GPU, 1× lokaal) bij "de geluidscontrole loopt af — vast bij: undefined" (daarna is `window.__fly` weg); main slaagde lokaal onder dezelfde omstandigheden. Het vluchtmodel kwam in die runs wél 1× binnen, dus de oorzaak is niet gevonden. Eerst uitzoeken of het aan de tak ligt.
+- [ ] `test:fdmload` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Een host die voor een ontbrekend bestand zijn voorpagina met 200 stuurt eindigt nog op "JSBSim refused the aircraft model".
+- [ ] **Velden waar de start ver van het veld ligt**: YKDD (breedtegraad met verkeerd teken, 5.010 km), SASQ (1.350 km, rij in `runwayfixes.json` nakijken), 19NY (82 km), 89VA (34 km). Regel: baanmidden > ~10 km van het veldpunt = baan uitleggen rond het veldpunt (regel 0 in `runwayLine`).
+- [ ] 43 velden met water als eerste baan: het toestel start op een meer.
+
 ## Wolken van bovenaf en snelheid van de lucht (2026-12-26)
 
 - [x] **Een wolkendek had van bovenaf geen vorm** (2026-12-26, vlucht van Joris vanaf LFAY, 5 km zicht onder OVC003)
@@ -85,7 +95,7 @@
   `airports/index.json`, de zestien gebakken velden en `routes.json` werden één keer gevraagd; de index bewaarde een mislukte poging voor de rest van de pagina. Nu `fetchData` in `src/base.js`: opnieuw na 0,4, 1,2 en 3,6 s bij een verbroken verbinding of 408/429/5xx; een 404 of niet-JSON is een antwoord. `loadAirports` vergeet een mislukking, de achtergrondlading blijft proberen (30 s, 60 s, daarna elke 2 min), `routes.json` na een minuut opnieuw ("No traffic data" wordt maar één keer gemeld, bij de review). `npm run test:data`.
 - [ ] **randomlander: `base.js` en `airports.js` samen meenemen** (`airports.js` importeert nu `fetchData` uit `base.js`; beide staan in vendor-sync). Melden + `npm run check:vendor ../randomlander`.
 - [ ] `test:data` ook in de `build`-job van CI (`.github/`, wacht op Joris).
-- [ ] `jsbsim.js`: de XML-bestanden van het toestel via `fetchData(…, { as: 'text' })`, en de wasm-import opnieuw proberen.
+- [x] `jsbsim.js`: XML via `fetchData`, lader opnieuw proberen (2026-12-26, zie "Vluchtmodel na een haperende verbinding").
 - [ ] `?to=EDDF` verliest het plan stil als de index vier keer mislukt.
 - [x] Wat ziet een bezoeker als EOX (Sentinel-2) plat ligt? Gemeten en verholpen (2026-12-25), zie "Luchtfoto na een storing".
 
