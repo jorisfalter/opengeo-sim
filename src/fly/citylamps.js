@@ -25,6 +25,12 @@ export const TILE_PX = 256;
 /** A block is this many pixels on a side: one point collection, about 8 km. */
 export const BLOCK_PX = 16;
 export const BLOCKS = TILE_PX / BLOCK_PX;
+// The ground under a tile is kept on a lattice, a node every GROUND_STEP
+// pixels (2.4 km) from edge to edge. Not under every lit pixel: Cesium finds
+// a height by walking every triangle of a terrain tile, so the cost is the
+// number of points asked, and a city is twenty thousand lit pixels.
+export const GROUND_STEP = 4;
+export const GROUND_SIDE = TILE_PX / GROUND_STEP + 1;
 
 const DEG = Math.PI / 180;
 const EARTH_M = 6378137;
@@ -155,9 +161,9 @@ function chance(a, b) {
 /**
  * The lamps of one block, seen from `eye`.
  *
- * `tile.ground` holds the terrain under each pixel's middle, NaN where it
- * has not been asked yet; a pixel without it gets no lamps this time and is
- * listed in `missing` so the caller can ask.
+ * `tile.ground` holds the terrain at the lattice nodes, NaN where it has not
+ * been asked yet; a pixel whose four nodes are not all there gets no lamps
+ * this time, and the nodes are listed in `missing` so the caller can ask.
  *
  * @param {{x: number, y: number, glow: Uint8Array, ground: Float32Array}} tile
  * @param {{lat: number, lon: number, agl: number, reach: number, scale?: number}} eye
@@ -172,13 +178,8 @@ export function scatterBlock(tile, bx, by, eye) {
   const heights = [];
   const led = [];
   const shine = [];
-  const missing = [];
+  const missing = new Set();
   const { glow, ground } = tile;
-  const groundAt = (col, row, fallback) => {
-    if (col < 0 || row < 0 || col >= TILE_PX || row >= TILE_PX) return fallback;
-    const h = ground[row * TILE_PX + col];
-    return Number.isNaN(h) ? fallback : h;
-  };
   for (let row = by * BLOCK_PX; row < (by + 1) * BLOCK_PX; row += 1) {
     const py = tile.y * TILE_PX + row;
     const lat = latOf(py + 0.5);
@@ -194,29 +195,30 @@ export function scatterBlock(tile, bx, by, eye) {
       const seed = Math.imul(py, 65537) ^ px;
       const count = Math.floor(wish) + (chance(seed, -1) < wish - Math.floor(wish) ? 1 : 0);
       if (!count) continue;
-      const here = ground[index];
-      if (Number.isNaN(here)) {
-        missing.push(index);
+      // The four lattice nodes round this pixel.
+      const gi = Math.floor(col / GROUND_STEP);
+      const gj = Math.floor(row / GROUND_STEP);
+      const n00 = gj * GROUND_SIDE + gi;
+      const n01 = n00 + GROUND_SIDE;
+      const h00 = ground[n00];
+      const h10 = ground[n00 + 1];
+      const h01 = ground[n01];
+      const h11 = ground[n01 + 1];
+      if (Number.isNaN(h00) || Number.isNaN(h10) || Number.isNaN(h01) || Number.isNaN(h11)) {
+        if (Number.isNaN(h00)) missing.add(n00);
+        if (Number.isNaN(h10)) missing.add(n00 + 1);
+        if (Number.isNaN(h01)) missing.add(n01);
+        if (Number.isNaN(h11)) missing.add(n01 + 1);
         continue;
       }
       for (let n = 0; n < count; n += 1) {
         const u = chance(seed, n * 4);
         const v = chance(seed, n * 4 + 1);
-        // The ground between this pixel's middle and its neighbours', so a
-        // lamp on a hillside is on the hillside and not on a terrace.
-        const fx = u - 0.5;
-        const fy = v - 0.5;
-        const sx = fx < 0 ? -1 : 1;
-        const sy = fy < 0 ? -1 : 1;
-        const ax = Math.abs(fx);
-        const ay = Math.abs(fy);
-        const h = here * (1 - ax) * (1 - ay)
-          + groundAt(col + sx, row, here) * ax * (1 - ay)
-          + groundAt(col, row + sy, here) * (1 - ax) * ay
-          + groundAt(col + sx, row + sy, here) * ax * ay;
+        const fx = (col + u) / GROUND_STEP - gi;
+        const fy = (row + v) / GROUND_STEP - gj;
         lats.push(latOf(py + v));
         lons.push(lonOf(px + u));
-        heights.push(h);
+        heights.push(h00 * (1 - fx) * (1 - fy) + h10 * fx * (1 - fy) + h01 * (1 - fx) * fy + h11 * fx * fy);
         // One lamp in three is a white one, as on streetlights.js's streets.
         led.push(chance(seed, n * 4 + 2) < 0.33 ? 1 : 0);
         // And they are not all one brightness: a floodlit yard, a back lane.
@@ -231,14 +233,14 @@ export function scatterBlock(tile, bx, by, eye) {
     height: Float32Array.from(heights),
     led: Uint8Array.from(led),
     shine: Uint8Array.from(shine),
-    missing,
+    missing: [...missing],
   };
 }
 
-/** Where a pixel's middle is, for asking the terrain about it. */
-export const pixelCentre = (tile, index) => ({
-  lat: latOf(tile.y * TILE_PX + Math.floor(index / TILE_PX) + 0.5),
-  lon: lonOf(tile.x * TILE_PX + (index % TILE_PX) + 0.5),
+/** Where a lattice node is, for asking the terrain about it. */
+export const nodePlace = (tile, node) => ({
+  lat: latOf(tile.y * TILE_PX + Math.floor(node / GROUND_SIDE) * GROUND_STEP),
+  lon: lonOf(tile.x * TILE_PX + (node % GROUND_SIDE) * GROUND_STEP),
 });
 
 /**
