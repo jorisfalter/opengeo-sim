@@ -5996,6 +5996,58 @@ looking horizontally. `npm run test:sky` checks the value using the actual
 scene settings. This applies to terrain. The lamps have their own range
 model and buildings are separate primitives.
 
+## A model's fog is not fog (2026-12-26)
+
+Where no METAR station lies within 55 km the weather is Open-Meteo's forecast
+model, and with it the visibility. That is most of the world outside Europe
+and the United States: of the fields with a runway of 4,600 ft or more, the
+model is the weather at about half in Asia, two thirds in Africa and South
+America and three quarters in Oceania (2 % in the United States, 13 % in
+Europe; it moves with the hour, because stations that close for the night
+stop reporting).
+
+The model's visibility was compared with the METAR of the same aerodrome at
+the same minute, 1,000 aerodromes in two samples on 26 December 2026 (400
+anywhere outside the contiguous United States at 02:40 UTC, 600 outside
+Europe and North America at 03:05 UTC):
+
+| model says | aerodromes | observed under 1 km | observed 10 km or more | median observed |
+|---|---|---|---|---|
+| under 1 km | 43 | 5 | 17 | 7.0 km |
+| 1 to 5 km | 89 | 14 | 38 | 7 to 9 km |
+| under 5 km, together | 132 | 19 | 55 | 8.0 km |
+
+So one model-weather visit in eight opened in what the simulator draws as fog
+or thick mist — at Kisumu, with 1,380 m from the model and "9999" from the
+tower, a grey frame with no ground in it — and at two in five of those the
+real sky was clear. The other model fields do not separate the true cases
+from the false ones: with the model's own fog code the count is 10 real
+(under 5 km) to 8 clear out of 21, with a relative humidity of 97 % or more
+13 to 10 out of 26.
+
+`modelVisibility()` in `src/fly/weather.js` therefore keeps the model's
+figure from 8 km up and reads anything lower as 8 km, the median of what is
+observed when the model says less. A station's observation is not touched:
+fog that somebody has seen is drawn as fog. Measured on the same thousand:
+
+| | as the model says | with the floor |
+|---|---|---|
+| shown under 5 km while 10 km or more is observed | 55 | 0 |
+| observed under 1 km and shown under 5 km | 19 | 0 |
+| mean error in mist (`1 − v / 14 km`, what `sky.js` draws) | 0.201 | 0.183 |
+
+The second row is the price: nineteen real fogs in a thousand are now drawn as
+8 km of mist. The model had put only five of them under 1 km to begin with.
+What the floor does not repair is the other direction — the model says clear
+over real haze about as often (97 of 1,000 observed under 10 km where the
+model said 10 km or more), and only a station can know that.
+
+`node scripts/measure-model-visibility.mjs [n] [world]` repeats the
+comparison (one file from aviationweather.gov, then Open-Meteo forty places a
+request); a third sample of 200 at 04:00 UTC gave 10 of 26 clear under a
+model "under 5 km", none of the model's 8 fogs real, and mist error 0.215 →
+0.199. `npm run test:weather` checks the rule itself.
+
 ## Rotation in the simple model (2026-12-20)
 
 On a flat runway the old ground step always integrated zero vertical

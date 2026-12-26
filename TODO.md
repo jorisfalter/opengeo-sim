@@ -1,5 +1,14 @@
 # TODO
 
+## Zicht uit het weermodel (2026-12-26)
+
+- [x] **Velden zonder station openden in mist die er niet was** (2026-12-26)
+  Buiten Europa/VS krijgt 50–77 % van de velden met een baan ≥ 4600 ft het weer van Open-Meteo. Tegen 1000 METAR's op dezelfde minuut: model "< 5 km" op 132 plaatsen, daarvan 55 in het echt ≥ 10 km en 19 < 1 km; van 43 keer mist uit het model was het 5 keer mist. `modelVisibility()` in `weather.js` leest alles onder 8 km nu als 8 km; een station blijft ongemoeid. Bij de review nagemeten (400 velden): model < 5 km op 35, daarvan 23 helder en 0 mist; ook bij regen/sneeuw 6 van 9 helder, dus geen uitzondering voor neerslag. `npm run test:weather`; meting: `node scripts/measure-model-visibility.mjs [n] [world]`.
+- [ ] **randomlander: `weather.js` is veranderd** (twee nieuwe exports, achterwaarts compatibel). `check:vendor` bij de review: alleen `weather.js` verouderd, de rest bij. Melden met `bot-msg` (kon de review niet).
+- [ ] Meting herhalen op een zomermiddag (nu alleen winternacht/-ochtend UTC).
+- [ ] Het model zegt ook "helder" boven echte nevel (142 van 1000). Alleen een station weet dat.
+- [ ] Cusco (SPZO) uit de cockpit op de grond: geen luchtfoto onder de horizon, ook met `vis=40000` (gezien bij de review, 2026-12-26; niet door deze wijziging).
+- [ ] Het weer is van nu, het beeld standaard een ochtend: nachtmist op een zonnige ochtend. Voor modelvelden het uur van het beeld opvragen?
 ## Verkeer bij het veld hiernaast (2026-12-26)
 
 - [x] **Binnen 25 km van elk ander veld vloog niets** (2026-12-26)
@@ -91,7 +100,7 @@
 - [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
   Sentinel-2 is 10 m per pixel, een straat 6 m. De wegen worden nu uit OpenStreetMap (OpenFreeMap-vectortegels, zoom 13) op een doorzichtige imagery-laag geschilderd, direct boven Sentinel en onder elke nationale luchtfoto (`src/fly/roadtiles.js`, `roaddrape.js`). Echte breedtes, asfaltgrijs, onverhard in grondkleur. `?roads=0` zet het uit; `npm run test:roads`. Bij de review: de credit staat nu in `main.js` naast die van de lantaarns, niet in het gevendorde `providers.js` (dus geen drift voor randomlander). Gefotografeerd met en zonder wegen: Lagos, Nairobi dag/nacht, Kathmandu, HKJK op de baan, EHAM (geen wegen, onder de luchtfoto).
 - [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld, en het decoderen (tot 23 ms per tegel) gebeurt op de hoofdthread. Hapert het, dan naar een worker.
-- [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergelijken met echte METAR's.
+- [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergeleken (2026-12-26): onder 8 km wordt het model nu als 8 km gelezen; hoe 8–10 km op 300 m eruitziet nog op de GPU bekijken.
 - [ ] `UNCOVERED` in `roadtiles.js` is met de hand gemaakt (buitenlandse hoeken van de luchtfotovakken). Ontbrekende grensstreek = geen wegen daar; aanvullen als het opvalt.
 - [ ] Wegen en lantaarns lezen dezelfde z13-tegel twee keer in (twee decoderingen); `lookahead.js` laat de wegenlaag ook vooruit schilderen, wat alleen de tegel-cache nut heeft. Eén gedeelde lader scheelt beide.
 - [ ] `npm run test:roads` nog niet in de `build`-job van CI (`.github/`, wacht op Joris).
