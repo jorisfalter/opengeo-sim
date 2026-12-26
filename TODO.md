@@ -29,13 +29,14 @@
 ## Bomen, overal (2026-12-25)
 
 - [x] **Buiten de gebakken vakken stond er geen boom** (2026-12-25)
-  Bossen (`landcover` wood) en parken (3 op 10) uit dezelfde OpenFreeMap z13-tegel als de lantaarns en de wegen, op een rooster van 42 m (touch 60 m), in een worker (`treetiles.js`). `treestream.js` plant alleen de vakjes binnen 1,6 km (touch 0,9 km), dichtstbij eerst, via `plantSpots` in `trees.js`, en laat los wat achter raakt. Niets boven 2.500 m, in een gebakken vak, in water, gebouw, op weg of spoor, of op/naast/voor een baan (ook gras). 's Nachts donker. `?trees=0`; `npm run test:trees`; `docs/trees.md`. Review: rebase op main, alle CI-tests en `test:trees -- --live` groen, gefotografeerd met en zonder bomen.
+  Bossen (`landcover` wood) en parken (3 op 10) uit dezelfde OpenFreeMap z13-tegel als de lantaarns en de wegen, op een rooster van 42 m (touch 60 m), in een worker (`treetiles.js`). `treestream.js` plant alleen de vakjes binnen 1,6 km (touch 0,9 km), dichtstbij eerst, via `plantSpots` in `trees.js`, en laat los wat achter raakt. Niets boven 2.500 m, in een gebakken vak, in water, gebouw, op weg of spoor, of op/naast/voor een baan (ook gras). 's Nachts donker. `?trees=0`; `npm run test:trees`; `docs/trees.md`. Review (2026-12-26): rebase op main; build, alle node-tests en `test:trees -- --live` groen (Rio 6.256, Schiphol 4); `test:google`, `test:scenery`, `test:startbaan`, `test:bakens` groen; `test:sky` groen (lokaal, "Alles goed"). `test:paneel` zweeg, op `main` net zo; `test:beton` niet gedraaid (poortslot bezet, hangt op `main` ook). Foto's (GPU bezet, software-rendering): Igls-helling 975 bomen op de grond, niets zwevend; EDDF 77, banen vrij; LFLB 0 gestroomd, gebakken bos plant (773 van 7.298 na 45 s).
 - [ ] **randomlander: `trees.js` heeft er een export bij** (`plantSpots`, achterwaarts compatibel). Melden + `npm run check:vendor ../randomlander`.
 - [ ] Bomen op een echte tablet meten (plafond 1.600); langste plantplak op desktop 12–86 ms bij de eerste boom op een nieuwe terreintegel.
 - [ ] Gebakken bossen 's nachts nakijken: `scenery.js` geeft `plantTrees` geen kleur mee, de stroom dimt wel.
 - [ ] Sprites lichter dan donker regenwoud, 42 m is geen gesloten kronendak: kleur per klimaat en dichtheid dichtbij. Joris moet kijken (Manaus, `lat=-3.03&lon=-59.99&alt=250&hdg=90`).
 - [ ] Alleen gemapte bossen: tuinwijken en houtwallen krijgen niets.
 - [ ] `npm run test:trees` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Op een echte GPU fotograferen (bij de review alleen software-rendering beschikbaar; Manaus en Innsbruck bij dag met en zonder `?trees=0`).
 
 ## Luchtfoto na een storing (2026-12-25)
 
