@@ -11,6 +11,7 @@
 
 - [x] **Torens op afstand waren dozen van 9 m** (2026-12-26)
   Voorbij 1,5 km heeft de Overture-tegel geen hoogtes. Gebouwen vanaf 20 m staan nu op hun echte hoogte tot 8 km (36 tegels; touch 5 km, 16), uit de zoom-14-tegels van OpenFreeMap die de stratenlaag al ophaalt (`skyline.js`, `skylinetiles.js`, `docs/skyline.md`). Verborgen per cel zodra de gebouwenstroom daar vol detail toont, niet in gebakken vakken of Nederland. `?skyline=0` zet het uit; `npm run test:skyline` (`-- --live`: São Paulo 9,2 MB en 7.888 torens, Gap 0,9 MB; nagelopen door review). randomlander kopieert `buildingstream.js` en de skyline-modules niet (`check:vendor`: alleen `facade.js`, ongewijzigd), dus geen drift.
+  Review (2026-12-26): na rebase op #101 tekende de skyline de OSM-Eiffeltoren (18 delen tot 300 m) dwars door het vakwerk; nu dezelfde `owned` als de stroom (0 delen), en uit in Google-modus. Software-foto's São Paulo dag/nacht, Hongkong (heuvels), Parijs, Toronto: niets zweeft.
 - [ ] **Skyline op een GPU en een tablet bekijken**: de gehuurde GPU was er niet, alleen in software gefotografeerd. De overgang op 1,5 km in de vlucht en de frametijd zijn niet bekeken.
 - [ ] Hoogtesprong op 1,5 km bij gebouwen met alleen `building:levels`: OpenMapTiles rekent 3,66 m per verdieping, Overture 3 m + 1,5. Eén regel kiezen.
 - [ ] OSM-fouten zijn nu van ver te zien: twee footprints van 512 en 502 m in São Paulo (23,539° Z 46,703° W). In OSM rechtzetten, of een lijst met uitzonderingen.
