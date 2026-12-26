@@ -207,8 +207,9 @@ await send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setRe
 await send('Network.enable');
 await send('Network.setBlockedURLs', { urls: ['*overpass*'] });
 // And on a phone held sideways, which is how the simulator asks to be held
-// and so how the menu is met on the way back from a flight. One column
-// showed 335 px of 390 there, the dice at 449 and the search box at 554.
+// and so how the menu is met on the way back from a flight. In one column
+// the screen showed the sheet down to 363 px there, with the dice ending at
+// 393 and the search box at 472.
 const menuLayout = [];
 for (const [name, width, height, mobile] of [
   ['laptop', 1280, 800, false], ['phone', 390, 844, true], ['phone op zijn kant', 844, 390, true],
