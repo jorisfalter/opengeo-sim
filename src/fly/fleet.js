@@ -139,6 +139,8 @@ export const FLEET = {
 
   a320: {
     id: 'a320',
+    // Whose radio altimeter is talking: "minimum" and "retard". See callouts.js.
+    callouts: 'airbus',
     name: 'A320',
     label: 'A320',
     note: 'Narrowbody · 68 t · wants 2,000 m',
@@ -246,6 +248,8 @@ export const FLEET = {
 
   a380: {
     id: 'a380',
+    // Whose radio altimeter is talking: "minimum" and "retard". See callouts.js.
+    callouts: 'airbus',
     name: 'A380',
     label: 'A380',
     note: 'Widebody · 450 t · wants 3,000 m',

@@ -57,6 +57,7 @@ import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
 import { createSound, kitFor } from './sound.js';
+import { createCallouts } from './callouts.js';
 import {
   approachEnds, departureEnd, deviation, landableField, linedUp, pickEnd, windRunways,
   MIN_LENGTH_M, RANGE_M, STEEP_PCT,
@@ -1240,6 +1241,11 @@ async function main() {
     // in the PC-24, no flaps in the Concorde. See kitFor in sound.js.
     kit: kitFor(type),
   });
+  // The radio altimeter's voice on the way down: "five hundred … fifty,
+  // forty, thirty, twenty, ten". Which word when is callouts.js; it is
+  // followed whether or not the sound is on, so that switching sound on at
+  // three hundred feet does not start with a height from a minute ago.
+  const callouts = createCallouts({ kit: type.callouts });
   // Buildings and villages, loaded as the aeroplane comes near them. The
   // boxes are whatever scripts/build-scenery.mjs has published in
   // scenery/boxes.json, so baking a city is all it takes to fly over it;
@@ -3702,6 +3708,18 @@ async function main() {
       rainMmH: rainForced ?? weather.report?.precipMmH ?? 0,
       frozen: rainForced === null && Boolean(weather.report?.frozen),
     });
+    // Wheels to ground, as a radio altimeter reads it: `agl` is the centre of
+    // gravity's, which in an A380 is nineteen feet higher.
+    const called = paused ? null : callouts.step({
+      wheelFt: ((aircraft.agl !== undefined ? aircraft.agl : aircraft.alt - ground) - type.parkedCg) / FT,
+      onGround: Boolean(aircraft.onGround),
+      gearDown: Boolean(aircraft.gear),
+      // What the engines are being asked for, not where the pilot's lever was
+      // left: on the autopilot's flare the first is idle and the second is not.
+      throttle: aircraft.throttle ?? axes.throttle ?? 0,
+      seconds: flightClock,
+    });
+    if (called) sound.say(called);
     trafficClock += delta;
     traffic.update(aircraft, trafficClock);
     tower.update(delta, towerMe(), {
@@ -4031,6 +4049,7 @@ async function main() {
     // can make its own instance and feed it states without the frame loop.
     sound,
     createSound,
+    callouts,
     optics,
     groundpaint,
     pavement,
