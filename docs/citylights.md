@@ -1,0 +1,73 @@
+# The lights of distant towns
+
+From a cockpit at night a city is points of light — more than can be counted,
+thinning into the suburbs, running together towards the horizon, in sight
+from eighty kilometres. The simulator had three things after dark:
+
+- the mapped lamps of the 44 baked fields (`nightscape.js`);
+- street lamps along the real streets within 2.8 km of the aeroplane, below
+  3,000 m (`streetlights.js`, see `docs/streets.md`);
+- beyond that, NASA's Black Marble photograph laid on the ground at a quarter
+  strength (`nightglow.js`): one soft pixel every 600 m.
+
+So a city five kilometres ahead was a faint stain on a black floor, and from
+cruise height there was no lamp anywhere. `nightglow.js` said so itself when
+it was written: drawing the lights *as lamps*, sampled out of those tiles,
+is the version that would make a city.
+
+## What it does
+
+`src/fly/citylights.js` reads the same Black Marble tiles as numbers instead
+of as a picture, and stands lamps where the light came from.
+
+- **Where.** A pixel counts as lit when it is warm or saturated white and
+  above the halo the sensor spreads round every town (`glowOf`). Moonlit
+  land, sea, snow and desert are bluer than they are red and are left dark.
+- **How many.** Lamps in proportion to the light: 120 per km² of fully lit
+  ground within 5 km of the eye, falling with the square of the slant range
+  beyond. A patch of ground at range d covers about 1/d³ of the screen, so
+  the lamps still crowd together towards the horizon, while the count stays
+  bounded. A cap (36,000 lamps on a desktop, 9,000 on a touch screen) is kept
+  by thinning every pixel alike.
+- **The same lamp in the same place.** Positions come from a hash of the
+  pixel and the lamp's number, so laying a block again as the aeroplane moves
+  adds and removes lamps at the thin end and leaves the rest where they were.
+- **On the ground.** The terrain is asked under each lit pixel at level 9
+  (a post about every 600 m), in one batch per plan, and a lamp stands
+  between its pixel's height and its neighbours' plus 25 m.
+- **Blocks.** The ground is cut into 16 × 16 pixel blocks (about 8 km), each
+  one point collection. A frame spends a few milliseconds laying blocks; a
+  block is laid again only when what it should hold has changed by an eighth.
+- **Hand-over.** Within the reach of the street lamps these are not drawn
+  (`streets.cover()` × 0.9, a display condition, so no re-laying): a lamp
+  scattered inside a 600 m pixel may stand in a park. Above 3,000 m, where
+  the street lamps stop, these are all there is.
+- **Weather and the hour.** They carry 1.45 × the visibility like every other
+  lamp here, no further than the horizon from the aeroplane's height, and
+  come up with the dusk.
+
+Network: level 8 tiles from NASA GIBS, 20–80 kB each, one tile is 100–150 km
+of country; up to nine for the 80 km round the aeroplane at mid latitudes,
+two in flight, a failed one left for a minute. NASA sends them `no-store`, so
+they are fetched once per page load and held in memory. Nothing by day.
+
+`?citylights=0` switches them off (the glow layer stays). The credit line is
+the glow layer's: "Night lights: NASA EOSDIS GIBS, Suomi NPP VIIRS".
+
+## Tests
+
+`npm run test:citylights` (offline, seconds; `-- --live` also asks NASA for
+one tile and checks that a page may read its pixels). It checks what a
+picture cannot: what counts as light, density against the light and the
+distance, determinism, the cap on a city lit from edge to edge, nothing by
+day, nothing laid again for standing still, the hand-over distance, haze,
+a dead tile service, and that nothing is left standing.
+
+## Limits
+
+- The photograph is from 2016 and its pixel is 600 m: lamps are *where the
+  light is*, not along streets. From more than a few kilometres that is what
+  a town looks like; close in it is the street lamps' job.
+- A lamp's height is from coarse terrain. On a steep slope close to the eye
+  some stand inside the hill and are not drawn.
+- Not measured on a real tablet or a real GPU.
