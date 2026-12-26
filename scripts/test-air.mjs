@@ -6,8 +6,8 @@
 // promise the noise has to keep: SCT that covers three quarters of the sky
 // is a wrong observation however good it looks. So columns are dropped
 // through each kind of layer and the ones that hit cloud are counted.
-import { cloudNoise } from '../src/fly/cloudnoise.js';
-import { KINDS, densityAt, edgeOf, sunlight } from '../src/fly/air.js';
+import { cloudNoise, sample } from '../src/fly/cloudnoise.js';
+import { KINDS, densityAt, edgeOf, sunlight, topAt } from '../src/fly/air.js';
 
 let bad = 0;
 const check = (what, ok, saw = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${saw ? ` — ${saw}` : ''}`); };
@@ -34,6 +34,20 @@ for (const [band, covers] of Object.entries(KINDS)) {
     check(`${band} ${cover} dekt wat het zegt`, hit / n >= lo && hit / n <= hi, `${((hit / n) * 8).toFixed(1)} achtsten`);
   }
 }
+
+// Seen from above a closed deck is only its top, so the top has to have hills
+// and creases in it, a kilometre or two apart.
+const tops = [];
+let steep = 0;
+for (let x = 0; x < 96000; x += 1700) for (let y = 0; y < 96000; y += 1900) {
+  const at = (px) => topAt(data, px, y, sample(data, px / 48000, y / 48000, 0.31) - 0.5, 1) * KINDS.low.OVC.depthM;
+  tops.push(at(x));
+  if (Math.abs(at(x + 1200) - at(x)) > 40) steep += 1;
+}
+tops.sort((a, b) => a - b);
+const relief = tops[Math.floor(tops.length * 0.95)] - tops[Math.floor(tops.length * 0.05)];
+check('de bovenkant van een dicht dek heeft reliëf', relief > 100 && relief < 400, `${Math.round(relief)} m`);
+check('en dat zie je binnen een kilometer of wat', steep / tops.length > 0.4, `${Math.round((steep / tops.length) * 100)}%`);
 
 const noon = sunlight(60);
 const low = sunlight(3);

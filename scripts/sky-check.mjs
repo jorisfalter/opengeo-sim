@@ -534,13 +534,21 @@ const deck = await evaluate(`(() => {
     // Where Cesium's exp(-(d * density)^2) stops being a number above zero.
     return { inCloud: f.sky.state.inCloud, keepsM: Math.round(6 / f.scene.fog.density) };
   };
-  return { under: look(967), within: look(1600), above: look(3300) };
+  const seen = { under: look(967), within: look(1600), above: look(3300) };
+  // Five kilometres in drizzle under a deck at 300 ft: the murk belongs to
+  // the deck and ends with it. It used to reach 1,500 m, well over the top.
+  Object.assign(report, { visM: 5000, cloudsFt: [{ cover: 'OVC', baseFt: 300 }] });
+  look(4000);
+  return { seen, murkM: f.sky.state.murkM, aloftM: f.sky.state.visibility, stars: f.scene.skyBox?.show ?? false };
 })()`);
 check('de lucht wordt getekend', deck !== null);
 if (deck) {
-  check('tien meter onder een gesloten dek is niet in de wolk', !deck.under.inCloud);
-  check('erin wel, en erboven niet', deck.within.inCloud && !deck.above.inCloud);
-  for (const [where, seen] of Object.entries(deck)) {
+  const { seen: at, murkM, aloftM, stars } = deck;
+  check('de nevel houdt op bij het dek', murkM <= 100 && aloftM >= 40000, `${murkM} m diep, erboven ${aloftM} m zicht`);
+  check('overdag geen sterren', !stars);
+  check('tien meter onder een gesloten dek is niet in de wolk', !at.under.inCloud);
+  check('erin wel, en erboven niet', at.within.inCloud && !at.above.inCloud);
+  for (const [where, seen] of Object.entries(at)) {
     check(`de grond blijft liggen (${where})`, seen.keepsM >= 10000, `tot ${seen.keepsM} m`);
   }
 }
