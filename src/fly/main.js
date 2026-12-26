@@ -33,6 +33,8 @@ import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
+import { createGazetteer } from './gazetteer.js';
+import { createWhereCard } from './wherecard.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
@@ -1675,7 +1677,20 @@ async function main() {
   // two for wherever we are.
   const cloudHeight = (ft) => (weather.report?.elevM ?? 0) + ft * FT + datum;
 
+  const gazetteer = createGazetteer({ base: `${import.meta.env.BASE_URL}places/` });
+  const whereCard = createWhereCard(document.body.appendChild(document.createElement('div')), { gazetteer });
+  // At a field the field's own name; anywhere else what the start is called.
+  const sayWhere = async ({ lat, lon, onGround }, name) => {
+    await loadAirports().catch(() => null);
+    const field = airportsReady() ? nearestAirports(lat, lon, 1, 5)[0] : null;
+    whereCard.show({ lat, lon, name: field && onGround ? `${field.name} · ${field.ident}` : name });
+  };
   const minimap = createMinimap(mapRoot, {
+    townsIn: (...view) => gazetteer.within(...view),
+    whereIs: (lat, lon) => {
+      gazetteer.around(lat, lon);
+      return gazetteer.describe(lat, lon)?.near.split(' · ')[0];
+    },
     // Every field in the index that is under the map, so the moving map shows
     // somewhere to land wherever you are and not only around the Alps.
     // Plus twelve kilometres, because a field is *found* by its reference
@@ -2591,7 +2606,7 @@ async function main() {
     apArm.alt = false;
     apArm.spd = false;
     showAp();
-    panel.notice(`Now at ${place.name}`);
+    sayWhere(resolved, place.name);
     showPicker(false);
   }
 
@@ -4122,6 +4137,7 @@ async function main() {
     autopilot: () => ({ mode: autoMode, armed: { ...apArm }, selected: { ...apSel } }),
   };
   loading.classList.add('is-hidden');
+  sayWhere({ lat: aircraft.lat, lon: aircraft.lon, onGround: start.onGround }, startPlace.name);
   // Starting on a stand means the first question is where on the apron you
   // are, so the map opens at apron scale with the aerodrome drawn on it
   // rather than at the scale of a country.
