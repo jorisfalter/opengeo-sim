@@ -18,7 +18,7 @@
 //
 // The one thing a controller adds is kept: a runway belongs to one aeroplane
 // at a time. Arrivals are ninety seconds apart over a threshold and are
-// slowed or hurried to fit (up to a quarter slower, a tenth faster);
+// slowed or hurried to fit (up to a quarter slower, 8 % faster);
 // departures go in the gaps. What does not fit is not flown here at all, and
 // leaves the sky where it always did.
 //

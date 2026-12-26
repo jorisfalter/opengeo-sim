@@ -49,7 +49,7 @@ have it. Each is booked when it is first seen:
 
 - landings 90 s apart on a runway, take-offs 80 s, a take-off 60 s after a
   landing and a landing 70 s after a take-off;
-- an arrival may be flown up to a quarter slower or a tenth faster than the
+- an arrival may be flown up to a quarter slower or 8 % faster than the
   book to fit, a departure 30 % slower or 15 % faster — it is only the pace
   that moves, the join with the sky stays where it is;
 - and the flight as it would then be flown is looked at every ten seconds
