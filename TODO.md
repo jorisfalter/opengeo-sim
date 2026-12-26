@@ -10,13 +10,43 @@
 - [ ] Zoekresultaten op een telefoon staan waarschijnlijk achter het toetsenbord; op een echt toestel nakijken.
 - [ ] Op een echte iPhone en Android nakijken (alles alleen geëmuleerd); 568×320 scrolt het startmenu nog.
 - [ ] Smalle desktop (800×600, muis): de hoogte-uitlezing staat onder de hoekkaart.
+## Weten waar je bent (2026-12-26)
+
+- [x] **Na een start of sprong een kaartje met veld, stad en land** (2026-12-26), verdwijnt na tien seconden. Op de kaart leesbare namen: hoogstens drie velden en vier plaatsen (groot: negen en negen), nooit over elkaar.
+
+## Scherpe luchtfoto's in meer landen (2026-12-26)
+
+- [x] **Wallonië, Tsjechië, Polen, Estland, Japan en zuidelijk Quebec** (2026-12-26). De scherpe dobbelsteen kiest nu eerst een land (weegt als de wortel van het aantal velden), dan een veld.
+- [ ] Luxemburg: de fotodienst (`wmts1.geoportail.lu`) gaf op 26 december vanaf drie netwerken geen antwoord. Later opnieuw proberen.
+- [ ] VS op de scherpe dobbelsteen: NAIP deed 13 tot 45 s per tegel of gaf op. Pas toevoegen als dat blijvend sneller is, of met een eigen cache.
+- [ ] Korrel ("grijs stippenraster") in de oude lucht (`?air=0`), net onder een wolkenbasis. Gemeld door randomlander.
+- [ ] `air` klimt alleen onder 22 ms per beeld, dus nooit op een scherm dat op 30 beelden/s vaststaat.
+
+## Wolken van bovenaf en snelheid van de lucht (2026-12-26)
+
+- [x] **Een wolkendek had van bovenaf geen vorm** (2026-12-26, vlucht van Joris vanaf LFAY, 5 km zicht onder OVC003)
+  De nevel liep door tot 1500 m, ver boven het dek; hij stopt nu bij de wolkenbasis. De bovenkant heeft bulten en dalen (~200 m) met schaduw. Nevel onder een dek gloeit niet meer oranje, overdag geen sterren.
+- [x] **Lucht te zwaar voor Joris' MacBook** (2026-12-26): randomlander mat daar 11 beelden/s met `air`. Hij zakt nu in ~6 s naar zijn lichtste stand (was bijna een minuut), onthoudt die voor de volgende vlucht, en `air.quality(0..1)` geeft een pagina een eigen plafond.
+- [ ] Nameten op die MacBook: `__fly.sky.air.state.level` en het aantal beelden per seconde. Hier is geen videokaart.
+- [ ] Zonder `air` krijgt de lucht bij lage zon nog niet dezelfde warme tint (vraag van randomlander).
 
 ## Bekende gebouwen (2026-12-26)
 
 - [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)
   De gebouwendata heeft hem als massief blok van 99 × 99 × 330 m, en verder weg als 9 m. Nu een vakwerkmodel uit de echte maten (`src/fly/eiffel.js`, geplaatst door `monuments.js`), 's avonds goud verlicht tot 23:45 en aan het begin van elk uur vijf minuten glinsterend. `?monuments=0` laat hem weg; `npm run test:eiffel`.
 - [ ] Meer gebouwen met een eigen vorm (Arc de Triomphe, Sacré-Cœur, Atomium, Big Ben, ...): toevoegen aan `MONUMENTS`.
-- [ ] **Verder dan ~1,5 km verliezen gestreamde gebouwen hun hoogte**: de zoom-13-tegel heeft geen `height`, dus elke toren wordt 9 m en La Défense en Montparnasse komen pas dichtbij omhoog. Hoge gebouwen uit zoom 14 halen.
+- [x] **Verder dan ~1,5 km verliezen gestreamde gebouwen hun hoogte** (2026-12-26): de skyline hieronder. De OSM-toren zelf blijft weg rond de Eiffeltoren (zelfde `owned` als de stroom).
+
+## Skyline (2026-12-25)
+
+- [x] **Torens op afstand waren dozen van 9 m** (2026-12-26)
+  Voorbij 1,5 km heeft de Overture-tegel geen hoogtes. Gebouwen vanaf 20 m staan nu op hun echte hoogte tot 8 km (36 tegels; touch 5 km, 16), uit de zoom-14-tegels van OpenFreeMap die de stratenlaag al ophaalt (`skyline.js`, `skylinetiles.js`, `docs/skyline.md`). Verborgen per cel zodra de gebouwenstroom daar vol detail toont, niet in gebakken vakken of Nederland. `?skyline=0` zet het uit; `npm run test:skyline` (`-- --live`: São Paulo 9,2 MB en 7.888 torens, Gap 0,9 MB; nagelopen door review). randomlander kopieert `buildingstream.js` en de skyline-modules niet (`check:vendor`: alleen `facade.js`, ongewijzigd), dus geen drift.
+  Review (2026-12-26): na rebase op #101 tekende de skyline de OSM-Eiffeltoren (18 delen tot 300 m) dwars door het vakwerk; nu dezelfde `owned` als de stroom (0 delen), en uit in Google-modus. Software-foto's São Paulo dag/nacht, Hongkong (heuvels), Parijs, Toronto: niets zweeft.
+- [ ] **Skyline op een GPU en een tablet bekijken**: de gehuurde GPU was er niet, alleen in software gefotografeerd. De overgang op 1,5 km in de vlucht en de frametijd zijn niet bekeken.
+- [ ] Hoogtesprong op 1,5 km bij gebouwen met alleen `building:levels`: OpenMapTiles rekent 3,66 m per verdieping, Overture 3 m + 1,5. Eén regel kiezen.
+- [ ] OSM-fouten zijn nu van ver te zien: twee footprints van 512 en 502 m in São Paulo (23,539° Z 46,703° W). In OSM rechtzetten, of een lijst met uitzonderingen.
+- [ ] Torens voorbij 8 km (en vanaf kruishoogte) ontbreken nog; vraagt een grovere bron.
+- [ ] `npm run test:skyline` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Luchtfoto na een storing (2026-12-25)
 
@@ -44,7 +74,7 @@
 - [x] **Huizen zweefden in een gat vlak onder de wolken** (2026-12-25, vlucht van Joris vanaf LFPB, bij Villacoublay)
   `sky.js` noemde 30 m onder de basis al "in de wolk": 60 m zicht, en Cesium gooit dan alle tegels voorbij ~200 m weg, terwijl `air.js` terecht heldere lucht tekende. De getekende wolk beslist nu zelf, en in de wolk blijft de grond geladen voor het moment dat je eruit zakt.
 - [x] **Pauze kon het beeld stoppen** (2026-12-25): veldverkeer zonder eerste stap had geen positie (NaN).
-- [ ] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdwijnt de grond in de wolk nog wel, terwijl de gebouwen blijven staan.
+- [x] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdween de grond in de wolk ook (2026-12-26).
 
 ## Wegen op de grond (2026-12-25)
 

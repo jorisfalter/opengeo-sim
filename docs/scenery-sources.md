@@ -25,6 +25,31 @@ Coverage breadth is therefore worth more than a third aeroplane.
 | Germany, 14 states | thirteen Land WMS services (Berlin shares Brandenburg's) | 10–40 cm |
 | Spain | PNOA máxima actualidad, IDEE WMTS | 25 cm |
 | Portugal, mainland | DGT Ortofotos 2018, WMS | 25 cm |
+| Wallonia | SPW ORTHO_LAST, WMS | 25 cm |
+| Czechia | ČÚZK Ortofoto, XYZ | 12–20 cm |
+| Poland | GUGiK ORTOFOTOMAPA, WMTS | 25 cm, zoom 19 |
+| Estonia | Maa- ja Ruumiamet, TMS | zoom 18 |
+| Japan | GSI seamlessphoto, XYZ | zoom 18 |
+| Quebec, south | Imagerie continue, WMS | zoom 19 |
+
+The last six are from 2026-12-26. What was tried that day and left out:
+
+| Country | Why not |
+| --- | --- |
+| Luxembourg | the service timed out from three different networks; try again |
+| United States on the sharp die | NAIP is wired in, but took 13–45 s a tile or gave up. The cached `USGSImageryOnly` is quick and only 1.8 m a pixel |
+| Slovenia, Slovakia | 504 and 503 |
+| Norway | the official host did not answer |
+| Denmark | needs a token |
+| Croatia, Taiwan | a watermark in the picture |
+| Lithuania, New South Wales | reuse terms not clear enough |
+| Queensland | 2–6 s a tile |
+
+Outside their own ground they behave differently, and that decides how each
+is stacked: Wallonia is white (keyed out, like Flanders), Czechia, Poland and
+Japan are transparent or a 404, Estonia is one flat slate blue (keyed out),
+and Quebec fills the rest of the world with a smear, so only tiles whose
+middle is inside a coarse outline are asked for (`src/fly/outlines.js`).
 
 Germany was added on 2026-11-17, after the survey below turned into a bug
 report: standing at Wiesbaden the ground was a pale grey-brown smear, which

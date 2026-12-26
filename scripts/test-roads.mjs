@@ -241,7 +241,8 @@ await check('no roads under an orthophoto, except in the foreign corners of its 
   assert.equal(roadsWanted(48.86, 2.35, sharp), false);   // Paris
   assert.equal(roadsWanted(40.64, -73.78, sharp), false); // JFK
   assert.equal(roadsWanted(33.94, -118.4, sharp), false); // Los Angeles
-  assert.equal(roadsWanted(50.46, 4.45, sharp), true);    // Charleroi, in France's box
+  assert.equal(roadsWanted(50.46, 4.45, sharp), false);   // Charleroi, under Wallonia's own photograph
+  assert.equal(roadsWanted(35.18, 128.94, [[24, 122.9, 45.6, 146]]), true); // Busan, in Japan's box
   assert.equal(roadsWanted(49.63, 6.2, sharp), true);     // Luxembourg
   assert.equal(roadsWanted(43.68, -79.63, sharp), true);  // Toronto, in the lower 48's box
   assert.equal(roadsWanted(45.47, -73.74, sharp), true);  // Montreal

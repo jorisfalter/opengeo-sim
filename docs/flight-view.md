@@ -2844,6 +2844,15 @@ also catches Uetersen and Ahrenlohe, which are in Schleswig-Holstein and
 photographed. So those two city states are named out by ident — EDDH, EDHI,
 EDDW — rather than boxed out.
 
+**Country first (2026-12-26).** One hat with every sharp field in it gave
+France a third of the time and Flanders one roll in a hundred. The die now
+draws the country first, each weighing the square root of its number of
+fields, and then a field in it (`drawEvenly`). Wallonia, Czechia, Poland,
+Estonia, Japan and Quebec joined the same day. Poland coarsens its air bases
+and the airports that share one, so Warsaw, Kraków, Wrocław and Rzeszów are
+in `CENSORED`; so are Wallonia's four air bases. Every Japanese, Estonian and
+Quebec field was looked at; five are built over or missing and left out.
+
 ## Start… now means start
 
 The button top right said `Start…` and opened the jump sheet: a list of
@@ -4713,6 +4722,41 @@ Inside the layer the visibility still thins a little with height; above it the
 transition is quick, because a fog top is sharp — measured in the check at
 407 m at fifty feet and 40 km at fifteen hundred.
 
+### A closed deck is the lid
+
+> langs boven heeft een wolkendek nul textuur, geeft helemaal geen zicht hoe
+> diep, hoe hoog, hoe ver
+
+A flight out of LFAY on 26 December: 5 km in drizzle under `OVC003`. Five
+kilometres is the third row of that table, so the haze went on to 1,500 m —
+eight hundred metres over the top of its own overcast. The deck was drawn, and
+then painted over; there was no moment of breaking out either. Mist, drizzle
+and deck are one damp layer, so the murk now ends at the base of the lowest
+broken or overcast layer (`murkM` in `sky.state`).
+
+Two more things were wrong with the deck itself, both in `air.js`:
+
+- **It was a plane.** A sheet's cloud ended at one height everywhere. `topAt()`
+  now gives it hills: cells about two kilometres across with creases between
+  them, on a longer swell, about 200 m from crease to crest. Script and shader
+  carry the same sum, so `inCloud` agrees with the picture.
+- **It was lit from everywhere.** From above, a slope is now shaded by its tilt
+  to the sun and a crease by what stands over it. The march finds the surface
+  by halving instead of hoping a sample lands on it. The underside is as it was.
+
+What is under a deck is also in its shadow from wherever you look at it. That
+used to follow the cloud over the aeroplane, so the murk below turned orange as
+soon as you were in the base. And the stars are off by day.
+
+### What the air may cost
+
+`effort(level)` in `air.js` turns a level from 0 to 1 into pixels and steps.
+Over 36 ms a frame the level drops, by a lot when it is a slideshow, so a slow
+laptop is at its lightest in about six seconds rather than most of a minute.
+Where it ends up is kept in `localStorage` (`opengeo.air`) and the next flight
+starts one step above it. `air.quality(0..1)` sets a ceiling for a page that
+knows better; `air.state.level` says where it is.
+
 ## The throttle that came off when the power was needed
 
 The wobble left written down at the end of "The climb you can afford" was
@@ -6311,3 +6355,28 @@ Not done: the aeroplanes in the sky between fields (`traffic.js`) are still
 one flat model tinted by a hash. The colours are from memory of the liveries
 as they were around the route table's year, not from a source; a wrong one is
 one line in `livery.js`.
+
+## Where am I (2026-12-26)
+
+A field drawn from a hat is a runway in a landscape you have never seen. Two
+things answer that, and neither fills the screen.
+
+**A card** (`wherecard.js`) after every start and every jump: the field, the
+nearest town, a big city if there is one ("7 km SE of Amiens · 114 km N of
+Paris"), the region and the country. It goes away after ten seconds or on a
+click.
+
+**Names on the map** (`minimap.js`). The map used to write the code of every
+field on it, at five and a half pixels on the screen, and no towns at all.
+Letters are now at least ten and a half pixels. Every name asks for a place,
+in order of importance: the field you are at, then the longest runways and the
+largest towns. A name that would touch another is not written, and there are at
+most three fields and four towns on the small map, nine and nine on the big
+one, where fields are also written in full. The runways themselves are all
+still drawn and can all be tapped. Because it is the largest that are in view,
+zooming in brings the villages without a table of levels. The foot of the map
+says the nearest town; the coordinates are its tooltip.
+
+The towns are GeoNames' 64,000 of 5,000 people and more, in cells of ten
+degrees (`public/places/`, at most 132 kB each, `scripts/build-places.py`),
+read by `gazetteer.js`. Test: `scripts/test-where.mjs`.

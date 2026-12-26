@@ -113,11 +113,10 @@ around it and none inside it; with `?buildings=0` nothing is fetched.
 
 ## Next
 
-- **Heights at a distance.** The zoom-13 tile has no heights, so beyond
-  1.5 km São Paulo's towers are 9 m boxes until you are close. The fix is a
-  small "skyline" archive of our own — Overture's GeoParquet filtered to
-  buildings above ~20 m, tiled at zoom 12 with heights — published next to
-  the app. That is a server-side job, not a browser one.
+- ~~**Heights at a distance.**~~ Done 2026-12-25, without an archive of our
+  own: the tall buildings come from OpenFreeMap's zoom-14 tiles, which carry
+  heights and which the street paint already downloads. See
+  `docs/skyline.md`.
 - ~~**Windows at night.**~~ Done 2026-12-24: streamed buildings carry the
   baked towns' lit windows (`src/fly/windowspots.js`), at most 1,800 per near
   tile and 500 per far one (500 / 120 on a touch screen), made only after

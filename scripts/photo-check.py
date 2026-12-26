@@ -15,6 +15,7 @@ Three zoom-19 tiles along each runway, four numbers each, on the grey:
 
   python3 scripts/photo-check.py ES            # Spain, through PNOA
   python3 scripts/photo-check.py PT            # Portugal, through DGT
+  python3 scripts/photo-check.py PL            # and BE (Wallonia), CZ, EE, JP, CA (Quebec)
 
 One country at a time: the tiles come from that country's own service, and
 which service to ask is the first argument. MIN_FT=0 widens the net from the
@@ -39,7 +40,19 @@ PNOA = ('https://www.ign.es/wmts/pnoa-ma?service=WMTS&request=GetTile&version=1.
 DGT = ('https://geo.dgterritorio.gov.pt/wms/ortos2018?service=WMS&version=1.3.0'
        '&request=GetMap&layers=Ortos2018-RGB&styles=&crs=EPSG:3857&bbox={bbox}'
        '&width=256&height=256&format=image/jpeg&transparent=false')
-ZOOM = 19
+WMS = ('service=WMS&version=1.3.0&request=GetMap&styles=&crs=EPSG:3857&bbox={bbox}'
+       '&width=256&height=256&format=image/jpeg&layers=')
+OTHER = {
+    'BE': 'https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer?' + WMS + '0',
+    'CZ': 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}',
+    'PL': ('https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS'
+           '&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg'
+           '&TILEMATRIXSET=EPSG:3857&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}'),
+    'EE': 'https://tiles.maaamet.ee/tm/tms/1.0.0/foto@GMC/{z}/{x}/{tms}.jpg',
+    'JP': 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',
+    'CA': 'https://servicesmatriciels.mern.gouv.qc.ca/erdas-iws/ogc/wms/Imagerie_Continue?' + WMS + 'Imagerie_GQ',
+}
+ZOOM = int(os.environ.get('ZOOM', 19))  # Japan stops at 18
 # Half the circumference of the web mercator square, in metres.
 HALF = 20037508.342789244
 MIN_FT = int(os.environ.get('MIN_FT', 3280))  # a kilometre, which is what the dice can offer
@@ -66,6 +79,8 @@ def tile_url(country, lat, lon):
     west = -HALF + x * step
     north = HALF - y * step
     box = f'{west:.3f},{north - step:.3f},{west + step:.3f},{north:.3f}'
+    if country in OTHER:
+        return OTHER[country].format(z=ZOOM, x=x, y=y, tms=n - 1 - y, bbox=box)
     return DGT.format(bbox=box)
 
 

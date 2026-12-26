@@ -345,6 +345,7 @@ const run = await evaluate(`(() => {
   );
   // Inside the low layer: water, so the white-out.
   out.inLow = look([{ cover: 'OVC', baseFt: 1200 }], at(1400));
+  out.inLowFog = { density: f.viewer.scene.fog.density, visual: f.viewer.scene.fog.visualDensityScalar };
   // Inside the cirrus: ice, so milky and not blind.
   out.inCirrus = look([{ cover: 'OVC', baseFt: 28000 }], at(29000));
   // Two oktas of cirrus is still a veil, and must still get a sheet.
@@ -495,6 +496,13 @@ check('nevel is dieper dan mist', run.inHaze.visibility < 25000,
 
 check('in waterwolk: zicht 60 m', run.inLow.inCloud && run.inLow.visibility === 60,
   `inCloud ${run.inLow.inCloud}, zicht ${run.inLow.visibility} m`);
+{
+  // Blind, but with the ground still there for when you drop out of it.
+  const { density: d, visual: v } = run.inLowFog;
+  const at60 = Math.exp(-v * (1 + v) * d * 60 * (1 + d * 60));
+  check('in waterwolk blijft de grond geladen, achter het wit', 6 / d >= 10000 && Math.abs(at60 - 0.05) < 0.002,
+    `tot ${Math.round(6 / d)} m, ${(at60 * 100).toFixed(1)}% contrast op 60 m`);
+}
 check('in cirrus: melkig, niet blind',
   !run.inCirrus.inCloud && run.inCirrus.veil && run.inCirrus.visibility === 14000,
   `inCloud ${run.inCirrus.inCloud}, veil ${run.inCirrus.veil}, zicht ${run.inCirrus.visibility} m`);
@@ -590,13 +598,21 @@ const deck = await evaluate(`(() => {
     // Where Cesium's exp(-(d * density)^2) stops being a number above zero.
     return { inCloud: f.sky.state.inCloud, keepsM: Math.round(6 / f.scene.fog.density) };
   };
-  return { under: look(967), within: look(1600), above: look(3300) };
+  const seen = { under: look(967), within: look(1600), above: look(3300) };
+  // Five kilometres in drizzle under a deck at 300 ft: the murk belongs to
+  // the deck and ends with it. It used to reach 1,500 m, well over the top.
+  Object.assign(report, { visM: 5000, cloudsFt: [{ cover: 'OVC', baseFt: 300 }] });
+  look(4000);
+  return { seen, murkM: f.sky.state.murkM, aloftM: f.sky.state.visibility, stars: f.scene.skyBox?.show ?? false };
 })()`);
 check('de lucht wordt getekend', deck !== null);
 if (deck) {
-  check('tien meter onder een gesloten dek is niet in de wolk', !deck.under.inCloud);
-  check('erin wel, en erboven niet', deck.within.inCloud && !deck.above.inCloud);
-  for (const [where, seen] of Object.entries(deck)) {
+  const { seen: at, murkM, aloftM, stars } = deck;
+  check('de nevel houdt op bij het dek', murkM <= 100 && aloftM >= 40000, `${murkM} m diep, erboven ${aloftM} m zicht`);
+  check('overdag geen sterren', !stars);
+  check('tien meter onder een gesloten dek is niet in de wolk', !at.under.inCloud);
+  check('erin wel, en erboven niet', at.within.inCloud && !at.above.inCloud);
+  for (const [where, seen] of Object.entries(at)) {
     check(`de grond blijft liggen (${where})`, seen.keepsM >= 10000, `tot ${seen.keepsM} m`);
   }
 }
