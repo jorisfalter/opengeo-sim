@@ -552,6 +552,28 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
       loads.push([name, error]);
     }
   }
+  // A photograph server that does not answer: three misses, then a minute's rest.
+  {
+    let clock = 0;
+    let calls = 0;
+    globalThis.OffscreenCanvas = class {};
+    globalThis.createImageBitmap = async () => ({ width: 0, height: 0 });
+    const down = photoReader({ fetchImpl: async () => { calls += 1; throw new TypeError('offline'); }, now: () => clock });
+    const got = [];
+    for (let i = 0; i < 5; i += 1) got.push(await down(Z, X, Y));
+    const resting = calls;
+    clock += 61000;
+    await down(Z, X, Y);
+    let ok = 0;
+    const up = photoReader({ fetchImpl: async () => { ok += 1; return { ok: false }; }, now: () => clock });
+    for (let i = 0; i < 5; i += 1) await up(Z, X, Y);
+    delete globalThis.OffscreenCanvas;
+    delete globalThis.createImageBitmap;
+    check('roofs: a photograph server that is down is not asked for a minute', () => {
+      assert.ok(got.every((g) => g === null));
+      assert.deepEqual([resting, calls, ok], [3, 4, 5]);
+    });
+  }
   // An empty tile (the sea, a field) and a tile wholly inside a baked box.
   let wasted = 0;
   const idle = async () => { wasted += 1; return { pixels: picture, size: SIZE }; };

@@ -107,13 +107,13 @@ export const pick = (lat, lon) => {
 // appearance has no other use for: the palette's is 1, a read roof's is this.
 const READ_ALPHA = 0.5;
 // `?roofs=0` gives every building the palette again, to compare with.
-const READ = new URLSearchParams(globalThis.location?.search ?? '').get('roofs') !== '0';
+export const READ_ROOFS = new URLSearchParams(globalThis.location?.search ?? '').get('roofs') !== '0';
 
 /**
  * The colour of a building: the roof read off the photograph under it
  * (`roof`, 0xRRGGBB from roofcolour.js) if there is one, else the palette.
  */
-export const colourOf = (b) => (READ && Number.isInteger(b.roof)
+export const colourOf = (b) => (READ_ROOFS && Number.isInteger(b.roof)
   ? new Color(((b.roof >> 16) & 255) / 255, ((b.roof >> 8) & 255) / 255, (b.roof & 255) / 255, READ_ALPHA)
   : pick(b.lat, b.lon));
 

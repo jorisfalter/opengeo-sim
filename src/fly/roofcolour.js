@@ -170,15 +170,24 @@ export function roofColours(buildings, pixels, size, z, x, y) {
  *
  * @returns {((z: number, x: number, y: number, signal?: AbortSignal) => Promise<{pixels: Uint8ClampedArray, size: number}|null>)|null}
  */
-export function photoReader({ fetchImpl = (...a) => fetch(...a), timeoutMs = 8000 } = {}) {
+export function photoReader({ fetchImpl = (...a) => fetch(...a), timeoutMs = 5000, now = () => Date.now() } = {}) {
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return null;
+  // The buildings of a tile wait for its photograph. While the photograph's
+  // server is not answering, every tile of a town would wait the full
+  // timeout for nothing; after three misses in a row it is not asked for a
+  // minute, and the buildings come straight away in the palette.
+  let misses = 0;
+  let restUntil = 0;
   return async (z, x, y, signal) => {
+    if (now() < restUntil) return null;
+    let answered = false;
     const patience = new AbortController();
     const timer = setTimeout(() => patience.abort(), timeoutMs);
     const giveUp = () => patience.abort();
     signal?.addEventListener('abort', giveUp);
     try {
       const res = await fetchImpl(photoUrl(z, x, y), { signal: patience.signal });
+      answered = true;
       if (!res.ok) return null;
       const bitmap = await createImageBitmap(await res.blob());
       const size = bitmap.width;
@@ -191,6 +200,11 @@ export function photoReader({ fetchImpl = (...a) => fetch(...a), timeoutMs = 800
     } catch {
       return null;
     } finally {
+      if (answered) misses = 0;
+      else if (!signal?.aborted && (misses += 1) >= 3) {
+        misses = 0;
+        restUntil = now() + 60000;
+      }
       clearTimeout(timer);
       signal?.removeEventListener('abort', giveUp);
     }
