@@ -77,7 +77,17 @@ layer is decoded. São Paulo is the worst case found: the far ring of the
 building stream costs about as much there (0.38 MB a cell). A touch screen
 asks for 16 tiles, under half of this. Decoding is in a worker.
 
-BROWSER
+In the page, software rendering, `fly.html?start=SBMT` (Campo de Marte, São
+Paulo, standing on the runway, 70 s after loading): 4,988 towers standing
+in 31 tiles and 481 held back in the one cell the building stream has at
+full detail, nothing failed and nothing still loading; the stream itself
+16,400 buildings in 16 tiles, with and without the skyline. JS heap 143 MB
+against 118 MB with `?skyline=0`. Photographed from above the field looking
+south (`--lock -23.512,-46.640,1050,195,-5`): before, one cluster of towers
+under the aeroplane and a flat carpet beyond; after, towers to the haze.
+
+Not photographed on a GPU (the round had none), at night, or in flight
+across the 1.5 km hand-over.
 
 ## Known limits
 
