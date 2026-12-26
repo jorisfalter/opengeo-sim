@@ -342,6 +342,17 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
         || Math.abs(planned.alpha - eye.alpha) > 0.06) plan(now);
     },
 
+    /**
+     * Whether any lamps are standing and shown. The glow layer is turned
+     * down where they are: a photograph laid under them at full strength is
+     * a grey sheet, and the lamps are what should be seen.
+     */
+    get lit() {
+      if (!shown) return false;
+      for (const block of blocks.values()) if (block.count) return true;
+      return false;
+    },
+
     /** For a test or the console: what is loaded and what stands. */
     state() {
       const all = [...blocks.values()];

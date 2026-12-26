@@ -124,6 +124,10 @@ function clockFrom(value) {
 // Eight is the top because that is where the simulation still holds together.
 // At sixteen the autopilot's outer loops, which run once a frame, cover two
 // seconds of flight per pass and lose a hundred knots before they catch it.
+// How much of the night photograph is left under the lamps of distant towns.
+// At full strength (a quarter opacity) the middle of a city is a grey sheet
+// with the lamps lost on it; measured over Buenos Aires, docs/citylights.md.
+const GLOW_UNDER_LAMPS = 0.45;
 const RATES = [0.25, 0.5, 1, 2, 4, 8];
 const LOW_RATE_CAP = 4;
 const LOW_ALTITUDE = 300; // metres above ground
@@ -3523,7 +3527,10 @@ async function main() {
     // The city glow is a question of height above the ground and nothing
     // else: at circuit height the street lamps have it, and by three
     // thousand feet they are too small to see and this is all there is.
-    nightglow.update(sky.state?.night ?? 0, Math.max(0, aircraft.agl ?? 0));
+    // Under the lamps of citylights.js it is turned down to less than half:
+    // the lamps are the city now, and the photograph only fills between them.
+    nightglow.update((sky.state?.night ?? 0) * (citylights.lit ? GLOW_UNDER_LAMPS : 1),
+      Math.max(0, aircraft.agl ?? 0));
     // The field you are at, which is not the runway you are flying to: taxi
     // lighting is worth seeing from the circuit as well as from the approach.
     const atField = airportsReady()
