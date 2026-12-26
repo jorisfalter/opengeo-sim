@@ -856,3 +856,4 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] Radio: area control (Brussels Control) tussen departure en approach op lange vluchten; velden zonder toren (CTAF); clearance delivery.
 - [ ] Film: opslaan als video testen op Joris' Mac (Safari en Chrome).
 - [ ] Van randomlander (2026-12-26): met `?air=0` zie je midden in een dichte wolk de grond erdoorheen. Hun `src/incloud.js` dekt dat af en mag overgenomen worden.
+- [ ] Volgcamera: `chaseEye` staat binnen `frame()` in main.js en begint elk beeld opnieuw, dus het bedoelde naijlen werkt niet. Eerst bekijken of het met naijlen beter is (bij 150 m/s raakt hij ~50 m achter).
