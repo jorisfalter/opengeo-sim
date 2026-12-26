@@ -1,5 +1,13 @@
 # TODO
 
+## Scherpe luchtfoto's in meer landen (2026-12-26)
+
+- [x] **Wallonië, Tsjechië, Polen, Estland, Japan en zuidelijk Quebec** (2026-12-26). De scherpe dobbelsteen kiest nu eerst een land (weegt als de wortel van het aantal velden), dan een veld.
+- [ ] Luxemburg: de fotodienst (`wmts1.geoportail.lu`) gaf op 26 december vanaf drie netwerken geen antwoord. Later opnieuw proberen.
+- [ ] VS op de scherpe dobbelsteen: NAIP deed 13 tot 45 s per tegel of gaf op. Pas toevoegen als dat blijvend sneller is, of met een eigen cache.
+- [ ] Korrel ("grijs stippenraster") in de oude lucht (`?air=0`), net onder een wolkenbasis. Gemeld door randomlander.
+- [ ] `air` klimt alleen onder 22 ms per beeld, dus nooit op een scherm dat op 30 beelden/s vaststaat.
+
 ## Wolken van bovenaf en snelheid van de lucht (2026-12-26)
 
 - [x] **Een wolkendek had van bovenaf geen vorm** (2026-12-26, vlucht van Joris vanaf LFAY, 5 km zicht onder OVC003)

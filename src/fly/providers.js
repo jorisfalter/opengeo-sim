@@ -16,6 +16,7 @@ import {
   WebMapTileServiceImageryProvider,
   WebMercatorTilingScheme,
 } from 'cesium';
+import { EXTRA_BOXES, inQuebec } from './outlines.js';
 import { withoutSpikes } from './spikes.js';
 
 const TERRAIN = 'https://terrain.reearth.land/cesium-mesh/ellipsoid';
@@ -91,6 +92,10 @@ export const ATTRIBUTION =
   'dl-de/by-2-0 and CC BY 4.0 · ' +
   'Data source: basemap.at CC BY 4.0 · ' +
   '© DGT Ortofotos 25 cm 2018, Portugal continental CC BY 4.0 · ' +
+  '© SPW Orthophotos, Service public de Wallonie CC BY 4.0 · ' +
+  '© ČÚZK Ortofoto ČR CC BY 4.0 · © GUGiK Ortofotomapa, geoportal.gov.pl · ' +
+  'Ortofoto: Maa- ja Ruumiamet (Estonia) · 国土地理院 GSI Tiles (Japan) · ' +
+  '© Gouvernement du Québec, Imagerie continue CC BY 4.0 · ' +
   '© EOX Sentinel-2 cloudless CC BY 4.0 · © OpenStreetMap contributors ODbL · ' +
   '© OpenFlights routes and airlines ODbL';
 
@@ -815,6 +820,81 @@ export function germanLayers() {
     return layer;
   });
 }
+
+/**
+ * Six more, added 2026-12-26 because the sharp die kept landing in France:
+ * Wallonia, Czechia, Poland, Estonia, Japan and Quebec. All keyless, all with
+ * CORS, measured at one to twenty points each for what they answer inside and
+ * outside their own ground (docs/scenery-sources.md).
+ *
+ * `floor` is where they start. Below it Sentinel-2 is as sharp as the screen
+ * can show, and Japan's and Estonia's coarse levels are somebody's satellite
+ * mosaic of the neighbours. The blank below the floor is also what Cesium
+ * stretches when a tile further in is a 404, which is how "not our country"
+ * is said by most of these.
+ */
+function extraLayer({ url, max, floor, box, credit, key, inside }) {
+  const [south, west, north, east] = box;
+  const provider = blankBelow(new UrlTemplateImageryProvider({
+    url,
+    tilingScheme: new WebMercatorTilingScheme(),
+    maximumLevel: max,
+    rectangle: Rectangle.fromDegrees(west, south, east, north),
+    credit,
+  }), floor);
+  if (inside) {
+    // Not a box but an outline: a tile whose middle is outside it is blank.
+    const inner = provider.requestImage.bind(provider);
+    provider.requestImage = (x, y, level, request) => {
+      const n = 2 ** level;
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) * 180) / Math.PI;
+      return inside(lat, ((x + 0.5) / n) * 360 - 180) ? inner(x, y, level, request) : Promise.resolve(BLANK);
+    };
+  }
+  provider.errorEvent.addEventListener(() => {});
+  const layer = new ImageryLayer(provider, { minimumTerrainLevel: floor });
+  if (key) {
+    [layer.colorToAlpha, layer.colorToAlphaThreshold] = key;
+  }
+  return layer;
+}
+const wms3857 = (base, layers) =>
+  `${base}?service=WMS&version=1.3.0&request=GetMap&layers=${layers}&styles=&crs=EPSG:3857` +
+  '&bbox={westProjected},{southProjected},{eastProjected},{northProjected}&width=256&height=256&format=image/jpeg';
+
+/** Wallonia, 25 cm, the latest flight. Pure white outside, like its neighbours. */
+export const wallonianLayer = () => extraLayer({
+  url: wms3857('https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer', '0'),
+  max: 19, floor: 12, box: EXTRA_BOXES.wallonia, credit: 'SPW Wallonie', key: [NODATA, NODATA_THRESHOLD],
+});
+/** Czechia, ČÚZK: 12 to 20 cm and transparent or a 404 past the border. */
+export const czechLayer = () => extraLayer({
+  url: 'https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}',
+  max: 19, floor: 12, box: EXTRA_BOXES.czechia, credit: 'ČÚZK',
+});
+/** Poland, GUGiK. Its air bases and the airports that share one are coarsened on purpose (dice.js). */
+export const polishLayer = () => extraLayer({
+  url: 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&REQUEST=GetTile'
+    + '&VERSION=1.0.0&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:3857'
+    + '&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}',
+  max: 19, floor: 12, box: EXTRA_BOXES.poland, credit: 'GUGiK',
+});
+/** Estonia. TMS, so y counts from the south; one flat slate blue past the border and at sea. */
+export const estonianLayer = () => extraLayer({
+  url: 'https://tiles.maaamet.ee/tm/tms/1.0.0/foto@GMC/{z}/{x}/{reverseY}.jpg',
+  max: 18, floor: 14, box: EXTRA_BOXES.estonia, credit: 'Maa- ja Ruumiamet',
+  key: [Color.fromBytes(34, 56, 70), 0.012],
+});
+/** Japan, the GSI's seamless photograph: aerial from zoom 14, a 404 where there is none. */
+export const japaneseLayer = () => extraLayer({
+  url: 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',
+  max: 18, floor: 14, box: EXTRA_BOXES.japan, credit: 'GSI Japan',
+});
+/** Quebec. Outside the province this service answers a smear, hence the outline. */
+export const quebecLayer = () => extraLayer({
+  url: wms3857('https://servicesmatriciels.mern.gouv.qc.ca/erdas-iws/ogc/wms/Imagerie_Continue', 'Imagerie_GQ'),
+  max: 19, floor: 13, box: EXTRA_BOXES.quebec, credit: 'Gouvernement du Québec', inside: inQuebec,
+});
 
 /**
  * NAIP, 60 cm, over the lower forty-eight. The US had nothing but the 10 m
