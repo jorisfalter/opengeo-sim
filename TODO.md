@@ -9,6 +9,37 @@
 - [ ] Het model zegt ook "helder" boven echte nevel (142 van 1000). Alleen een station weet dat.
 - [ ] Cusco (SPZO) uit de cockpit op de grond: geen luchtfoto onder de horizon, ook met `vis=40000` (gezien bij de review, 2026-12-26; niet door deze wijziging).
 - [ ] Het weer is van nu, het beeld standaard een ochtend: nachtmist op een zonnige ochtend. Voor modelvelden het uur van het beeld opvragen?
+## Verkeer bij het veld hiernaast (2026-12-26)
+
+- [x] **Binnen 25 km van elk ander veld vloog niets** (2026-12-26)
+  `terminal.js`: aankomers worden op 26 km overgenomen van de lucht (zelfde plek, hoogte, koers, snelheid), binnengeleid zoals `aerodrome.js` het doet, 3° naar de baan die de wind geeft, uitrollen en weg; vertrekkers rollen, klimmen, draaien en sluiten op 26 km aan op de grootcirkel. 90 s tussen landingen, tempo −8/+25 %, elke vlucht vooraf tegen alle geplande op dat veld gelegd (2,2 km / 220 m); wat niet past verdwijnt op 26 km zoals vroeger. Binnen 40 km om 10:00: Le Bourget 4 → 20, London City 9 → 20, Teterboro 5 → 13. Een dag CDG: 0 paren binnen 600 m. `node scripts/test-terminal.mjs` (loopt mee in `test:veld`), `node scripts/test-terminal-sky.mjs` in de pagina, `docs/terminal.md`. Alleen te zien met verkeer aan.
+- [ ] Als de toren een veld overneemt (26 km) verdwijnen de toestellen van `terminal.js` daar en verschijnen die van de toren: één zichtbare wissel.
+- [ ] Ze eindigen op de baan: geen taxiën of opstelplaatsen bij andere velden.
+- [ ] Kruisende banen worden niet samen gebruikt: Schiphol bij westenwind is één baan en vliegt ~2/3 van de dienstregeling.
+- [ ] De wind is die van waar jij bent, ook voor een veld 130 km verder.
+- [ ] Geen terreinbewustzijn: 3° naar de baan wat er ook onder ligt.
+- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze geen lichten. `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
+## Telefoon op zijn kant (2026-12-26)
+
+- [x] **Instrumenten pasten niet op een telefoon** (2026-12-26)
+  De regel voor smalle vensters (`max-width: 860px`) stond in `fly.css` ná de touch-regels en won op elke telefoon tot 860 px breed: op 844×390 liep het glas tot 583 px, snelheid onder "Brake ON", hoogte onder "Sound off", koersband onder de schermrand. Regel naar boven verplaatst, touch-glas met uitgeschreven breedte en hoogte, op een laag scherm vanaf 10 px: nu 10–306 px, niets onder een knop, cijfers 19 px. Bij de review voor/na gefotografeerd op 844×390 (LFLB, Sion, Lille 's nachts) en 1024×768: tablet-glas staat ~54 px lager, verder gelijk. `npm run test:sky` meet het.
+- [x] **Startmenu op een telefoon in landschap** (2026-12-26)
+  Onder 540 px hoogte twee kolommen (toestel en start links; regio's, dobbelstenen, zoekveld rechts), laadregel naast de kop. 844×390: zoekveld 472 → ~280 px, hele sheet in beeld. 360×640 staand: zoekveld 671 → 600 van 630 px.
+- [ ] Het glas op een telefoon is klein: kleine tekst (N1, configuratie, bandcijfers) ~6–7 px, onleesbaar. Vraagt een eigen indeling voor telefoons.
+- [ ] Zoekresultaten op een telefoon staan waarschijnlijk achter het toetsenbord; op een echt toestel nakijken.
+- [ ] Op een echte iPhone en Android nakijken (alles alleen geëmuleerd); 568×320 scrolt het startmenu nog.
+- [ ] Smalle desktop (800×600, muis): de hoogte-uitlezing staat onder de hoekkaart.
+## Weten waar je bent (2026-12-26)
+
+- [x] **Na een start of sprong een kaartje met veld, stad en land** (2026-12-26), verdwijnt na tien seconden. Op de kaart leesbare namen: hoogstens drie velden en vier plaatsen (groot: negen en negen), nooit over elkaar.
+
+## Scherpe luchtfoto's in meer landen (2026-12-26)
+
+- [x] **Wallonië, Tsjechië, Polen, Estland, Japan en zuidelijk Quebec** (2026-12-26). De scherpe dobbelsteen kiest nu eerst een land (weegt als de wortel van het aantal velden), dan een veld.
+- [ ] Luxemburg: de fotodienst (`wmts1.geoportail.lu`) gaf op 26 december vanaf drie netwerken geen antwoord. Later opnieuw proberen.
+- [ ] VS op de scherpe dobbelsteen: NAIP deed 13 tot 45 s per tegel of gaf op. Pas toevoegen als dat blijvend sneller is, of met een eigen cache.
+- [ ] Korrel ("grijs stippenraster") in de oude lucht (`?air=0`), net onder een wolkenbasis. Gemeld door randomlander.
+- [ ] `air` klimt alleen onder 22 ms per beeld, dus nooit op een scherm dat op 30 beelden/s vaststaat.
 
 ## Wolken van bovenaf en snelheid van de lucht (2026-12-26)
 
@@ -23,7 +54,18 @@
 - [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)
   De gebouwendata heeft hem als massief blok van 99 × 99 × 330 m, en verder weg als 9 m. Nu een vakwerkmodel uit de echte maten (`src/fly/eiffel.js`, geplaatst door `monuments.js`), 's avonds goud verlicht tot 23:45 en aan het begin van elk uur vijf minuten glinsterend. `?monuments=0` laat hem weg; `npm run test:eiffel`.
 - [ ] Meer gebouwen met een eigen vorm (Arc de Triomphe, Sacré-Cœur, Atomium, Big Ben, ...): toevoegen aan `MONUMENTS`.
-- [ ] **Verder dan ~1,5 km verliezen gestreamde gebouwen hun hoogte**: de zoom-13-tegel heeft geen `height`, dus elke toren wordt 9 m en La Défense en Montparnasse komen pas dichtbij omhoog. Hoge gebouwen uit zoom 14 halen.
+- [x] **Verder dan ~1,5 km verliezen gestreamde gebouwen hun hoogte** (2026-12-26): de skyline hieronder. De OSM-toren zelf blijft weg rond de Eiffeltoren (zelfde `owned` als de stroom).
+
+## Skyline (2026-12-25)
+
+- [x] **Torens op afstand waren dozen van 9 m** (2026-12-26)
+  Voorbij 1,5 km heeft de Overture-tegel geen hoogtes. Gebouwen vanaf 20 m staan nu op hun echte hoogte tot 8 km (36 tegels; touch 5 km, 16), uit de zoom-14-tegels van OpenFreeMap die de stratenlaag al ophaalt (`skyline.js`, `skylinetiles.js`, `docs/skyline.md`). Verborgen per cel zodra de gebouwenstroom daar vol detail toont, niet in gebakken vakken of Nederland. `?skyline=0` zet het uit; `npm run test:skyline` (`-- --live`: São Paulo 9,2 MB en 7.888 torens, Gap 0,9 MB; nagelopen door review). randomlander kopieert `buildingstream.js` en de skyline-modules niet (`check:vendor`: alleen `facade.js`, ongewijzigd), dus geen drift.
+  Review (2026-12-26): na rebase op #101 tekende de skyline de OSM-Eiffeltoren (18 delen tot 300 m) dwars door het vakwerk; nu dezelfde `owned` als de stroom (0 delen), en uit in Google-modus. Software-foto's São Paulo dag/nacht, Hongkong (heuvels), Parijs, Toronto: niets zweeft.
+- [ ] **Skyline op een GPU en een tablet bekijken**: de gehuurde GPU was er niet, alleen in software gefotografeerd. De overgang op 1,5 km in de vlucht en de frametijd zijn niet bekeken.
+- [ ] Hoogtesprong op 1,5 km bij gebouwen met alleen `building:levels`: OpenMapTiles rekent 3,66 m per verdieping, Overture 3 m + 1,5. Eén regel kiezen.
+- [ ] OSM-fouten zijn nu van ver te zien: twee footprints van 512 en 502 m in São Paulo (23,539° Z 46,703° W). In OSM rechtzetten, of een lijst met uitzonderingen.
+- [ ] Torens voorbij 8 km (en vanaf kruishoogte) ontbreken nog; vraagt een grovere bron.
+- [ ] `npm run test:skyline` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Luchtfoto na een storing (2026-12-25)
 
@@ -44,7 +86,7 @@
 - [ ] Verkeer in de lucht (`traffic.js`) is nog één plat model met een hash-kleur; kan dezelfde tabel gebruiken.
 - [ ] Geen limiet op het aantal overgeschilderde modellen (312 kB per schema, hoogstens 131).
 - [ ] Keuze voor Joris: verkeer in de lucht standaard aan? De reden om het uit te laten (1 MB routetabel) geldt niet meer, de toren haalt hem toch al op.
-- [ ] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg).
+- [x] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg). (2026-12-26, zie "Verkeer bij het veld hiernaast")
 - [ ] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt.
 ## Gat in de grond onder een laag dek (2026-12-25)
 
@@ -106,7 +148,11 @@
 - [x] **Vluchtmodel wordt opgehaald zodra de pagina opent** (2026-12-25)
   JSBSim-lader, wasm (488 KB) en toestel-XML kwamen pas na de keuze in het menu, drie verzoeken na elkaar. Nu bij het openen (`warmFdm` in `jsbsim.js`); een start op ident haalt de wereldindex meteen. Volgens de auteur klik → vliegen 1,10 → 0,18 s bij 8 Mbit/s. sky-check controleert dat de wasm binnen is terwijl het menu openstaat en dat lader, wasm en `pc24.xml` elk één keer komen (bij de review, na rebase op main: goed; alle CI-tests groen; gefotografeerd LFLJ dag, EHAM met `aircraft=a380` 's nachts, LFLB nacht: toestel op de baan, JSBSim loopt). Kost wie het menu opent en weggaat 0,5 MB. Getallen nog in `docs/flight-view.md`; een ander toestel kiezen in het menu niet doorgeklikt.
 - [ ] **Wiebelende browsertests**: "de overtrekhoorn klinkt erbovenuit" (drempel +0,42 dB, gemeten +0,3…+0,7 op main én tak) en `test:google` "melding nooit op het scherm" (weermelding overschrijft hem; faalde ook op main).
-- [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; de sterrenhemel (0,87 MB) pas bij schemer laden; een kleinere Cesium-build is een keuze voor Joris.
+- [x] **De sterrenhemel wordt pas bij schemer opgehaald** (2026-12-26)
+  Cesium haalde bij elke start zes JPEG's van 1024² op (868 kB, 25 MB textuur), ook op de standaardochtend: de eerste beelden komen vóór de eerste `sky.update`, die hem overdag verbergt. Nu zet `scene.js` zes zwarte pixels in de plaats (`holdStars` in `sky.js`) en laat `sky.update` de echte los onder +4° zon (`starsOut` in `sun.js`); ophalen gebeurt zodra de hemel getoond wordt (+2°, eerste lamp). Bij de review (software, geen GPU vrij): `test:sky` overdag 0 bestanden, om middernacht alle zes. Niet op een echte GPU gefotografeerd.
+- [ ] `test:beton` loopt in software (geen GPU) vast na "17 shaders" (`Runtime.evaluate zweeg`), op `main` precies zo (2026-12-26): op een echte GPU nakijken.
+- [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
+- [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
 
 ## Licht 's nachts, overal (2026-12-25)
@@ -121,7 +167,7 @@
 
 - [x] **Startmenu in het midden en heel op een telefoon** (2026-12-25)
   Elk sheet stond op schermen breder dan ~730 px tegen de linkerrand: de grid-track is zo breed als het scherm, dus `place-content` centreerde niets. Nu `justify-self: center` (1280×800: links/rechts 24/576 → 300/300 px; ATC 260/340 → 300/300). Op een telefoon van 390×844 begon het zoekveld onder de vouw; nu kaarten twee per rij, dobbelstenen naast elkaar, het sheet krijgt de hele hoogte: zoekveld eindigt op 643 van 828 px. Zoekvelden 16 px op touch tegen de iOS-zoom. `npm run test:sky` controleert beide (nagelopen door review, voor/na gefotografeerd op 5 schermmaten).
-- [ ] **Startmenu op een telefoon in landschap**: 335 px zichtbaar, zoekveld eronder; vraagt een tweekoloms indeling. Ook 360×640 komt 57 px tekort.
+- [x] **Startmenu op een telefoon in landschap** (2026-12-26): zie "Telefoon op zijn kant" hierboven.
 - [ ] **Startmenu toegankelijk maken**: `role="dialog"`, focus in het menu, `aria-pressed` op toestel en startpositie (nu alleen kleur).
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.

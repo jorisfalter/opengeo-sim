@@ -99,6 +99,23 @@ const FULL_DARK_DEG = -6;
 export const nightFactor = (elevationDeg) =>
   clamp((LIGHTS_ON_DEG - elevationDeg) / (LIGHTS_ON_DEG - FULL_DARK_DEG), 0, 1);
 
+// The star map is six photographs a thousand pixels square: 0.87 MB to fetch
+// and 25 MB of texture once it is on the graphics card, and by day the sky is
+// drawn over every one of them. So it is asked for when it is about to be
+// seen and not before (`holdStars` in sky.js). Four degrees up is two above
+// where the first lamp comes on and ten above where the first star does. On
+// the equator, where the sun goes down fastest, that is eight minutes before
+// the lamps and forty before the stars (scripts/test-sun.mjs), and longer
+// everywhere else.
+const STARS_DEG = 4;
+
+/**
+ * Whether it is late enough to want the stars.
+ *
+ * @param {number} elevationDeg  the sun's elevation, horizon dip already added
+ */
+export const starsOut = (elevationDeg) => elevationDeg < STARS_DEG;
+
 /**
  * How dark it is where you are, from a time and a place.
  *

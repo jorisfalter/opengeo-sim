@@ -6,8 +6,8 @@
 // where you are, and the question here is the second one.
 //
 // Zoomed out it is the continents, zoomed in it is the valley you are flying
-// down; the satellite mosaic reads at every scale, which is why it needs no
-// labels of its own beyond the places we already know about.
+// down. Names go on it sparingly: a handful, chosen by what matters most and
+// never on top of each other. See `names` in draw().
 
 const TILE = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g';
 const TILE_SIZE = 256;
@@ -48,7 +48,39 @@ const kmBetween = (a, b) =>
     (b.lon - a.lon) * 111.32 * Math.cos(((a.lat + b.lat) / 2) * DEG),
   );
 
-export function createMinimap(root, { places = [], airports = [], fieldsNear, onTarget, onNotice } = {}) {
+/** "Amiens Glisy Airfield" is, on a map full of airfields, "Amiens Glisy". */
+const shortField = (name = '') =>
+  name.replace(/\s+(International|Intercontinental|Regional|Municipal|Airport|Airfield|Aerodrome|Air Base|Air Field)\b/gi, '')
+    .replace(/^[A-Z0-9-]{3,7} · /, '').slice(0, 22).trim();
+
+/**
+ * Which names fit. `wanted` is in order of importance; each is
+ * `{ x, y, w, h, kind }` with the box its text would fill, and `other`, more
+ * `{ x, y }` to try when that one is taken. A name is kept when a box is on
+ * the canvas and clear of every box kept before it, and its kind has not had
+ * its share. Returns the kept ones, where they fitted.
+ */
+export function placeNames(wanted, { width, height, taken = [], share = {}, gap = 6 }) {
+  const boxes = [...taken];
+  const count = {};
+  const fits = (name) =>
+    name.x >= 2 && name.y >= 2 && name.x + name.w <= width - 2 && name.y + name.h <= height - 2 &&
+    !boxes.some((box) =>
+      name.x < box.x + box.w + gap && box.x < name.x + name.w + gap &&
+      name.y < box.y + box.h + gap && box.y < name.y + name.h + gap);
+  const kept = [];
+  for (const { other = [], ...name } of wanted) {
+    if ((count[name.kind] ?? 0) >= (share[name.kind] ?? Infinity)) continue;
+    const spot = [name, ...other].map((option) => ({ ...name, ...option })).find(fits);
+    if (!spot) continue;
+    boxes.push(spot);
+    kept.push(spot);
+    count[name.kind] = (count[name.kind] ?? 0) + 1;
+  }
+  return kept;
+}
+
+export function createMinimap(root, { places = [], airports = [], fieldsNear, townsIn, whereIs, onTarget, onNotice } = {}) {
   root.innerHTML = `
     <div class="fly-map__head">
       <strong>Map</strong>
@@ -95,6 +127,9 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
   // The map is not flight data: ten frames a second is plenty, and it keeps
   // the canvas out of the budget on a machine that needs it for the scene.
   let lastDraw = 0;
+  let lastWhere = 0;
+  let towns = [];
+  let townsAt = -1000;
 
   function tileAt(z, x, y) {
     const n = 2 ** z;
@@ -202,6 +237,46 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
       ctx.fillStyle = `rgba(8, 14, 20, ${Math.min(0.82, 0.3 + 0.18 * Math.log2(blow))})`;
       ctx.fillRect(0, 0, w, h);
     }
+
+    // The canvas is 560 wide and shown at 236, or at 560 when it is big: a
+    // 13-pixel letter on it was five and a half on the screen. So the size
+    // is in the pixels you read, and turned into the canvas's own.
+    const shrink = w / (canvas.clientWidth || w);
+    const letter = Math.round(Math.max(12, 10.5 * shrink));
+    const font = (weight) => `${weight} ${letter}px ui-monospace, monospace`;
+    // Every name asks for a place, and is drawn at the end if it gets one:
+    // the field you are at, the fields with the longest runways, the towns
+    // with the most people. What is on the plan is drawn where it is, and
+    // the rest keeps clear of it.
+    const names = [];
+    const taken = [];
+    const box = (text, x, y) => ({ x, y: y - letter * 0.8, w: ctx.measureText(text).width, h: letter });
+    // `mark` is the point the name belongs to: when there is no room to the
+    // right of it, the name goes to the left, above or below.
+    const ask = (text, x, y, colour, kind, weight, rank, mark, short = null) => {
+      ctx.font = font(weight);
+      const first = box(text, x, y);
+      const side = letter * 0.5;
+      const [mx, my] = mark;
+      const other = [
+        { x: mx - side - first.w, y: my - letter / 2 },
+        { x: mx - first.w / 2, y: my - letter * 1.9 },
+        { x: mx - first.w / 2, y: my + letter * 0.9 },
+        // Further off, for the field the aeroplane is standing on top of.
+        { x: mx + letter * 2.2, y: my - letter / 2 },
+        { x: mx - first.w / 2, y: my + letter * 2.2 },
+      ];
+      if (short) {
+        const { w: wide } = box(short, x, y);
+        other.push(
+          { x, y: first.y, w: wide, text: short },
+          { x: mx - side - wide, y: my - letter / 2, w: wide, text: short },
+          { x: mx - wide / 2, y: my - letter * 1.9, w: wide, text: short },
+          { x: mx - wide / 2, y: my + letter * 0.9, w: wide, text: short },
+        );
+      }
+      names.push({ ...first, other, text, colour, kind, weight, rank });
+    };
 
     const project = (lat, lon) => [
       cx + (lonToX(lon, zoom) - centreX) * TILE_SIZE,
@@ -340,7 +415,7 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
       ctx.arc(lastX, lastY, 11, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.font = '600 15px ui-monospace, monospace';
+      ctx.font = font(600);
       route.forEach((point, i) => {
         const [x, y] = project(point.lat, point.lon);
         if (x < -40 || y < -40 || x > w + 40 || y > h + 40) return;
@@ -348,6 +423,7 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
         ctx.beginPath();
         ctx.arc(x, y, i === active ? 6 : 4, 0, Math.PI * 2);
         ctx.fill();
+        taken.push(box(tag(point.name), x + 9, y + 5));
         label(tag(point.name), x + 9, y + 5, i === active ? live : 'rgba(230, 255, 240, 0.85)');
       });
 
@@ -411,9 +487,15 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
       fieldsAt = { lat: view.lat, lon: view.lon, zoom };
       fields = fieldsNear(view.lat, view.lon, reach, mpp * 6) ?? [];
     }
+    // The field nearest the aeroplane is the one it is at, or going past.
+    let home = null;
+    for (const field of [...fields, ...airports]) {
+      const km = kmBetween(aircraft, field);
+      if (!home || km < home.km) home = { km, icao: field.icao };
+    }
+    const planned = new Set(route.map((point) => tag(point.name ?? '')));
     const built = new Set(airports.map((field) => field.icao));
     picks = [];
-    ctx.font = '600 13px ui-monospace, monospace';
     for (const field of fields) {
       if (built.has(field.icao)) continue;
       // Never shorter than this: a runway drawn to scale at a wide zoom is
@@ -431,7 +513,7 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
           strip,
           Math.max(9, scaled),
           '#9bd8ff',
-          index === 0 ? field.icao : null,
+          index === 0 ? field : null,
         );
       });
       const [fx, fy] = project(field.lat, field.lon);
@@ -440,10 +522,9 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
 
     // The surveyed airports on top, brighter: those have a runway you can
     // actually land on rather than a line on a map.
-    ctx.font = '600 14px ui-monospace, monospace';
-    for (const field of airports) {
+    for (const field of mpp > 900 ? [] : airports) {
       const at = project(field.lat, field.lon);
-      runway(at, field, Math.max(9, field.length / mpp / 2), '#ffffff', field.icao);
+      runway(at, field, Math.max(9, field.length / mpp / 2), '#ffffff', field);
       picks.push({ x: at[0], y: at[1], field });
     }
 
@@ -476,12 +557,17 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
       strip();
       // One name per field, on its own runway. Four labels on Schiphol say
       // "Schiphol" four times and hide the layout they are labelling.
-      if (name) label(name, x + dx + 7, y + dy - 5, colour);
+      // On the big map there is room to say it in full.
+      // Past a country's width a field's name is about nowhere in particular,
+      // and the baked ones in the Alps are six names on one spot.
+      if (!name || planned.has(name.icao) || (mpp > 900 && name.icao !== home?.icao)) return;
+      const text = big ? `${name.icao} ${shortField(name.name)}`.trim() : name.icao;
+      ask(text, x + Math.abs(dx) + 7, y + (dx < 0 ? -dy : dy) - 5, colour, 'field', 600,
+        name.icao === home?.icao ? 0 : 1 + 4000 / Math.max(300, name.length), [x, y], big ? name.icao : null);
     }
 
     // The places you can start from double as landmarks.
-    ctx.font = '500 14px ui-monospace, monospace';
-    for (const place of places) {
+    for (const place of mpp > 900 ? [] : places) {
       if (place.lat === undefined) continue;
       const [x, y] = project(place.lat, place.lon);
       if (x < 0 || y < 0 || x > w || y > h) continue;
@@ -489,7 +575,40 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
       ctx.fillRect(x - 2, y - 2, 4, 4);
       // "Tarentaise, boven Moûtiers" is a start-point description, not a map
       // label; the map wants the name and nothing after the comma.
-      label(place.name.split(',')[0], x + 7, y + 4, 'rgba(255, 255, 255, 0.8)');
+      ask(place.name.split(',')[0], x + 7, y + 4, 'rgba(255, 255, 255, 0.8)', 'start', 500, 9, [x, y]);
+    }
+
+    // Towns, the ones with the most people first. Zoomed out that is the
+    // capitals and zoomed in it is the villages, without a table of levels.
+    if (townsIn && mpp > 4) {
+      const north = yToLat(centreY - cy / TILE_SIZE, zoom);
+      const south = yToLat(centreY + cy / TILE_SIZE, zoom);
+      // Asked twice a second, not ten times: it goes through a few thousand.
+      if (performance.now() - townsAt > 500) {
+        townsAt = performance.now();
+        towns = townsIn(
+          south, xToLon(centreX - cx / TILE_SIZE, zoom), north, xToLon(centreX + cx / TILE_SIZE, zoom),
+        ) ?? [];
+      }
+      towns.forEach((town, i) => {
+        const [x, y] = project(town.lat, town.lon);
+        ask(town.name, x + letter * 0.45, y + letter * 0.35, '#ffe9c2', 'town', 500, 2 + i / 3, [x, y]);
+        names[names.length - 1].dot = [x, y];
+      });
+    }
+    const [ownX, ownY] = project(aircraft.lat, aircraft.lon);
+    taken.push({ x: ownX - 14, y: ownY - 14, w: 28, h: 28 }, { x: w - 34, y: 0, w: 34, h: 44 });
+    names.sort((a, b) => a.rank - b.rank);
+    const share = big ? { field: 9, town: 9, start: 3 } : { field: 3, town: 4, start: 1 };
+    for (const name of placeNames(names, { width: w, height: h, taken, share })) {
+      ctx.font = font(name.weight);
+      if (name.dot) {
+        ctx.beginPath();
+        ctx.arc(name.dot[0], name.dot[1], letter * 0.16, 0, Math.PI * 2);
+        ctx.fillStyle = name.colour;
+        ctx.fill();
+      }
+      label(name.text, name.x, name.y + letter * 0.8, name.colour);
     }
 
     // The traffic, the way a collision warning draws it: a diamond, and how
@@ -569,6 +688,7 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
   const setZoom = (value) => {
     zoom = Math.max(MIN_Z, Math.min(MAX_Z, value));
     lastDraw = 0;
+    townsAt = -1000;
   };
 
   const recentre = () => {
@@ -700,9 +820,16 @@ export function createMinimap(root, { places = [], airports = [], fieldsNear, on
       if (now - lastDraw < 100) return;
       lastDraw = now;
       draw(aircraft, context);
-      el('coords').textContent =
+      const numbers =
         `${Math.abs(aircraft.lat).toFixed(2)}${aircraft.lat < 0 ? 'S' : 'N'} ` +
         `${Math.abs(aircraft.lon).toFixed(2)}${aircraft.lon < 0 ? 'W' : 'E'} z${zoom}`;
+      // The nearest town says more than two numbers do; those are the tooltip.
+      if (now - lastWhere > 1000) {
+        lastWhere = now;
+        const words = whereIs?.(aircraft.lat, aircraft.lon);
+        el('coords').textContent = words || numbers;
+        el('coords').title = words ? `${words} · ${numbers}` : numbers;
+      }
       const metres = metresPerPixel(aircraft.lat, zoom) * (canvas.width / 4);
       el('scale').textContent =
         metres > 2000 ? `${Math.round(metres / 1000)} km` : `${Math.round(metres / 10) * 10} m`;

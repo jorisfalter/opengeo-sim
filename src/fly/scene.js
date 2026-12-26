@@ -17,8 +17,15 @@ import {
   spanishLayer,
   swissLayer,
   usLayer,
+  czechLayer,
+  estonianLayer,
+  japaneseLayer,
+  polishLayer,
+  quebecLayer,
+  wallonianLayer,
   terrainProvider,
 } from './providers.js';
+import { holdStars } from './sky.js';
 
 Ion.defaultAccessToken = '';
 
@@ -150,6 +157,8 @@ export async function createScene(container, { time }) {
   // Rhine-Westphalia and Lower Saxony each answer the same 667-byte sheet of
   // pure 255,255,255 that the no-data key already removes. So over the
   // Netherlands PDOK still shows, and over Germany the German state wins.
+  // Wallonia over IGN and under the Dutch and the Flemish, white outside.
+  viewer.imageryLayers.add(wallonianLayer());
   viewer.imageryLayers.add(dutchAerialLayer());
   viewer.imageryLayers.add(flemishLayer());
   // Germany is thirteen services rather than one, and they go on before the
@@ -159,6 +168,14 @@ export async function createScene(container, { time }) {
   viewer.imageryLayers.add(austrianLayer());
   viewer.imageryLayers.add(southTyrolLayer());
   viewer.imageryLayers.add(swissLayer());
+  // These answer nothing at all outside their own ground, so they can lie on
+  // top of the neighbours whose boxes they share.
+  viewer.imageryLayers.add(czechLayer());
+  viewer.imageryLayers.add(polishLayer());
+  viewer.imageryLayers.add(estonianLayer());
+  viewer.imageryLayers.add(japaneseLayer());
+  // Quebec under NAIP: along the 45th parallel the American photograph wins.
+  viewer.imageryLayers.add(quebecLayer());
   viewer.imageryLayers.add(usLayer());
   // Cesium limits itself to six requests per host, which is an HTTP/1 rule.
   // Every service we use speaks HTTP/2, where a dozen streams share a single
@@ -188,6 +205,10 @@ export async function createScene(container, { time }) {
   // the far field is a blur of haze anyway.
   scene.fog.screenSpaceErrorFactor = 4;
   scene.skyAtmosphere.show = true;
+  // No stars until it is getting dark: Cesium fetches its star map on the
+  // first frame, and a flight that starts in the morning never sees it.
+  // Here, before that frame; sky.js knows where the sun is and lets them out.
+  holdStars(scene);
   scene.screenSpaceCameraController.enableCollisionDetection = false;
   scene.msaaSamples = ratio > 1 ? 2 : 4;
   scene.postProcessStages.fxaa.enabled = ratio <= 1;
