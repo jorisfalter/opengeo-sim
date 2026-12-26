@@ -1,5 +1,11 @@
 # TODO
 
+## Wolken van bovenaf en snelheid van de lucht (2026-12-26)
+
+- [x] **Een wolkendek had van bovenaf geen vorm** (2026-12-26, vlucht van Joris vanaf LFAY, 5 km zicht onder OVC003)
+  De nevel liep door tot 1500 m, ver boven het dek; hij stopt nu bij de wolkenbasis. De bovenkant heeft bulten en dalen (~200 m) met schaduw. Nevel onder een dek gloeit niet meer oranje, overdag geen sterren.
+- [ ] **Lucht te zwaar voor Joris' MacBook**: randomlander meet daar 11 beelden/s met `air`, 17 zonder MSAA, 24 zonder `air` op 80 % resolutie. Gevraagd: `air.quality(0..1)` voor pixels en stappen, en een warme tint bij lage zon als `air` uit staat.
+
 ## Bekende gebouwen (2026-12-26)
 
 - [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)

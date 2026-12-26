@@ -64,11 +64,26 @@ const CIRRUS = { FEW: 0.25, SCT: 0.4, BKN: 0.62, OVC: 0.85 };
 /** Where a layer's noise turns into cloud. */
 export const edgeOf = (kind, sorted) => threshold(sorted, kind.fill) - (kind.flat === 1 ? 0.26 : 0.13);
 
+/**
+ * How high a sheet reaches over this point, as a share of its depth. The top
+ * of stratocumulus is a field of cells two kilometres across with creases
+ * between them, on a longer swell; seen from above that is the only thing
+ * that says how far down it is. topAt() in the shader is the same sum.
+ */
+export function topAt(data, x, y, weather, flat) {
+  const bend = weather * 0.35;
+  const cells = sample(data, x / 19200 + bend, y / 19200 - bend, 0.37, 1);
+  const lumps = sample(data, x / 6400, y / 6400, 0.63, 1);
+  return 1 + (clamp(0.30 + cells * 0.62 + (lumps - 0.5) * 0.30 + weather * 0.5, 0.42, 1) - 1) * flat;
+}
+
 /** cloudAt() from the shader, without its finest detail: 0 clear, 1 thick. */
 export function densityAt(data, layer, x, y, alt) {
-  const h = (alt - layer.base) / layer.depthM;
+  let h = (alt - layer.base) / layer.depthM;
   if (h <= 0 || h >= 1) return 0;
   const weather = sample(data, x / 48000, y / 48000, 0.31) - 0.5;
+  if (layer.flat > 0) h /= topAt(data, x, y, weather, layer.flat);
+  if (h >= 1) return 0;
   const n = sample(data, x / layer.grainM, y / layer.grainM, (alt / layer.grainM) * 1.3)
     + weather * (0.62 + (0.22 - 0.62) * layer.flat);
   const heap = smooth(0, 0.07, h) * (1 - smooth(0.25, 1, h) * 0.55);
@@ -125,12 +140,23 @@ vec3 along(vec3 dir, float t) {
 }
 float remap01(float v, float lo, float hi) { return clamp((v - lo) / (hi - lo), 0.0, 1.0); }
 
+// How high a sheet reaches here: cells two kilometres across with creases
+// between them, on a longer swell. The same sum as topAt() in the script.
+float topAt(vec2 p, float weather, float level) {
+  float bend = weather * 0.35;
+  float cells = textureLod(u_noise, vec3(p / 19200.0 + vec2(bend, -bend), 0.37), 0.0).g;
+  float lumps = textureLod(u_noise, vec3(p / 6400.0, 0.63), 0.0).g;
+  return mix(1.0, clamp(0.30 + cells * 0.62 + (lumps - 0.5) * 0.30 + weather * 0.5, 0.42, 1.0), level);
+}
+
 float cloudAt(vec3 p, vec4 layer, vec4 look, float detail) {
   float h = (p.z - layer.x) / layer.y;
   if (h <= 0.0 || h >= 1.0) return 0.0;
   // Weather: the same noise read very large, so cloud gathers in some
   // places and leaves others open instead of being spread like wallpaper.
   float weather = textureLod(u_noise, vec3(p.xy / 48000.0, 0.31), 0.0).r - 0.5;
+  if (look.y > 0.0) h /= topAt(p.xy, weather, look.y);
+  if (h >= 1.0) return 0.0;
   float n = textureLod(u_noise, p * vec3(look.x, look.x, look.x * 1.3), 0.0).r;
   n += weather * mix(0.62, 0.22, look.y);
   // Heaped cloud is flat underneath and narrows upwards; a sheet is not.
@@ -207,7 +233,7 @@ void air(vec3 dir, float far, out vec3 seen, out vec3 light) {
     vec3 sunT = exp(-(BR * 8000.0 * thin + BO * 15000.0 + vec3(m * u_haze.z * 0.9)) * mass);
     sunT *= smoothstep(shadow * 0.75 - 1.0, shadow * 1.35 + 900.0 * step(0.0001, down), h + 1.0);
     // Under a closed deck the haze is lit by the deck and not by the sun.
-    float lid = u_lid.y * (1.0 - smoothstep(u_lid.x - 100.0, u_lid.x + 300.0, h));
+    float lid = u_lid.y * (1.0 - smoothstep(u_lid.x + 50.0, u_lid.x + 400.0, h));
     vec3 single = sunT * (1.0 - lid * 0.96) * (br * phaseR + m * phaseM);
     sunT = mix(sunT, vec3(dot(sunT, vec3(0.33))) * 6.5, lid);
     // Droplets scatter every colour alike, and near the ground half of what
@@ -267,16 +293,42 @@ void march(vec3 dir, float far, vec4 layer, vec4 look, float jitter,
   float n = clamp(span / (layer.y * 0.055), 14.0, u_steps);
   float grow = t0 < 3000.0 && span > 6000.0 ? 2.0 : 1.0;
   float prev = 0.0;
+  // From above, a sheet is a landscape: what matters is exactly where the ray
+  // meets it. Long strides through the clear air over the creases, the
+  // surface found by halving, and short strides from there on.
+  float top = layer.x + layer.y;
+  bool over = look.y > 0.4 && u_at.z > top;
+  float relief = look.y * smoothstep(top - layer.y * 0.5, top, u_at.z);
+  float stride = span / (n * 0.6);
+  bool found = false;
+  float slope = -1.0e3;
   for (float i = 0.0; i < n; i += 1.0) {
-    float f = (i + 1.0) / n;
-    float edge = span * pow(f, grow);
-    float ds = edge - prev;
-    float t = t0 + prev + ds * jitter;
-    prev = edge;
+    float ds, t;
+    if (over) {
+      if (prev >= span) break;
+      ds = found ? min(stride, max(layer.y * 0.05, (t0 + prev) * 0.004)) : stride;
+      t = t0 + prev + ds * jitter;
+    } else {
+      float edge = span * pow((i + 1.0) / n, grow);
+      ds = edge - prev;
+      t = t0 + prev + ds * jitter;
+    }
     vec3 p = along(dir, t);
     float fineness = 1.0 - smoothstep(9000.0, 45000.0, t);
     float d = cloudAt(p, layer, look, fineness);
-    if (d <= 0.001) continue;
+    if (over && !found && d > 0.001) {
+      float lo = max(t0, t - ds);
+      float hi = t;
+      for (int k = 0; k < 5; k++) {
+        float mid = (lo + hi) * 0.5;
+        if (cloudAt(along(dir, mid), layer, look, fineness) > 0.001) hi = mid; else lo = mid;
+      }
+      found = true;
+      prev = hi - t0;
+      continue;
+    }
+    prev += ds;
+    if (d <= 0.001) { found = false; continue; }
     float sigma = d * layer.w;
     // Towards the sun, in lengthening strides.
     float depth = 0.0;
@@ -296,7 +348,22 @@ void march(vec3 dir, float far, vec4 layer, vec4 look, float jitter,
     vec3 ambient = u_skyColor * mix(0.42, 1.0, h) + u_groundColor * (1.0 - h) * 0.55;
     vec3 colour = u_sunColor * direct * 13.0 + ambient;
     // A sheet is deep enough that light arrives from everywhere at once.
-    colour += u_sunColor * look.y * (0.66 + 0.40 * h) * (0.35 + u_sun.z);
+    // From above that is not the whole story: a flank turned from the sun and
+    // the crease behind it see less of it, and are lit by blue sky instead.
+    // The tilt of the surface is worked out once, where the ray meets it.
+    if (relief > 0.0 && slope < -100.0) {
+      vec2 way = u_sun.xy / max(length(u_sun.xy), 1e-3);
+      float w0 = textureLod(u_noise, vec3(p.xy / 48000.0, 0.31), 0.0).r - 0.5;
+      float rise = topAt(p.xy + way * 160.0, w0, look.y) - topAt(p.xy - way * 160.0, w0, look.y);
+      slope = rise * layer.y / 320.0 * min(length(u_sun.xy) / max(u_sun.z, 0.05), 2.5);
+    }
+    float shade = mix(1.0, (0.22 + 0.98 * exp(-depth * 0.16)) * clamp(1.0 - slope * 0.9, 0.3, 1.3), relief);
+    float crease = mix(1.0, smoothstep(0.2, 0.95, h), relief * 0.7);
+    colour *= mix(1.0, 0.55 + 0.45 * crease, relief);
+    colour += u_sunColor * look.y * (0.66 + 0.40 * h) * (0.35 + u_sun.z) * shade * crease * mix(1.0, 0.85, relief);
+    // Exposed for the cloud, as a camera would be: with the sun up it is all
+    // brighter than white, and what is white has no shape.
+    colour *= mix(1.0, 0.70, relief * smoothstep(0.12, 0.40, u_sun.z));
     float a = 1.0 - exp(-sigma * ds);
     float w = through * a;
     lit += colour * w;
@@ -710,12 +777,13 @@ export function createAir(viewer) {
      * @param {number} o.night         0 by day, 1 after civil twilight
      * @param {number|null} o.surfaceM reported visibility on the ground
      * @param {number} o.murkM         how deep the murk is
+     * @param {number} [o.murkFadeM]   how quickly it ends above that
      * @param {number} o.groundM       the ground's height above the ellipsoid
      * @param {number} o.damp          0 dry air, 1 saturated
      * @param {number} o.under         how much cloud is overhead, 0 to 1
      * @param {{dir: number, kt: number}|null} o.wind
      */
-    update({ layers, sunDeg, night, surfaceM, murkM, groundM, damp, under, wind }) {
+    update({ layers, sunDeg, night, surfaceM, murkM, murkFadeM, groundM, damp, under, wind }) {
       if (!enabled || !stage) return;
       if (Math.abs(scale() / builtFor - 1) > 0.25) build();
       const now = performance.now();
@@ -748,7 +816,7 @@ export function createAir(viewer) {
       // it is; how damp the air is does.
       const open = surfaceM === null || surfaceM >= 30000;
       const seenM = open ? 170000 - 60000 * damp : surfaceM;
-      Cartesian4.fromElements(2.6 / seenM, open ? 0 : murkM, open ? 1500 : Math.max(120, murkM * 0.5), 8.5 * gain, u.haze);
+      Cartesian4.fromElements(2.6 / seenM, open ? 0 : murkM, open ? 1500 : murkFadeM ?? Math.max(120, murkM * 0.5), 8.5 * gain, u.haze);
       const disc = sunlight(sunDeg, Math.max(0, u.at.z), 0.05);
       Cartesian3.fromElements(...disc, u.disc);
       const noon = sunlight(45, 0, 0.05);
@@ -758,9 +826,13 @@ export function createAir(viewer) {
       const fill = [0.2, 0.24, 0.34];
       const warm = at0.map((v, i) => 1 + ((v / peak) * 0.72 + fill[i] - 1) * low);
       Cartesian3.fromElements(...warm, u.warm);
-      const deck = layers.filter((l) => l.cover === 'OVC' || l.cover === 'BKN');
-      u.lid.x = deck.length ? Math.min(...deck.map((l) => l.height)) : 1e6;
-      u.lid.y = deck.length ? smooth(0.35, 0.8, under) : 0;
+      // What is under a deck is in its shadow wherever you look at it from.
+      // This used to follow the cloud over the aeroplane, so the murk below
+      // caught fire the moment the wheels were in the base.
+      const deck = layers.filter((l) => KINDS[l.band] && (l.cover === 'OVC' || l.cover === 'BKN'))
+        .sort((a, b) => a.height - b.height)[0];
+      u.lid.x = deck ? deck.height : 1e6;
+      u.lid.y = deck ? Math.max(deck.cover === 'OVC' ? 1 : 0.6, smooth(0.35, 0.8, under)) : 0;
       u.shade.z = (1 - night) * (1 - 0.6 * under);
       u.shade.x = 0.52 * smooth(2, 12, sunDeg) * (1 - 0.75 * under);
 
