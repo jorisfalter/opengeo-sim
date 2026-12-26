@@ -13,11 +13,20 @@
 // great circle with a climb, a cruise and a descent. It is not a flight model
 // and does not pretend to be one; it is what an aeroplane three miles away
 // looks like, which is a shape, a direction and a height.
-import { Cartesian3, Color, HeadingPitchRoll, Quaternion, Transforms } from 'cesium';
+//
+// The last 26 km at each end is terminal.js: down an approach to a runway at
+// every airport but the one you are at, and up off one. That one is the
+// tower's, and stays the tower's.
+import {
+  Cartesian3, Cartographic, Color, HeadingPitchRoll, Quaternion, Transforms, sampleTerrain, sampleTerrainMostDetailed,
+} from 'cesium';
 import { asset, fetchData } from '../base.js';
+import { offset } from './aerodrome.js';
 import { along, distanceKm, flightState, flightsOn, hash, kindOf, routeSchedule } from './movements.js';
+import { MIN_ROUTE_KM, TERMINAL_KM, createTerminal } from './terminal.js';
 
 const FT = 0.3048;
+const DEG = Math.PI / 180;
 
 // How far away an aeroplane is still worth drawing, and how many at once.
 const RANGE_KM = 130;
@@ -34,8 +43,27 @@ const CENSUS_MS = 500;
 // thirds of it and a 747 half again.
 const SIZE = { light: 0.46, turboprop: 0.65, regional: 0.8, narrowbody: 1, widebody: 1.65 };
 const sizeOf = (type) => SIZE[kindOf(type)];
+// The model stands on its wheels this far below its own middle.
+const WHEELS = 3.85;
+// High up an aeroplane is drawn at least this many pixels long, or it would
+// be nothing at all. Down an approach that would land a two-hundred-metre
+// airliner on somebody's runway, so near the ground it is let be small.
+const HIGH_PIXELS = 24;
+const LOW_PIXELS = 6;
+const LOW_M = 250;
+const HIGH_M = 1250;
+// The ground along a runway is asked for once, at this many points.
+const RUNWAY_POINTS = 5;
 
-export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false } = {}) {
+/**
+ * @param {object} o
+ * @param {(ident: string, lat: number, lon: number) => object|null|undefined} [o.fieldOf]
+ *   an airfield with its runways, by its code; undefined while that is not
+ *   known yet. Without it nothing is flown inside 26 km of a field.
+ * @param {() => object|null} [o.report]  the wind, for which runway is in use
+ * @param {() => string|null} [o.own]     the field the tower is flying, which is left to it
+ */
+export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false, fieldOf = null, report = () => null, own = () => null } = {}) {
   // How many to draw at once. A phone is drawing the world as well.
   const MAX_LIVE = max;
   let table = null;
@@ -54,6 +82,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
   const pool = [];
   let list = []; // what the map is shown
   let told = false; // "No traffic data" has been said
+  let terminal = fieldOf ? createTerminal({ fieldOf, report }) : null;
+  const grounds = new Map(); // a runway end to the ground along it
 
   function load() {
     if (table) return Promise.resolve(table);
@@ -97,6 +127,63 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
 
   /** A livery, after a fashion: a steady colour per airline. */
   const tint = (icao) => Color.fromHsl(hash('c', icao), 0.55, 0.62, 1);
+
+  /**
+   * The ground along a runway, above the ellipsoid, or null until it is known.
+   *
+   * The sky is flown on the heights in the tables, which are above the sea,
+   * and nobody can tell forty metres at thirty thousand feet. On a runway
+   * forty metres is under the ground or over it, so the terrain is asked what
+   * it has there: one request a runway, once.
+   */
+  function groundOf(end) {
+    const key = `${end.ident}/${end.pair}/${end.low ? 'l' : 'h'}`;
+    const known = grounds.get(key);
+    if (known?.heights) return known.heights;
+    // Asked and not answered yet; or refused, and not asked again for a minute.
+    if (known && performance.now() < known.retry) return null;
+    const made = { heights: null, retry: Infinity };
+    grounds.set(key, made);
+    const points = Array.from({ length: RUNWAY_POINTS }, (_, i) => {
+      const p = offset(end, (end.lengthM * i) / (RUNWAY_POINTS - 1));
+      return Cartographic.fromDegrees(p.lon, p.lat);
+    });
+    const provider = viewer.terrainProvider;
+    sampleTerrainMostDetailed(provider, points)
+      .catch(() => sampleTerrain(provider, 11, points))
+      .then(() => {
+        if (!points.every((p) => Number.isFinite(p.height))) throw new Error('no height');
+        made.heights = points.map((p) => p.height);
+      })
+      .catch(() => { made.retry = performance.now() + RELOAD_MS; });
+    return null;
+  }
+
+  /** Where one of terminal.js's is, as the sky's are given: with a height above the ellipsoid. */
+  function terminalState(record, seconds) {
+    const heights = groundOf(record.end);
+    const s = heights && terminal.state(record, seconds);
+    if (!s) return null;
+    const { end } = record;
+    const threshold = end.elevFt * FT;
+    const at = Math.min(RUNWAY_POINTS - 1.001, Math.max(0, ((s.along ?? 0) / end.lengthM) * (RUNWAY_POINTS - 1)));
+    const i = Math.floor(at);
+    const ground = heights[i] + (heights[i + 1] - heights[i]) * (at - i);
+    return {
+      lat: s.lat,
+      lon: s.lon,
+      // The table's height where the sky hands it over, the terrain's by the
+      // time it is low enough for the difference to show.
+      alt: threshold + s.agl + s.ease * (ground - threshold),
+      ft: end.elevFt + s.agl / FT,
+      agl: s.agl,
+      vsFt: Math.abs(s.vs) < 0.05 ? 0 : (s.vs / FT) * 60,
+      heading: s.heading * DEG,
+      pitch: s.pitch * DEG,
+      roll: s.bank * DEG,
+      onGround: s.ground,
+    };
+  }
 
   function take() {
     const entity = pool.pop();
@@ -167,13 +254,21 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
       // Passing close to the middle of a long route is not the same as coming
       // near it: half the ones that survive the first test never do.
       if (!window) continue;
-      // And only the part of it that is the sky's, not a field's: within
-      // FIELD_KM of either end an aeroplane is on its way into a circuit
-      // this file does not fly, and at the field you are at tower.js is
-      // already flying it.
+      // And only the part of it that is the sky's, not a field's. The last
+      // 26 km at either end is terminal.js's, down to the runway, and at the
+      // field you are at tower.js's. So the sky reaches to 26 km from each
+      // field, however long the route (a route too short for that keeps the
+      // window movements.js gives it), and the two ends are marked when they
+      // are near enough for an approach to be seen from here.
       const entry = routeSchedule(table, i);
-      entry.window = [Math.max(entry.window[0], window[0]), Math.min(entry.window[1], window[1])];
-      if (entry.window[0] > entry.window[1]) continue;
+      const handed = terminal && entry.km >= MIN_ROUTE_KM;
+      const sky = handed ? [TERMINAL_KM / entry.km, 1 - TERMINAL_KM / entry.km] : entry.window;
+      entry.window = [Math.max(sky[0], window[0]), Math.min(sky[1], window[1])];
+      const [from, to] = [table.airports[route[1]], table.airports[route[2]]];
+      entry.near = handed
+        ? { from: distanceKm(lat, lon, from[1], from[2]) < RANGE_KM, to: distanceKm(lat, lon, to[1], to[2]) < RANGE_KM }
+        : null;
+      if (entry.window[0] > entry.window[1] && !entry.near?.from && !entry.near?.to) continue;
       out.push(entry);
     }
     return out;
@@ -230,6 +325,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
       ) {
         scannedAt = { lat: aircraft.lat, lon: aircraft.lon, at: now };
         nearby = scan(aircraft.lat, aircraft.lon);
+        terminal?.tidy(seconds);
       }
 
       // Who is in the air and near is a question about every route in range;
@@ -240,12 +336,42 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
       if (!census || now - census > CENSUS_MS) {
         census = now;
         const found = [];
+        // A field's last 26 km is flown here unless it is the tower's, or
+        // the one you are standing on or low over with the tower off: an
+        // aeroplane that cannot see you is not sent down your runway.
+        const ownField = own();
+        const mine = (row) => row[0] === ownField
+          || (distanceKm(aircraft.lat, aircraft.lon, row[1], row[2]) < 6 && (aircraft.alt ?? 0) < row[3] * FT + 900);
         for (const entry of nearby) {
           for (const flight of flightsOn(table, entry, seconds)) {
             const where = state(flight);
             const away = distanceKm(aircraft.lat, aircraft.lon, where.lat, where.lon);
             if (away > RANGE_KM) continue;
             found.push({ flight, away });
+          }
+          if (!entry.near || !terminal) continue;
+          const ends = {
+            from: entry.near.from && !mine(table.airports[entry.route[1]]),
+            to: entry.near.to && !mine(table.airports[entry.route[2]]),
+          };
+          if (!ends.from && !ends.to) continue;
+          try {
+            for (const record of terminal.flightsOn(table, entry, seconds, ends)) {
+              const where = terminalState(record, seconds);
+              if (!where) continue;
+              const away = distanceKm(aircraft.lat, aircraft.lon, where.lat, where.lon);
+              if (away > RANGE_KM) continue;
+              // The same names as a flight in the sky, so it keeps its callsign across the join.
+              record.index = entry.index;
+              record.route = entry.route;
+              found.push({ flight: record, away });
+            }
+          } catch (error) {
+            // A runway in the index that this cannot make an approach to
+            // must not cost the flight its frames: this runs inside them.
+            // The fields go back to being empty, as they were.
+            console.warn('verkeer bij het veld', error);
+            terminal = null;
           }
         }
         // Nearest first, because the cut at forty should drop the specks.
@@ -260,9 +386,16 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
 
       list = live.map((slot) => {
         const flight = slot.flight;
-        // The progress moves on between censuses; everything else is fixed.
-        flight.progress = (seconds - (flight.offset + flight.n * flight.period)) / flight.duration;
-        const where = state(flight);
+        let where;
+        if (flight.end) where = terminal ? terminalState(flight, seconds) : null;
+        else {
+          // The progress moves on between censuses; everything else is fixed.
+          flight.progress = (seconds - (flight.offset + flight.n * flight.period)) / flight.duration;
+          where = state(flight);
+        }
+        // Off the runway since the last census: gone, and not on the map.
+        slot.entity.show = Boolean(where);
+        if (!where) return null;
         const away = distanceKm(aircraft.lat, aircraft.lon, where.lat, where.lon);
         const key = `${flight.index}/${flight.n}`;
         if (slot.key !== key) {
@@ -273,17 +406,25 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
           slot.key = key;
           slot.sign = callsign(flight);
           slot.entity.model.color = tint(slot.sign.airline[0]);
-          slot.entity.model.scale = sizeOf(table.equipment[flight.route[3]]);
+          slot.size = sizeOf(table.equipment[flight.route[3]]);
+          slot.entity.model.scale = slot.size;
         }
         const sign = slot.sign;
-        const position = Cartesian3.fromDegrees(where.lon, where.lat, where.alt);
+        // Small near the ground, where it is seen against a runway.
+        const pixels = Math.round(LOW_PIXELS + (HIGH_PIXELS - LOW_PIXELS)
+          * Math.min(1, Math.max(0, ((where.agl ?? HIGH_M) - LOW_M) / (HIGH_M - LOW_M))));
+        if (slot.pixels !== pixels) {
+          slot.pixels = pixels;
+          slot.entity.model.minimumPixelSize = pixels;
+        }
+        const position = Cartesian3.fromDegrees(where.lon, where.lat, where.alt + (flight.end ? WHEELS * slot.size : 0));
         slot.entity.position = position;
         // The model is authored nose along +Z and up along +Y, which Cesium
         // maps to forward and up in the entity's own frame; a heading, a
-        // pitch and no roll is therefore all it takes to sit it in the sky.
+        // pitch and a roll is therefore all it takes to sit it in the sky.
         slot.entity.orientation = Transforms.headingPitchRollQuaternion(
           position,
-          new HeadingPitchRoll(where.heading, where.pitch, 0),
+          new HeadingPitchRoll(where.heading, where.pitch, where.roll ?? 0),
         );
         return {
           lat: where.lat,
@@ -299,8 +440,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false 
           from: table.airports[flight.route[1]][0],
           to: table.airports[flight.route[2]][0],
           relativeFt: where.ft - (aircraft.alt ?? 0) / FT,
+          onGround: Boolean(where.onGround),
+          // Metres above the ellipsoid, under the wheels when it is on them.
+          alt: where.alt,
         };
-      });
+      }).filter(Boolean);
     },
   };
 }

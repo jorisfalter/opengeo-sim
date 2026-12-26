@@ -2844,6 +2844,15 @@ also catches Uetersen and Ahrenlohe, which are in Schleswig-Holstein and
 photographed. So those two city states are named out by ident — EDDH, EDHI,
 EDDW — rather than boxed out.
 
+**Country first (2026-12-26).** One hat with every sharp field in it gave
+France a third of the time and Flanders one roll in a hundred. The die now
+draws the country first, each weighing the square root of its number of
+fields, and then a field in it (`drawEvenly`). Wallonia, Czechia, Poland,
+Estonia, Japan and Quebec joined the same day. Poland coarsens its air bases
+and the airports that share one, so Warsaw, Kraków, Wrocław and Rzeszów are
+in `CENSORED`; so are Wallonia's four air bases. Every Japanese, Estonian and
+Quebec field was looked at; five are built over or missing and left out.
+
 ## Start… now means start
 
 The button top right said `Start…` and opened the jump sheet: a list of
@@ -6384,3 +6393,28 @@ Not done: the aeroplanes in the sky between fields (`traffic.js`) are still
 one flat model tinted by a hash. The colours are from memory of the liveries
 as they were around the route table's year, not from a source; a wrong one is
 one line in `livery.js`.
+
+## Where am I (2026-12-26)
+
+A field drawn from a hat is a runway in a landscape you have never seen. Two
+things answer that, and neither fills the screen.
+
+**A card** (`wherecard.js`) after every start and every jump: the field, the
+nearest town, a big city if there is one ("7 km SE of Amiens · 114 km N of
+Paris"), the region and the country. It goes away after ten seconds or on a
+click.
+
+**Names on the map** (`minimap.js`). The map used to write the code of every
+field on it, at five and a half pixels on the screen, and no towns at all.
+Letters are now at least ten and a half pixels. Every name asks for a place,
+in order of importance: the field you are at, then the longest runways and the
+largest towns. A name that would touch another is not written, and there are at
+most three fields and four towns on the small map, nine and nine on the big
+one, where fields are also written in full. The runways themselves are all
+still drawn and can all be tapped. Because it is the largest that are in view,
+zooming in brings the villages without a table of levels. The foot of the map
+says the nearest town; the coordinates are its tooltip.
+
+The towns are GeoNames' 64,000 of 5,000 people and more, in cells of ten
+degrees (`public/places/`, at most 132 kB each, `scripts/build-places.py`),
+read by `gazetteer.js`. Test: `scripts/test-where.mjs`.

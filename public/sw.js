@@ -26,6 +26,12 @@ const HOSTS = new Set([
   'service.pdok.nl',
   'api.pdok.nl',
   'geo.api.vlaanderen.be',
+  'geoservices.wallonie.be',
+  'ags.cuzk.gov.cz',
+  'mapy.geoportal.gov.pl',
+  'tiles.maaamet.ee',
+  'cyberjapandata.gsi.go.jp',
+  'servicesmatriciels.mern.gouv.qc.ca',
 ]);
 // Roughly a few hundred megabytes of tiles. The browser will evict the whole
 // cache if the origin runs out of quota, which is a fine failure mode.
