@@ -206,8 +206,14 @@ await send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setRe
 // a surprise field it is about to navigate away from.
 await send('Network.enable');
 await send('Network.setBlockedURLs', { urls: ['*overpass*'] });
+// And on a phone held sideways, which is how the simulator asks to be held
+// and so how the menu is met on the way back from a flight. In one column
+// the screen showed the sheet down to 363 px there, with the dice ending at
+// 393 and the search box at 472.
 const menuLayout = [];
-for (const [name, width, height, mobile] of [['laptop', 1280, 800, false], ['phone', 390, 844, true]]) {
+for (const [name, width, height, mobile] of [
+  ['laptop', 1280, 800, false], ['phone', 390, 844, true], ['phone op zijn kant', 844, 390, true],
+]) {
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html` });
   let seen = null;
@@ -242,6 +248,43 @@ for (const [name, width, height, mobile] of [['laptop', 1280, 800, false], ['pho
   }
   menuLayout.push({ name, width, height, seen, engine });
 }
+
+// Then the flight itself on that sideways phone: are the numbers you fly by
+// on the screen, and not under a button? They were not. A rule for narrow
+// windows stood after the touch rules in fly.css and overrode them on every
+// phone up to 860 px wide, so the glass was 513 px tall on a 390 px screen:
+// the speed under Brake, the altitude under Sound, the heading tape below
+// the bottom edge. Touch has to be emulated for this, because the touch
+// layout hangs on `pointer: coarse`, not on the width.
+await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&rain=0&air=0&tower=0&coach=0` });
+let phoneGlass = null;
+for (let i = 0; i < 240 && !phoneGlass; i += 1) {
+  await new Promise((r) => setTimeout(r, 500));
+  phoneGlass = await evaluate(`(() => {
+    const glass = document.querySelector('.fly-glass');
+    const keys = [...document.querySelectorAll('.fly-touch button, .fly-touch__throttle')]
+      .filter((key) => key.getClientRects().length);
+    if (!glass || !glass.getBoundingClientRect().height || keys.length < 4) return null;
+    const box = (node) => node.getBoundingClientRect();
+    const under = (node) => {
+      const a = box(node);
+      return keys.filter((key) => {
+        const b = box(key);
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      }).map((key) => key.textContent.trim() || key.className);
+    };
+    const [ias, alt, hdg] = ['ias', 'alt', 'hdg'].map((name) => glass.querySelector('[data-el="' + name + '"]'));
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      top: Math.round(box(glass).top), bottom: Math.round(box(glass).bottom), screen: innerHeight,
+      ias: under(ias), alt: under(alt),
+      hdgBottom: Math.round(box(hdg).bottom),
+      digits: Math.round(box(ias).height),
+    };
+  })()`);
+}
+await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 await send('Emulation.clearDeviceMetricsOverride');
 await send('Network.setBlockedURLs', { urls: [] });
 
@@ -398,6 +441,19 @@ for (const { name, width, height, seen, engine } of menuLayout) {
   check(`startmenu op ${where}: regio's, dobbelstenen en zoekveld zonder scrollen`,
     Math.max(seen.regions, seen.dice, seen.find) <= seen.visible,
     `zoekveld tot ${seen.find} px, zichtbaar tot ${seen.visible} px`);
+}
+
+if (!phoneGlass) {
+  check('de instrumenten op een telefoon op zijn kant verschijnen', false, 'geen glas of geen aanraakknoppen');
+} else {
+  const g = phoneGlass;
+  check('de telefoon op zijn kant krijgt de aanraakbediening', g.coarse === true);
+  check('de instrumenten passen op een telefoon op zijn kant', g.top >= 0 && g.bottom <= g.screen,
+    `glas van ${g.top} tot ${g.bottom} px op een scherm van ${g.screen} px`);
+  check('snelheid en hoogte staan daar niet onder een knop', !g.ias.length && !g.alt.length,
+    `snelheid onder [${g.ias.join(', ')}], hoogte onder [${g.alt.join(', ')}]`);
+  check('de koers staat daar op het scherm', g.hdgBottom <= g.screen, `tot ${g.hdgBottom} px`);
+  check('de cijfers zijn daar nog te lezen', g.digits >= 11, `${g.digits} px hoog`);
 }
 
 const d = run.threeDecks;

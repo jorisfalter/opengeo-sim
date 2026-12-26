@@ -1,5 +1,15 @@
 # TODO
 
+## Telefoon op zijn kant (2026-12-26)
+
+- [x] **Instrumenten pasten niet op een telefoon** (2026-12-26)
+  De regel voor smalle vensters (`max-width: 860px`) stond in `fly.css` ná de touch-regels en won op elke telefoon tot 860 px breed: op 844×390 liep het glas tot 583 px, snelheid onder "Brake ON", hoogte onder "Sound off", koersband onder de schermrand. Regel naar boven verplaatst, touch-glas met uitgeschreven breedte en hoogte, op een laag scherm vanaf 10 px: nu 10–306 px, niets onder een knop, cijfers 19 px. Bij de review voor/na gefotografeerd op 844×390 (LFLB, Sion, Lille 's nachts) en 1024×768: tablet-glas staat ~54 px lager, verder gelijk. `npm run test:sky` meet het.
+- [x] **Startmenu op een telefoon in landschap** (2026-12-26)
+  Onder 540 px hoogte twee kolommen (toestel en start links; regio's, dobbelstenen, zoekveld rechts), laadregel naast de kop. 844×390: zoekveld 472 → ~280 px, hele sheet in beeld. 360×640 staand: zoekveld 671 → 600 van 630 px.
+- [ ] Het glas op een telefoon is klein: kleine tekst (N1, configuratie, bandcijfers) ~6–7 px, onleesbaar. Vraagt een eigen indeling voor telefoons.
+- [ ] Zoekresultaten op een telefoon staan waarschijnlijk achter het toetsenbord; op een echt toestel nakijken.
+- [ ] Op een echte iPhone en Android nakijken (alles alleen geëmuleerd); 568×320 scrolt het startmenu nog.
+- [ ] Smalle desktop (800×600, muis): de hoogte-uitlezing staat onder de hoekkaart.
 ## Weten waar je bent (2026-12-26)
 
 - [x] **Na een start of sprong een kaartje met veld, stad en land** (2026-12-26), verdwijnt na tien seconden. Op de kaart leesbare namen: hoogstens drie velden en vier plaatsen (groot: negen en negen), nooit over elkaar.
@@ -134,7 +144,7 @@
 
 - [x] **Startmenu in het midden en heel op een telefoon** (2026-12-25)
   Elk sheet stond op schermen breder dan ~730 px tegen de linkerrand: de grid-track is zo breed als het scherm, dus `place-content` centreerde niets. Nu `justify-self: center` (1280×800: links/rechts 24/576 → 300/300 px; ATC 260/340 → 300/300). Op een telefoon van 390×844 begon het zoekveld onder de vouw; nu kaarten twee per rij, dobbelstenen naast elkaar, het sheet krijgt de hele hoogte: zoekveld eindigt op 643 van 828 px. Zoekvelden 16 px op touch tegen de iOS-zoom. `npm run test:sky` controleert beide (nagelopen door review, voor/na gefotografeerd op 5 schermmaten).
-- [ ] **Startmenu op een telefoon in landschap**: 335 px zichtbaar, zoekveld eronder; vraagt een tweekoloms indeling. Ook 360×640 komt 57 px tekort.
+- [x] **Startmenu op een telefoon in landschap** (2026-12-26): zie "Telefoon op zijn kant" hierboven.
 - [ ] **Startmenu toegankelijk maken**: `role="dialog"`, focus in het menu, `aria-pressed` op toestel en startpositie (nu alleen kleur).
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.
