@@ -927,8 +927,14 @@ export function createSky(viewer) {
       // Being in cloud is left out of it: sixty metres drops everything past
       // 200 m, and an approach that breaks out at 300 ft came out over a hole
       // with the houses floating in it.
-      scene.fog.visualDensityScalar = owned ? 0 : FOG_VISUAL;
-      scene.fog.density = clamp(FOG_K / (owned ? Math.max(base, GROUND_KEPT_M) : visibility), 2e-5, 0.03);
+      // Without `air` the fog is Cesium's, and the same number paints it. So
+      // in cloud the density stays where the ground is kept and the paint is
+      // laid on thicker instead: still 5% contrast left at sixty metres.
+      const blind = !owned && inCloud;
+      scene.fog.density = clamp(FOG_K / (owned || blind ? Math.max(base, GROUND_KEPT_M) : visibility), 2e-5, 0.03);
+      const x = scene.fog.density * visibility;
+      scene.fog.visualDensityScalar = owned ? 0
+        : blind ? Math.sqrt(0.25 + 3 / (x * (1 + x))) - 0.5 : FOG_VISUAL;
       // How dark the fog may get, for a globe that is lit. This one is not —
       // `enableLighting` is off in scene.js — so this never reaches the
       // shader; it is kept so that turning the sun on later does not also

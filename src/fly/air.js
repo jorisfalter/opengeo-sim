@@ -538,6 +538,27 @@ void main() {
 /** Whether this browser can do it at all. */
 export const airSupported = (scene) => Boolean(scene.context.webgl2 && scene.context.depthTexture);
 
+/**
+ * How much work the air is allowed to be, from 0 to 1: how many pixels are
+ * marched and in how many steps. Pixels go by ratio, because it is halving
+ * them that you feel and not taking away ten thousand.
+ */
+export function effort(level) {
+  const q = clamp(level, 0, 1);
+  return { pixels: 7e4 * 6 ** q, steps: Math.round(24 + 40 * q) };
+}
+
+/**
+ * The next level for a machine that takes `ms` a frame. A little slow is a
+ * small step down; a slideshow is a big one, so that it lasts seconds.
+ */
+export function nextLevel(level, ms, ceiling = 1) {
+  if (ms > 36) return Math.max(0, level - (ms > 55 ? 0.35 : 0.15));
+  if (ms < 22) return Math.min(ceiling, level + 0.1);
+  return level;
+}
+const REMEMBER = 'opengeo.air';
+
 export function createAir(viewer) {
   const { scene } = viewer;
   const params = new URLSearchParams(location.search);
@@ -561,7 +582,8 @@ export function createAir(viewer) {
   let origin = null;
   let drift = { x: 0, y: 0 };
   let last = null;
-  let slow = 0;
+  let pace = 28;
+  let waited = 0;
   let laid = [];
   let gone = false;
 
@@ -572,12 +594,23 @@ export function createAir(viewer) {
   const software = /swiftshader|llvmpipe|software/i.test(renderer);
   const phone = window.matchMedia('(pointer: coarse)').matches;
   const high = params.get('air') === 'high';
-  let budget = high ? 3.6e5 : software ? 3e4 : phone ? 1.4e5 : 4.2e5;
-  const full = budget;
-  let retries = 3;
+  // Two ceilings: what suits the device, and what the page asks for.
+  const most = phone ? 0.4 : 1;
+  let ceiling = most;
+  let level = most;
+  let budget = 0;
+  const work = (to) => {
+    level = clamp(to, 0, ceiling);
+    ({ pixels: budget, steps } = effort(level));
+    if (high) { budget = 3.6e5; steps = 64; } else if (software) { budget = 3e4; steps = 24; }
+  };
+  // Start where the last flight on this machine ended up, one step braver:
+  // finding out all over again is half a minute of slideshow.
+  let kept = NaN;
+  try { kept = parseFloat(localStorage.getItem(REMEMBER)); } catch { /* private window */ }
+  work(Number.isFinite(kept) ? kept + 0.1 : most);
+  let climbs = 6;
   let settled = Infinity;
-  if (software && !high) steps = 24;
-  else if (phone) steps = 40;
   const scale = () => clamp(Math.sqrt(budget / (scene.drawingBufferWidth * scene.drawingBufferHeight)), 0.12, 1);
 
   // Built a few slices at a time: a third of a second in one go is a frozen
@@ -744,7 +777,7 @@ export function createAir(viewer) {
     get state() {
       return {
         on: enabled && Boolean(stage), layers: laid.map(({ band, cover, base, top }) => ({ band, cover, base, top })),
-        cirrus: u.cirrus.y, steps, scale: builtFor, software,
+        cirrus: u.cirrus.y, level: Math.round(level * 100) / 100, steps, scale: builtFor, software,
       };
     },
     /** The sky's colour overhead and at the horizon, for the sea to mirror. */
@@ -785,7 +818,7 @@ export function createAir(viewer) {
      */
     update({ layers, sunDeg, night, surfaceM, murkM, murkFadeM, groundM, damp, under, wind }) {
       if (!enabled || !stage) return;
-      if (Math.abs(scale() / builtFor - 1) > 0.25) build();
+      if (Math.abs(scale() / builtFor - 1) > 0.1) build();
       const now = performance.now();
       const dt = last === null ? 0 : (now - last) / 1000;
       last = now;
@@ -840,19 +873,32 @@ export function createAir(viewer) {
       // Not while loading: everything is slow then, and what is given up here
       // used to be given up for the whole flight.
       if (dt > 0 && dt < 1 && !high && !software && now > settled) {
-        slow = slow * 0.97 + (dt > 0.036 ? 1 : dt < 0.022 ? -1 : 0) * 0.03;
-        if (slow > 0.7) {
-          slow = 0;
-          if (steps > 28) steps -= 8;
-          else if (budget > 9e4) { budget *= 0.7; build(); }
-        }
-        if (slow < -0.9) {
-          if (steps < (phone ? 40 : 64)) steps += 4;
-          // Try the finer picture again, but do not keep hopping.
-          else if (budget < full && retries > 0) { retries -= 1; budget = Math.min(full, budget / 0.7); build(); }
-          slow = 0;
+        // Averaged over about a second of whatever this machine calls one.
+        pace += (dt * 1000 - pace) * Math.min(1, dt);
+        waited += dt;
+        const to = waited > 2 ? nextLevel(level, pace, ceiling) : level;
+        // Up is tried a few times a flight, so that it does not keep hopping.
+        if (to < level || (to > level && climbs > 0 && waited > 6)) {
+          if (to > level) climbs -= 1;
+          waited = 0;
+          work(to);
+          try { localStorage.setItem(REMEMBER, level.toFixed(2)); } catch { /* private window */ }
         }
       }
+    },
+
+    /**
+     * How much the air may cost, 0 to 1, for a page that has its own idea of
+     * what the machine can do. It is a ceiling: a machine too slow for it
+     * still goes lower by itself. Returns the level in use.
+     */
+    quality(q) {
+      if (Number.isFinite(q)) {
+        ceiling = clamp(q, 0, 1);
+        climbs = 6;
+        work(ceiling);
+      }
+      return level;
     },
 
     destroy() {
