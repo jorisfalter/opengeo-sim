@@ -67,6 +67,7 @@ import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
+import { createCars } from './cars.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
 import { createSky, cloudName } from './sky.js';
@@ -1436,6 +1437,9 @@ async function main() {
     onStatus: (message) => panel.notice(message),
   });
   if (params.get('streets') === '0') streets.toggle(false);
+  // Cars on the same roads, day and night. `?cars=0` leaves them out.
+  const cars = createCars(viewer, { onStatus: (message) => panel.notice(message) });
+  if (params.get('cars') === '0') cars.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
   // from the lamps that are placed one by one. `?glow=0` turns it off.
@@ -3339,6 +3343,9 @@ async function main() {
         buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
         monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
         skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+        cars.update(aircraft.lat, aircraft.lon, delta, {
+          night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
+        });
         streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
           sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       }
@@ -4122,6 +4129,7 @@ async function main() {
     lights,
     nightscape,
     streets,
+    cars,
     nightglow,
     sky,
     rain,

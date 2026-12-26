@@ -6572,3 +6572,18 @@ the other side. Each has the height a three degree path has there, or a
 thousand feet above the ground if that is higher. They are worked out from the
 runway: the published names are not in any free worldwide list. The autopilot
 flies them and holds the height it has. `?arrival=0` is the straight line.
+
+## Cars on the roads (2026-12-26)
+
+`cartiles.js` reads the roads (motorway to minor) out of the zoom-13
+OpenFreeMap tile the street lamps already use, off the main thread, and cuts
+them into 90 m pieces laid on the terrain. `cars.js` draws one instance per
+place a car can be; the vertex shader works out from the clock which car is
+passing and where, so nothing is moved from JavaScript. Eight tiles of at
+most 7,000 places on a desktop, three of 2,500 on a touch screen, one draw
+call each, none above 1,800 m. How many are out follows the local hour,
+lorries keep to the outer lane, and Britain, Japan and the rest drive on the
+left (boxes, so a border strip can be wrong). After dark they are head and
+tail lamps. Cars do not stop at junctions and do not avoid each other, and a
+road in the tile can lie a few metres off the photograph. `?cars=0` leaves
+them out. Frame cost on a real graphics card is not measured.
