@@ -47,6 +47,7 @@ export function askWhereToStart(params) {
     <div class="fly-picker__sheet">
       <h2>Where do you want to begin?</h2>
       <p class="fly-start__lead">Pick a region for a hand-picked field, roll for one, or name any airfield on earth.</p>
+      <div class="fly-start__who">
       <div class="fly-start__fleet" data-el="fleet">
         ${Object.values(FLEET)
           .map(
@@ -61,6 +62,8 @@ export function askWhereToStart(params) {
         <button type="button" data-from="runway"><strong>On the runway</strong><span>Lined up, ready to go</span></button>
         <button type="button" data-from="stand"><strong>At a stand</strong><span>On a parking position, taxi out yourself</span></button>
       </div>
+      </div>
+      <div class="fly-start__where">
       <div class="fly-start__regions" data-el="regions">
         ${GROUPS.map(
           (group) => `<button type="button" data-region="${escape(group)}">${escape(group)}</button>`,
@@ -78,10 +81,11 @@ export function askWhereToStart(params) {
         </label>
       </form>
       <ul class="fly-picker__hits" data-el="hits"></ul>
+      </div>
       <p data-el="note">The terrain and the satellite imagery are worldwide. Aerial photography a few
         centimetres a pixel covers France, Switzerland, Austria, South Tyrol, the Netherlands,
-        Flanders, Germany, Spain, Portugal and Tuscany, and the rest of Italy at 50 cm; only
-        Chambéry and Courchevel have a surveyed runway under the wheels.</p>
+        Belgium, Germany, Czechia, Poland, Estonia, Spain, Portugal, Japan, southern Quebec and
+        Tuscany, and the rest of Italy at 50 cm; only Chambéry and Courchevel have a surveyed runway under the wheels.</p>
       <p class="fly-start__status" data-el="status">Loading…</p>
     </div>`;
   document.body.append(menu);

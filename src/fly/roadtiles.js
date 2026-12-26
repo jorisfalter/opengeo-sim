@@ -225,7 +225,7 @@ export function drawRoads(ctx, roads, { level, x, y, size }) {
 // under a photograph that hides them; a missing box costs the roads of that
 // stretch, which is what it had before. So these err on the wide side.
 export const UNCOVERED = [
-  [49.4, 2.8, 50.75, 6.55],     // Wallonia and Luxembourg, in France's box
+  [49.44, 5.73, 50.19, 6.54],   // Luxembourg, in France's and Wallonia's boxes
   [50.0, -5.3, 51.2, 1.5],      // the south coast of England, in France's box
   [49.0, -125, 49.4, -95],      // Canada north of the 49th parallel
   [42.0, -83.2, 43.0, -78.9],   // Ontario between the lakes
@@ -242,8 +242,17 @@ export const UNCOVERED = [
   [44.4, 13.55, 46.9, 18.8],    // Slovenia, Istria, Zagreb
   [43.0, 15.0, 44.4, 18.8],     // Dalmatia: Zadar, Split
   [41.8, 16.6, 43.0, 18.8],     // Dubrovnik, Montenegro
-  [48.8, 13.9, 49.1, 17.2],     // south Bohemia and Moravia, in Austria's box
-  [50.9, 14.75, 54.0, 15.1],    // Poland beyond the Neisse, in Saxony's box
+  [48.5, 17.0, 49.5, 18.9],     // western Slovakia, in Czechia's box
+  [48.9, 18.9, 49.4, 22.6],     // northern Slovakia, in Poland's box
+  [48.9, 22.9, 51.6, 24.2],     // western Ukraine, in Poland's box
+  [51.6, 23.6, 53.9, 24.2],     // Brest and Hrodna, in Poland's box
+  [54.36, 19.6, 54.9, 24.2],    // Kaliningrad and Lithuania, in Poland's box
+  [57.5, 21.7, 57.88, 25.3],    // Latvia, in Estonia's box
+  [57.5, 27.5, 59.0, 28.3],     // Pskov, in Estonia's box
+  [34.75, 122.9, 45.6, 129.7],  // Korea and Manchuria, in Japan's box
+  [33.0, 122.9, 34.75, 128.1],  // Jeju and the south coast of Korea
+  [42.2, 129.7, 45.6, 139.0],   // Primorye, in Japan's box
+  [45.0, -66.9, 48.0, -64.0],   // New Brunswick, in Quebec's box
   [54.9, 7.86, 55.06, 11.32],   // Denmark, in Schleswig-Holstein's box
 ];
 

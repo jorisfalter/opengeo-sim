@@ -35,6 +35,7 @@
 import { loadAirports, startFrom } from './airports.js';
 import { isMilitary } from './military.js';
 import { groundAt, groundKnown } from './ground.js';
+import { EXTRA_BOXES, inQuebec } from './outlines.js';
 
 // Where the aerial photography is centimetres a pixel instead of Sentinel-2's
 // ten metres. A random field inside one of these is worth flying from; a
@@ -57,6 +58,7 @@ import { groundAt, groundKnown } from './ground.js';
 // and Hamburg and Bremen run none of them, so those three fields are named
 // out rather than boxed out — a box around Hamburg also catches Uetersen and
 // Ahrenlohe, which are in Schleswig-Holstein and photographed.
+const boxOf = ([south, west, north, east]) => [west, south, east, north];
 const COVERED = [
   { name: 'France', countries: ['FR'], box: [-5.2, 41.3, 9.6, 51.1] },
   { name: 'Switzerland', countries: ['CH'], box: [5.9, 45.8, 10.6, 47.9] },
@@ -78,6 +80,17 @@ const COVERED = [
   { name: 'the Balearics', countries: ['ES'], box: [1.1, 38.6, 4.4, 40.1] },
   { name: 'the Canaries', countries: ['ES'], box: [-18.2, 27.6, -13.4, 29.5] },
   { name: 'Portugal', countries: ['PT'], box: [-9.5, 37.0, -6.2, 42.1] },
+  // Since 26 December. Not the United States: NAIP is wired in, but on that
+  // day its server took 20 to 45 seconds a tile or gave up, and a die that
+  // promises sharp ground has to be able to deliver it.
+  { name: 'Wallonia', countries: ['BE'], box: boxOf(EXTRA_BOXES.wallonia) },
+  { name: 'Czechia', countries: ['CZ'], box: boxOf(EXTRA_BOXES.czechia) },
+  { name: 'Poland', countries: ['PL'], box: boxOf(EXTRA_BOXES.poland) },
+  { name: 'Estonia', countries: ['EE'], box: boxOf(EXTRA_BOXES.estonia) },
+  { name: 'Japan', countries: ['JP'], box: boxOf(EXTRA_BOXES.japan), not: ['JP-0472', 'RJ04'] },
+  // Built over since the index was made: two in Quebec, and two in Japan
+  // above. Charlo is over the water in New Brunswick.
+  { name: 'Quebec', countries: ['CA'], box: boxOf(EXTRA_BOXES.quebec), inside: inQuebec, not: ['CSU3', 'CSY3', 'CYCL'] },
 ];
 
 // A PC-24 lands on gravel and grass in real life, but a random unsurveyed
@@ -160,6 +173,14 @@ const CENSORED = new Set([
   // and San Javier — take airline traffic, which does not help: the
   // photograph is the photograph.
   'LEZG', 'LEGT', 'LEAB', 'LETO', 'LERI', 'LELC', 'LEGA', 'LEMO',
+  // Poland, 26 December: coarsened to about three metres a pixel, over the
+  // air bases and over the airports that share a fence with one — Warsaw,
+  // Kraków, Wrocław and Rzeszów among them. 0.13 to 0.79 detail with 0.29 or
+  // more on the grid; the photographed ones were looked at one by one.
+  'PL-0273', 'EPMM', 'EPKS', 'EPRZ', 'EPLK', 'EPDE', 'EPMB', 'EPRA', 'EPPW', 'EPCE', 'EPOK',
+  'EPMI', 'EPSN', 'EPPR', 'EPKK', 'EPTM', 'EPBC', 'EPWR', 'EPWA', 'EPSY', 'EPLY',
+  // Wallonia's four air bases, in blocks of two metres. Czechia: none.
+  'EBCV', 'EBSU', 'EBFS', 'EBBE',
 ]);
 
 /** Is this field a mosaic of blocks rather than a photograph? */
@@ -174,7 +195,8 @@ export const isCovered = (airport) =>
     (region) =>
       region.countries.includes(airport.country) &&
       inBox(airport, region.box) &&
-      !region.not?.includes(airport.ident),
+      !region.not?.includes(airport.ident) &&
+      (!region.inside || region.inside(airport.lat, airport.lon)),
   );
 
 /** Can the dice offer this field at all, with this much runway wanted? */
@@ -192,6 +214,26 @@ function usable(airport, covered, minLengthFt) {
   if (covered && !isCovered(airport)) return false;
   // Only offer what the simulator can actually line up on.
   return Boolean(startFrom(airport));
+}
+
+/**
+ * Which field, by country first.
+ *
+ * Drawn from one hat, a third of the sharp fields are in France and one in a
+ * hundred in Flanders, and that is what you got. So the country is drawn
+ * first, each weighing the square root of its fields: small countries come up
+ * often, without a week of flying being the same six airfields.
+ */
+export function drawEvenly(fields, random = Math.random) {
+  const byCountry = new Map();
+  fields.forEach((field, i) => {
+    if (!byCountry.has(field.country)) byCountry.set(field.country, []);
+    byCountry.get(field.country).push(i);
+  });
+  const groups = [...byCountry.values()];
+  let left = random() * groups.reduce((sum, g) => sum + Math.sqrt(g.length), 0);
+  const group = groups.find((g) => { left -= Math.sqrt(g.length); return left < 0; }) ?? groups[groups.length - 1];
+  return group[Math.min(group.length - 1, Math.floor(random() * group.length))];
 }
 
 // How many fields to keep in hand. Five is the number asked for and a good
@@ -299,7 +341,8 @@ export function createDice() {
     const free = pool.filter((airport) => !taken.has(airport.ident) && !shy.has(airport.ident));
     const choose = free.length ? free : pool.filter((airport) => !taken.has(airport.ident));
     while (queues[die].length < DEPTH && choose.length) {
-      const picked = choose.splice(Math.floor(Math.random() * choose.length), 1)[0];
+      const at = covered ? drawEvenly(choose) : Math.floor(Math.random() * choose.length);
+      const picked = choose.splice(at, 1)[0];
       queues[die].push(picked.ident);
     }
   };

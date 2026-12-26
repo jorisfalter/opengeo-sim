@@ -324,6 +324,20 @@ body {
   transition: opacity 0.3s ease;
 }
 
+/* A narrow window. This stood further down the file, after the touch rules,
+   and so overrode them on every phone up to 860 px wide — which is most
+   phones held sideways. With the width from here and `height: auto` from
+   there the glass took its height from its own proportions: 513 px on an
+   844 × 390 screen, the speed and altitude read-outs behind the touch keys
+   and the heading tape below the bottom of the screen. Up here the touch
+   rules come later and win, as they were written to. */
+@media (max-width: 860px) {
+  .fly-glass {
+    inset: 70px 8px 80px;
+    width: calc(100% - 16px);
+  }
+}
+
 .fly-glass.is-outside {
   opacity: 0.62;
 }
@@ -1092,8 +1106,25 @@ body {
   .fly-glass {
     inset: 46px max(70px, calc(env(safe-area-inset-right) + 62px)) 84px
       max(100px, calc(env(safe-area-inset-left) + 92px));
-    width: auto;
-    height: auto;
+    /* Spelled out, not `auto`: an SVG that is positioned from all four sides
+       does not stretch between them the way a div does. With `auto` it kept
+       the width and took its height from its own proportions, so the glass
+       never did fit by height: 418 px of it on a 390 px screen, the heading
+       tape under the bottom edge. */
+    width: calc(100% - max(70px, calc(env(safe-area-inset-right) + 62px))
+      - max(100px, calc(env(safe-area-inset-left) + 92px)));
+    height: calc(100% - 130px);
+  }
+
+  /* On a phone every pixel of height is a pixel of digit. The top tenth of
+     the glass is empty unless the nose is far from the horizon, so on a
+     short screen it may start level with the view buttons instead of under
+     them: 260 → 296 px of glass on 844 × 390. */
+  @media (max-height: 500px) {
+    .fly-glass {
+      top: 10px;
+      height: calc(100% - 94px);
+    }
   }
 
   .fly-hud {
@@ -1267,6 +1298,12 @@ body {
   justify-content: space-between;
   font-size: 10px;
   white-space: nowrap;
+}
+
+/* A long name of a town gives way, not the scale. */
+.fly-map__foot span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The scale bar is the line the number sits above. */
@@ -1553,13 +1590,6 @@ body {
 
 .fly-picker__more > p:first-of-type {
   margin-top: 8px;
-}
-
-@media (max-width: 860px) {
-  .fly-glass {
-    inset: 70px 8px 80px;
-    width: calc(100% - 16px);
-  }
 }
 
 
@@ -1900,6 +1930,131 @@ body {
     display: block;
     width: 100%;
     margin-top: 6px;
+  }
+}
+
+/* And on a small phone held upright, 360 × 640 or an iPhone SE, the same
+   sheet still ended below the screen: the search box 41 px under the fold
+   at 360 × 640. The lead goes, as it does sideways below, and the cards
+   stand a little closer. */
+@media (max-width: 560px) and (max-height: 700px) {
+  .fly-start .fly-start__lead {
+    display: none;
+  }
+
+  .fly-start__fleet,
+  .fly-start__regions,
+  .fly-start__dice {
+    margin-bottom: 10px;
+  }
+
+  .fly-start__fleet button {
+    padding: 7px 10px;
+  }
+}
+
+/* The start menu on a phone held sideways — which is how the simulator asks
+   to be held, and how the menu is therefore met by everyone who comes back
+   to it from a flight ("Start…" reloads the page). One column does not fit:
+   measured on 844 × 390, the screen showed the sheet down to 363 px, the
+   dice ended at 393 px and the search box at 472 px, in a box that does not
+   look as if it scrolls. So the two questions stand side by side: what and
+   how on the left, where on the right, the small print under both, and the
+   loading line up beside the heading, where it costs no row of its own.
+   By height rather than by pointer, because a short browser window on a
+   laptop has the same problem and the same answer. */
+@media (min-width: 561px) and (max-height: 540px) {
+  .fly-start {
+    /* viewport-fit=cover puts the page under the notch, which in landscape
+       is at the side. */
+    padding: 10px max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left));
+  }
+
+  .fly-start .fly-picker__sheet {
+    display: grid;
+    /* The right-hand column a little wider: it holds the search box, whose
+       hint is the longest thing that must stay on one line. */
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: 18px;
+    align-items: start;
+    width: min(900px, 100%);
+    max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
+    padding: 14px 16px;
+  }
+
+  .fly-start .fly-picker__sheet > h2 {
+    grid-area: 1 / 1;
+    margin-bottom: 10px;
+    font-size: 16px;
+  }
+
+  .fly-start .fly-picker__sheet > .fly-start__status {
+    grid-area: 1 / 2;
+    align-self: center;
+    margin: 0 0 10px;
+    padding: 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .fly-start__who {
+    grid-area: 2 / 1;
+  }
+
+  .fly-start__where {
+    grid-area: 2 / 2;
+  }
+
+  .fly-start .fly-picker__sheet > [data-el='note'] {
+    grid-area: 3 / 1 / auto / -1;
+    margin: 10px 0 0;
+  }
+
+  /* The heading already asks the question, and the three answers are now
+     all in sight. */
+  .fly-start .fly-start__lead {
+    display: none;
+  }
+
+  .fly-start__fleet,
+  .fly-start__regions,
+  .fly-start__dice {
+    margin-bottom: 10px;
+  }
+
+  /* Four aeroplanes as two rows of two; a column is half a phone wide. */
+  .fly-start__fleet button {
+    flex-basis: 40%;
+    padding: 7px 10px;
+  }
+
+  .fly-start__dice button {
+    padding: 8px;
+    font-size: 13px;
+  }
+
+  .fly-start__ready {
+    margin-bottom: 10px;
+  }
+
+  .fly-start [data-el='find'] label {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .fly-start [data-el='find'] input {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+  }
+
+  /* Where the hint is still longer than the box, three dots rather than a
+     word cut in half. */
+  .fly-start [data-el='find'] input:placeholder-shown {
+    text-overflow: ellipsis;
   }
 }
 
@@ -2376,5 +2531,58 @@ body {
   .fly-coach__close {
     width: 40px;
     height: 40px;
+  }
+}
+
+/* ------------------------------------------------- where you were put down */
+.fly-where {
+  position: fixed;
+  top: 158px;
+  left: 50%;
+  z-index: 16;
+  display: grid;
+  gap: 3px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 12px 22px;
+  border: 1px solid var(--fly-line);
+  border-radius: 14px;
+  background: var(--fly-panel);
+  backdrop-filter: blur(8px);
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+  pointer-events: none;
+}
+
+.fly-where.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.fly-where__title {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.fly-where__near {
+  font-size: 14px;
+}
+
+.fly-where__land {
+  color: var(--fly-muted);
+  font-size: 12px;
+}
+
+.fly-where span:empty {
+  display: none;
+}
+
+@media (max-height: 480px) {
+  .fly-where {
+    top: 48px;
+    padding: 8px 16px;
   }
 }

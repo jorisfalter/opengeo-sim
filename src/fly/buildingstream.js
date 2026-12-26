@@ -420,6 +420,13 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       for (const tile of tiles.values()) shine(tile);
     },
 
+    /**
+     * The level a zoom-13 cell ('13/x/y') is drawn at right now: 'near',
+     * 'far', or null. skyline.js hides its towers where this is 'near',
+     * because there every building already stands at its own height.
+     */
+    shown: (cell) => cells.get(cell)?.shown ?? null,
+
     /** For a test or the console: what is wanted, loaded and standing. */
     state() {
       const all = [...tiles.values()];

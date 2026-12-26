@@ -894,7 +894,19 @@ export function createSky(viewer) {
       // thing the observation says about it — a station reports what it can
       // see from the ground and never how deep the layer is. Three steps
       // rather than a curve, because they are three different phenomena.
-      const murkM = raw === null ? 0 : raw < 1000 ? 150 : raw < 5000 ? 600 : 1500;
+      //
+      // And never deeper than the first closed deck: mist, drizzle and the
+      // deck are one damp layer with a lid on it, and the lid is the top of
+      // the cloud. Without this a drizzly morning kept its five kilometres
+      // of murk to 1,500 m, eight hundred metres over the top of its own
+      // overcast, so there was no moment of breaking out of it and no
+      // surface to be seen from above.
+      const lidM = layers
+        .filter((layer) => (layer.cover === 'OVC' || layer.cover === 'BKN') && BANDS[layer.band].whiteout)
+        .reduce((low, layer) => Math.min(low, layer.height - (aircraft.alt - agl)), Infinity);
+      const deepM = raw === null ? 0 : raw < 1000 ? 150 : raw < 5000 ? 600 : 1500;
+      const murkM = clamp(lidM, Math.min(60, deepM), deepM);
+      const murkFadeM = murkM < deepM ? 120 : Math.max(120, murkM * 0.5);
       // Inside the layer it thins a little with height; above it, it is over
       // with — and quickly, because a fog top is sharp.
       const inside = raw === null ? CLEAR_M : clamp(raw * (1 + agl / 900), 60, 60000);
@@ -915,8 +927,14 @@ export function createSky(viewer) {
       // Being in cloud is left out of it: sixty metres drops everything past
       // 200 m, and an approach that breaks out at 300 ft came out over a hole
       // with the houses floating in it.
-      scene.fog.visualDensityScalar = owned ? 0 : FOG_VISUAL;
-      scene.fog.density = clamp(FOG_K / (owned ? Math.max(base, GROUND_KEPT_M) : visibility), 2e-5, 0.03);
+      // Without `air` the fog is Cesium's, and the same number paints it. So
+      // in cloud the density stays where the ground is kept and the paint is
+      // laid on thicker instead: still 5% contrast left at sixty metres.
+      const blind = !owned && inCloud;
+      scene.fog.density = clamp(FOG_K / (owned || blind ? Math.max(base, GROUND_KEPT_M) : visibility), 2e-5, 0.03);
+      const x = scene.fog.density * visibility;
+      scene.fog.visualDensityScalar = owned ? 0
+        : blind ? Math.sqrt(0.25 + 3 / (x * (1 + x))) - 0.5 : FOG_VISUAL;
       // How dark the fog may get, for a globe that is lit. This one is not —
       // `enableLighting` is off in scene.js — so this never reaches the
       // shader; it is kept so that turning the sun on later does not also
@@ -929,6 +947,9 @@ export function createSky(viewer) {
       // ground, which is the right way round: at the end of civil twilight
       // the west is still pale and the fields below are already black.
       const night = sun.night;
+      // No stars by day: from above the weather the sky is dark enough to show
+      // the star box through it.
+      if (scene.skyBox) scene.skyBox.show = night > 0;
       // Mist is bright because daylight scatters in it. After dark there is
       // no daylight to scatter, and fog is the darkest thing there is —
       // which is why an approach in night fog is flown on the lights alone.
@@ -1073,6 +1094,7 @@ export function createSky(viewer) {
           night,
           surfaceM: raw,
           murkM,
+          murkFadeM,
           groundM: aircraft.alt - agl,
           damp: tint?.damp ?? 0.4,
           under,
@@ -1084,6 +1106,7 @@ export function createSky(viewer) {
         air: owned,
         visibility: Math.round(visibility),
         reportedM: raw,
+        murkM: Math.round(murkM),
         ceilingFt,
         // The sun, for everything that switches on after dark.
         night,

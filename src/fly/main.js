@@ -33,6 +33,8 @@ import { createTerrainService } from './terrain.js';
 import { createControls } from './controls.js';
 import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
+import { createGazetteer } from './gazetteer.js';
+import { createWhereCard } from './wherecard.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
@@ -43,6 +45,8 @@ import { createGroundPaint } from './groundpaintlayer.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
+import { createSkyline } from './skyline.js';
+import { SKYLINE_CREDIT } from './skylinetiles.js';
 import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
@@ -1256,11 +1260,14 @@ async function main() {
   // stream leaves its place to them, or a grey block would stand in it.
   const monuments = createMonuments(viewer);
   if (params.get('monuments') === '0') monuments.toggle(false);
+  // Where the baked world or a monument has the buildings: the stream and
+  // the skyline (below) both leave those places alone.
+  const ownedByScenery = () => {
+    const baked = scenery.owned();
+    return { ...baked, boxes: [...baked.boxes, ...monuments.boxes] };
+  };
   const buildings = createBuildingStream(viewer, {
-    owned: () => {
-      const baked = scenery.owned();
-      return { ...baked, boxes: [...baked.boxes, ...monuments.boxes] };
-    },
+    owned: ownedByScenery,
     // The runways near a tile, so that a runway marking traced as a roof is
     // not stood on the runway (see TRACED in buildingtiles.js). Every runway
     // within 15 km of the tile's middle: a zoom-13 tile is under 5 km across
@@ -1274,6 +1281,16 @@ async function main() {
     onStatus: (message) => panel.notice(message),
   });
   if (params.get('buildings') === '0') buildings.toggle(false);
+  // And the skyline (skyline.js): beyond the 1.5 km in which the stream
+  // knows a building's height, the tall ones at theirs, from the tiles the
+  // streets are painted from. Hidden cell by cell where the stream has the
+  // full detail standing. `?skyline=0` switches off this alone.
+  const skyline = createSkyline(viewer, {
+    owned: ownedByScenery,
+    near: (cell) => buildings.shown(cell) === 'near',
+    ready: boxesReady,
+  });
+  if (params.get('buildings') === '0' || params.get('skyline') === '0') skyline.toggle(false);
 
   // The roads everywhere the photograph is too coarse to show them
   // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
@@ -1590,6 +1607,7 @@ async function main() {
       // dus ze zweven of zakken erin. Gevonden door review.
       landmarks.toggle(false);
       monuments.toggle(false);
+      skyline.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -1635,6 +1653,7 @@ async function main() {
     finest: window.matchMedia('(pointer: coarse)').matches ? COVERED_LEVEL : MAX_LEVEL,
   });
   panel.attribute(PAINT_CREDIT);
+  panel.attribute(SKYLINE_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -1663,7 +1682,20 @@ async function main() {
   // two for wherever we are.
   const cloudHeight = (ft) => (weather.report?.elevM ?? 0) + ft * FT + datum;
 
+  const gazetteer = createGazetteer({ base: `${import.meta.env.BASE_URL}places/` });
+  const whereCard = createWhereCard(document.body.appendChild(document.createElement('div')), { gazetteer });
+  // At a field the field's own name; anywhere else what the start is called.
+  const sayWhere = async ({ lat, lon, onGround }, name) => {
+    await loadAirports().catch(() => null);
+    const field = airportsReady() ? nearestAirports(lat, lon, 1, 5)[0] : null;
+    whereCard.show({ lat, lon, name: field && onGround ? `${field.name} · ${field.ident}` : name });
+  };
   const minimap = createMinimap(mapRoot, {
+    townsIn: (...view) => gazetteer.within(...view),
+    whereIs: (lat, lon) => {
+      gazetteer.around(lat, lon);
+      return gazetteer.describe(lat, lon)?.near.split(' · ')[0];
+    },
     // Every field in the index that is under the map, so the moving map shows
     // somewhere to land wherever you are and not only around the Alps.
     // Plus twelve kilometres, because a field is *found* by its reference
@@ -2579,7 +2611,7 @@ async function main() {
     apArm.alt = false;
     apArm.spd = false;
     showAp();
-    panel.notice(`Now at ${place.name}`);
+    sayWhere(resolved, place.name);
     showPicker(false);
   }
 
@@ -3234,6 +3266,7 @@ async function main() {
         scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
         buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
         monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
+        skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
         streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
           sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       }
@@ -4093,6 +4126,7 @@ async function main() {
     terrainService,
     scenery,
     buildings,
+    skyline,
     sound,
     traffic,
     goTo,
@@ -4108,6 +4142,7 @@ async function main() {
     autopilot: () => ({ mode: autoMode, armed: { ...apArm }, selected: { ...apSel } }),
   };
   loading.classList.add('is-hidden');
+  sayWhere({ lat: aircraft.lat, lon: aircraft.lon, onGround: start.onGround }, startPlace.name);
   // Starting on a stand means the first question is where on the apron you
   // are, so the map opens at apron scale with the aerodrome drawn on it
   // rather than at the scale of a country.
