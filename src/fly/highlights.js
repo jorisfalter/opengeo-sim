@@ -9,7 +9,7 @@ const DEG = Math.PI / 180;
 // higher up, where a turn is drawn through them without a corner.
 const LOW_M = 600;
 const MOST = 120000;
-const WIDE = 11; // t lat lon alt agl heading pitch bank speed ground throttle
+// A row: t lat lon alt agl heading pitch bank speed ground throttle gear.
 const wrap = (a) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 
 export function createTrack() {
@@ -35,7 +35,7 @@ export function createTrack() {
       next = clock + ((a.agl ?? 0) < LOW_M ? 0.1 : 0.25);
       if (rows.length >= MOST) rows.splice(0, MOST / 10);
       rows.push([clock, a.lat, a.lon, a.alt, a.agl ?? 0, a.heading, a.pitch, a.bank,
-        a.groundSpeed ?? a.speed ?? 0, a.onGround ? 1 : 0, a.throttle ?? 0]);
+        a.groundSpeed ?? a.speed ?? 0, a.onGround ? 1 : 0, a.throttle ?? 0, a.gear === false && !a.onGround ? 0 : 1]);
     },
     /** Where the aeroplane was at `t`, between the samples. */
     pose(t) {
@@ -58,7 +58,7 @@ export function createTrack() {
       const line = (i) => a[i] + (b[i] - a[i]) * f;
       return {
         t, lat: curve(1), lon: curve(2), alt: curve(3), agl: Math.max(0, line(4)), heading: curve(5, true),
-        pitch: line(6), bank: a[7] + wrap(b[7] - a[7]) * f, speed: line(8), onGround: a[9] === 1 && b[9] === 1, throttle: line(10),
+        pitch: line(6), bank: a[7] + wrap(b[7] - a[7]) * f, speed: line(8), onGround: a[9] === 1 && b[9] === 1, throttle: line(10), gear: a[11] === 1,
       };
     },
   };

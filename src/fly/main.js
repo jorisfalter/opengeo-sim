@@ -3287,7 +3287,7 @@ async function main() {
   let held = null;
   let stoodFor = 0;
   let filmDue = false;
-  const POSED = ['lat', 'lon', 'alt', 'agl', 'heading', 'pitch', 'bank', 'speed', 'groundSpeed', 'onGround', 'throttle', 'kias'];
+  const POSED = ['lat', 'lon', 'alt', 'agl', 'heading', 'pitch', 'bank', 'speed', 'groundSpeed', 'onGround', 'throttle', 'kias', 'gear'];
   const film = createFilm(viewer, {
     // The chase camera is set back by the size of the aeroplane; so are these.
     span: type.chase.back * 0.274,
@@ -3313,6 +3313,7 @@ async function main() {
     dressTowns(film.dark ? 0 : dt);
     detailFor(aircraft);
     if (aircraft.agl < 1500 && !googleWorld) wantStrip(aircraft.lat, aircraft.lon);
+    model.setGear(aircraft.gear !== false);
     model.update(Cartesian3.fromDegrees(aircraft.lon, aircraft.lat, aircraft.alt), aircraft.heading, aircraft.pitch, aircraft.bank);
     film.look(pose);
     dressField();
@@ -3582,6 +3583,7 @@ async function main() {
 
   // ---- camera -----------------------------------------------------------
     const position = Cartesian3.fromDegrees(aircraft.lon, aircraft.lat, aircraft.alt);
+    model.setGear(aircraft.gear !== false || Boolean(aircraft.onGround));
     model.update(position, aircraft.heading, aircraft.pitch, aircraft.bank);
     if (view === 'cockpit') {
       // The eye sits where the pilot's head is, not where the centre of

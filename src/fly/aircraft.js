@@ -667,6 +667,55 @@ const concordeEngines = (side) => [
   ...box([-8.6, -7.6], [side * 1.2, side * 4.3], [-2.4, -1.2]),
 ];
 
+/** A wheel, or an axle's worth of them: a short cylinder lying across. */
+function wheel(x, [y0, y1], z, radius) {
+  const n = 14;
+  const at = (i, y) => {
+    const a = (i / n) * 2 * Math.PI;
+    return [x + radius * Math.sin(a), y, z + radius * Math.cos(a)];
+  };
+  const faces = [];
+  for (let i = 0; i < n; i += 1) faces.push([at(i + 1, y0), at(i + 1, y1), at(i, y1), at(i, y0)]);
+  faces.push(Array.from({ length: n }, (_, i) => at(i, y1)));
+  faces.push(Array.from({ length: n }, (_, i) => at(n - i, y0)));
+  return faces;
+}
+
+// The undercarriage, where the flight model has its wheels (the BOGEY
+// contacts in public/fdm/aircraft, metres from the centre of gravity) and as
+// low as the aeroplane stands on them. Left out until 2026-12-26, when the
+// film of a flight showed a landing from beside the runway, on nothing.
+// x, half track, top of the leg; wheel radius and width; axles; gap between
+// the two wheels of an axle.
+const GEAR = {
+  pc24: { down: -1.9, nose: { x: 4.85, top: -0.6, r: 0.22, w: 0.16, gap: 0.1, axles: [0] }, main: { x: -0.61, y: 1.78, top: -0.6, r: 0.33, w: 0.2, gap: 0.14, axles: [0] } },
+  a320: { down: -3.5, nose: { x: 11.99, top: -1.5, r: 0.38, w: 0.22, gap: 0.26, axles: [0] }, main: { x: -0.84, y: 3.78, top: -1, r: 0.58, w: 0.42, gap: 0.5, axles: [0] } },
+  a380: { down: -5.68, nose: { x: 28.78, top: -2.8, r: 0.62, w: 0.45, gap: 0.6, axles: [0] }, main: { x: -3.12, y: 5.6, top: -1.6, r: 0.7, w: 0.5, gap: 0.9, axles: [-1.7, 0, 1.7] } },
+  concorde: { down: -2.76, nose: { x: 16.26, top: -1, r: 0.4, w: 0.25, gap: 0.3, axles: [0] }, main: { x: -1.78, y: 3.86, top: -0.8, r: 0.6, w: 0.4, gap: 0.4, axles: [-0.85, 0.85] } },
+};
+const TYRE = Color.fromCssColorString('#1b1c1e');
+function undercarriage(shape) {
+  const { down, nose, main } = GEAR[shape] ?? GEAR.pc24;
+  const legs = [];
+  const tyres = [];
+  const leg = ({ x, top, r, w, gap, axles }, y) => {
+    const axle = down + r;
+    const thick = r * 0.28;
+    legs.push(...box([x - thick, x + thick], [y - thick, y + thick], [axle, top]));
+    legs.push(...box([x + Math.min(...axles) - thick * 0.6, x + Math.max(...axles) + thick * 0.6], [y - gap / 2, y + gap / 2], [axle - thick * 0.6, axle + thick * 0.6]));
+    for (const a of axles) {
+      for (const side of [-1, 1]) {
+        const inner = y + (side * gap) / 2;
+        tyres.push(...wheel(x + a, side > 0 ? [inner, inner + w] : [inner - w, inner], axle, r));
+      }
+    }
+  };
+  leg(nose, 0);
+  leg(main, main.y);
+  leg(main, -main.y);
+  return [{ colour: METAL, faces: legs }, { colour: TYRE, faces: tyres }];
+}
+
 /**
  * Puts an aeroplane in the scene and hands back the handle that flies it.
  * `shape` names an entry in SHAPES; anything else gets the PC-24.
@@ -674,28 +723,36 @@ const concordeEngines = (side) => [
 export function addAircraft(viewer, shape = 'pc24') {
   const parts = (SHAPES[shape] ?? SHAPES.pc24)();
 
-  const instances = parts.map(
-    (part) =>
-      new GeometryInstance({
-        geometry: mesh(part.faces),
-        attributes: { color: ColorGeometryInstanceAttribute.fromColor(part.colour) },
-      }),
-  );
-  const primitive = new Primitive({
-    geometryInstances: instances,
+  const draw = (list) => viewer.scene.primitives.add(new Primitive({
+    geometryInstances: list.map((part) => new GeometryInstance({
+      geometry: mesh(part.faces),
+      attributes: { color: ColorGeometryInstanceAttribute.fromColor(part.colour) },
+    })),
     appearance: new PerInstanceColorAppearance({ translucent: false, flat: false }),
     asynchronous: false,
-  });
-  viewer.scene.primitives.add(primitive);
+  }));
+  const primitive = draw(parts);
+  const gear = draw(undercarriage(shape));
+  let visible = true;
+  let down = true;
 
   const matrix = new Matrix4();
   return {
     primitive,
     update(position, heading, pitch, roll) {
       primitive.modelMatrix = Matrix4.clone(bodyFrame(position, heading, pitch, roll, matrix));
+      gear.modelMatrix = primitive.modelMatrix;
     },
-    setVisible(visible) {
-      primitive.show = visible;
+    setVisible(on) {
+      visible = on;
+      primitive.show = on;
+      gear.show = on && down;
+    },
+    /** Out or away; there is nothing in between. */
+    setGear(out) {
+      if (out === down) return;
+      down = out;
+      gear.show = visible && down;
     },
   };
 }
