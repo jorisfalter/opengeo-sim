@@ -283,22 +283,170 @@ export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runwa
   };
 }
 
+/**
+ * The index as it travels: public/airports/index.pack.json, written from
+ * index.json by `scripts/pack-airports.mjs` before every build.
+ *
+ * index.json is 4.3 MB, 1.5 MB compressed, and it was the second largest
+ * thing a first visit downloads after the engine itself — asked for as soon
+ * as the start menu rolls its dice, so in the same seconds as the engine. It
+ * was also one `JSON.parse` and one loop over 29,460 fields: a third of a
+ * second in which the page did nothing else, on a server's processor, and a
+ * tablet's is slower than that.
+ *
+ * The packed file says the same thing in two thirds of the bytes (0.98 MB
+ * compressed), by writing it the way a compressor likes:
+ *
+ * - a column per line instead of a row per field, so idents sit beside
+ *   idents and lengths beside lengths;
+ * - coordinates as whole hundred-thousandths of a degree, and a runway's
+ *   ends as their distance from the airfield rather than as two more
+ *   positions on earth (`-283` instead of `52.30577`);
+ * - the high end's number left out where it is the low end's turned round,
+ *   which is 99 runways in 100;
+ * - threshold elevations as their difference from the field's.
+ *
+ * Nothing is rounded: the packer unpacks its own output and refuses to write
+ * a file that does not give back index.json value for value.
+ *
+ * And because each line is its own small piece of JSON, reading it can stop
+ * between lines and between fields. `packRows` hands out a `null` wherever
+ * that is a good idea and a row — in exactly the shape index.json has —
+ * everywhere else; whoever is iterating decides whether to take the pause.
+ */
+const PACK_HEAD = '{"pack":1\n';
+const E5 = 1e5;
+// An end the index does not have stays missing.
+const end = (field, offset) => (offset === null ? null : (field + offset) / E5);
+
+/** "18R" gives "36L": the other end of the same strip, if it is named by the book. */
+export function otherEnd(id) {
+  const m = /^(\d{1,2})([LRC]?)$/.exec(id);
+  if (!m) return null;
+  const number = ((Number(m[1]) + 17) % 36) + 1;
+  return String(number).padStart(2, '0') + { L: 'R', R: 'L', C: 'C', '': '' }[m[2]];
+}
+
+export const isPack = (text) => typeof text === 'string' && text.startsWith(PACK_HEAD);
+
+export function* packRows(text) {
+  if (!isPack(text)) throw new SyntaxError('not a packed airfield index');
+  const pack = {};
+  for (const line of text.split('\n')) {
+    // `{"pack":1`, then `,"key":value` per column, then `}` on its own.
+    const body = line.replace(/^[{,]/, '');
+    if (!body || body === '}') continue;
+    Object.assign(pack, JSON.parse(`{${body}}`));
+    yield null;
+  }
+  const idents = pack.i.split('|');
+  const names = pack.n.split('|');
+  const countries = pack.c.split('|');
+  const leIds = pack.d.split('|');
+  yield null;
+  // The high ends that are not the low end turned round: [runway, id, ...].
+  const heIds = new Map();
+  for (let i = 0; i < pack.h.length; i += 2) heIds.set(pack.h[i], pack.h[i + 1]);
+  const { a, o, e, k, p, q, r, s, l, w, f, x, surfaces } = pack;
+  if ([names, countries, a, o, e, k].some((column) => column.length !== idents.length)
+    || [p, q, r, s, l, w, f, x].some((column) => column.length !== leIds.length)) {
+    throw new SyntaxError('packed airfield index: columns of unequal length');
+  }
+  let j = 0;
+  for (let i = 0; i < idents.length; i += 1) {
+    const runways = [];
+    for (let n = 0; n < k[i]; n += 1, j += 1) {
+      const extras = x[j].slice();
+      if (extras.length > 2 && extras[2] !== null) extras[2] += e[i];
+      if (extras.length > 3 && extras[3] !== null) extras[3] += e[i];
+      runways.push([
+        end(a[i], p[j]), end(o[i], q[j]), end(a[i], r[j]), end(o[i], s[j]),
+        l[j], w[j], surfaces[f[j]], leIds[j], heIds.has(j) ? heIds.get(j) : otherEnd(leIds[j]),
+        ...extras,
+      ]);
+    }
+    yield [idents[i], names[i], a[i] / E5, o[i] / E5, e[i], countries[i], runways];
+  }
+}
+
+// How long the index may hold the page before it lets a frame through. The
+// whole of it is some 0.3 s of work; in pieces this size nobody sees it.
+const SLICE_MS = 6;
+
+/**
+ * Gives the page a turn: a frame can be drawn and a touch answered before
+ * the next piece of work. A message rather than a timer, because a timer in
+ * a tab that is not in front fires once a second and the index would then
+ * take a minute to arrive there.
+ */
+const breathe = () => new Promise((resolve) => {
+  if (typeof MessageChannel === 'undefined') {
+    setTimeout(resolve, 0);
+    return;
+  }
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    channel.port1.close();
+    resolve();
+  };
+  channel.port2.postMessage(0);
+});
+
+/** Rows into fields, a few milliseconds at a time. `rows` may hold nulls: see `packRows`. */
+async function inSlices(rows, fixes, pause, now) {
+  const out = [];
+  let since = now();
+  for (const row of rows) {
+    if (row) out.push(fromIndexRow(row, fixes));
+    if (now() - since >= SLICE_MS) {
+      await pause();
+      since = now();
+    }
+  }
+  return out;
+}
+
 let loading = null;
 let index = null;
 
-export function loadAirports({ at = asset, fetchImpl, wait } = {}) {
+export function loadAirports({
+  at = asset, fetchImpl, wait, pause = breathe, now = () => performance.now(),
+} = {}) {
   if (index) return Promise.resolve(index);
   if (loading) return loading;
   // The corrections are asked for alongside the index and are not needed for
   // it: a copy of the site without the file, or a request that fails, gets
   // the index exactly as OurAirports has it, which is what it always got.
-  const mine = Promise.all([
-    fetchData(at('airports/index.json'), { fetchImpl, wait }),
-    fetchData(at('airports/runwayfixes.json'), { fetchImpl, wait })
-      .then((data) => data?.fields ?? null)
-      .catch(() => null),
-  ]).then(([data, fixes]) => {
-    index = data.airports.map((row) => fromIndexRow(row, fixes));
+  const fixing = fetchData(at('airports/runwayfixes.json'), { fetchImpl, wait })
+    .then((data) => data?.fields ?? null)
+    .catch(() => null);
+  // The packed index first. A copy of the site that does not have it — a
+  // project that borrows this module with only index.json beside it, a
+  // checkout nobody ran the packer in — is told so by a 404 or handed its
+  // front page instead, and reads index.json as it always did. A server that
+  // cannot be reached is a different matter and is not asked a second time
+  // for a larger file: that failure is the caller's, as before.
+  const packed = fetchData(at('airports/index.pack.json'), { fetchImpl, wait, as: 'text' }).then(
+    (text) => (isPack(text) ? text : null),
+    (error) => {
+      if (/^HTTP 4(?!08|29)\d\d$/.test(error?.message ?? '')) return null;
+      throw error;
+    },
+  );
+  const whole = () => fetchData(at('airports/index.json'), { fetchImpl, wait }).then((data) => data.airports);
+  const mine = Promise.all([packed, fixing]).then(async ([text, fixes]) => {
+    let fields = null;
+    if (text) {
+      // A packed file that arrived and cannot be read (cut short by a proxy
+      // that still said 200, written by a newer packer) is not the end of
+      // the flight while the plain one is there.
+      fields = await inSlices(packRows(text), fixes, pause, now).catch((error) => {
+        console.warn('airports: packed index unreadable, reading index.json', error);
+        return null;
+      });
+    }
+    fields ??= await inSlices(await whole(), fixes, pause, now);
+    index = fields;
     return index;
   });
   loading = mine;
