@@ -245,6 +245,7 @@ await check('tiles: one tile in the middle of nowhere, its neighbours near an ed
     assert.equal(asked.length, 0);
     assert.equal(standing.size, 0);
     assert.equal(st.lamps, 0);
+    assert.equal(lights.lit, false);
   });
 
   st = await step(cityLat, cityLon, 1);
@@ -255,6 +256,7 @@ await check('tiles: one tile in the middle of nowhere, its neighbours near an ed
     assert.equal(st.tiles, 9);
     assert.ok(Math.abs(st.lamps - close.lamps.length) < 0.02 * close.lamps.length, `${st.lamps} vs ${close.lamps.length}`);
     assert.equal(shownLamps(), st.lamps);
+    assert.equal(lights.lit, true);
     assert.equal(st.queued, 0);
     assert.equal(groundCalls, 1);
     // The ground is asked on a lattice, not under each of the town's 450 pixels.
@@ -315,6 +317,7 @@ await check('tiles: one tile in the middle of nowhere, its neighbours near an ed
   await check('stream: by day what stands is hidden, not thrown away', () => {
     assert.equal(st.lamps, 0);
     assert.ok(standing.size > 0 && [...standing].every((p) => !p.show));
+    assert.equal(lights.lit, false);
   });
 
   // The megacity, from low over the middle of it.
