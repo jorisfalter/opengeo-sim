@@ -15,6 +15,10 @@ data/dem/
 public/fdm/wasm/*
 !public/fdm/wasm/README.md
 
+# The airfield index as the browser fetches it, written from index.json by
+# scripts/pack-airports.mjs before every build and every `npm run dev`.
+public/airports/index.pack.json
+
 # The browser keys for the one or two metered services. This file is placed on
 # the server by hand, the deploy's rsync is told to leave it alone, and it must
 # never be committed — a key in the history is a key that has to be rotated.

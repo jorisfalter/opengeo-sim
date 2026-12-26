@@ -1,5 +1,13 @@
 # TODO
 
+## Laadtijd: de veldenindex (2026-12-26)
+
+- [x] **`airports/index.json` was 1,5 MB gzip bij elke start en bevroor de pagina 0,2–0,3 s** (2026-12-26)
+  Nu `airports/index.pack.json` (gemaakt bij elke build, zelfde rijen in kolommen): gzip 1,50 → 0,98 MB, gelezen in stukjes (langste ~17–36 ms in Node). `index.json` blijft de bron en de terugval. `npm run test:data`, `docs/loading.md`.
+- [ ] randomlander melden: hun kopie van `airports.js` vraagt na een sync eerst `index.pack.json` (404, dan `index.json` zoals nu).
+- [ ] Na de deploy: `npm run check:deploy` en nakijken dat de server `index.pack.json` gecomprimeerd uitlevert.
+- [ ] `test:data` staat nog niet in CI (wacht op Joris).
+
 ## Zicht uit het weermodel (2026-12-26)
 
 - [x] **Velden zonder station openden in mist die er niet was** (2026-12-26)

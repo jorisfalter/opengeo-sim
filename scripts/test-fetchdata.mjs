@@ -17,9 +17,16 @@
 //   2. a 404 is an answer, and so is a page of HTML: asked once, told at once;
 //   3. it gives up after four tries, with the last error;
 //   4. the index, after a load that failed for good, is asked for again by
-//      whoever needs it next — and two askers at once share one request.
+//      whoever needs it next — and two askers at once share one request;
+//   5. the packed index (scripts/pack-airports.mjs) gives back index.json
+//      value for value, is the smaller of the two, is read a few milliseconds
+//      at a time, and a copy of the site without it, or with a broken one,
+//      still gets its airfields from index.json.
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { fetchData, retryDelayMs } from '../src/base.js';
 import { airportsReady, loadAirports, searchAirports } from '../src/fly/airports.js';
+import { firstDifference, packAirports } from './pack-airports.mjs';
 
 let bad = 0;
 const is = (what, got, want) => {
@@ -101,6 +108,8 @@ const world = (indexAnswers) => {
     fetchImpl: async (url) => {
       asked.push(url);
       if (url.endsWith('runwayfixes.json')) return http(404);
+      // A copy of the site without the packed index: section 5 has the rest.
+      if (url.endsWith('index.pack.json')) return http(404);
       const answer = indexAnswers[Math.min(n, indexAnswers.length - 1)];
       n += 1;
       return typeof answer === 'function' ? answer() : answer;
@@ -126,6 +135,88 @@ is('  en Schiphol is te vinden', searchAirports('schiphol')[0]?.runways[0]?.leId
 asked.length = 0;
 await loadAirports(up);
 is('  eenmaal geladen wordt er niets meer gevraagd', asked.length, 0);
+
+// The packed index. The real one, all of it: a format that is right for
+// Schiphol and wrong for the one row with half a runway end is not right.
+const plainText = readFileSync(new URL('../public/airports/index.json', import.meta.url), 'utf8');
+const plain = JSON.parse(plainText);
+const packedText = packAirports(plain.airports, plain.source);
+is('ingepakt: elke rij komt terug zoals hij erin ging', firstDifference(plain.airports, packedText), null);
+is('  en het hele bestand is nog steeds JSON', JSON.parse(packedText).pack, 1);
+const gz = (text) => gzipSync(text).length;
+const share = gz(packedText) / gz(plainText);
+is(`  gecomprimeerd ${(gz(packedText) / 1e6).toFixed(2)} MB tegen ${(gz(plainText) / 1e6).toFixed(2)} MB: hooguit 70 %`, share < 0.7, true);
+is('  een rij met een half baaneinde blijft half', firstDifference(
+  [['X', 'Half', 1.5, 2.5, 10, 'BR', [[2.5, null, 1.6, 2.6, 2952, 66, 'soft', '05', '23']]]],
+  packAirports([['X', 'Half', 1.5, 2.5, 10, 'BR', [[2.5, null, 1.6, 2.6, 2952, 66, 'soft', '05', '23']]]]),
+), null);
+is('  en een baan die niet volgens het boekje heet houdt zijn naam', firstDifference(
+  [['Y', 'Odd', -1, -2, 0, 'US', [[-1.01, -2.01, -0.99, -1.99, 900, 0, 'water', 'N', 'S', 0, 0, null, 12, 1], [-1, -2, -1, -2, 800, 30, 'hard', '09', '27L']]]],
+  packAirports([['Y', 'Odd', -1, -2, 0, 'US', [[-1.01, -2.01, -0.99, -1.99, 900, 0, 'water', 'N', 'S', 0, 0, null, 12, 1], [-1, -2, -1, -2, 800, 30, 'hard', '09', '27L']]]]),
+), null);
+
+// Each load below is a page of its own: the module keeps the index once it
+// has it, so a second copy of the module is a second visitor.
+const visitor = async (name) => (await import(`../src/fly/airports.js?${name}`)).loadAirports;
+const textOf = (text) => ({ ok: true, status: 200, text: async () => text, json: async () => JSON.parse(text) });
+const site = (answers) => {
+  const urls = [];
+  return {
+    urls,
+    asks: (ending) => urls.filter((url) => url.endsWith(ending)).length,
+    opts: {
+      at: (path) => path,
+      wait: async () => {},
+      fetchImpl: async (url) => {
+        urls.push(url);
+        const answer = answers[url.split('/').pop()] ?? http(404);
+        return typeof answer === 'function' ? answer() : answer;
+      },
+    },
+  };
+};
+
+// A clock that moves a millisecond every time it is read, so the slices are
+// the same on every machine: the loader may hold the page for six.
+let clock = 0;
+let pauses = 0;
+let longest = 0;
+let sinceRest = 0;
+const sliced = {
+  now: () => {
+    clock += 1;
+    longest = Math.max(longest, clock - sinceRest);
+    return clock;
+  },
+  pause: async () => {
+    pauses += 1;
+    sinceRest = clock;
+  },
+};
+let here = site({ 'index.pack.json': textOf(packedText), 'index.json': textOf(plainText) });
+const fromPack = await (await visitor('pack'))({ ...here.opts, ...sliced });
+is('ingepakt geladen: alle velden', fromPack.length, plain.airports.length);
+is('  index.json is niet gevraagd', [here.asks('index.pack.json'), here.asks('/index.json')], [1, 0]);
+is(`  in stukjes: ${pauses} keer de pagina aan de beurt, nooit meer dan 7 ms achter elkaar`, [pauses > 1000, longest <= 7], [true, true]);
+
+here = site({ 'index.json': textOf(plainText) });
+const fromPlain = await (await visitor('plain'))(here.opts);
+is('zonder ingepakt bestand (404): index.json, zelfde velden', [here.asks('/index.json'), JSON.stringify(fromPlain) === JSON.stringify(fromPack)], [1, true]);
+
+here = site({ 'index.pack.json': textOf('<!doctype html><title>front page</title>'), 'index.json': textOf(plainText) });
+is('een voorpagina in plaats van het ingepakte bestand: index.json', [(await (await visitor('html'))(here.opts)).length, here.asks('/index.json')], [plain.airports.length, 1]);
+
+here = site({ 'index.pack.json': textOf(packedText.slice(0, packedText.length / 2)), 'index.json': textOf(plainText) });
+const warn = console.warn;
+console.warn = () => {};
+const afterCut = await (await visitor('cut'))(here.opts);
+console.warn = warn;
+is('een half ingepakt bestand: index.json', [afterCut.length, here.asks('/index.json')], [plain.airports.length, 1]);
+
+here = site({ 'index.pack.json': reset, 'index.json': textOf(plainText) });
+is('de server is weg: de fout, en niet nog eens 4 MB gevraagd',
+  [await outcome((await visitor('weg'))(here.opts)), here.asks('index.pack.json'), here.asks('/index.json')],
+  ['fout: Failed to fetch', 4, 0]);
 
 console.log(bad ? `\n${bad} fout` : '\nalles goed');
 process.exit(bad ? 1 : 0);
