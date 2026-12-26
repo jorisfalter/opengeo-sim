@@ -3300,7 +3300,6 @@ async function main() {
     },
     onEnd: () => {
       Object.assign(aircraft, held.pose);
-      chaseEye = null;
       paused = held.paused;
       setView(held.view);
       held = null;
