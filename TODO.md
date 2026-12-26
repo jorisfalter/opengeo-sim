@@ -26,6 +26,17 @@
 - [ ] Torens voorbij 8 km (en vanaf kruishoogte) ontbreken nog; vraagt een grovere bron.
 - [ ] `npm run test:skyline` in de `build`-job van CI (`.github/`, wacht op Joris).
 
+## Bomen, overal (2026-12-25)
+
+- [x] **Buiten de gebakken vakken stond er geen boom** (2026-12-25)
+  Bossen (`landcover` wood) en parken (3 op 10) uit dezelfde OpenFreeMap z13-tegel als de lantaarns en de wegen, op een rooster van 42 m (touch 60 m), in een worker (`treetiles.js`). `treestream.js` plant alleen de vakjes binnen 1,6 km (touch 0,9 km), dichtstbij eerst, via `plantSpots` in `trees.js`, en laat los wat achter raakt. Niets boven 2.500 m, in een gebakken vak, in water, gebouw, op weg of spoor, of op/naast/voor een baan (ook gras). 's Nachts donker. `?trees=0`; `npm run test:trees`; `docs/trees.md`. Review: rebase op main, alle CI-tests en `test:trees -- --live` groen, gefotografeerd met en zonder bomen.
+- [ ] **randomlander: `trees.js` heeft er een export bij** (`plantSpots`, achterwaarts compatibel). Melden + `npm run check:vendor ../randomlander`.
+- [ ] Bomen op een echte tablet meten (plafond 1.600); langste plantplak op desktop 12–86 ms bij de eerste boom op een nieuwe terreintegel.
+- [ ] Gebakken bossen 's nachts nakijken: `scenery.js` geeft `plantTrees` geen kleur mee, de stroom dimt wel.
+- [ ] Sprites lichter dan donker regenwoud, 42 m is geen gesloten kronendak: kleur per klimaat en dichtheid dichtbij. Joris moet kijken (Manaus, `lat=-3.03&lon=-59.99&alt=250&hdg=90`).
+- [ ] Alleen gemapte bossen: tuinwijken en houtwallen krijgen niets.
+- [ ] `npm run test:trees` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Luchtfoto na een storing (2026-12-25)
 
 - [x] **De grond en de kaart kwamen niet terug na een storing van de beeldserver** (2026-12-25)
