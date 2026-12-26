@@ -4713,6 +4713,41 @@ Inside the layer the visibility still thins a little with height; above it the
 transition is quick, because a fog top is sharp — measured in the check at
 407 m at fifty feet and 40 km at fifteen hundred.
 
+### A closed deck is the lid
+
+> langs boven heeft een wolkendek nul textuur, geeft helemaal geen zicht hoe
+> diep, hoe hoog, hoe ver
+
+A flight out of LFAY on 26 December: 5 km in drizzle under `OVC003`. Five
+kilometres is the third row of that table, so the haze went on to 1,500 m —
+eight hundred metres over the top of its own overcast. The deck was drawn, and
+then painted over; there was no moment of breaking out either. Mist, drizzle
+and deck are one damp layer, so the murk now ends at the base of the lowest
+broken or overcast layer (`murkM` in `sky.state`).
+
+Two more things were wrong with the deck itself, both in `air.js`:
+
+- **It was a plane.** A sheet's cloud ended at one height everywhere. `topAt()`
+  now gives it hills: cells about two kilometres across with creases between
+  them, on a longer swell, about 200 m from crease to crest. Script and shader
+  carry the same sum, so `inCloud` agrees with the picture.
+- **It was lit from everywhere.** From above, a slope is now shaded by its tilt
+  to the sun and a crease by what stands over it. The march finds the surface
+  by halving instead of hoping a sample lands on it. The underside is as it was.
+
+What is under a deck is also in its shadow from wherever you look at it. That
+used to follow the cloud over the aeroplane, so the murk below turned orange as
+soon as you were in the base. And the stars are off by day.
+
+### What the air may cost
+
+`effort(level)` in `air.js` turns a level from 0 to 1 into pixels and steps.
+Over 36 ms a frame the level drops, by a lot when it is a slideshow, so a slow
+laptop is at its lightest in about six seconds rather than most of a minute.
+Where it ends up is kept in `localStorage` (`opengeo.air`) and the next flight
+starts one step above it. `air.quality(0..1)` sets a ceiling for a page that
+knows better; `air.state.level` says where it is.
+
 ## The throttle that came off when the power was needed
 
 The wobble left written down at the end of "The climb you can afford" was

@@ -1,5 +1,13 @@
 # TODO
 
+## Wolken van bovenaf en snelheid van de lucht (2026-12-26)
+
+- [x] **Een wolkendek had van bovenaf geen vorm** (2026-12-26, vlucht van Joris vanaf LFAY, 5 km zicht onder OVC003)
+  De nevel liep door tot 1500 m, ver boven het dek; hij stopt nu bij de wolkenbasis. De bovenkant heeft bulten en dalen (~200 m) met schaduw. Nevel onder een dek gloeit niet meer oranje, overdag geen sterren.
+- [x] **Lucht te zwaar voor Joris' MacBook** (2026-12-26): randomlander mat daar 11 beelden/s met `air`. Hij zakt nu in ~6 s naar zijn lichtste stand (was bijna een minuut), onthoudt die voor de volgende vlucht, en `air.quality(0..1)` geeft een pagina een eigen plafond.
+- [ ] Nameten op die MacBook: `__fly.sky.air.state.level` en het aantal beelden per seconde. Hier is geen videokaart.
+- [ ] Zonder `air` krijgt de lucht bij lage zon nog niet dezelfde warme tint (vraag van randomlander).
+
 ## Bekende gebouwen (2026-12-26)
 
 - [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)
@@ -44,7 +52,7 @@
 - [x] **Huizen zweefden in een gat vlak onder de wolken** (2026-12-25, vlucht van Joris vanaf LFPB, bij Villacoublay)
   `sky.js` noemde 30 m onder de basis al "in de wolk": 60 m zicht, en Cesium gooit dan alle tegels voorbij ~200 m weg, terwijl `air.js` terecht heldere lucht tekende. De getekende wolk beslist nu zelf, en in de wolk blijft de grond geladen voor het moment dat je eruit zakt.
 - [x] **Pauze kon het beeld stoppen** (2026-12-25): veldverkeer zonder eerste stap had geen positie (NaN).
-- [ ] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdwijnt de grond in de wolk nog wel, terwijl de gebouwen blijven staan.
+- [x] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdween de grond in de wolk ook (2026-12-26).
 
 ## Wegen op de grond (2026-12-25)
 
