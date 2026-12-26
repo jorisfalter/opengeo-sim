@@ -9,6 +9,7 @@
 - [ ] Kruisende banen worden niet samen gebruikt: Schiphol bij westenwind is één baan en vliegt ~2/3 van de dienstregeling.
 - [ ] De wind is die van waar jij bent, ook voor een veld 130 km verder.
 - [ ] Geen terreinbewustzijn: 3° naar de baan wat er ook onder ligt.
+- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze geen lichten. `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
 
 ## Bekende gebouwen (2026-12-26)
 
