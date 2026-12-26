@@ -1,5 +1,9 @@
 # TODO
 
+## Weten waar je bent (2026-12-26)
+
+- [x] **Na een start of sprong een kaartje met veld, stad en land** (2026-12-26), verdwijnt na tien seconden. Op de kaart leesbare namen: hoogstens drie velden en vier plaatsen (groot: negen en negen), nooit over elkaar.
+
 ## Scherpe luchtfoto's in meer landen (2026-12-26)
 
 - [x] **Wallonië, Tsjechië, Polen, Estland, Japan en zuidelijk Quebec** (2026-12-26). De scherpe dobbelsteen kiest nu eerst een land (weegt als de wortel van het aantal velden), dan een veld.

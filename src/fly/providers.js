@@ -96,6 +96,7 @@ export const ATTRIBUTION =
   '© ČÚZK Ortofoto ČR CC BY 4.0 · © GUGiK Ortofotomapa, geoportal.gov.pl · ' +
   'Ortofoto: Maa- ja Ruumiamet (Estonia) · 国土地理院 GSI Tiles (Japan) · ' +
   '© Gouvernement du Québec, Imagerie continue CC BY 4.0 · ' +
+  'Place names © GeoNames CC BY 4.0 · ' +
   '© EOX Sentinel-2 cloudless CC BY 4.0 · © OpenStreetMap contributors ODbL · ' +
   '© OpenFlights routes and airlines ODbL';
 

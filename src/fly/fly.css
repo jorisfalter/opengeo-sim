@@ -1269,6 +1269,12 @@ body {
   white-space: nowrap;
 }
 
+/* A long name of a town gives way, not the scale. */
+.fly-map__foot span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* The scale bar is the line the number sits above. */
 .fly-map__foot span:first-child::before {
   content: '';
@@ -2376,5 +2382,58 @@ body {
   .fly-coach__close {
     width: 40px;
     height: 40px;
+  }
+}
+
+/* ------------------------------------------------- where you were put down */
+.fly-where {
+  position: fixed;
+  top: 158px;
+  left: 50%;
+  z-index: 16;
+  display: grid;
+  gap: 3px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 12px 22px;
+  border: 1px solid var(--fly-line);
+  border-radius: 14px;
+  background: var(--fly-panel);
+  backdrop-filter: blur(8px);
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+  pointer-events: none;
+}
+
+.fly-where.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.fly-where__title {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.fly-where__near {
+  font-size: 14px;
+}
+
+.fly-where__land {
+  color: var(--fly-muted);
+  font-size: 12px;
+}
+
+.fly-where span:empty {
+  display: none;
+}
+
+@media (max-height: 480px) {
+  .fly-where {
+    top: 48px;
+    padding: 8px 16px;
   }
 }
