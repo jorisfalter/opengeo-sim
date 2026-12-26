@@ -1,5 +1,15 @@
 # TODO
 
+## Stadslichten in de verte (2026-12-26)
+
+- [ ] **Een stad is 's nachts lampen tot de horizon** (tak `quota/improve-opengeo-sim-038`, niet live)
+  `citylights.js` leest NASA's Black Marble-tegels (niveau 8, dezelfde als `nightglow.js`) als getallen en zet lampen waar het licht vandaan kwam, tot 80 km (touch 45 km), max 36.000 (touch 9.000), grond op een rooster van 2,4 km. Binnen het bereik van de straatlantaarns niet getekend (`streets.cover()`). De gloed gaat onder de lampen naar 0,45. `?citylights=0`, `npm run test:citylights`, `docs/citylights.md`.
+  Review (2026-12-26): build en alle CI-tests groen, `test:sky` 63 goed. Chambéry vanaf de baan: lampen langs de horizon erbij, verder gelijk aan `main`. **Niet gezien**: een bergdal vanuit de lucht (Innsbruck: in software geen bruikbaar beeld, de GPU was er niet), dus niet uitgesloten dat lampen in een smal dal tientallen tot honderden meters zweven (rooster 2,4 km over dalwanden). Daarom niet live gezet.
+- [ ] **Op een echte GPU nalopen vóór live**: Innsbruck en Chambéry 's nachts vanaf ~1.500 m, zweven lampen in het dal? Frametijd met 36.000 punten (software: langste beeld 84 ms) en op een tablet.
+- [ ] NASA stuurt de tegels `no-store`: bij elke nachtelijke start tot negen tegels (20–80 kB) opnieuw.
+- [ ] Met `?glow=0` verdwijnt de NASA-vermelding terwijl de lampen NASA's tegels nog gebruiken.
+- [ ] **Start met `?lat=&lon=` eindigt soms op een willekeurig vliegveld** (bij review: 47,26 N 11,25 O → SBMT, overdag), ook gezien door de auteur. Oorzaak niet gevonden.
+
 ## Bekende gebouwen (2026-12-26)
 
 - [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)
