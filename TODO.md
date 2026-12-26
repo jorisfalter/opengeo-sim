@@ -1,5 +1,15 @@
 # TODO
 
+## Verkeer bij het veld hiernaast (2026-12-26)
+
+- [x] **Binnen 25 km van elk ander veld vloog niets** (2026-12-26)
+  `terminal.js`: aankomers worden op 26 km overgenomen van de lucht (zelfde plek, hoogte, koers, snelheid), binnengeleid zoals `aerodrome.js` het doet, 3° naar de baan die de wind geeft, uitrollen en weg; vertrekkers rollen, klimmen, draaien en sluiten op 26 km aan op de grootcirkel. 90 s tussen landingen, tempo −8/+25 %, elke vlucht vooraf tegen alle geplande op dat veld gelegd (2,2 km / 220 m); wat niet past verdwijnt op 26 km zoals vroeger. Binnen 40 km om 10:00: Le Bourget 4 → 20, London City 9 → 20, Teterboro 5 → 13. Een dag CDG: 0 paren binnen 600 m. `node scripts/test-terminal.mjs` (loopt mee in `test:veld`), `node scripts/test-terminal-sky.mjs` in de pagina, `docs/terminal.md`. Alleen te zien met verkeer aan.
+- [ ] Als de toren een veld overneemt (26 km) verdwijnen de toestellen van `terminal.js` daar en verschijnen die van de toren: één zichtbare wissel.
+- [ ] Ze eindigen op de baan: geen taxiën of opstelplaatsen bij andere velden.
+- [ ] Kruisende banen worden niet samen gebruikt: Schiphol bij westenwind is één baan en vliegt ~2/3 van de dienstregeling.
+- [ ] De wind is die van waar jij bent, ook voor een veld 130 km verder.
+- [ ] Geen terreinbewustzijn: 3° naar de baan wat er ook onder ligt.
+
 ## Bekende gebouwen (2026-12-26)
 
 - [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)
@@ -26,7 +36,7 @@
 - [ ] Verkeer in de lucht (`traffic.js`) is nog één plat model met een hash-kleur; kan dezelfde tabel gebruiken.
 - [ ] Geen limiet op het aantal overgeschilderde modellen (312 kB per schema, hoogstens 131).
 - [ ] Keuze voor Joris: verkeer in de lucht standaard aan? De reden om het uit te laten (1 MB routetabel) geldt niet meer, de toren haalt hem toch al op.
-- [ ] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg).
+- [x] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg). (2026-12-26, zie "Verkeer bij het veld hiernaast")
 - [ ] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt.
 ## Gat in de grond onder een laag dek (2026-12-25)
 
