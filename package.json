@@ -48,6 +48,7 @@
     "test:startbaan": "node scripts/test-start-runway.mjs",
     "test:beton": "node scripts/test-concrete.mjs",
     "test:paneel": "node scripts/test-panel.mjs",
+    "test:eiffel": "node scripts/test-eiffel.mjs",
     "test:pieken": "node scripts/test-spikes.mjs",
     "test:terrein": "node scripts/test-terrain.mjs",
     "test:beeld": "node scripts/test-imagery-retry.mjs",

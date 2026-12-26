@@ -1,5 +1,12 @@
 # TODO
 
+## Bekende gebouwen (2026-12-26)
+
+- [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)
+  De gebouwendata heeft hem als massief blok van 99 × 99 × 330 m, en verder weg als 9 m. Nu een vakwerkmodel uit de echte maten (`src/fly/eiffel.js`, geplaatst door `monuments.js`), 's avonds goud verlicht tot 23:45 en aan het begin van elk uur vijf minuten glinsterend. `?monuments=0` laat hem weg; `npm run test:eiffel`.
+- [ ] Meer gebouwen met een eigen vorm (Arc de Triomphe, Sacré-Cœur, Atomium, Big Ben, ...): toevoegen aan `MONUMENTS`.
+- [ ] **Verder dan ~1,5 km verliezen gestreamde gebouwen hun hoogte**: de zoom-13-tegel heeft geen `height`, dus elke toren wordt 9 m en La Défense en Montparnasse komen pas dichtbij omhoog. Hoge gebouwen uit zoom 14 halen.
+
 ## Luchtfoto na een storing (2026-12-25)
 
 - [x] **De grond en de kaart kwamen niet terug na een storing van de beeldserver** (2026-12-25)

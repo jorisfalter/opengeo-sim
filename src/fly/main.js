@@ -68,6 +68,7 @@ import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
 import { createLandmarks } from './landmarks.js';
+import { createMonuments } from './monuments.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
@@ -1251,8 +1252,15 @@ async function main() {
   let boxesRegistered;
   const boxesReady = new Promise((resolve) => { boxesRegistered = resolve; });
   if (!googleMode) scenery.registerAll().finally(boxesRegistered);
+  // The few buildings people know by their outline: the Eiffel Tower. The
+  // stream leaves its place to them, or a grey block would stand in it.
+  const monuments = createMonuments(viewer);
+  if (params.get('monuments') === '0') monuments.toggle(false);
   const buildings = createBuildingStream(viewer, {
-    owned: scenery.owned,
+    owned: () => {
+      const baked = scenery.owned();
+      return { ...baked, boxes: [...baked.boxes, ...monuments.boxes] };
+    },
     // The runways near a tile, so that a runway marking traced as a roof is
     // not stood on the runway (see TRACED in buildingtiles.js). Every runway
     // within 15 km of the tile's middle: a zoom-13 tile is under 5 km across
@@ -1576,6 +1584,7 @@ async function main() {
       // De borden staan op de Cesium-grond en niet op Googles fotogrammetrie,
       // dus ze zweven of zakken erin. Gevonden door review.
       landmarks.toggle(false);
+      monuments.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -3219,6 +3228,7 @@ async function main() {
       if (!params.has('bare') && !googleWorld) {
         scenery.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0);
         buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+        monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
         streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
           sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       }
@@ -3991,6 +4001,7 @@ async function main() {
     // primitives it turns down.
     fields: built,
     landmarks,
+    monuments,
     windows,
     detail,
     /**

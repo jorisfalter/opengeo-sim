@@ -5968,6 +5968,12 @@ in it never reaches `scene.fog.density`: Cesium drops tiles by that number, and
 at sixty metres of visibility it dropped all ground past 200 m, which has to be
 there when you come out of the base. `test:sky` checks it under, in and above.
 
+**Buildings with a shape of their own.** `monuments.js` stands the few that
+people know by their outline, first the Eiffel Tower (`eiffel.js`: 4,000 beams
+computed from the published dimensions, nothing downloaded), and hands
+`buildingstream.js` a box to stay out of, or its grey block would stand in it.
+Beams are never drawn thinner than about a pixel, or the lattice flickers.
+
 **The sea is not a photograph.** `water.js` replaces the imagery wherever the
 water mask says so: sixteen wave trains before the reported wind, Fresnel,
 the Cox-Munk sun road, and Monahan's whitecaps. Waves narrower than a pixel
