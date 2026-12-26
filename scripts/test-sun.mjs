@@ -13,7 +13,7 @@
 //   - north of the Arctic Circle the sun does not set in June and does not
 //     rise in December;
 //   - and at solar noon it is due south from anywhere north of the tropics.
-import { sunPosition, horizonDipDeg, nightFactor, darkness } from '../src/fly/sun.js';
+import { sunPosition, horizonDipDeg, nightFactor, darkness, starsOut } from '../src/fly/sun.js';
 
 let bad = 0;
 const near = (what, got, want, tol) => {
@@ -106,6 +106,31 @@ near('en drie graden hoger vanuit de cockpit', cruise.elevationDeg - ground.elev
 is('boven staat hij nog net op', cruise.elevationDeg > 0, true);
 is('het veld schemert al', ground.night > 0.3, true);
 is('de cockpit nog niet', cruise.night < 0.1, true);
+
+// The star map is only fetched once the sun is low (`starsOut`), so that a
+// morning flight does not download 0.87 MB of sky it cannot see. What has to
+// hold: none by day, all of them by night, and there before the first lamp.
+console.log('\nDe sterren');
+is('midden op de dag geen sterren', starsOut(40), false);
+is('de standaardochtend ook niet', starsOut(sunPosition(at('2026-09-27T08:00:00Z'), 45.64, 5.88).elevationDeg), false);
+is('als de eerste lamp aangaat zijn ze er', starsOut(2), true);
+is('en de hele nacht', starsOut(-30), true);
+is('net boven de grens: nog niet', starsOut(4.5), false);
+// The shortest warning there is: the equator at an equinox, where the sun
+// goes straight down. Minutes from "ask for the stars" to "a lamp is on"
+// (nightFactor leaves zero) and to the end of civil twilight.
+{
+  const start = Date.parse('2026-03-20T15:00:00Z');
+  const minuteWhen = (test) => {
+    for (let m = 0; m < 600; m += 1) if (test(sunPosition(start + m * 60000, 0, 0).elevationDeg)) return m;
+    return NaN;
+  };
+  const asked = minuteWhen((deg) => starsOut(deg));
+  const lamp = minuteWhen((deg) => nightFactor(deg) > 0);
+  const dark = minuteWhen((deg) => deg < -6);
+  near('evenaar: minuten van sterren vragen tot de eerste lamp', lamp - asked, 8, 1);
+  near('en tot de eerste ster', dark - asked, 40, 2);
+}
 
 // Not an assertion, a number to look at: when the disc's upper limb touches
 // the horizon, which is -0.833° once refraction and the semidiameter are

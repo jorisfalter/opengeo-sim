@@ -8,6 +8,35 @@
 - [ ] Na de deploy: `npm run check:deploy` en nakijken dat de server `index.pack.json` gecomprimeerd uitlevert.
 - [ ] `test:data` staat nog niet in CI (wacht op Joris).
 
+## Zicht uit het weermodel (2026-12-26)
+
+- [x] **Velden zonder station openden in mist die er niet was** (2026-12-26)
+  Buiten Europa/VS krijgt 50–77 % van de velden met een baan ≥ 4600 ft het weer van Open-Meteo. Tegen 1000 METAR's op dezelfde minuut: model "< 5 km" op 132 plaatsen, daarvan 55 in het echt ≥ 10 km en 19 < 1 km; van 43 keer mist uit het model was het 5 keer mist. `modelVisibility()` in `weather.js` leest alles onder 8 km nu als 8 km; een station blijft ongemoeid. Bij de review nagemeten (400 velden): model < 5 km op 35, daarvan 23 helder en 0 mist; ook bij regen/sneeuw 6 van 9 helder, dus geen uitzondering voor neerslag. `npm run test:weather`; meting: `node scripts/measure-model-visibility.mjs [n] [world]`.
+- [ ] **randomlander: `weather.js` is veranderd** (twee nieuwe exports, achterwaarts compatibel). `check:vendor` bij de review: alleen `weather.js` verouderd, de rest bij. Melden met `bot-msg` (kon de review niet).
+- [ ] Meting herhalen op een zomermiddag (nu alleen winternacht/-ochtend UTC).
+- [ ] Het model zegt ook "helder" boven echte nevel (142 van 1000). Alleen een station weet dat.
+- [ ] Cusco (SPZO) uit de cockpit op de grond: geen luchtfoto onder de horizon, ook met `vis=40000` (gezien bij de review, 2026-12-26; niet door deze wijziging).
+- [ ] Het weer is van nu, het beeld standaard een ochtend: nachtmist op een zonnige ochtend. Voor modelvelden het uur van het beeld opvragen?
+## Verkeer bij het veld hiernaast (2026-12-26)
+
+- [x] **Binnen 25 km van elk ander veld vloog niets** (2026-12-26)
+  `terminal.js`: aankomers worden op 26 km overgenomen van de lucht (zelfde plek, hoogte, koers, snelheid), binnengeleid zoals `aerodrome.js` het doet, 3° naar de baan die de wind geeft, uitrollen en weg; vertrekkers rollen, klimmen, draaien en sluiten op 26 km aan op de grootcirkel. 90 s tussen landingen, tempo −8/+25 %, elke vlucht vooraf tegen alle geplande op dat veld gelegd (2,2 km / 220 m); wat niet past verdwijnt op 26 km zoals vroeger. Binnen 40 km om 10:00: Le Bourget 4 → 20, London City 9 → 20, Teterboro 5 → 13. Een dag CDG: 0 paren binnen 600 m. `node scripts/test-terminal.mjs` (loopt mee in `test:veld`), `node scripts/test-terminal-sky.mjs` in de pagina, `docs/terminal.md`. Alleen te zien met verkeer aan.
+- [ ] Als de toren een veld overneemt (26 km) verdwijnen de toestellen van `terminal.js` daar en verschijnen die van de toren: één zichtbare wissel.
+- [ ] Ze eindigen op de baan: geen taxiën of opstelplaatsen bij andere velden.
+- [ ] Kruisende banen worden niet samen gebruikt: Schiphol bij westenwind is één baan en vliegt ~2/3 van de dienstregeling.
+- [ ] De wind is die van waar jij bent, ook voor een veld 130 km verder.
+- [ ] Geen terreinbewustzijn: 3° naar de baan wat er ook onder ligt.
+- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze geen lichten. `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
+## Telefoon op zijn kant (2026-12-26)
+
+- [x] **Instrumenten pasten niet op een telefoon** (2026-12-26)
+  De regel voor smalle vensters (`max-width: 860px`) stond in `fly.css` ná de touch-regels en won op elke telefoon tot 860 px breed: op 844×390 liep het glas tot 583 px, snelheid onder "Brake ON", hoogte onder "Sound off", koersband onder de schermrand. Regel naar boven verplaatst, touch-glas met uitgeschreven breedte en hoogte, op een laag scherm vanaf 10 px: nu 10–306 px, niets onder een knop, cijfers 19 px. Bij de review voor/na gefotografeerd op 844×390 (LFLB, Sion, Lille 's nachts) en 1024×768: tablet-glas staat ~54 px lager, verder gelijk. `npm run test:sky` meet het.
+- [x] **Startmenu op een telefoon in landschap** (2026-12-26)
+  Onder 540 px hoogte twee kolommen (toestel en start links; regio's, dobbelstenen, zoekveld rechts), laadregel naast de kop. 844×390: zoekveld 472 → ~280 px, hele sheet in beeld. 360×640 staand: zoekveld 671 → 600 van 630 px.
+- [ ] Het glas op een telefoon is klein: kleine tekst (N1, configuratie, bandcijfers) ~6–7 px, onleesbaar. Vraagt een eigen indeling voor telefoons.
+- [ ] Zoekresultaten op een telefoon staan waarschijnlijk achter het toetsenbord; op een echt toestel nakijken.
+- [ ] Op een echte iPhone en Android nakijken (alles alleen geëmuleerd); 568×320 scrolt het startmenu nog.
+- [ ] Smalle desktop (800×600, muis): de hoogte-uitlezing staat onder de hoekkaart.
 ## Weten waar je bent (2026-12-26)
 
 - [x] **Na een start of sprong een kaartje met veld, stad en land** (2026-12-26), verdwijnt na tien seconden. Op de kaart leesbare namen: hoogstens drie velden en vier plaatsen (groot: negen en negen), nooit over elkaar.
@@ -65,7 +94,7 @@
 - [ ] Verkeer in de lucht (`traffic.js`) is nog één plat model met een hash-kleur; kan dezelfde tabel gebruiken.
 - [ ] Geen limiet op het aantal overgeschilderde modellen (312 kB per schema, hoogstens 131).
 - [ ] Keuze voor Joris: verkeer in de lucht standaard aan? De reden om het uit te laten (1 MB routetabel) geldt niet meer, de toren haalt hem toch al op.
-- [ ] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg).
+- [x] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg). (2026-12-26, zie "Verkeer bij het veld hiernaast")
 - [ ] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt.
 ## Gat in de grond onder een laag dek (2026-12-25)
 
@@ -79,7 +108,7 @@
 - [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
   Sentinel-2 is 10 m per pixel, een straat 6 m. De wegen worden nu uit OpenStreetMap (OpenFreeMap-vectortegels, zoom 13) op een doorzichtige imagery-laag geschilderd, direct boven Sentinel en onder elke nationale luchtfoto (`src/fly/roadtiles.js`, `roaddrape.js`). Echte breedtes, asfaltgrijs, onverhard in grondkleur. `?roads=0` zet het uit; `npm run test:roads`. Bij de review: de credit staat nu in `main.js` naast die van de lantaarns, niet in het gevendorde `providers.js` (dus geen drift voor randomlander). Gefotografeerd met en zonder wegen: Lagos, Nairobi dag/nacht, Kathmandu, HKJK op de baan, EHAM (geen wegen, onder de luchtfoto).
 - [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld, en het decoderen (tot 23 ms per tegel) gebeurt op de hoofdthread. Hapert het, dan naar een worker.
-- [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergelijken met echte METAR's.
+- [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergeleken (2026-12-26): onder 8 km wordt het model nu als 8 km gelezen; hoe 8–10 km op 300 m eruitziet nog op de GPU bekijken.
 - [ ] `UNCOVERED` in `roadtiles.js` is met de hand gemaakt (buitenlandse hoeken van de luchtfotovakken). Ontbrekende grensstreek = geen wegen daar; aanvullen als het opvalt.
 - [ ] Wegen en lantaarns lezen dezelfde z13-tegel twee keer in (twee decoderingen); `lookahead.js` laat de wegenlaag ook vooruit schilderen, wat alleen de tegel-cache nut heeft. Eén gedeelde lader scheelt beide.
 - [ ] `npm run test:roads` nog niet in de `build`-job van CI (`.github/`, wacht op Joris).
@@ -127,7 +156,11 @@
 - [x] **Vluchtmodel wordt opgehaald zodra de pagina opent** (2026-12-25)
   JSBSim-lader, wasm (488 KB) en toestel-XML kwamen pas na de keuze in het menu, drie verzoeken na elkaar. Nu bij het openen (`warmFdm` in `jsbsim.js`); een start op ident haalt de wereldindex meteen. Volgens de auteur klik → vliegen 1,10 → 0,18 s bij 8 Mbit/s. sky-check controleert dat de wasm binnen is terwijl het menu openstaat en dat lader, wasm en `pc24.xml` elk één keer komen (bij de review, na rebase op main: goed; alle CI-tests groen; gefotografeerd LFLJ dag, EHAM met `aircraft=a380` 's nachts, LFLB nacht: toestel op de baan, JSBSim loopt). Kost wie het menu opent en weggaat 0,5 MB. Getallen nog in `docs/flight-view.md`; een ander toestel kiezen in het menu niet doorgeklikt.
 - [ ] **Wiebelende browsertests**: "de overtrekhoorn klinkt erbovenuit" (drempel +0,42 dB, gemeten +0,3…+0,7 op main én tak) en `test:google` "melding nooit op het scherm" (weermelding overschrijft hem; faalde ook op main).
-- [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; de sterrenhemel (0,87 MB) pas bij schemer laden; een kleinere Cesium-build is een keuze voor Joris.
+- [x] **De sterrenhemel wordt pas bij schemer opgehaald** (2026-12-26)
+  Cesium haalde bij elke start zes JPEG's van 1024² op (868 kB, 25 MB textuur), ook op de standaardochtend: de eerste beelden komen vóór de eerste `sky.update`, die hem overdag verbergt. Nu zet `scene.js` zes zwarte pixels in de plaats (`holdStars` in `sky.js`) en laat `sky.update` de echte los onder +4° zon (`starsOut` in `sun.js`); ophalen gebeurt zodra de hemel getoond wordt (+2°, eerste lamp). Bij de review (software, geen GPU vrij): `test:sky` overdag 0 bestanden, om middernacht alle zes. Niet op een echte GPU gefotografeerd.
+- [ ] `test:beton` loopt in software (geen GPU) vast na "17 shaders" (`Runtime.evaluate zweeg`), op `main` precies zo (2026-12-26): op een echte GPU nakijken.
+- [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
+- [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
 
 ## Licht 's nachts, overal (2026-12-25)
@@ -142,7 +175,7 @@
 
 - [x] **Startmenu in het midden en heel op een telefoon** (2026-12-25)
   Elk sheet stond op schermen breder dan ~730 px tegen de linkerrand: de grid-track is zo breed als het scherm, dus `place-content` centreerde niets. Nu `justify-self: center` (1280×800: links/rechts 24/576 → 300/300 px; ATC 260/340 → 300/300). Op een telefoon van 390×844 begon het zoekveld onder de vouw; nu kaarten twee per rij, dobbelstenen naast elkaar, het sheet krijgt de hele hoogte: zoekveld eindigt op 643 van 828 px. Zoekvelden 16 px op touch tegen de iOS-zoom. `npm run test:sky` controleert beide (nagelopen door review, voor/na gefotografeerd op 5 schermmaten).
-- [ ] **Startmenu op een telefoon in landschap**: 335 px zichtbaar, zoekveld eronder; vraagt een tweekoloms indeling. Ook 360×640 komt 57 px tekort.
+- [x] **Startmenu op een telefoon in landschap** (2026-12-26): zie "Telefoon op zijn kant" hierboven.
 - [ ] **Startmenu toegankelijk maken**: `role="dialog"`, focus in het menu, `aria-pressed` op toestel en startpositie (nu alleen kleur).
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.

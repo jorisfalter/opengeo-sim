@@ -99,6 +99,35 @@ function toMetres(visib) {
 }
 
 /**
+ * What a forecast model's visibility is worth, in metres.
+ *
+ * A model does not see; it works a visibility out of humidity and cloud
+ * water, and below five kilometres that figure is wrong more often than it
+ * is right. Measured on 2026-12-26 against the METARs of a thousand
+ * aerodromes at the same minute (400 anywhere outside the contiguous US, 600
+ * outside Europe and North America): the model said "under 5 km" at 132 of
+ * them. At 55 of those the observer was reporting ten kilometres or more, at
+ * 19 less than one, and the median was 8 km. Of the 43 places the model put
+ * in fog, five had fog.
+ *
+ * It matters because the model is the weather wherever no station is within
+ * 55 km, which is where most of the world's aerodromes are: of the fields
+ * with a runway long enough for a tower, half in Asia, two thirds in Africa
+ * and South America and three quarters in Oceania (it moves with the hour;
+ * `scripts/measure-model-visibility.mjs` counts it and repeats the
+ * comparison). One visit in eight there opened on a
+ * grey screen with no ground in it, and at two in five of those the real sky
+ * was clear.
+ *
+ * So the model may say mist and may not say fog: its figure is kept from 8 km
+ * up and read as 8 km below that, which is the middle of what is actually
+ * out there when it says less. Fog is still drawn where somebody has seen it
+ * — a station's own observation goes through `toMetres` untouched.
+ */
+export const MODEL_VIS_FLOOR_M = 8000;
+export const modelVisibility = (visM) => (visM === null ? null : Math.max(visM, MODEL_VIS_FLOOR_M));
+
+/**
  * The sky cover in words, for a report that has no layers to list.
  *
  * `OVX` is the one that needs it: it is not a cover but a statement that the
@@ -292,7 +321,7 @@ function fromModel(data, where) {
     qnhHpa: toHpa(current.pressure_msl),
     tempC,
     dewC,
-    visM: num(current.visibility),
+    visM: modelVisibility(num(current.visibility)),
     cover: coverWord(cover),
     // Three bands, each with the base its own etage gives it. A model that
     // has only a total cover returns nothing here and the sky falls back to
