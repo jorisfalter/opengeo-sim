@@ -6612,5 +6612,5 @@ the screen black until the ground at the next place is in. The offer appears
 when you stand still after a landing. "Save as video" plays it once more and
 records the canvas (mp4 where the browser can, else webm), without titles
 and without sound. The weather, the light and the other traffic are those of
-the moment you watch it, not of the flight; the landing gear and flaps of the
-model do not move.
+the moment you watch it, not of the flight; the flaps of the model do not move,
+and its undercarriage is out or away with nothing in between.
