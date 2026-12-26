@@ -7,7 +7,7 @@
 // is a wrong observation however good it looks. So columns are dropped
 // through each kind of layer and the ones that hit cloud are counted.
 import { cloudNoise, sample } from '../src/fly/cloudnoise.js';
-import { KINDS, densityAt, edgeOf, sunlight, topAt } from '../src/fly/air.js';
+import { KINDS, effort, nextLevel, densityAt, edgeOf, sunlight, topAt } from '../src/fly/air.js';
 
 let bad = 0;
 const check = (what, ok, saw = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${saw ? ` — ${saw}` : ''}`); };
@@ -48,6 +48,15 @@ tops.sort((a, b) => a - b);
 const relief = tops[Math.floor(tops.length * 0.95)] - tops[Math.floor(tops.length * 0.05)];
 check('de bovenkant van een dicht dek heeft reliëf', relief > 100 && relief < 400, `${Math.round(relief)} m`);
 check('en dat zie je binnen een kilometer of wat', steep / tops.length > 0.4, `${Math.round((steep / tops.length) * 100)}%`);
+
+// A slow machine has to be out of the slideshow in a few steps, and a fast
+// one has to stay where it is.
+check('licht is veel lichter dan vol', effort(0).pixels * 5 < effort(1).pixels && effort(0).steps * 2 < effort(1).steps);
+let level = 1; let turns = 0;
+while (level > 0 && turns < 20) { level = nextLevel(level, 90); turns += 1; }
+check('11 beelden per seconde: in drie stappen op zijn lichtst', turns === 3, `${turns}`);
+check('30 beelden per seconde: niets veranderen', nextLevel(0.5, 30) === 0.5);
+check('nooit boven het plafond', nextLevel(0.4, 10, 0.4) === 0.4);
 
 const noon = sunlight(60);
 const low = sunlight(3);

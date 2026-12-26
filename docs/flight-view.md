@@ -4739,6 +4739,15 @@ What is under a deck is also in its shadow from wherever you look at it. That
 used to follow the cloud over the aeroplane, so the murk below turned orange as
 soon as you were in the base. And the stars are off by day.
 
+### What the air may cost
+
+`effort(level)` in `air.js` turns a level from 0 to 1 into pixels and steps.
+Over 36 ms a frame the level drops, by a lot when it is a slideshow, so a slow
+laptop is at its lightest in about six seconds rather than most of a minute.
+Where it ends up is kept in `localStorage` (`opengeo.air`) and the next flight
+starts one step above it. `air.quality(0..1)` sets a ceiling for a page that
+knows better; `air.state.level` says where it is.
+
 ## The throttle that came off when the power was needed
 
 The wobble left written down at the end of "The climb you can afford" was
