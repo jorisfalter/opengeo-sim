@@ -172,9 +172,6 @@ export function inSlices(items, work, {
  */
 export function plantTrees(viewer, forest, { budget = 7000, spacing = 42 } = {}) {
   if (!forest?.length) return null;
-  sprites = sprites ?? paint();
-  const billboards = new BillboardCollection({ scene: viewer.scene });
-  const fade = new NearFarScalar(4200, 1, 7500, 0);
   const eye = viewer.camera?.positionWC ?? Cartesian3.ZERO;
   const spots = [];
 
@@ -221,6 +218,24 @@ export function plantTrees(viewer, forest, { budget = 7000, spacing = 42 } = {})
     }
   }
   spots.sort((a, b) => a.far - b.far);
+  return plantSpots(viewer, spots);
+}
+
+/**
+ * Puts trees that have already been decided in the ground, a slice at a
+ * time, in the order given. What plantTrees ends with, and what the stream
+ * of trees outside the baked boxes (treestream.js) uses directly, so a tree
+ * is the same tree on either side of a box edge.
+ *
+ * @param {{position: Cartesian3, kind: 'spruce'|'broad', which: number, tall: number}[]} spots
+ * @param {{fade?: NearFarScalar, color?: Color}} [options]
+ *   `fade` is how far the trees are drawn: full strength to `near`, gone by
+ *   `far`; `color` multiplies the sprite, which is how a tree goes dark at
+ *   night (left out, it is the sprite as painted)
+ */
+export function plantSpots(viewer, spots, { fade = new NearFarScalar(4200, 1, 7500, 0), color = undefined } = {}) {
+  sprites = sprites ?? paint();
+  const billboards = new BillboardCollection({ scene: viewer.scene });
   viewer.scene.primitives.add(billboards);
   const tally = inSlices(spots, ({ position, kind, which, tall }) => {
     billboards.add({
@@ -236,6 +251,7 @@ export function plantTrees(viewer, forest, { budget = 7000, spacing = 42 } = {})
       width: tall * (kind === 'spruce' ? 0.6 : 0.78),
       height: tall,
       translucencyByDistance: fade,
+      color,
     });
   }, {
     // Taken out of the scene is destroyed, and so is everything in a viewer
