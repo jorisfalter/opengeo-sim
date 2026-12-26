@@ -5,7 +5,17 @@
 - [x] **De Eiffeltoren stond er niet** (2026-12-26, vlucht van Joris op ~800 m erlangs)
   De gebouwendata heeft hem als massief blok van 99 × 99 × 330 m, en verder weg als 9 m. Nu een vakwerkmodel uit de echte maten (`src/fly/eiffel.js`, geplaatst door `monuments.js`), 's avonds goud verlicht tot 23:45 en aan het begin van elk uur vijf minuten glinsterend. `?monuments=0` laat hem weg; `npm run test:eiffel`.
 - [ ] Meer gebouwen met een eigen vorm (Arc de Triomphe, Sacré-Cœur, Atomium, Big Ben, ...): toevoegen aan `MONUMENTS`.
-- [ ] **Verder dan ~1,5 km verliezen gestreamde gebouwen hun hoogte**: de zoom-13-tegel heeft geen `height`, dus elke toren wordt 9 m en La Défense en Montparnasse komen pas dichtbij omhoog. Hoge gebouwen uit zoom 14 halen.
+- [x] **Verder dan ~1,5 km verliezen gestreamde gebouwen hun hoogte** (2026-12-26): de skyline hieronder. De OSM-toren zelf blijft weg rond de Eiffeltoren (zelfde `owned` als de stroom).
+
+## Skyline (2026-12-25)
+
+- [x] **Torens op afstand waren dozen van 9 m** (2026-12-26)
+  Voorbij 1,5 km heeft de Overture-tegel geen hoogtes. Gebouwen vanaf 20 m staan nu op hun echte hoogte tot 8 km (36 tegels; touch 5 km, 16), uit de zoom-14-tegels van OpenFreeMap die de stratenlaag al ophaalt (`skyline.js`, `skylinetiles.js`, `docs/skyline.md`). Verborgen per cel zodra de gebouwenstroom daar vol detail toont, niet in gebakken vakken of Nederland. `?skyline=0` zet het uit; `npm run test:skyline` (`-- --live`: São Paulo 9,2 MB en 7.888 torens, Gap 0,9 MB; nagelopen door review). randomlander kopieert `buildingstream.js` en de skyline-modules niet (`check:vendor`: alleen `facade.js`, ongewijzigd), dus geen drift.
+- [ ] **Skyline op een GPU en een tablet bekijken**: de gehuurde GPU was er niet, alleen in software gefotografeerd. De overgang op 1,5 km in de vlucht en de frametijd zijn niet bekeken.
+- [ ] Hoogtesprong op 1,5 km bij gebouwen met alleen `building:levels`: OpenMapTiles rekent 3,66 m per verdieping, Overture 3 m + 1,5. Eén regel kiezen.
+- [ ] OSM-fouten zijn nu van ver te zien: twee footprints van 512 en 502 m in São Paulo (23,539° Z 46,703° W). In OSM rechtzetten, of een lijst met uitzonderingen.
+- [ ] Torens voorbij 8 km (en vanaf kruishoogte) ontbreken nog; vraagt een grovere bron.
+- [ ] `npm run test:skyline` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Luchtfoto na een storing (2026-12-25)
 
