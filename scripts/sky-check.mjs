@@ -419,6 +419,25 @@ const rain = await evaluate(`(async () => {
   return out;
 })()`);
 
+// The stars. Cesium's star map is 0.87 MB in six files, and this flight
+// starts on the default morning: by now it has drawn frames for a quarter of
+// a minute and should not have asked for one of them. Then the clock goes to
+// midnight, and they have to come — all six, and the sky has to say so.
+const stars = await evaluate(`(async () => {
+  const f = window.__fly;
+  const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+  const files = () => performance.getEntriesByType('resource')
+    .filter((entry) => entry.name.includes('/SkyBox/') && entry.responseEnd > 0).length;
+  const clock = f.viewer.clock;
+  const morning = clock.currentTime.clone();
+  const out = { day: { files: files(), said: f.sky.state?.stars, sunDeg: f.sky.state?.sunDeg } };
+  clock.currentTime = window.Cesium.JulianDate.fromIso8601('2026-09-27T23:00:00Z');
+  for (let i = 0; i < 80 && !(files() >= 6 && f.sky.state?.stars); i += 1) await settle(500);
+  out.night = { files: files(), said: f.sky.state?.stars, sunDeg: f.sky.state?.sunDeg };
+  clock.currentTime = morning;
+  return out;
+})()`);
+
 const fails = [];
 const check = (name, ok, saw) => {
   console.log(`${ok ? 'goed' : 'FOUT'}  ${name}${saw === undefined ? '' : ` — ${saw}`}`);
@@ -427,6 +446,10 @@ const check = (name, ok, saw) => {
 
 check('het vluchtmodel wordt één keer opgehaald', fetched.wasm === 1 && fetched.loader === 1 && fetched.model === 1,
   `wasm ${fetched.wasm}×, lader ${fetched.loader}×, pc24.xml ${fetched.model}×`);
+check('overdag wordt de sterrenhemel niet opgehaald', stars.day.files === 0 && stars.day.said === false,
+  `${stars.day.files} bestanden, zon ${stars.day.sunDeg}°`);
+check('en om middernacht wel, alle zes vlakken', stars.night.files === 6 && stars.night.said === true,
+  `${stars.night.files} bestanden, zon ${stars.night.sunDeg}°`);
 for (const { name, width, height, seen, engine } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {

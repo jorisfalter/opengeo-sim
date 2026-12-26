@@ -4861,6 +4861,44 @@ latitude at the equinox, counted a minute at a time; the sun does not set at
 `90 − 78 − 23.44` and nothing else. As a by-product it prints the sunset at
 Amsterdam on 21 June: 22:07 local, which is the minute the newspaper prints.
 
+### The stars wait for dusk
+
+Cesium puts a star map behind every scene: six JPEGs, 1024 pixels square,
+0.87 MB together, fetched the first time the sky box is drawn. The default
+flight is a late September morning, so every visitor downloaded a night sky
+while the first terrain and photograph tiles were being asked for, and the
+graphics card kept 25 MB of it (6 × 1024² × 4 bytes, no mipmaps) for a flight
+that never saw a star. JPEG does not compress again on the wire: 0.87 MB is
+what crossed it, about a sixth of everything a first visit fetches from
+this site before the tiles (Cesium 1.78 MB, the airfield index 1.51 MB, the
+flight model 0.49 MB, all gzipped).
+
+`scene.js` now holds the star map back when it makes the viewer and `sky.js`
+lets it out when `starsOut` in `sun.js` says the sun is below +4°. Four
+degrees is two above where the first lamp comes on and ten above the end of
+civil twilight. At the equator at an equinox, where the sun goes down
+fastest, that is 8 minutes before the lamps and 40 before the stars
+(`scripts/test-sun.mjs` counts them); everywhere else it is longer. A flight
+that starts at night asks for them on its first frames, as it always did.
+Once fetched they stay. With `?sky=0` nobody follows the sun, so the stars go
+back to being always there.
+
+Held back does not mean hidden. `sky.js` hides the sky box by day
+(`show = night > 0`), but only from its first update, and the viewer has
+drawn frames before then: the first of them asked for the star map. So
+`holdStars` gives the sky box six black pixels when the viewer is made,
+which is what the star map is between its stars, and the real one takes
+their place at dusk. (Model lighting does not depend on it: in this Cesium
+the scene reads `skyBox._cubeMap` for its environment map, which a sky box
+no longer has.) Because a hidden sky box loads nothing, the fetch itself
+starts when it is shown, at the first lamp (+2°), a few seconds of download
+well before the first star at −6°.
+
+Measured headless, `fly.html?start=EHAM`, first 40 s, clean profile: six
+`SkyBox/` requests and 868 kB before, none after. `scripts/sky-check.mjs`
+holds it: no star file after a quarter of a minute of the default morning,
+all six once the clock is put to midnight.
+
 ### What it measures
 
 Chambéry, 3 December, over two hours of one afternoon:
