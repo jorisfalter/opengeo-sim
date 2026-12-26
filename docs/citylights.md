@@ -58,6 +58,32 @@ they are fetched once per page load and held in memory. Nothing by day.
 `?citylights=0` switches them off (the glow layer stays). The credit line is
 the glow layer's: "Night lights: NASA EOSDIS GIBS, Suomi NPP VIIRS".
 
+## Measured (26 December 2026, software rendering)
+
+Buenos Aires at 23:00, clear air, camera pinned (`npm run shot -- … --lock`).
+
+| | before | after |
+|---|---|---|
+| 1,500 m, 10 km west of the centre: lamps standing beyond the street lamps' 2.8 km | 0 | 34,921 in 156 blocks |
+| same frame, lamp-coloured pixels on the far ground (upper half) | 2,030 | 11,550 |
+| 7,000 m (no street lamps at this height): lamps standing | 0 | 27,889 in 116 blocks |
+| night photograph's opacity under the lamps | 0.25 | 0.11 |
+| tiles from NASA / terrain nodes asked | – | 4 / 1,901 |
+| longest a frame spent laying lamps (software, loaded machine) | – | 84 ms |
+
+Chambéry on the runway at 23:00: 7,601 lamps in 20 blocks after 40 s with 39
+blocks still to lay — software rendering draws about a frame a second, and
+laying is paced by frames.
+
+![before](img/citylights-before.jpg)
+![after](img/citylights-after.jpg)
+![from 7,000 m](img/citylights-high.jpg)
+
+`GLOW_UNDER_LAMPS` in `main.js` is the 0.45 that turns the photograph down
+where lamps stand: at its full quarter opacity the middle of a city is a grey
+sheet and the lamps are lost on it (the first "after" frame showed exactly
+that).
+
 ## Tests
 
 `npm run test:citylights` (offline, seconds; `-- --live` also asks NASA for
