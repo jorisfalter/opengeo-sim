@@ -98,6 +98,7 @@
 - [ ] **Wiebelende browsertests**: "de overtrekhoorn klinkt erbovenuit" (drempel +0,42 dB, gemeten +0,3…+0,7 op main én tak) en `test:google` "melding nooit op het scherm" (weermelding overschrijft hem; faalde ook op main).
 - [x] **De sterrenhemel wordt pas bij schemer opgehaald** (2026-12-26)
   Cesium haalde bij elke start zes JPEG's van 1024² op (868 kB, 25 MB textuur), ook op de standaardochtend: de eerste beelden komen vóór de eerste `sky.update`, die hem overdag verbergt. Nu zet `scene.js` zes zwarte pixels in de plaats (`holdStars` in `sky.js`) en laat `sky.update` de echte los onder +4° zon (`starsOut` in `sun.js`); ophalen gebeurt zodra de hemel getoond wordt (+2°, eerste lamp). Bij de review (software, geen GPU vrij): `test:sky` overdag 0 bestanden, om middernacht alle zes. Niet op een echte GPU gefotografeerd.
+- [ ] `test:beton` loopt in software (geen GPU) vast na "17 shaders" (`Runtime.evaluate zweeg`), op `main` precies zo (2026-12-26): op een echte GPU nakijken.
 - [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
 - [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
