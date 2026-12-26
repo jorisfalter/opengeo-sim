@@ -84,6 +84,15 @@ s = server(reset);
 is('blijft het weg, dan de laatste fout', await outcome(fetchData('x', s.opts)), 'fout: Failed to fetch');
 is('  na vier vragen', [s.calls, s.waits], [4, [400, 1200, 3600]]);
 
+// Which of the two it was, for a caller that can ask again later
+// (scenery.js): the server said no, or nothing came through.
+const answered = (promise) => promise.then(() => 'gelukt', (error) => error.answered);
+is('een 404 is beantwoord', await answered(fetchData('x', server(http(404)).opts)), true);
+is('HTML ook', await answered(fetchData('x', server(html).opts)), true);
+is('een verbinding die wegblijft niet', await answered(fetchData('x', server(reset).opts)), false);
+is('en een server die 503 blijft zeggen ook niet', await answered(fetchData('x', server(http(503)).opts)), false);
+is('en een antwoord dat halverwege ophoudt ook niet', await answered(fetchData('x', server(cut).opts)), false);
+
 s = server(ok('tekst'));
 is('tekst in plaats van JSON', await outcome(fetchData('x', { ...s.opts, as: 'text' })), '"tekst"');
 

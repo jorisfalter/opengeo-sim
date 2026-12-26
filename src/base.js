@@ -45,7 +45,14 @@ export async function fetchData(url, { tries = 4, fetchImpl = (...a) => fetch(..
       }
       return await response[as]();
     } catch (error) {
-      if (final || error instanceof SyntaxError || attempt >= tries) throw error;
+      // `answered` tells the caller which of the two it was: the server said
+      // no (asking again later gets the same no), or nothing came through
+      // (worth another go once the connection is back).
+      const answered = final || error instanceof SyntaxError;
+      if (answered || attempt >= tries) {
+        if (error && typeof error === 'object') error.answered = answered;
+        throw error;
+      }
       await wait(retryDelayMs(attempt));
     }
   }

@@ -8,7 +8,7 @@
 // separate primitives would be two thousand draw calls; one batched primitive
 // is one, and Cesium builds it on a worker thread so the frame rate does not
 // notice it arriving.
-import { asset } from '../base.js';
+import { asset, fetchData, retryDelayMs } from '../base.js';
 import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
 import { plantTrees } from './trees.js';
@@ -30,6 +30,19 @@ import {
 const METERS_PER_DEGREE = 111320;
 const NEAR = 16000; // metres: build an area when the aeroplane is this close
 const FAR = 26000; // and let it go again beyond this
+
+/**
+ * How long a box whose file did not come through waits before it is asked
+ * for again: 15 s, 30 s, a minute, then every two minutes.
+ *
+ * `fetchData` has by then already asked four times in five seconds, so this
+ * is not for a hiccup: it is for a connection that is gone for a while — a
+ * tablet in a tunnel, the half minute in which a new build is copied onto the
+ * server. Writing the town off at that point, as this did after one failed
+ * request, left a baked city without its buildings, trees and lit windows
+ * until the page was reloaded.
+ */
+const boxRetryMs = (failures) => Math.min(120000, 15000 * 2 ** (Math.max(1, failures) - 1));
 
 // Lit windows: where they are is windowspots.js and their colours are
 // facade.js, both shared with the streamed buildings.
@@ -85,12 +98,30 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
   let dutch = null;
   let dutchPending = false;
   let dutchFailed = false;
+  // The whole country hangs on the one request that opens the tileset. One
+  // that was dropped used to set `dutchFailed`, which hands the Netherlands
+  // to the building stream — and then the next frame asked PDOK again all
+  // the same, so the tileset arrived after all and the country stood there
+  // twice, PDOK's buildings inside the stream's. With PDOK really down it
+  // was a new request as soon as the last had failed, for as long as the
+  // outage lasted. Now it is asked four times over five seconds,
+  // like our own files, and after that the stream has the country for good.
+  async function openDutch() {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await dutchBuildings();
+      } catch (error) {
+        if (attempt >= 4 || gone) throw error;
+        await new Promise((resolve) => { setTimeout(resolve, retryDelayMs(attempt)); });
+      }
+    }
+  }
   function updateDutch(lat, lon) {
     const [south, west, north, east] = NETHERLANDS;
     const over = lat > south - 0.4 && lat < north + 0.4 && lon > west - 0.4 && lon < east + 0.4;
-    if (over && !dutch && !dutchPending) {
+    if (over && !dutch && !dutchPending && !dutchFailed) {
       dutchPending = true;
-      dutchBuildings()
+      openDutch()
         .then((tileset) => {
           // Same race as the boxes in `update`: this arrives from the network
           // and the aeroplane may have left the country, or the viewer may be
@@ -113,6 +144,9 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
           viewer.scene.primitives.add(tileset);
         })
         .catch(() => {
+          // Four requests have gone unanswered: PDOK is down, not hiccuping.
+          // The stream builds the country from here on, and PDOK is not
+          // asked again — its buildings would stand inside the stream's.
           dutchFailed = true;
         })
         .finally(() => {
@@ -235,15 +269,19 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       primitive: null,
       loading: false,
       failed: false,
+      // A file that did not come through: how often, and when to ask again.
+      failures: 0,
+      retryAt: 0,
     });
   }
 
-  /** What stands in a box: handed over when it registered, or ours to fetch. */
+  /**
+   * What stands in a box: handed over when it registered, or ours to fetch —
+   * and a fetch that drops is tried again (see fetchData).
+   */
   async function read({ id, data }) {
     if (data) return typeof data === 'function' ? data() : data;
-    const res = await fetch(asset(`scenery/${id}.json`));
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.json();
+    return fetchData(asset(`scenery/${id}.json`));
   }
 
   return {
@@ -301,6 +339,8 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       registered: areas.size,
       built: [...areas.values()].filter((a) => a.primitive).length,
       failed: [...areas.values()].filter((a) => a.failed).length,
+      // Boxes whose file did not come through and that will be asked again.
+      waiting: [...areas.values()].filter((a) => !a.failed && !a.primitive && a.failures > 0).length,
       // The count, not the names: `loaded` below is for reading, this is for
       // a check that has to fail. A photograph of a flat horizon over
       // Brooklyn and a photograph of a bake that never arrived are the same
@@ -341,10 +381,11 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
      * or unreadable list is nought and no scenery, not a broken page.
      */
     async registerAll(url = asset('scenery/boxes.json')) {
+      // Asked again when the request drops: this one small file decides
+      // whether any baked town on earth is built this session.
       let boxes = null;
       try {
-        const res = await fetch(url);
-        if (res.ok) boxes = await res.json();
+        boxes = await fetchData(url);
       } catch {
         boxes = null;
       }
@@ -382,11 +423,13 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       updateDutch(lat, lon);
       for (const area of areas.values()) {
         const distance = distanceTo(area.bbox, lat, lon);
-        if (distance < area.near && !area.primitive && !area.loading && !area.failed) {
+        if (distance < area.near && !area.primitive && !area.loading && !area.failed
+          && performance.now() >= area.retryAt) {
           area.loading = true;
           onStatus?.(`Loading buildings for ${area.id}…`);
           read(area)
             .then((data) => {
+              area.failures = 0;
               // A box is fetched because it was near. Two megabytes later the
               // aeroplane may be somewhere else entirely, and until this
               // `.then` has run there is no `area.primitive` for the unload
@@ -417,8 +460,18 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
                 area.planting = planted;
               }
             })
-            .catch(() => {
-              area.failed = true;
+            .catch((error) => {
+              // Written off only when there is an answer and the answer is
+              // no — a 404, a file that is not JSON, a box whose own `data`
+              // threw. Then the building stream may have the place. A file
+              // that simply did not come through stays ours and is asked
+              // for again, or one bad half minute would cost the town.
+              if (area.data || error?.answered !== false) {
+                area.failed = true;
+                return;
+              }
+              area.failures += 1;
+              area.retryAt = performance.now() + boxRetryMs(area.failures);
             })
             .finally(() => {
               area.loading = false;

@@ -1,5 +1,13 @@
 # TODO
 
+## Gebakken steden na een haperende verbinding (2026-12-26)
+
+- [x] **Eén afgebroken download kostte een gebakken stad, of alle 32** (2026-12-26)
+  `scenery/boxes.json` en elk vak waren één kale `fetch`: lijst één keer afgebroken = 0 van 32 vakken die sessie, vak één keer mislukt = afgeschreven tot herladen. Nu via `fetchData` (4 keer in 5 s); een vak dat dan nog niet binnen is blijft van ons en wordt na 15 s, 30 s, 60 s, daarna elke 2 min opnieuw gevraagd zolang je in de buurt bent. Alleen een echt nee (404, geen JSON) schrijft het af. `npm run test:scenery` deel 4 (bij de review op de GPU nagelopen, alles goed): lijst 0 → 32; JFK met drie haperende vakken 2 → 4 staand. `fetchData` zet `answered` op de fout.
+- [x] **Nederland stond er twee keer na één afgebroken PDOK-vraag** (2026-12-26). Nu 4 vragen, daarna is het land van de stroom en wordt PDOK die sessie niet meer gevraagd.
+- [ ] **randomlander: `base.js` en `scenery.js` zijn veranderd** (achterwaarts compatibel: `error.answered`, `state().waiting`). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon de review niet).
+- [ ] Zolang ons eigen vak niet binnenkomt staat de stad plat (geen stroomgebouwen erin): bewust, anders twee keer bebouwd als het vak later komt.
+- [ ] Stroomtegels gevraagd terwijl een vak nog "van ons" was houden een gat als dat vak daarna wordt afgeschreven (404), tot je weg- en terugvliegt. `buildingstream.js` moet reageren als `owned()` verandert.
 ## De grond is geen trampoline (2026-12-26)
 
 - [x] **Tegen de grond vliegen beëindigt de vlucht** (2026-12-26)
@@ -87,6 +95,7 @@
 - [ ] `test:beton` blijft op de gehuurde GPU hangen ("Runtime.evaluate zweeg"), op `main` net zo (2026-12-26): de GPU-omgeving, niet deze wijziging. Herladen na een storing niet op een tablet gemeten.
 - [ ] Nationale luchtfotolagen vragen ook maar één keer; daar is een 404 "niet ons land", dus eerst de HTTP-status nodig.
 - [ ] Zes velden zetten het toestel ver van het veld (SASQ 1350 km, YKDD 5010 km, 19NY 82 km, 89VA 34 km, EGAH 21 km, 3LA8 8 km): `runwayLine` moet een lijn wantrouwen waarvan het midden kilometers van het veldpunt ligt.
+  (2026-12-26, tegen OSM nagekeken door de schrijver van de PDOK/vakken-wijziging, niet door de review) Het zijn er ~20, en "wantrouw de lijn" klopt maar voor de helft: lijn goed, punt fout bij SASQ, 3LA8, 01OL, GQPT, US-1131, 64NC, PABA, ZYHB, 45CN, NV11, YEMJ; punt goed, lijn fout bij YKDD, OG14, ZMDZ, 0IN4, TE37, TA52, UB16; OSM heeft niets bij 19NY, 89VA, EGAH, SVFU, UT26, 04OR, 5H3, YDDY, WY70, YSEA. Dus per veld: `build-runway-fixes.mjs` ook rond het veldpunt laten zoeken, geen regel in `runwayLine`.
 
 ## Kleuren van de maatschappijen (2026-12-25)
 
