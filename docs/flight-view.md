@@ -2844,6 +2844,15 @@ also catches Uetersen and Ahrenlohe, which are in Schleswig-Holstein and
 photographed. So those two city states are named out by ident — EDDH, EDHI,
 EDDW — rather than boxed out.
 
+**Country first (2026-12-26).** One hat with every sharp field in it gave
+France a third of the time and Flanders one roll in a hundred. The die now
+draws the country first, each weighing the square root of its number of
+fields, and then a field in it (`drawEvenly`). Wallonia, Czechia, Poland,
+Estonia, Japan and Quebec joined the same day. Poland coarsens its air bases
+and the airports that share one, so Warsaw, Kraków, Wrocław and Rzeszów are
+in `CENSORED`; so are Wallonia's four air bases. Every Japanese, Estonian and
+Quebec field was looked at; five are built over or missing and left out.
+
 ## Start… now means start
 
 The button top right said `Start…` and opened the jump sheet: a list of
