@@ -2,10 +2,10 @@
 
 ## Daken in de kleur van de plaats (2026-12-25)
 
-- [ ] **Gestreamde gebouwen zijn overal hetzelfde Alpengrijs** (PR open, niet live)
-  Klaar op de branch: elk gebouw buiten de gebakken vakken krijgt de kleur van de Sentinel-2-pixel eronder (`src/fly/roofcolour.js`, in de tegel-worker; `docs/buildings.md`). Groen wordt niet geloofd. Gebakken vakken ongewijzigd. `?roofs=0` geeft het oude palet (en haalt dan ook geen foto's). Kost één JPEG van 9–26 kB per gebouwentegel. Bij de review (2026-12-26): ligt de fotoserver plat, dan na drie missers een minuut niet meer vragen, zodat de gebouwen niet elk 5 s op een foto wachten. `npm run test:buildings` (36 goed), build en alle node-tests van CI goed.
-- [ ] **Wacht op een blik op een echte videokaart**: de laatste afstelling (12 % lichter, 15 % verzadigder, groen eruit) is door niemand op een GPU gezien; bij de review was er geen GPU en hing software-rendering. Kumasi, Chiang Mai, Cusco, Rockhampton, met en zonder `&roofs=0`, en LFLB moet gelijk blijven. Te flets of te fel: `LIFT` en `SATURATION`.
-- [ ] `test:sky` bij de review: in software één fout in het geluid (24 mp3 in plaats van elk één keer, niets met daken); de herhaling onder het slot liep vast. Opnieuw draaien.
+- [x] **Gestreamde gebouwen waren overal hetzelfde Alpengrijs** (2026-12-27)
+  Elk gebouw buiten de gebakken vakken krijgt de kleur van de Sentinel-2-pixel eronder (`src/fly/roofcolour.js`, in de tegel-worker; `docs/buildings.md`). Groen wordt niet geloofd. Gebakken vakken ongewijzigd. `?roofs=0` geeft het oude palet (en haalt dan ook geen foto's). Kost één JPEG van 9–26 kB per gebouwentegel; ligt de fotoserver plat, dan na drie missers een minuut niet meer vragen. Tweede review (2026-12-27): op echte tegels nagemeten (Kumasi 146,127,94; Chiang Mai 143,132,109; Cusco 158,120,81; Reykjavík 99,91,78; vrijwel geen groene daken), build, alle node-tests van CI en `test:sky` goed.
+- [ ] **Joris kijkt op zijn eigen scherm**: Kumasi (DGSI), Chiang Mai (VTCC), Cusco (SPZO), Rockhampton (YBRK), met en zonder `&roofs=0`; LFLB moet gelijk blijven. Te flets of te fel: `LIFT` en `SATURATION` in `roofcolour.js`.
+- [ ] Torens uit `skyline.js` (tot 8 km) houden het grijze palet; binnen 1,5 km nemen de gestreamde gebouwen het over in de dakkleur: een toren kan dan van tint wisselen.
 - [ ] **Licentie EOX**: de basislaag is `s2cloudless-2020`, door EOX uitgegeven onder CC BY-NC-SA 4.0 (alleen 2016 en 2017 zijn CC BY 4.0). `ATTRIBUTION.md` en de credit op het scherm zeggen CC BY 4.0. Beslissing Joris. Verandert de basislaag, dan `photoUrl` in `roofcolour.js` mee (de test faalt tot dat gebeurd is).
 - [ ] **randomlander: `facade.js` verandert** (achterwaarts compatibel; `facade()` in GLSL heeft een parameter erbij). Bij de merge melden + `npm run check:vendor ../randomlander`.
 - [ ] Onder een nationale luchtfoto komt de dakkleur nog uit Sentinel-2, niet uit de foto die er ligt.
