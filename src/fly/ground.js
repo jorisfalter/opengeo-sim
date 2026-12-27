@@ -416,6 +416,67 @@ export function chooseStand(ground, { pitch = 0, ref = null } = {}) {
   return { stand: stands[Math.floor(Math.random() * stands.length)], fit: 'unknown' };
 }
 
+// How far a stand may sit from the nearest taxiway and still be reached: the
+// last stretch across the apron is drawn straight, because OSM maps aprons as
+// areas and an area is not a route.
+const APRON_REACH = 160;
+// A stand on its own in a corner cannot be measured. It is taken for one a
+// narrowbody fits on and nothing wider, which is what aerodrome.js takes it
+// for when it parks the others.
+const LONE_PITCH = 38;
+// What a stand of the wrong size costs, in metres of taxiing. A bizjet rolls
+// most of a kilometre further to its own apron rather than park at a pier;
+// an airliner goes a long way round before it squeezes in where it does not fit.
+const TOO_WIDE_M = 60; // per metre of pitch beyond LOOSE times what was asked
+const TOO_NARROW_M = 300; // per metre of pitch short of it
+const LOOSE = 1.6;
+const WINGTIP_M = 1; // the least air between your wingtip and a neighbour's
+
+/**
+ * The stand a taxi route ends on, coming off the runway.
+ *
+ * It used to be the cheapest one to reach and nothing else. But the cheapest
+ * stand from a runway exit is the same stand for everybody who lands there,
+ * and since the aprons have aeroplanes on them it mostly has one on it: at
+ * Schiphol fourteen landings in twenty at noon were sent to a gate with
+ * somebody at it, nineteen at night. So now: a stand nobody is on or has been
+ * given, with room between your wings and the neighbours', about the size of
+ * your aeroplane — and of those, the nearest.
+ *
+ * `cost` is dijkstra's, from where the aeroplane is. `occupied` is whatever
+ * stands on the apron or is on its way to a stand: `{ lat, lon, span }`.
+ * With every stand taken the nearest is given after all, and `full` says so.
+ */
+export function taxiStand(graph, cost, { skip = null, pitch = 0, span = 0, occupied = [] } = {}) {
+  const free = (stand) => occupied.every((o) => metres(o, stand) >= ((o.span ?? 0) + span) / 2 + WINGTIP_M);
+  let best = null;
+  let nearest = null;
+  for (const stand of graph.stands ?? []) {
+    let total = cost.get(stand.id);
+    let via = stand.id;
+    if (total === undefined) {
+      // Not on the taxiway graph: find the nearest node that is, and add
+      // the straight line across the apron to it.
+      let close = null;
+      for (const [nodeId] of graph.adj) {
+        if (!cost.has(nodeId) || nodeId === skip) continue;
+        const d = metres(stand, graph.nodes.get(nodeId));
+        if (!close || d < close.d) close = { d, nodeId };
+      }
+      if (!close || close.d > APRON_REACH) continue;
+      total = cost.get(close.nodeId) + close.d;
+      via = close.nodeId;
+    }
+    if (!nearest || total < nearest.total) nearest = { total, target: stand, via, full: true };
+    if (!free(stand)) continue;
+    const size = stand.pitch ?? LONE_PITCH;
+    // No size asked for is no opinion about size: the nearest, as it was.
+    const score = total + (pitch > 0 ? TOO_WIDE_M * Math.max(0, size - LOOSE * pitch) + TOO_NARROW_M * Math.max(0, pitch - size) : 0);
+    if (!best || score < best.score) best = { score, total, target: stand, via, full: false };
+  }
+  return best ?? nearest;
+}
+
 /** The point on segment a→b nearest p, as a fraction along it. */
 export function along(p, a, b) {
   const scale = Math.cos((a.lat * Math.PI) / 180);

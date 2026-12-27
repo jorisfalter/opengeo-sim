@@ -525,6 +525,11 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     }
   }
 
+  // The stand the player has been sent to, if any: { spot, span }.
+  let yours = null;
+  /** A stand an arrival of this type may be given: free, and clear of yours by its own wing. */
+  const open = (s, type) => !s.taken && s.canArrive
+    && !(yours && metres(s.at, yours.spot) < (yours.span + spanOf(type)) / 2 + TIP_M);
   const holding = () => crafts.filter((c) => c.phase === 'hold').sort((a, b) => a.since - b.since);
   /** Who has the runway: rolling out, taking off, or lined up on it. */
   const using = (end) => crafts.find((c) => (['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase)
@@ -654,7 +659,7 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
       Object.assign(c, offset(landing, c.at), { heading: landing.course });
       if (c.at >= exit) {
         if (!c.stand?.canArrive) {
-          const free = routes?.stands.filter((s) => !s.taken && s.canArrive) ?? [];
+          const free = routes?.stands.filter((s) => open(s, c.type)) ?? [];
           if (!free.length) { gone(c); return; }
           c.stand = free[Math.floor(random() * free.length)];
           c.stand.taken = c;
@@ -904,7 +909,7 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
       // Not a light aircraft: its circuit begins nine kilometres out, and
       // sent further out it would be under the airliners on their final.
       const room = slot - when <= (small ? 0 : MOST_STRETCH_S);
-      const free = routes ? routes.stands.filter((s) => !s.taken && s.canArrive) : [];
+      const free = routes ? routes.stands.filter((s) => open(s, who.type)) : [];
       if (room && (!routes || free.length)) {
         const way = stretched(route, slot - when, scale);
         const c = make('final', { ...who, out: way.length, route: way, scale, end: landing, top: small ? 460 : 1220, bank: 0 });
@@ -961,6 +966,11 @@ export function createAerodrome({ landing, departures = [landing], graph = null,
     ahead: (out) => crafts.filter((c) => c.phase === 'final' && c.out < out),
     /** The tower has given you the runway: nobody else lines up. */
     hold(yes) { playerCleared = yes; },
+    /**
+     * The stand you have been sent to is yours: no arrival is given it, nor
+     * one so close that its wing would reach yours. `null` gives it back.
+     */
+    reserve(spot, span = SPAN_M) { yours = spot ? { spot, span } : null; },
     get player() { return { on: playerOn, out: playerOut }; },
 
     /** @param {object|null} me  { lat, lon, aglM, onGround, heading } */

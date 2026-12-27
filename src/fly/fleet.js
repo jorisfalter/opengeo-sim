@@ -109,6 +109,8 @@ export const FLEET = {
     // compared against, and why it is the only thing OpenStreetMap will tell
     // you about how big a stand is.
     standPitchM: 20,
+    // Tip to tip, for the stand a taxi route ends on: taxiStand() in ground.js.
+    spanM: 17.0,
     // The crosswind the manufacturer has demonstrated, in knots. It is not a
     // structural limit and nothing here enforces it: it is the figure the ATC
     // panel marks a runway against, so that "22 knots across" means something
@@ -218,6 +220,7 @@ export const FLEET = {
     // 35.8 m of span, so a code C stand: 34 m of pitch, which is what the
     // measurement finds at Nice, Rotterdam and Schiphol's D pier.
     standPitchM: 34,
+    spanM: 35.8,
     crosswindKt: 38,
     // Half the A380's camera distance for an aeroplane half the length.
     chase: { back: 110, up: 24, ahead: 420, follow: 2.5 },
@@ -339,6 +342,7 @@ export const FLEET = {
     // chosen rather than taken: 68 m of pitch picks out Schiphol's E and S
     // stands and refuses every light-aircraft apron in the index.
     standPitchM: 68,
+    spanM: 79.75,
     crosswindKt: 35,
     // Further back, higher, and looking further ahead, because the aeroplane
     // is four times as long and the camera has to contain it.
@@ -463,6 +467,7 @@ export const FLEET = {
     // 25.6 m of span, which is code C — narrower than an A320. A stand that
     // takes a 737 takes a Concorde, which is how it worked at Heathrow.
     standPitchM: 30,
+    spanM: 25.6,
     crosswindKt: 25,
     chase: { back: 150, up: 30, ahead: 520, follow: 2.4 },
     // The flight deck is 25 m ahead of the centre of gravity and two metres
