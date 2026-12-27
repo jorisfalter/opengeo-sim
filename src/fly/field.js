@@ -421,8 +421,15 @@ function sameNumber(runway, ref) {
  * Returns one entry per runway it could check, with `offsetM` — how far the
  * index's centreline lies from OSM's, measured across the runway. At LERL
  * that number is 65 m; at a field where the index is right it is a few.
+ *
+ * `otherBearing(runway)` may name a second direction the runway could as
+ * well lie on, or null. That is for a runway the index laid out from its
+ * number alone (scripts/build-runway-fixes.mjs): the number is read as a
+ * magnetic heading, and where whoever wrote it down meant a true one the
+ * asphalt is the compass's error away from the line, which is more than
+ * fifteen degrees in Brazil, southern Africa, New Zealand and the far north.
  */
-export function checkRunways(airport, ground) {
+export function checkRunways(airport, ground, { otherBearing = null } = {}) {
   const lines = osmRunways(ground);
   if (!lines.length) return [];
   const out = [];
@@ -433,13 +440,15 @@ export function checkRunways(airport, ground) {
     const centre = { lat: (le.lat + he.lat) / 2, lon: (le.lon + he.lon) / 2 };
     const bearing = bearingOf(le, he);
     const length = spanOf(le, he);
+    const other = otherBearing?.(runway) ?? null;
     let match = null;
     for (const line of lines) {
       if (!sameNumber(runway, line.ref)) continue;
       const off = Math.abs(wrap180(line.bearing - bearing));
       const flipped = off > 90;
       const skew = flipped ? 180 - off : off;
-      if (skew > 15) continue;
+      const otherOff = other === null ? 90 : Math.abs(wrap180(line.bearing - other));
+      if (skew > 15 && Math.min(otherOff, 180 - otherOff) > 15) continue;
       if (length > 0 && Math.abs(line.lengthM - length) / length > 0.25) continue;
       const away = spanOf(line, centre);
       if (away > 1000) continue;

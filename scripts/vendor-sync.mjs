@@ -37,6 +37,10 @@ const PUBLISHED = [
   ['src/fly/terrain.js', 'src/vendor/opengeo/terrain.js'],
   // The aerodrome: where the runways are, which lights they have, the PAPI.
   ['src/fly/airports.js', 'src/vendor/opengeo/airports.js'],
+  // Which way a compass points: airports.js imports it to turn a runway
+  // number into a true bearing, so a consumer that takes airports.js without
+  // this one does not build.
+  ['src/fly/magvar.js', 'src/vendor/opengeo/magvar.js'],
   // What airports.js reads beside the index to put misplaced runways on
   // OpenStreetMap's asphalt. Without it the index loads as OurAirports has
   // it, so a consumer that lacks it is wrong quietly rather than broken.
