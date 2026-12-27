@@ -26,7 +26,7 @@ if (!globalThis.localStorage) {
 // And say who is asking, as the build scripts do; a bare Node fetch gets 406.
 const bare = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => bare(url, { ...init, headers: { 'User-Agent': 'opengeo-sim/1.0', ...(init.headers ?? {}) } });
-const { approachRoute, createAerodrome, inbound, offset, place, stretched } = await import('../src/fly/aerodrome.js');
+const { approachRoute, createAerodrome, inbound, offset, place, spanOf, standing, stretched } = await import('../src/fly/aerodrome.js');
 const { approachEnds } = await import('../src/fly/approach.js');
 const { groundAt, metres } = await import('../src/fly/ground.js');
 
@@ -126,6 +126,54 @@ async function real(ident) {
   check('ook verlengd komt in de lucht niemand dichtbij', near === 0, `${near / 2} s`);
 }
 
+// The aeroplanes that only stand there. An apron drawn here: a pier of
+// twelve gates 45 m apart, each drawn twice under one name as OpenStreetMap
+// often has them; four wide stands 78 m apart; a row of ten 22 m apart for
+// light aircraft; and one stand alone in a corner.
+function apron() {
+  const end = { lat: 50, lon: 5, course: 90 };
+  const stands = [];
+  const put = (ref, a, r, heading, pitch) => stands.push({ id: `${ref}/${stands.length}`, ...offset(end, a, r), ref, heading, pitch });
+  for (let i = 0; i < 12; i += 1) { put(`D${i}`, i * 45, 0, 180, 22); put(`D${i}`, i * 45 + 22, 4, 180, 22); }
+  for (let i = 0; i < 4; i += 1) put(`E${i}`, 700 + i * 78, 0, 180, 78);
+  for (let i = 0; i < 10; i += 1) put(`K${i}`, i * 22, 400, 0, 22);
+  put('R1', 2000, 900, 90, null);
+  return stands;
+}
+function overlaps(list, others = []) {
+  let n = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    for (let k = i + 1; k < list.length; k += 1) if (metres(list[i], list[k]) < (list[i].span + list[k].span) / 2 + 2.9) n += 1;
+    for (const o of others) if (metres(list[i], o) < (list[i].span + spanOf('320')) / 2 + 2.9) n += 1;
+  }
+  return n;
+}
+{
+  const stands = apron();
+  const types = ['320', '738', '77W', 'E90', '320', '333', 'CNJ', '319'];
+  let k = 0;
+  const name = () => ({ sign: `P${(k += 1)}`, airline: 'TST', type: types[k % types.length] });
+  const all = standing(stands, { want: 100, name, random: seeded(3) });
+  const row = (c) => c.stand.ref[0];
+  const wide = all.filter((c) => c.span > 50); const narrow = all.filter((c) => c.span > 30 && c.span < 50);
+  check('een vol platform: op elke rij staat iets', ['D', 'E', 'K'].every((r) => all.some((c) => row(c) === r)), `${all.length} toestellen op ${stands.length} getekende plaatsen`);
+  check('geen twee met de vleugels door elkaar', overlaps(all) === 0, `${overlaps(all)} paren`);
+  check('een widebody staat alleen op een brede plaats', wide.length > 0 && wide.every((c) => row(c) === 'E'), wide.map((c) => c.stand.ref).join(' '));
+  check('een narrowbody niet tussen de lichte toestellen', narrow.length >= 10 && narrow.every((c) => row(c) !== 'K'), `${narrow.length} narrowbodies`);
+  check('een dubbel getekende plaats krijgt er één', new Set(all.map((c) => c.stand.ref)).size === all.length);
+  check('de plaats alleen in een hoek krijgt geen widebody', all.every((c) => c.stand.ref !== 'R1' || c.span < 50));
+  check('neus naar binnen', all.every((c) => Math.abs((((c.heading - (row(c) === 'K' ? 180 : row(c) === 'R' ? 270 : 0)) % 360) + 540) % 360 - 180) < 1e-6));
+  const few = standing(stands, { want: 5, name, random: seeded(3) });
+  check('niet meer dan gevraagd', few.length === 5, `${few.length}`);
+  const mid = offset({ lat: 50, lon: 5, course: 90 }, 470, 170);
+  const far = (list) => list.reduce((sum, c) => sum + metres(c, mid), 0) / list.length;
+  check('de eerste staan bij het midden van het platform', far(few) < far(all), `${Math.round(far(few))} m tegen ${Math.round(far(all))} m`);
+  const used = stands.filter((s) => /^D[0369]$/.test(s.ref)).slice(0, 4);
+  const beside = standing(stands, { want: 100, name, random: seeded(3), clear: used });
+  check('niets binnen bereik van een plaats die het verkeer gebruikt', overlaps(beside, used) === 0 && beside.length < all.length, `${beside.length} toestellen`);
+  check('zonder plaatsen of zonder vraag: niets', standing([], { want: 9, name }).length === 0 && standing(stands, { want: 0, name }).length === 0);
+}
+
 const want = process.argv[2];
 const { landing, departures, graph } = want ? await real(want) : drawn();
 const said = {};
@@ -135,6 +183,15 @@ const field = createAerodrome({
   say: (kind, craft) => { said[kind] = (said[kind] ?? 0) + 1; if (process.env.LOG) console.log(kind, craft.sign, craft.stand?.ref ?? ''); },
 });
 check('er staan toestellen op het platform', field.crafts.length > 2, `${field.crafts.length} op ${field.stands.length} plaatsen`);
+if (want) {
+  // The real field: the rest of its apron, clear of the stands in use.
+  let k = 0;
+  const still = standing(graph.stands, { want: 160, random: seeded(5), clear: field.stands.map((s) => s.at),
+    name: () => ({ sign: `P${(k += 1)}`, airline: 'TST', type: ['320', '738', '77W', 'E90'][k % 4] }) });
+  // A small field's traffic uses every other stand itself, and then nothing fits between them.
+  check('de rest van het platform staat er ook', still.length > 0 || graph.stands.length < 100, `${still.length} erbij op ${graph.stands.length} getekende plaatsen`);
+  check('en niemand met de vleugels door een ander', overlaps(still, field.stands.map((s) => s.at)) === 0, `${overlaps(still, field.stands.map((s) => s.at))} paren`);
+}
 
 let maxWait = 0; let two = 0; let close = 0; let touch = 0; let over = 0; let steep = 0; let climbs = 0; let skew = 0; let swing = 0;
 const joins = {}; const turned = new Set(); const low = new Map(); const kinds = new Map(); let jump = 0; let worst = 0; let stuck = 0;

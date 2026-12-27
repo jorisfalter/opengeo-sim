@@ -146,6 +146,38 @@ export function perHour(traffic, hour) {
   return traffic.airline * hourShare(hour, 'airline') + traffic.light * hourShare(hour, 'light');
 }
 
+/**
+ * How many aeroplanes stand at a field at this local hour.
+ *
+ * What is on the ground is what landed and has not left yet, so it is the
+ * arrivals of the last so many hours — and how many hours depends on the
+ * field. A low-cost base turns an aeroplane round in forty minutes; a hub has
+ * the long-haul that stays three hours, the spare, the one in maintenance and
+ * the one waiting for its bank. So an hour at a field with a few flights a
+ * day, rising to three hours from 1200 movements a day up.
+ *
+ * And at night the count goes up while the traffic goes down: the first wave
+ * of the morning leaves on aeroplanes that slept here. An eighth of a small
+ * field's arrivals stay the night and a quarter of a hub's, full from eleven
+ * to five and gone by eight.
+ *
+ * Nobody publishes this count, so it is not fitted to one: the two rates are
+ * chosen to give what an apron photograph of each kind of field shows. On
+ * this model's own movements Schiphol has 90 at noon and 123 in the night,
+ * Geneva 28 and 39, Eindhoven 9 and 13, Lilongwe 1.
+ */
+export function onStands(traffic, hour) {
+  const arrivals = traffic.airline / 2;
+  const stay = 1 + Math.min(2, traffic.airline / 600);
+  let turning = 0;
+  for (let h = 0; h < stay; h += 0.5) turning += hourShare(hour - h - 0.25) * Math.min(0.5, stay - h);
+  const h = ((hour % 24) + 24) % 24;
+  const night = h < 5 ? 1 : h < 8 ? (8 - h) / 3 : h < 20 ? 0 : h < 23 ? (h - 20) / 3 : 1;
+  const sleeping = 0.08 + 0.15 * Math.min(1, traffic.airline / 1000);
+  // A field of light aircraft keeps most of them in the hangar: three outside.
+  return Math.max(traffic.light ? 3 : 1, arrivals * (turning * (1 - night) + sleeping * night));
+}
+
 /** One of a field's routes, picked as often as it is flown. */
 export function pickRoute(traffic, u) {
   let left = u * traffic.airline;

@@ -111,8 +111,10 @@ export async function browserSoundChecks(evaluate, check) {
     const toggle = (s) => Promise.race([s.toggle(), settle(5000)]);
     const kits = ${JSON.stringify(kits)};
     const settle = (ms) => new Promise((done) => setTimeout(done, ms));
+    // The radio altimeter's words are a ninth file with a test of its own
+    // (scripts/test-callouts-sky.mjs); these counts are of the eight.
     const mp3s = () => performance.getEntriesByType('resource')
-      .filter((e) => e.name.endsWith('.mp3')).map((e) => e.name.split('/').pop());
+      .filter((e) => e.name.endsWith('.mp3') && !e.name.endsWith('callouts.mp3')).map((e) => e.name.split('/').pop());
     const out = { before: mp3s(), counted: performance.getEntriesByType('resource').length };
 
     // Hold a state for a while, the way the frame loop would: every 50 ms.
