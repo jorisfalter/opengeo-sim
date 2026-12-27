@@ -39,7 +39,9 @@ import { createWhereCard } from './wherecard.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
-import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
+import {
+  createPavingSource, displacedEnds, idbShelf, withDrawnRunways, worthAsking,
+} from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
 import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
@@ -2989,8 +2991,11 @@ async function main() {
       const off = Math.abs(((bearing - heading + 540) % 360) - 180);
       return off < 40;
     };
+    // `worthAsking`, because a grass field has its markers drawn from the
+    // index and is never asked about: it must not stand in front of the
+    // paved field behind it.
     const fit = (field) => field && field !== here && !loaded[field.ident.toLowerCase()]
-      && withDrawnRunways([], field).length > 0;
+      && worthAsking(field) && withDrawnRunways([], field).length > 0;
     // The field ahead only once you are coming down to fields: at cruise a
     // new one comes into the cone every few minutes, and warming each would
     // spend the page's budget on fields overflown before the one landed at.
