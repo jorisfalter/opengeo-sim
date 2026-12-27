@@ -15,7 +15,9 @@
 - [ ] **Niet gezien en niet gemeten**: geen GPU tijdens bouw én review (software gaf alleen het laadscherm). Foto's maken (EHAM 12:00 en 03:00, EGLL nacht, een heuvelveld) en de beeldtijd meten met 60 extra modellen (10 draw calls per toestel).
 - [ ] Stilstaande toestellen staan met hun midden op het OSM-punt (neuswielstop): een halve romp terugzetten, en `gate`-nodes overslaan (`ground.js` moet de tag bewaren).
 - [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
-- [ ] Jouw taxiroute kan op een bezette plaats eindigen (het toestel verdwijnt op ~40 m). `taxi.js` bezette plaatsen laten overslaan.
+- [x] **Jouw taxiroute eindigde op een bezette plaats** (2026-12-27)
+  `taxiStand()` in `ground.js` (was `pickStand` in `taxi.js`): een plaats waar niemand staat of heen gaat (`tower.occupied()`), vleugeltip minstens 1 m van de buren, ongeveer jouw maat (`spanM` in `fleet.js`), daarvan de dichtstbijzijnde. De plaats blijft van jou (`reserve` in `aerodrome.js`). Stilstaande buren blijven staan; alleen wie echt door je vleugel staat verdwijnt. Op of tegen een bezette plaats, 20 landingen: EHAM 14–19 → 0, EGLL 8 → 0, LSGG 7 → 0, EHEH 10–12 → 0, KDEN 12 → 0. Review 2026-12-27: rebase op #114 (`package.json`), build, `test:veld` (met nieuwe `test-taxistand.mjs`), `test:approach` groen; EHEH en LSGG zelf nagemeten (12 en 7 → 0).
+- [ ] Taxiroute: niet in een browser gezien; `?from=stand` kiest nog zonder bezetting; "alles vol" niet in de torenmelding; maat van een plaats is grillig (Denver: A320 740 m verder, PC-24 op Schiphol ~700 m verder naar een klein platform).
 - [ ] Zakenjets op het GA-platform van een lijnveld; widebody van het rijdende verkeer kan nog op een smalle plaats komen.
 - [ ] De bezettingsgetallen zijn geschat, niet gefit: vergelijken met een telling (bv. luchtfoto's of ADS-B op de grond).
 
