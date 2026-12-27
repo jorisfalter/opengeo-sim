@@ -246,7 +246,37 @@ for (const [name, width, height, mobile] of [
       if (!engine) await new Promise((r) => setTimeout(r, 500));
     }
   }
-  menuLayout.push({ name, width, height, seen, engine });
+  // And the third way in, used the way a visitor uses it: by the town and by
+  // the three letters, neither of which is in "John F. Kennedy International
+  // Airport". Once, on the laptop; the search does not depend on the screen.
+  let search = null;
+  if (seen && name === 'laptop') {
+    const type = async (text) => {
+      await evaluate(`(() => {
+        const input = document.querySelector('.fly-start [data-el="find"] input');
+        input.focus();
+        input.value = ${JSON.stringify(text)};
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      let got = null;
+      for (let i = 0; i < 60; i += 1) {
+        await new Promise((r) => setTimeout(r, 500));
+        got = await evaluate(`(() => {
+          const menu = document.querySelector('.fly-start');
+          const hit = menu.querySelector('[data-el="hits"] button');
+          return {
+            ident: hit?.dataset.ident ?? null,
+            line: hit?.textContent ?? '',
+            nohit: menu.querySelector('[data-el="nohit"]').textContent,
+          };
+        })()`);
+        if (got.ident === 'KJFK' || got.nohit) break;
+      }
+      return got;
+    };
+    search = { town: await type('new york'), code: await type('jfk'), none: await type('qqzzxx') };
+  }
+  menuLayout.push({ name, width, height, seen, engine, search });
 }
 
 // Then the flight itself on that sideways phone: are the numbers you fly by
@@ -450,7 +480,7 @@ check('overdag wordt de sterrenhemel niet opgehaald', stars.day.files === 0 && s
   `${stars.day.files} bestanden, zon ${stars.day.sunDeg}°`);
 check('en om middernacht wel, alle zes vlakken', stars.night.files === 6 && stars.night.said === true,
   `${stars.night.files} bestanden, zon ${stars.night.sunDeg}°`);
-for (const { name, width, height, seen, engine } of menuLayout) {
+for (const { name, width, height, seen, engine, search } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {
     check(`startmenu op ${where} verschijnt`, false, 'geen menu');
@@ -464,6 +494,13 @@ for (const { name, width, height, seen, engine } of menuLayout) {
   check(`startmenu op ${where}: regio's, dobbelstenen en zoekveld zonder scrollen`,
     Math.max(seen.regions, seen.dice, seen.find) <= seen.visible,
     `zoekveld tot ${seen.find} px, zichtbaar tot ${seen.visible} px`);
+  if (search) {
+    check('zoekveld: "new york" vindt JFK en zegt waarom',
+      search.town.ident === 'KJFK' && search.town.line.includes('New York'), search.town.line);
+    check('zoekveld: "jfk" vindt JFK', search.code.ident === 'KJFK', search.code.line);
+    check('zoekveld: niets gevonden wordt gezegd',
+      search.none.ident === null && search.none.nohit.includes('qqzzxx'), search.none.nohit);
+  }
 }
 
 if (!phoneGlass) {
