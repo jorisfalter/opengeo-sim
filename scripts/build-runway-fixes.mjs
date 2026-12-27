@@ -28,6 +28,7 @@ import { resolve } from 'node:path';
 import { cachedOverpass } from './overpass.mjs';
 import { checkRunways, misplaced, onAsphalt } from '../src/fly/field.js';
 import { endsPrint, fromIndexRow, runwayLine, plainLine } from '../src/fly/airports.js';
+import { bearingOfNumber } from '../src/fly/magvar.js';
 
 const args = process.argv.slice(2);
 const DRY = args.includes('--dry');
@@ -96,11 +97,36 @@ const nearRow = (row) => linesNear(row[6].flatMap(([leLat, leLon, heLat, heLon])
   { lat: heLat, lon: heLon },
 ]).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)));
 
+// A runway the index laid out itself, from its number (build-airport-index.mjs):
+// its middle is the airport position and its bearing is the one its number
+// gives once the compass's error is taken out. For those the number is tried
+// both ways. It is a magnetic heading at every field with a published chart,
+// and a true one wherever somebody read the direction of a farm strip off a
+// map and wrote it in the name: about three laid-out runways in a hundred, by
+// the count of the ones OpenStreetMap has traced (308 of some 9,800).
+const plainNumbers = new Map();
+for (const row of raw.airports) {
+  const scale = M * Math.cos((row[2] * Math.PI) / 180);
+  for (const [leLat, leLon, heLat, heLon, lengthFt, , , leId] of row[6]) {
+    const laid = bearingOfNumber(leId, row[2], row[3], row[5]);
+    if (laid === null) continue;
+    const off = Math.hypot(((leLat + heLat) / 2 - row[2]) * M, ((leLon + heLon) / 2 - row[3]) * scale);
+    const bearing = (Math.atan2((heLon - leLon) * scale, (heLat - leLat) * M) * 180) / Math.PI;
+    const turn = Math.abs(((bearing - laid + 540) % 360) - 180);
+    // Both rounded to a metre in the index, which on a short strip is an angle.
+    const slack = Math.max(0.3, (Math.atan2(2.2, (lengthFt * FT) / 2) * 180) / Math.PI);
+    if (off < 2 && turn <= slack) plainNumbers.set(`${row[0]}/${leId}`, Number.parseInt(leId, 10) * 10);
+  }
+}
+const check = (airport, row) => checkRunways(airport, { lines: nearRow(row) }, {
+  otherBearing: (runway) => plainNumbers.get(`${airport.ident}/${runway.leId}`) ?? null,
+});
+
 const fields = {};
 const tally = { matched: 0, sideways: 0, along: 0, short: 0, hand: 0 };
 for (const row of raw.airports) {
   const airport = fromIndexRow(row);
-  for (const found of checkRunways(airport, { lines: nearRow(row) })) {
+  for (const found of check(airport, row)) {
     tally.matched += 1;
     const why = misplaced(found);
     if (why === 'short') tally.short += 1;
@@ -154,7 +180,7 @@ let licp = null;
 for (const row of raw.airports) {
   const before = fromIndexRow(row);
   const after = fromIndexRow(row, fields);
-  for (const found of checkRunways(before, { lines: nearRow(row) })) {
+  for (const found of check(before, row)) {
     const i = before.runways.indexOf(found.runway);
     const was = drawnEnds(before, i);
     const now = drawnEnds(after, i);
@@ -170,7 +196,7 @@ for (const row of raw.airports) {
 
 const runways = Object.values(fields).reduce((n, ends) => n + Object.keys(ends).length, 0);
 const count = (list, over) => list.filter((d) => d > over).length;
-console.log(`${lines.length} OSM runway ways; ${raw.airports.length} fields; ${tally.matched} index runways matched to an OSM runway`);
+console.log(`${lines.length} OSM runway ways; ${raw.airports.length} fields (${plainNumbers.size} runways laid out from their number); ${tally.matched} index runways matched to an OSM runway`);
 console.log(`misplaced: ${tally.sideways} sideways, ${tally.along} along -> ${runways} runways at ${Object.keys(fields).length} fields baked`);
 console.log(`not baked: ${tally.short} short (left to the live check), ${tally.hand} measured by hand`);
 for (const over of [25, 60, 150, 300]) {
