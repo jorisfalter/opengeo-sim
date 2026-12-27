@@ -22,7 +22,7 @@
 import assert from 'node:assert/strict';
 import { clipRing, decodeTile, ringArea, tileAt, tileBounds, tileId, tileToLonLat } from '../src/fly/vectortile.js';
 import {
-  createLoader, footprints, heightOf, inNetherlands, onRunway, plan, runwayStrips, tilesOf,
+  createLoader, footprints, heightOf, inNetherlands, onRunway, plan, runwayStrips, tilesOf, wallDepth,
 } from '../src/fly/buildingtiles.js';
 
 let failures = 0;
@@ -145,6 +145,9 @@ check('footprints: degrees, heights from the tags, sorted by volume, cut to the 
 
 check('heights: tag, then storeys, then type, then a guess from the footprint', () => {
   assert.equal(heightOf({ height: 120 }, 500), 120);
+  assert.equal(wallDepth(0, 300, 100), 1.5, 'level ground');
+  assert.ok(wallDepth(100, 300, 100) > 7 && wallDepth(100, 300, 100) < 10, 'a villa on a one-in-three slope');
+  assert.equal(wallDepth(400, 300, 4000), 13.5, 'never a tower');
   assert.equal(heightOf({ height: 9999, num_floors: 10 }, 500), 31.5, 'nonsense height ignored');
   assert.equal(heightOf({ class: 'church' }, 500), 16);
   assert.equal(heightOf({}, 40), 4.5, 'a small untyped roof is one storey');

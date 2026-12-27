@@ -16,7 +16,7 @@ import {
   WebMapTileServiceImageryProvider,
   WebMercatorTilingScheme,
 } from 'cesium';
-import { EXTRA_BOXES, inQuebec } from './outlines.js';
+import { EXTRA_BOXES, inQuebec, OVERSEAS_BOXES } from './outlines.js';
 import { withoutSpikes } from './spikes.js';
 
 const TERRAIN = 'https://terrain.reearth.land/cesium-mesh/ellipsoid';
@@ -95,6 +95,7 @@ export const ATTRIBUTION =
   '© SPW Orthophotos, Service public de Wallonie CC BY 4.0 · ' +
   '© ČÚZK Ortofoto ČR CC BY 4.0 · © GUGiK Ortofotomapa, geoportal.gov.pl · ' +
   'Ortofoto: Maa- ja Ruumiamet (Estonia) · 国土地理院 GSI Tiles (Japan) · ' +
+  '© Geodetska uprava RS (GURS), DOF, via Zavod za gozdove Slovenije · ' +
   '© Gouvernement du Québec, Imagerie continue CC BY 4.0 · ' +
   'Place names © GeoNames CC BY 4.0 · ' +
   '© EOX Sentinel-2 cloudless CC BY 4.0 · © OpenStreetMap contributors ODbL · ' +
@@ -359,7 +360,7 @@ export function baseLayer() {
 }
 
 /** BD ORTHO, 20 cm over France — this is what makes the valleys read. */
-export function orthoLayer() {
+export function orthoLayer(rectangle = FRANCE) {
   const layer = new ImageryLayer(
     // IGN answers zoom 13 and up with BD ORTHO or with nothing, which is what
     // this layer is for. At zoom 12 and below it answers something else
@@ -382,7 +383,7 @@ export function orthoLayer() {
         tileMatrixSetID: 'PM',
         tilingScheme: new WebMercatorTilingScheme(),
         maximumLevel: 19,
-        rectangle: FRANCE,
+        rectangle,
         credit: 'IGN BD ORTHO',
       }),
       13,
@@ -394,6 +395,11 @@ export function orthoLayer() {
   layer.colorToAlphaThreshold = NODATA_THRESHOLD;
   return layer;
 }
+
+/** The same photograph over the French islands and Guiana, a layer per box. */
+export const overseasLayers = () => Object.values(OVERSEAS_BOXES).map(
+  ([south, west, north, east]) => orthoLayer(Rectangle.fromDegrees(west, south, east, north)),
+);
 
 /**
  * PDOK aerial photography over the Netherlands: 8 cm, which is four times finer
@@ -885,6 +891,15 @@ export const estonianLayer = () => extraLayer({
   url: 'https://tiles.maaamet.ee/tm/tms/1.0.0/foto@GMC/{z}/{x}/{reverseY}.jpg',
   max: 18, floor: 14, box: EXTRA_BOXES.estonia, credit: 'Maa- ja Ruumiamet',
   key: [Color.fromBytes(34, 56, 70), 0.012],
+});
+/**
+ * Slovenia, 25 cm, since 27 December. The survey's own server (GURS) answers a
+ * 503, as it did the day before; the Forest Service (ZGS) serves the same
+ * photograph from a GeoServer that does answer. White outside the country.
+ */
+export const slovenianLayer = () => extraLayer({
+  url: wms3857('https://prostor.zgs.gov.si/geoserver/wms', 'pregledovalnik:DOF_2025'),
+  max: 19, floor: 12, box: EXTRA_BOXES.slovenia, credit: 'GURS / ZGS', key: [NODATA, NODATA_THRESHOLD],
 });
 /** Japan, the GSI's seamless photograph: aerial from zoom 14, a 404 where there is none. */
 export const japaneseLayer = () => extraLayer({

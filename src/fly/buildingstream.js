@@ -35,13 +35,15 @@ import {
   sampleTerrain,
   sampleTerrainMostDetailed,
 } from 'cesium';
-import { createLoader, plan, tileOwned, tilesOf } from './buildingtiles.js';
+import { createLoader, plan, tileOwned, tilesOf, wallDepth } from './buildingtiles.js';
 import { tileBounds } from './vectortile.js';
 import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
 import { startLoader } from './tileworker.js';
 
 const GRID = 9; // ground samples per tile side
+const STEEP_M = 8; // a lattice square that falls more than this is measured per building
+const FAR_STEEP_LEVEL = 13; // terrain level for that in the far ring
 const RETRY_MS = 30000;
 const OUTAGE_MS = 120000; // after the archive could not be found at all
 const IN_FLIGHT = 3;
@@ -144,8 +146,43 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     return {
       h: a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + d * (1 - tx) * ty + e * tx * ty,
       low: Math.min(a, b, d, e),
+      relief: Math.max(a, b, d, e) - Math.min(a, b, d, e),
     };
   };
+
+  /**
+   * The ground each building stands on: `b.ground` and `b.foot`, its lowest
+   * wall. On the flat the lattice will do. Where a square of it falls more
+   * than STEEP_M it does not: between posts 300 m apart a hollow is missed
+   * whole, and the houses of Saint-Barthélemy stood on their foundations
+   * like towers of ten floors. Those buildings are measured one by one. The
+   * points of a tile share a few terrain tiles, so it is a handful of
+   * requests and not thousands.
+   */
+  async function settle(tile) {
+    const g = tile.ground;
+    const square = ((g.north - g.south) * 111320) / (GRID - 1);
+    const steep = [];
+    for (const b of tile.buildings) {
+      const at = groundAt(g, b.lat, b.lon);
+      b.ground = at.h;
+      b.foot = Math.min(at.h, at.low) - 1.5;
+      if (at.relief > STEEP_M) steep.push({ b, relief: at.relief, point: Cartographic.fromDegrees(b.lon, b.lat) });
+    }
+    if (!steep.length) return;
+    try {
+      const points = steep.map((s) => s.point);
+      if (tile.z >= 14) await sampleTerrainMostDetailed(viewer.terrainProvider, points);
+      else await sampleTerrain(viewer.terrainProvider, FAR_STEEP_LEVEL, points);
+    } catch {
+      return; // the lattice's answer stands
+    }
+    for (const { b, relief, point } of steep) {
+      if (!Number.isFinite(point.height)) continue;
+      b.ground = point.height;
+      b.foot = point.height - wallDepth(relief, square, b.area);
+    }
+  }
 
   /**
    * Where one tile's lit windows are, kept as plain numbers: the points
@@ -153,7 +190,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
    * a few typed arrays for them and no primitives. Thinned evenly to the tile's share, so a dense block
    * does not spend the whole budget on its first street.
    */
-  function windowsOf(tile, ground, cap) {
+  function windowsOf(tile, cap) {
     const lat = [];
     const lon = [];
     const height = [];
@@ -164,7 +201,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       const ring = [];
       for (let i = 0; i < flat.length; i += 2) ring.push([flat[i + 1], flat[i]]);
       if (ring.length > 2) ring.push(ring[0]);
-      const base = groundAt(ground, b.lat, b.lon).h;
+      const base = b.ground;
       windowSpots(ring, b.h, base, (la, lo, h, t) => {
         lat.push(la); lon.push(lo); height.push(h); tone.push(t);
       });
@@ -223,17 +260,15 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
   function build(tile) {
     const instances = [];
     tile.windows = tile.buildings.length
-      ? windowsOf(tile, tile.ground, tile.z >= 14 ? budget.nearWindows : budget.farWindows)
+      ? windowsOf(tile, tile.z >= 14 ? budget.nearWindows : budget.farWindows)
       : null;
     for (const b of tile.buildings) {
-      const ground = groundAt(tile.ground, b.lat, b.lon);
       const [outer, ...holes] = b.rings.map((flat) => Cartesian3.fromDegreesArray(flat));
-      const base = Math.min(ground.h, ground.low) - 1.5;
       instances.push(new GeometryInstance({
         geometry: new PolygonGeometry({
           polygonHierarchy: new PolygonHierarchy(outer, holes.map((h) => new PolygonHierarchy(h))),
-          height: base,
-          extrudedHeight: ground.h + b.h,
+          height: b.foot,
+          extrudedHeight: b.ground + b.h,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
         }),
         attributes: { color: ColorGeometryInstanceAttribute.fromColor(pick(b.lat, b.lon)) },
@@ -282,6 +317,8 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         if (signal.aborted || gone) return;
         tile.buildings = buildings;
         tile.ground = buildings.length ? await groundOf(tile) : null;
+        if (signal.aborted || gone) return;
+        if (tile.ground) await settle(tile);
         if (signal.aborted || gone) return;
         tile.status = 'ground';
       })

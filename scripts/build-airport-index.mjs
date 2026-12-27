@@ -13,6 +13,9 @@
 // with field names would be three times the size.
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+
+// Fields everybody looks for under another name than OurAirports gives them.
+const KNOWN_AS = { TFFJ: 'Gustaf III Airport (St. Jean)' };
 import { runwaySurface } from './lib/runway-surface.mjs';
 
 const BASE = 'https://davidmegginson.github.io/ourairports-data';
@@ -167,7 +170,7 @@ async function main() {
     // Longest first: that is the one you want to be put on.
     laid.sort((x, y) => y[4] - x[4]);
     index.push([
-      a.ident, a.name, round(lat, 5), round(lon, 5),
+      a.ident, KNOWN_AS[a.ident] ?? a.name, round(lat, 5), round(lon, 5),
       // Eight, not four. The cap used to be four and it was costing exactly
       // the runways people notice: Schiphol has six, and the two that fell
       // off were the Zwanenburgbaan 18C/36C and the Oostbaan 04/22, so the

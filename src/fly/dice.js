@@ -35,7 +35,7 @@
 import { loadAirports, startFrom } from './airports.js';
 import { isMilitary } from './military.js';
 import { groundAt, groundKnown } from './ground.js';
-import { EXTRA_BOXES, inQuebec } from './outlines.js';
+import { EXTRA_BOXES, inQuebec, OVERSEAS_BOXES } from './outlines.js';
 
 // Where the aerial photography is centimetres a pixel instead of Sentinel-2's
 // ten metres. A random field inside one of these is worth flying from; a
@@ -87,7 +87,12 @@ const COVERED = [
   { name: 'Czechia', countries: ['CZ'], box: boxOf(EXTRA_BOXES.czechia) },
   { name: 'Poland', countries: ['PL'], box: boxOf(EXTRA_BOXES.poland) },
   { name: 'Estonia', countries: ['EE'], box: boxOf(EXTRA_BOXES.estonia) },
+  { name: 'Slovenia', countries: ['SI'], box: boxOf(EXTRA_BOXES.slovenia) },
   { name: 'Japan', countries: ['JP'], box: boxOf(EXTRA_BOXES.japan), not: ['JP-0472', 'RJ04'] },
+  // France overseas, and the Dutch half of Saint Martin on the same sheet.
+  ...Object.entries(OVERSEAS_BOXES).map(([name, box]) => ({
+    name, countries: ['BL', 'MF', 'SX', 'GP', 'MQ', 'GF', 'RE', 'YT', 'PM'], box: boxOf(box),
+  })),
   // Built over since the index was made: two in Quebec, and two in Japan
   // above. Charlo is over the water in New Brunswick.
   { name: 'Quebec', countries: ['CA'], box: boxOf(EXTRA_BOXES.quebec), inside: inQuebec, not: ['CSU3', 'CSY3', 'CYCL'] },

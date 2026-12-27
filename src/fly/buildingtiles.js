@@ -130,6 +130,15 @@ export function heightOf(props, area) {
   return 9;
 }
 
+/**
+ * How far down the walls go below the ground at a building's middle: the
+ * fall over half its footprint, on a slope of `relief` metres in a lattice
+ * square `square` metres wide. Three times the average slope, because a
+ * street in a hill town is steeper than the hill, and no more than 12 m.
+ */
+export const wallDepth = (relief, square, area) =>
+  1.5 + Math.min(12, 3 * (relief / square) * Math.sqrt(area) * 0.7);
+
 const MIN_FOOTPRINT = 30; // m²: below this it is a shed or a tracing error
 
 /**
