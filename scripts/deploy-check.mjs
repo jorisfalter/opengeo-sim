@@ -20,6 +20,11 @@ const checks = [
   ['/fdm/aircraft/a380/a380.xml', /xml/],
   ['/fdm/engine/trent900.xml', /xml/],
   ['/fly/lflj.json', 'application/json'],
+  // The airfield index as the browser asks for it. It is written by the
+  // build (scripts/pack-airports.mjs) and the page works without it, on the
+  // 4.3 MB index.json — so a deploy that lost it would be slower and nothing
+  // else would say so.
+  ['/airports/index.pack.json', 'application/json'],
   // The WebAssembly loader is an .mjs, which nginx 1.24 does not know either;
   // nothing in the HTML links to it, so it has to be named here or the check
   // passes while the simulator refuses to start.

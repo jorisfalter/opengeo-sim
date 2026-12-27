@@ -82,6 +82,18 @@ for (const spec of FIELDS) {
   else check('a grass field: no airline, a handful of light aircraft a day', busy.airline === 0 && busy.light > 0 && busy.light <= 20, `${busy.light}`);
   check('the night is quiet', hours[3] < peak * 0.06, `${hours[3].toFixed(2)} against a peak of ${peak.toFixed(1)}`);
 
+  // How many stand on the apron: more where more lands, most at night, and
+  // never more than the day brings in.
+  const noon = M.onStands(busy, 12); const small = M.onStands(busy, 3);
+  console.log(`       on the stands at 03 ${Math.round(small)}, 07 ${Math.round(M.onStands(busy, 7))}, 12 ${Math.round(noon)}, 22 ${Math.round(M.onStands(busy, 22))}`);
+  if (spec.real) {
+    check('the apron holds one to three hours of arrivals at noon', noon >= busy.airline / 2 * 0.055 && noon <= busy.airline / 2 * 0.2, `${Math.round(noon)} of ${Math.round(busy.airline / 2)} arrivals a day`);
+    check('and is fullest in the night', small >= noon && small <= busy.airline / 2 * 0.25, `${Math.round(small)} against ${Math.round(noon)}`);
+    let jump = 0;
+    for (let h = 0; h < 24; h += 0.25) jump = Math.max(jump, Math.abs(M.onStands(busy, h + 0.25) - M.onStands(busy, h)) / noon);
+    check('without a jump from one quarter of an hour to the next', jump < 0.12, pct(jump));
+  } else check('a grass field has three outside the hangar', noon === 3 && small === 3);
+
   // Who: types and airlines, each as often as the timetable has them.
   if (busy.routes.length) {
     const kinds = {}; const airlines = {}; const sectors = new Array(8).fill(0);
@@ -124,7 +136,7 @@ for (const spec of FIELDS) {
   const byHour = new Array(24).fill(0);
   let n = 0;
   const sim = createAerodrome({
-    ...drawnField, perHour: rate, parked: Math.min(22, Math.max(busy.light ? 3 : 1, Math.round(busy.daily * 0.052))),
+    ...drawnField, perHour: rate, parked: Math.min(22, Math.round(M.onStands(busy, 0))),
     random: seeded(11), name: () => ({ sign: `T${(n += 1)}`, type: busy.routes.length ? 'A320' : 'CNA' }),
     say: (kind) => { if (kind === 'inbound' || kind === 'airborne') byHour[Math.floor(clock / 3600) % 24] += 1; },
   });

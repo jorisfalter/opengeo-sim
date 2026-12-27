@@ -26,7 +26,7 @@
 // agreement. Nothing in this file needs Cesium; scripts/test-paving.mjs runs
 // it in node.
 import { plainLine, runwayLine } from './airports.js';
-import { endName } from './paving.js';
+import { endName, unpaved } from './paving.js';
 
 const M_PER_DEG = 111320;
 const FT = 0.3048;
@@ -72,18 +72,28 @@ export function pavingQuery([s, w, n, e], timeout = 180) {
 out body geom;`;
 }
 
+/** The index runways whose designator matches an OpenStreetMap ref. */
+function indexRunways(field, ref) {
+  if (!ref) return [];
+  const names = String(ref).split('/').map((s) => s.trim().toUpperCase());
+  return (field?.runways ?? []).filter((rw) => names.includes(String(rw.leId ?? '').toUpperCase())
+    || names.includes(String(rw.heId ?? '').toUpperCase()));
+}
+
 /** The published width of the runway whose designator matches, in metres. */
 function runwayWidth(field, ref) {
-  if (!ref) return null;
-  const names = String(ref).split('/').map((s) => s.trim().toUpperCase());
-  for (const rw of field.runways ?? []) {
-    const le = String(rw.leId ?? '').toUpperCase();
-    const he = String(rw.heId ?? '').toUpperCase();
-    if (names.includes(le) || names.includes(he)) {
-      return rw.widthFt > 0 ? Math.round(rw.widthFt * FT) : null;
-    }
-  }
-  return null;
+  const [rw] = indexRunways(field, ref);
+  return rw?.widthFt > 0 ? Math.round(rw.widthFt * FT) : null;
+}
+
+/**
+ * Whether the index says the runway of this name is grass or gravel. Every
+ * row of that name has to say so: 289 fields carry one pair of numbers twice,
+ * once as asphalt and once as the grass beside it.
+ */
+function softInIndex(field, ref) {
+  const rows = indexRunways(field, ref);
+  return rows.length > 0 && rows.every((rw) => rw.surface === 'soft');
 }
 
 const round = (value) => Math.round(value * 1e7) / 1e7;
@@ -127,7 +137,11 @@ export function surfacesFromOverpass(data, field) {
       width,
       closed,
       area,
-      surface: tags.surface ?? null,
+      // A runway traced without a surface is drawn as asphalt, which is
+      // right for most. Where the index says the runway of that name is
+      // grass or gravel, it is that (04V Saguache, 7,745 ft of gravel).
+      surface: tags.surface
+        ?? (kind === 'runway' && softInIndex(field, tags.ref) ? 'unpaved' : null),
       points,
       ...(holes.length ? { holes } : {}),
     });
@@ -183,13 +197,25 @@ export const paved = (rw) => rw.surface === 'hard' || (rw.surface === 'other' &&
  * data says or not at all. A runway the start had to lay out from its number
  * (`laidOut`) is a guess about where the asphalt is, and a guess is not drawn.
  * Nor is anything unpaved: a grey slab on a grass strip is worse than the
- * photograph.
+ * photograph. Those are `drawnStrips`, below.
  */
-export function drawnRunways(airport) {
+export const drawnRunways = (airport) => runwaysFromIndex(airport, paved, null);
+
+/**
+ * The index's grass and gravel runways, as centreline surfaces: the same
+ * lines under the same rules, but `unpaved`, which pavement.js draws as a row
+ * of white markers down each side and nothing else. 14,484 fields have no
+ * other runway, and until 2026-12-27 nothing at all was drawn at them: on a
+ * photograph of ten metres to the pixel the strip you were standing on was
+ * not there.
+ */
+export const drawnStrips = (airport) => runwaysFromIndex(airport, (rw) => rw.surface === 'soft', 'unpaved');
+
+function runwaysFromIndex(airport, wanted, surface) {
   const out = [];
   const scale = M_PER_DEG * Math.cos((airport.lat * Math.PI) / 180);
   (airport.runways ?? []).forEach((rw, i) => {
-    if (!paved(rw)) return;
+    if (!wanted(rw)) return;
     let line;
     if (i === 0) {
       const first = runwayLine(airport);
@@ -220,7 +246,7 @@ export function drawnRunways(airport) {
       width,
       closed: false,
       area: false,
-      surface: null,
+      surface,
       drawn: true,
       points: [
         [round(line.lat - dLat), round(line.lon - dLon)],
@@ -310,14 +336,33 @@ export function covered(drawn, surfaces) {
 }
 
 /**
- * What to draw at a field: the surfaces OpenStreetMap has, plus every paved
- * runway of the index it does not. With no OSM surfaces at all this is the
- * drawn runways alone.
+ * What to draw at a field: the surfaces OpenStreetMap has, plus every runway
+ * of the index it does not, paved (a slab) or not (its markers). With no OSM
+ * surfaces at all this is the drawn runways alone.
  */
 export function withDrawnRunways(surfaces, airport) {
   const have = surfaces ?? [];
-  const missing = airport ? drawnRunways(airport).filter((rw) => !covered(rw, have)) : [];
+  if (!airport) return have;
+  const slabs = drawnRunways(airport).filter((rw) => !covered(rw, have));
+  // A grass strip the index lays on top of a paved runway it also has — the
+  // same ends typed in twice, once per surface — would put markers on the
+  // asphalt. Beside it is fine: that is where a club field's grass runway is.
+  const strips = drawnStrips(airport)
+    .filter((rw) => !covered(rw, have) && !slabs.some((slab) => overlapping(rw, slab)));
+  const missing = [...slabs, ...strips];
   return missing.length ? [...have, ...missing] : have;
+}
+
+/** Whether two drawn runways lie on the same ground: their ribbons overlap at a quarter, half or three quarters. */
+function overlapping(strip, slab) {
+  const [a, b] = slab.points;
+  const scale = M_PER_DEG * Math.cos((a[0] * Math.PI) / 180);
+  const to = ([lat, lon]) => [(lon - a[1]) * scale, (lat - a[0]) * M_PER_DEG];
+  const [p, q] = strip.points.map(to);
+  const reach = (strip.width + slab.width) / 2;
+  return [0.25, 0.5, 0.75].some((t) => segmentDistance(
+    [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], to(a), to(b),
+  ) < reach);
 }
 
 /**
@@ -332,7 +377,9 @@ export function withDrawnRunways(surfaces, airport) {
  *   none    nothing drawn at all.
  */
 export function pavingGrade(surfaces) {
-  const list = surfaces ?? [];
+  // The grade is about pavement: a grass strip's markers from the index
+  // are neither a gap in OpenStreetMap's concrete nor concrete of ours.
+  const list = (surfaces ?? []).filter((s) => !(s.drawn && unpaved(s)));
   const osm = list.filter((s) => !s.drawn);
   const drawn = list.length > osm.length;
   if (!osm.length) return drawn ? 'drawn' : 'none';

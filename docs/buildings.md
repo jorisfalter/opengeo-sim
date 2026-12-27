@@ -90,6 +90,44 @@ stands on the interpolated height, with its walls carried down to the lowest
 corner of its lattice square, so on a slope it is buried rather than
 floating.
 
+## Standing on the ground
+
+`npm run test:footing` asks the most detailed terrain under a sample of the
+buildings standing near the aeroplane and compares it with the ground each
+was given and the bottom of its walls. A building whose wall bottom is more
+than 0.5 m over the terrain floats; one whose ground is more than 4 m under
+it is sunk. Floating has to stay under 3 % per place; sunk under 3 % for a
+baked box and 6 % for streamed tiles.
+
+Baked boxes used to be lifted by one number for the whole world, the datum
+of the field the flight started at. Start at Chambéry (+49.5 m) and every
+building in Los Angeles (geoid about −35 m) stood 85 m in the air; the same
+happened after any jump in the menu, and in randomlander after every
+landing. Each box now measures its own offset when it loads: the median of
+terrain minus baked ground at nine buildings spread over the box (up to
+nine terrain tiles, cached for a month, mostly the ones the globe draws
+there anyway). If the terrain does not answer within 8 s the box is built
+on the start datum, as before. Walls go 4 m into the ground instead of
+1.5 m, which hides the few metres the two DEMs still disagree by.
+
+Measured by the author on 2026-12-24 (SwiftShader), ground minus terrain,
+median and p90, floating, sunk:
+
+| Place | Before | After |
+| --- | --- | --- |
+| Los Angeles, flight begun at Chambéry | +85.2 m, 85.9 m, 100 %, 0 % | −0.1 m, 2.0 m, 0.3 %, 2.3 % |
+| Chambéry | −0.6 m, 1.1 m, 0.7 %, 0.3 % | −0.1 m, 1.0 m, 0 %, 0 % |
+| Courchevel | −3.7 m, 4.7 m, 0 %, 32.0 % | +0.4 m, 1.6 m, 0 %, 0 % |
+
+Rerun at review (2026-12-27, after the rebase on #122): Los Angeles −0.1 m,
+1.4 m, 0 %, 0 %; Chambéry −0.1 m, 1.0 m, 0 %, 0.5 %; Courchevel +0.4 m,
+1.7 m, 1.5 %, 0 %.
+
+Streamed tiles keep the lattice above, with each building measured on its
+own where a square falls more than 8 m (#121). Measured at review
+(2026-12-27): Lagos p90 1.8 m, 0 % floating, 1.0 % sunk; Gap p90 0.3 m, 0 %,
+0 %; Genova, the steepest, p90 0.1 m, 0 %, 0 %.
+
 ## Numbers in the browser
 
 `npm run test:buildings:sky`, 2026-12-24, headless Chrome on SwiftShader on a

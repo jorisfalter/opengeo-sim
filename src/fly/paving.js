@@ -617,6 +617,85 @@ export function widthOf(surface) {
   }
 }
 
+// ---- a runway that is not paved --------------------------------------------
+
+// Grass, gravel, earth: more than half the fields in the index have a runway
+// of it (15,575 of 29,460), and nobody paints on it. OpenStreetMap gives such
+// a strip the same `aeroway=runway` as Heathrow's, so until 2026-12-27 it was
+// drawn as one: a flat dark-green slab with piano keys, a centreline, touchdown
+// bars and two-figure numbers, lying beside the asphalt at every club field
+// that has both. What is there in life is the grass itself, which the
+// photograph already shows, and a row of white markers down each side.
+//
+// The words OpenStreetMap uses for it, by the base word (`grass:mown` is
+// grass). `unpaved` is also what osmpaving.js calls a `soft` runway of the
+// index, which does not say which of these it is.
+export const UNPAVED = new Set([
+  'grass', 'turf', 'gravel', 'fine_gravel', 'compacted', 'pebblestone', 'dirt', 'earth', 'ground',
+  'soil', 'mud', 'sand', 'clay', 'unpaved', 'grass_paver', 'snow', 'ice',
+]);
+
+/** Whether a surface is grass, gravel or earth: drawn by its markers, not as a slab. */
+export const unpaved = (surface) => UNPAVED.has(surfaceBase(surface?.surface));
+
+// The markers. ICAO Annex 14, 5.5.3 (edge markers for unpaved runways): flat
+// and rectangular, at least 1 m by 3 m, the long side along the runway. The
+// Annex leaves the spacing open; the British CAP 168 says no more than 90 m,
+// and fields that set them out by hand use less. Sixty, so that from the seat
+// there are always three or four in front of the nose on either side.
+//
+// Drawn at twice that minimum, 2 m by 6 m, and that is this file's second
+// deliberate lie after the taxi line. At the minimum they were photographed
+// from the seat of a PC-24 on a 60 m strip (LFAP) as specks of eight pixels
+// by four: lying flat, seen from two metres up, a marker thirty metres away
+// is foreshortened to nearly nothing, which is why fields that can afford it
+// use cones and boards that stand up. These cannot stand up — everything
+// here is draped on the ground — so they are larger instead.
+export const STRIP_MARKER_LENGTH_M = 6;
+export const STRIP_MARKER_WIDTH_M = 2;
+export const STRIP_MARKER_SPACING_M = 60;
+// A strip nobody gave a width: what a grass runway is mown to, not the 45 m
+// of an unknown paved one.
+export const STRIP_WIDTH_M = 25;
+
+/** How wide an unpaved runway is, when the data does not say. */
+export const stripWidthOf = (surface) => (surface.width > 0 ? surface.width : STRIP_WIDTH_M);
+
+/**
+ * The markers of an unpaved runway: a row down each side, just outside the
+ * edge, and an L round each of the four corners.
+ *
+ * @param {Array<[number, number]>} xy  the centreline, in metres
+ * @param {number} widthM
+ * @returns {Array<Array<[number, number]>>} rings of white
+ */
+export function stripMarkers(xy, widthM) {
+  const out = [];
+  const total = lengthOf(xy);
+  if (total < 100 || !(widthM > 0)) return out;
+  const L = STRIP_MARKER_LENGTH_M;
+  const W = STRIP_MARKER_WIDTH_M;
+  // The inner edge of every marker is the edge of the strip.
+  const off = widthM / 2 + W / 2;
+  const gaps = Math.max(2, Math.ceil(total / STRIP_MARKER_SPACING_M));
+  for (let i = 1; i < gaps; i += 1) {
+    const at = alongLine(xy, (total * i) / gaps);
+    if (!at) continue;
+    out.push(patch(at, L, W, off), patch(at, L, W, -off));
+  }
+  for (const [distance, inward] of [[0, 1], [total, -1]]) {
+    const end = alongLine(xy, distance);
+    if (!end) continue;
+    const shifted = (by) => ({ ...end, x: end.x + end.dx * inward * by, y: end.y + end.dy * inward * by });
+    for (const side of [1, -1]) {
+      // One arm along the side from the corner, one across the end from it.
+      out.push(patch(shifted(L / 2), L, W, side * off));
+      out.push(patch(shifted(-W / 2), W, L, side * (widthM / 2 + W - L / 2)));
+    }
+  }
+  return out;
+}
+
 /**
  * Which surfaces are drawn, and in what order.
  *
