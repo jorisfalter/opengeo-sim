@@ -205,6 +205,7 @@
 
 - [x] **Zoekveld vindt een veld op stad en IATA-code** (2026-12-25)
   Zocht alleen op ICAO en officiële naam: "jfk", "cdg" en "lukla" gaven niets, en een lege lijst zei niets. Nu `public/airports/names.json` (OurAirports, publiek domein; `npm run build:names`): IATA, plaats, tot vier andere namen; 575 kB, ~208 kB gzip, pas opgehaald als een zoekveld wordt aangeraakt. Exacte ident blijft eerste treffer (alle `searchAirports(ident, 1)`-opvragingen in `main.js`). Geen treffer zegt wat wel werkt. `npm run test:search` (79 controles), drie controles in `test:sky`. Bij de review nagelopen: "new york" → KJFK, "jfk" → KJFK, "lukla" → VNLK, "paris" → LFPG.
+  2026-12-27 opnieuw op main gezet en nagelopen: zoekvelden in `main.js` vangen een mislukte index weer af (`.catch`), `test:sky` heeft zowel de vluchtmodel- als de zoekcontroles; `names.json` past nog op de index van #121 (geen verweesde idents). Build, alle CI-tests en `test:search` groen.
 - [ ] `test:search` staat in `package.json`, nog niet in CI (`.github/`).
 - [ ] **randomlander melden**: `airports.js` gewijzigd (nieuwe optionele exports, zonder `names.json` hetzelfde gedrag) en `names.json` staat in vendor-sync. `npm run check:vendor ../randomlander` draaien.
 - [ ] `names.json` opnieuw bouwen bij elke herbouw van de index (`npm run build:names`).
