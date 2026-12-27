@@ -73,6 +73,7 @@ Institute, Carnegie Mellon University.
 | **OurAirports** | The world airfield index and runway ends; the IATA codes, towns and other names the search finds a field by (`public/airports/names.json`) | Public domain (Unlicense) | Nothing |
 | **OpenFlights** routes and airlines | The robot traffic's airlines and city pairs | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
 | **EOX Sentinel-2 cloudless** | Global base imagery in the flight view | CC BY 4.0 | Attribution |
+| **Open-Meteo** forecast API (`api.open-meteo.com`), weather models of the national services | How deep the snow lies under the aeroplane, which whitens the ground (`src/fly/snow.js`); the model weather where no station reports (`src/fly/weather.js`) | CC BY 4.0 | Attribution: "Open-Meteo.com", on the glass; read live without a key, one small request per place, nothing is redistributed |
 | **OpenFreeMap** vector tiles (`tiles.openfreemap.org`, OpenMapTiles schema) — OpenStreetMap data | Streets and railways painted onto the satellite base around the aeroplane (`src/fly/groundpaint.js`) | ODbL 1.0 (OSM data); OpenMapTiles schema CC BY 4.0 | Attribution: "OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors"; read live, nothing is redistributed |
 | **Natural Earth** (vectors and populated places) | Africa base map, rivers, city populations | Public domain | Nothing |
 | **GeoNames** (`cities5000`, `admin1CodesASCII`) | Town names on the map and on the card that says where you are (`public/places/`) | CC BY 4.0 | Attribution: "GeoNames" |

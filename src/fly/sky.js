@@ -478,16 +478,29 @@ export function createSky(viewer) {
   // city lights — must be left alone, or the one thing that is supposed to
   // glow is dimmed along with everything that is supposed to go dark. Such a
   // layer marks itself `unlit`.
+  //
+  // Snow is the other thing a photograph cannot have had done to it: every
+  // one of them is a summer. snow.js works out what lying snow does to a
+  // photograph, as multipliers on the three controls set here, and they are
+  // folded in at the one place each control is written. A layer that is
+  // drawn rather than photographed (the roads painted on the ground) marks
+  // itself `drawn` and stays the colour it was painted: a ploughed road.
+  let snow = { cover: 0, brightness: 1, gamma: 1, saturation: 1 };
+  const snowOn = (layer) => (layer.drawn ? 1 : snow.brightness);
   const setGloom = (value) => {
     gloom = value;
     for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
       const layer = viewer.imageryLayers.get(i);
-      if (!layer.unlit) layer.brightness = value;
+      if (!layer.unlit) layer.brightness = value * snowOn(layer);
     }
     // Ground whose photograph has not arrived. Cesium's own is navy blue, which
     // at night is the brightest thing in the picture and by day a blue shard.
+    // Under snow it is the grey-white the photograph will be when it comes.
     const g = clamp(value, 0.08, 1);
-    scene.globe.baseColor = new Color(0.24 * g, 0.26 * g, 0.21 * g, 1);
+    const w = snow.cover;
+    scene.globe.baseColor = new Color(
+      (0.24 + 0.58 * w) * g, (0.26 + 0.57 * w) * g, (0.21 + 0.64 * w) * g, 1,
+    );
   };
 
   /**
@@ -499,18 +512,32 @@ export function createSky(viewer) {
    */
   let tint = null;
   let tinting = true;
+  // Saturation and gamma of one layer: the light's colour, times the snow.
+  const colourLayer = (layer) => {
+    if (layer.unlit) return;
+    const lying = layer.drawn ? null : snow;
+    layer.saturation = (tint?.saturation ?? 1) * (lying?.saturation ?? 1);
+    layer.gamma = (tint?.gamma ?? 1) * (lying?.gamma ?? 1);
+  };
+  const colourLayers = () => {
+    for (let i = 0; i < viewer.imageryLayers.length; i += 1) colourLayer(viewer.imageryLayers.get(i));
+  };
   const setTint = (want) => {
     if (!tinting || !tintMoved(want, tint)) return;
     tint = want;
-    for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
-      const layer = viewer.imageryLayers.get(i);
-      if (layer.unlit) continue;
-      layer.saturation = want.saturation;
-      layer.gamma = want.gamma;
-    }
+    colourLayers();
     scene.skyAtmosphere.hueShift = want.skyHue;
     scene.globe.atmosphereHueShift = want.skyHue;
   };
+  // A national photograph is added when its service answers, which can be
+  // well after the snow was laid. Brightness is written every frame and
+  // reaches it by itself; saturation and gamma are written only when they
+  // change, and a layer with snow's brightness and summer's colour is a
+  // country in overexposed green.
+  const onLayerAdded = (layer) => {
+    if (snow.cover > 0) colourLayer(layer);
+  };
+  viewer.imageryLayers.layerAdded.addEventListener(onLayerAdded);
 
   const sunAt = new Cartesian3(0, 0, 1);
   const sunFixed = new Cartesian3();
@@ -749,18 +776,26 @@ export function createSky(viewer) {
      */
     tint(on) {
       tinting = on ?? !tinting;
+      tint = null;
       if (!tinting) {
-        for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
-          const layer = viewer.imageryLayers.get(i);
-          if (layer.unlit) continue;
-          layer.saturation = 1;
-          layer.gamma = 1;
-        }
+        colourLayers();
         scene.skyAtmosphere.hueShift = 0;
         scene.globe.atmosphereHueShift = 0;
       }
-      tint = null;
       return tinting;
+    },
+
+    /**
+     * Snow lying on the ground: the look from snow.js (`snowLook`), or
+     * nothing for bare ground. Works with the sky switched off as well,
+     * because the snow is on the ground and not in the weather.
+     */
+    snow(look) {
+      const next = look ?? { cover: 0, brightness: 1, gamma: 1, saturation: 1 };
+      if (next.cover === snow.cover && next.brightness === snow.brightness) return;
+      snow = next;
+      colourLayers();
+      setGloom(gloom);
     },
 
     toggle(on) {
@@ -1181,6 +1216,10 @@ export function createSky(viewer) {
       hand(false);
       air?.destroy();
       if (scene.globe.material === water) scene.globe.material = originalMaterial;
+      viewer.imageryLayers.layerAdded.removeEventListener(onLayerAdded);
+      // The photographs get their summer back; the light keeps its colour.
+      snow = { cover: 0, brightness: 1, gamma: 1, saturation: 1 };
+      colourLayers();
       setGloom(1);
     },
   };

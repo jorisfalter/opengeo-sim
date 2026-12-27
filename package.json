@@ -49,6 +49,7 @@
     "test:pilotparams": "node scripts/test-pilotparams.mjs",
     "test:google": "node scripts/test-google.mjs",
     "test:weather": "node scripts/test-weather-retry.mjs",
+    "test:snow": "node scripts/test-snow.mjs",
     "test:scenery": "node scripts/test-scenery-race.mjs",
     "test:startbaan": "node scripts/test-start-runway.mjs",
     "test:beton": "node scripts/test-concrete.mjs",

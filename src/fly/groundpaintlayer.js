@@ -142,6 +142,9 @@ export function createGroundPaint(viewer, {
     alpha: 0.85,
     show: enabled,
   });
+  // Painted, not photographed: when snow lies, sky.js whitens the
+  // photographs and leaves this the colour of a ploughed street.
+  layer.drawn = true;
   // Index 1: over the base, under every national photograph.
   viewer.imageryLayers.add(layer, Math.min(1, viewer.imageryLayers.length));
 
