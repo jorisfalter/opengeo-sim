@@ -8,6 +8,16 @@
 - [ ] `test:callouts` in de `build`-job en `test:callouts:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Geen stem voor SINK RATE / GEAR / PULL UP; die staan alleen op het glas. Zelfde bestand en `sound.say()` kunnen ze dragen.
 - [ ] "Minimums" staat vast op 200 ft; geen instelbare beslissingshoogte.
+## Platform vol (2026-12-25)
+
+- [x] **Een hub had 22 toestellen op 400 plaatsen** (2026-12-25)
+  `onStands` in `movements.js`: wat geland is en nog niet weg (1–3 uur aankomsten, 's nachts 8–23 % van de dag). Schiphol 90 om 12:00, 123 om 03:00 (was 22). De rest boven de 22 rijdende staat stil op de plaatsen die het verkeer niet gebruikt (`standing` in `aerodrome.js`): passend bij de plaats, nooit vleugel in vleugel, pieren eerst. `tower.js` tekent de dichtstbijzijnde 60 (telefoon 12). `npm run test:veld`. Bij de review: na rebase op de kleuren-PR gaf `entityFor` `null` zolang de lak nog laadt; `stand()` sloeg daar op stuk, nu overgeslagen tot de volgende ronde. Review 2026-12-27: rebase op #108–#122 (toren opent nu ook velden in de lucht; `around` en `standing` samen in `createTower`), build, alle node-tests uit CI en `test:fdm` groen. Plannen van een platform van 450 plaatsen kost 40–75 ms, één keer per veld (meeste tijd in de afstanden tussen alle plaatsen). `aerodrome.js`, `movements.js` en `tower.js` worden niet door randomlander gekopieerd.
+- [ ] **Niet gezien en niet gemeten**: geen GPU tijdens bouw én review (software gaf alleen het laadscherm). Foto's maken (EHAM 12:00 en 03:00, EGLL nacht, een heuvelveld) en de beeldtijd meten met 60 extra modellen (10 draw calls per toestel).
+- [ ] Stilstaande toestellen staan met hun midden op het OSM-punt (neuswielstop): een halve romp terugzetten, en `gate`-nodes overslaan (`ground.js` moet de tag bewaren).
+- [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
+- [ ] Jouw taxiroute kan op een bezette plaats eindigen (het toestel verdwijnt op ~40 m). `taxi.js` bezette plaatsen laten overslaan.
+- [ ] Zakenjets op het GA-platform van een lijnveld; widebody van het rijdende verkeer kan nog op een smalle plaats komen.
+- [ ] De bezettingsgetallen zijn geschat, niet gefit: vergelijken met een telling (bv. luchtfoto's of ADS-B op de grond).
 
 ## Snelheid: lege wegtegels (2026-12-25)
 
@@ -217,6 +227,15 @@
 - [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
 - [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
+## Laatste twee minuten (2026-12-25)
+
+- [x] **Gebakken steden zweefden** (2026-12-27)
+  Gebakken vakken kregen één hoogte-offset voor de hele wereld (die van het startveld): start bij Chambéry en heel Los Angeles hing 85 m in de lucht. Elk vak meet nu zijn eigen offset (mediaan over 9 gebouwen, na 8 s zonder antwoord de oude), muren 4 m de grond in. Gebakken bossen 's nachts donker, ook de bomen die na het laden nog geplant worden. Zwakke sterren verdwijnen in een nog lichte schemerlucht. `npm run test:footing` (bij de review: LA 0 % zwevend, was 100 %). Bij de review eruit: het fijnere rooster en de eigen exacte hoogtes voor gestreamde huizen (main deed dat al in #121), en `shot:final`. Tweede review (2026-12-27): op main met #98/#99 gezet; gebakken bomen worden 's nachts even donker als de gestreamde bomen van #98 (1 − 0,88 × nacht). `test:footing` opnieuw: LA, Chambéry, Courchevel geslaagd.
+- [ ] **randomlander: `scenery.js` is veranderd** (eigen offset per vak, bomen 's nachts donker); `npm run check:vendor ../randomlander` draaien en melden met `bot-msg`, nog niet gedaan.
+- [ ] `test:footing` staat in `package.json`, nog niet in CI (`.github/`, wacht op Joris).
+- [ ] **Schemering: de lucht is niet lichter dan de grond** (zon −4°, 2 nm: lucht 50–56/255, grond 35–68; bij KJAC en LOWI is de grond lichter).
+- [ ] **Taxibaanlampen als een tapijt blauwe schijven** in de schemering (LFLB, LFMN, EHAM op 0,5 nm).
+- [ ] **Zee met een herhaald ruitpatroon** op 2 nm (Calvi, Nice): `water.js`.
 
 ## Licht 's nachts, overal (2026-12-25)
 
