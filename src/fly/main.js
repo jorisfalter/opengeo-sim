@@ -89,6 +89,7 @@ import { createDetail } from './detail.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
+import { createLandingCard, createLandingWatch, describeLanding, whereOnRunway } from './landing.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
 import {
@@ -1778,8 +1779,13 @@ async function main() {
 
   const gazetteer = createGazetteer({ base: `${import.meta.env.BASE_URL}places/` });
   const whereCard = createWhereCard(document.body.appendChild(document.createElement('div')), { gazetteer });
+  // How the landing was (landing.js), in the same place on the screen: a
+  // start or a jump takes it away, a touchdown puts it up.
+  const landingCard = createLandingCard(document.body.appendChild(document.createElement('div')));
+  const landing = createLandingWatch();
   // At a field the field's own name; anywhere else what the start is called.
   const sayWhere = async ({ lat, lon, onGround }, name) => {
+    landingCard.hide();
     await loadAirports().catch(() => null);
     const field = airportsReady() ? nearestAirports(lat, lon, 1, 5)[0] : null;
     whereCard.show({ lat, lon, name: field && onGround ? `${field.name} · ${field.ident}` : name });
@@ -2689,6 +2695,7 @@ async function main() {
     // put down on a runway is not an arrival from the height you were at.
     lastPlace = place;
     impact.reset();
+    landing.reset();
     if (defaultTime) {
       // The default morning comes along: a jump from Chambéry to Telluride
       // is eight hours of sun, and it would arrive at two at night. The
@@ -2765,6 +2772,8 @@ async function main() {
   // last put down, which is where "try again" puts it back.
   const impact = createImpactWatch();
   let crashed = null;
+  // The last landing as it was reported, for scripts/.
+  let lastLanding = null;
   let lastPlace = startPlace;
   const crashCard = createCrashCard({
     onAgain: async () => {
@@ -2781,6 +2790,7 @@ async function main() {
       // Back on the runway is a new flight: parked on the brake as every
       // start is, and not a landing the tower should hand a taxi route for.
       impact.reset();
+      landing.reset();
       flown = false;
       landedAt = null;
       if (aircraft.onGround) {
@@ -3586,6 +3596,17 @@ async function main() {
           describeCrash(hit, deviceOf({ touch: smallScreen, source: axes.source }), vrefFor(type, hit.flaps)),
           lastPlace?.name,
         );
+      }
+      // And a landing that was one gets told how it was: how hard, how fast
+      // and where on which runway, once the aeroplane has stayed down.
+      const touch = useJsbsim && !crashed ? landing.step(aircraft, delta) : null;
+      if (touch) {
+        const ends = airportsReady()
+          ? nearestAirports(touch.lat, touch.lon, 4, 12).flatMap((field) => approachEnds(field, 0))
+          : [];
+        const vref = vrefFor(type, touch.flaps);
+        lastLanding = { ...touch, spot: whereOnRunway(ends, touch), vref };
+        landingCard.show(describeLanding(touch, lastLanding.spot, vref));
       }
       // Say it out loud. The buckets take a second and a quarter to travel and
       // the deceleration arrives with them, so without a word on the glass the
@@ -4428,6 +4449,10 @@ async function main() {
     places: PLACES,
     pause: (value) => {
       paused = value;
+    },
+    // The last landing and the card that says how it was: for scripts/.
+    get landing() {
+      return lastLanding && { ...lastLanding, card: landingCard.shown };
     },
     // How the flight ended, if it ended in the ground: for scripts/.
     get crashed() {
