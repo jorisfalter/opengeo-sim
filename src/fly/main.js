@@ -1392,7 +1392,7 @@ async function main() {
     span: type.spanM,
   });
   // What a way in to a stand has to know: how big this aeroplane is, and who
-  // is on the apron already. `tower` is made further down; this runs later.
+  // is on the apron already. askTaxi above uses it, and is not called before this line has run.
   const standFor = () => ({ pitch: type.standPitchM, span: type.spanM, occupied: () => tower.occupied() });
   function callTower() {
     if (tower.call(towerMe()) === 'taxi' && !taxi.active && !taxi.busy) askTaxi();
