@@ -555,6 +555,29 @@ export function runwayMark(airport) {
 }
 
 /**
+ * Whether the wheels are on grass or gravel here: what the strip under them
+ * is made of, and beside every strip what the field is — a field with nothing
+ * paved has a grass apron too, and one with asphalt has taxiways of it.
+ */
+export function softUnder(airport, lat, lon) {
+  const runways = airport?.runways ?? [];
+  if (!runways.some((r) => r.surface === 'soft')) return false;
+  const k = Math.cos((lat * Math.PI) / 180) * METERS_PER_DEGREE;
+  for (const [i, runway] of runways.entries()) {
+    const line = i === 0 ? runwayLine(airport) : plainLine(airport, runway);
+    if (!line) continue;
+    const rad = (line.heading * Math.PI) / 180;
+    const north = (lat - line.lat) * METERS_PER_DEGREE;
+    const east = (lon - line.lon) * k;
+    const along = north * Math.cos(rad) + east * Math.sin(rad);
+    const across = east * Math.cos(rad) - north * Math.sin(rad);
+    const half = Math.max(30, (runway.widthFt ?? 0) * 0.3048) / 2 + 5;
+    if (Math.abs(along) < line.length / 2 + 60 && Math.abs(across) < half) return runway.surface === 'soft';
+  }
+  return runways.every((r) => r.surface === 'soft');
+}
+
+/**
  * The same place, lined up on an end somebody else chose.
  *
  * `approach.js` already works out which end a field is using, from the wind

@@ -90,6 +90,7 @@ import {
   nearestAirports,
   runwayMark,
   searchAirports,
+  softUnder,
   startFrom,
 } from './airports.js';
 import { ATTRIBUTION, googleTiles } from './providers.js';
@@ -880,6 +881,7 @@ async function main() {
       setGear: (down) => fdm.setGear(down),
       setFlaps: (notch) => fdm.setFlaps(notch),
       setBrakes: (on) => fdm.setBrakes(on),
+      setSoft: (soft) => fdm.setSoft(soft),
       setSpeedbrake: (on) => fdm.setSpeedbrake(on),
       get speedbrake() {
         return fdm.speedbrake;
@@ -920,6 +922,7 @@ async function main() {
       setBrakes: (on) => {
         aircraft.brakes = on;
       },
+      setSoft: () => {},
       setSpeedbrake: () => {},
       speedbrake: false,
       teleport: (place) => Object.assign(aircraft, createAircraft(place)),
@@ -1400,7 +1403,7 @@ async function main() {
     if (now < 90000 || now - diceAt < 20000) return;
     if (aircraft.onGround || (aircraft.agl ?? 0) < 1500 * FT) return;
     diceAt = now;
-    dice.plan(type.minRunwayFt).then(() => dice.warm(2));
+    dice.plan(type).then(() => dice.warm(2));
   };
   // Only fetch the route table if the traffic is actually on. Switching it on
   // with T fetches it then, which costs a second once and nothing ever again.
@@ -2685,6 +2688,7 @@ async function main() {
   let rateIndex = RATES.indexOf(1);
   let paused = false;
   let brakes = start.onGround;
+  let softAt = 0; // when the ground under the wheels was last looked up
   // Flying into the ground ends the flight (crash.js). `crashed` is what the
   // aeroplane was doing when it did, or null; `lastPlace` is where it was
   // last put down, which is where "try again" puts it back.
@@ -3659,6 +3663,11 @@ async function main() {
     // draws. Asked for once per field, in the background, and failing softly
     // — Overpass is a free shared service and plenty of fields have nothing
     // mapped, in which case this is exactly the simulator of ten minutes ago.
+    if (now - softAt > 500 && airportsReady() && (aircraft.agl ?? 1e9) < 100) {
+      softAt = now;
+      const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 5)[0];
+      sim.setSoft(softUnder(field, aircraft.lat, aircraft.lon));
+    }
     if (aircraft.onGround && (aircraft.agl ?? 1e9) < 50) {
       const here = nearIdent();
       if (fieldGround && here && here !== fieldGroundFor) {

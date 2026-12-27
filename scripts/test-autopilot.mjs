@@ -72,6 +72,13 @@ async function fly(type, { engageFt, gearUp = false, held = false, select = null
     lat: 52.0, lon: 5.0, alt: type.parkedCg, groundHeight: 0, heading: 90,
     speed: 0, onGround: true, gear: true, flaps: 1, throttle: 0,
   });
+  // Grass under the wheels and back: the tarmac's own friction has to return.
+  const roll = () => fdm.get('gear/unit[1]/rolling_friction_coeff');
+  const paved = roll();
+  fdm.setSoft(true);
+  check(roll() > paved * 2, 'grass rolls heavier than tarmac');
+  fdm.setSoft(false);
+  check(roll() === paved, 'and tarmac is tarmac again');
   fdm.setBrakes(false);
   const a = fdm.aircraft;
   const wheels = () => (a.agl - type.parkedCg) / FT;

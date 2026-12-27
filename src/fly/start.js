@@ -134,7 +134,7 @@ export function askWhereToStart(params) {
     node.classList.toggle('is-ready', dice.ready());
   };
   const plan = () => {
-    dice.plan(aircraft.minRunwayFt).then(showReady);
+    dice.plan(aircraft).then(showReady);
   };
   plan();
   // The fetch takes tens of seconds and nothing else will tell this line when
@@ -198,8 +198,8 @@ export function askWhereToStart(params) {
       plan();
       think(
         `${aircraft.label}: ${aircraft.note}. The dice will only offer fields with ` +
-          `${((Math.round((aircraft.minRunwayFt * 0.3048) / 100) * 100).toLocaleString('en-US'))} m ` +
-          'or more of hard runway.',
+          `${((Math.round((aircraft.minRunwayFt * 0.3048) / 50) * 50).toLocaleString('en-US'))} m ` +
+          `or more of ${aircraft.unpaved ? 'runway, grass and gravel included' : 'hard runway'}.`,
       );
       return;
     }
@@ -232,7 +232,7 @@ export function askWhereToStart(params) {
       // all — and then it is filled on the spot, the way it used to be.
       button.disabled = true;
       think('Reading the world index — 28,000 airfields…');
-      await dice.plan(aircraft.minRunwayFt);
+      await dice.plan(aircraft);
       button.disabled = false;
       if (!dice.queue().covered.length && !dice.queue().world.length) {
         think('The world index would not load. The regions above work without it.');
