@@ -76,3 +76,13 @@ developer's laptop all do, and what `npm run test:google` checks. A key that
 reaches the browser is readable by anyone who opens the page; what protects
 it is the referrer restriction and the daily quota on the key itself, not
 secrecy. Never put one in the repository, in a build, or in a message.
+
+## Private for now
+
+Joris, 27 December 2026: the live site is a private project for the time
+being and must not be named by search engines or by ChatGPT. nginx on the
+server adds `noindex, nofollow` to every answer, as a header and as a meta
+tag. Do not remove it, and do no SEO or promotion work.
+
+`public/robots.txt` keeps its `Allow: /` on purpose: a crawler that is not
+allowed to fetch a page never sees the `noindex` on it.
