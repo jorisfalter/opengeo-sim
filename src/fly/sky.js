@@ -534,8 +534,12 @@ export function createSky(viewer) {
   // reaches it by itself; saturation and gamma are written only when they
   // change, and a layer with snow's brightness and summer's colour is a
   // country in overexposed green.
+  // With the sky switched off nothing writes brightness every frame, so it
+  // is given here as well.
   const onLayerAdded = (layer) => {
-    if (snow.cover > 0) colourLayer(layer);
+    if (snow.cover <= 0) return;
+    colourLayer(layer);
+    if (!layer.unlit) layer.brightness = gloom * snowOn(layer);
   };
   viewer.imageryLayers.layerAdded.addEventListener(onLayerAdded);
 
