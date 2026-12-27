@@ -69,11 +69,20 @@ export function createPlan({ onNotice } = {}) {
     get finished() {
       return index >= points.length;
     },
+    /** Nothing left to fly to but the runway the way in ends at. */
+    get final() {
+      return index === points.length - 1 && aim !== null && via.length === 0;
+    },
     /** The way in, as arrival.js has it now. Nothing clears it. */
-    approach(fixes = [], threshold = null) {
-      // A fix behind you: the leg to the next one starts there.
-      if (index === points.length - 1 && via.length && fixes[0] !== via[0] && fixes[0] === (via[1] ?? undefined)) {
-        origin = { lat: via[0].lat, lon: via[0].lon };
+    approach(fixes = [], threshold = null, from = null) {
+      if (index === points.length - 1 && fixes[0] !== via[0]) {
+        // A fix behind you: the leg to the next one starts there.
+        if (via.length && fixes[0] === (via[1] ?? undefined)) origin = { lat: via[0].lat, lon: via[0].lon };
+        // Plotted again, from somewhere else: then the line to its first
+        // fix starts there too. Left where the plan was armed, the line
+        // could have the aeroplane already past the fix, and it was then
+        // flown outbound for ever: a line has no end to turn back at.
+        else if (fixes.length && from) origin = { lat: from.lat, lon: from.lon };
       }
       via = fixes;
       aim = threshold;
@@ -205,7 +214,9 @@ export function createPlan({ onNotice } = {}) {
 
       return {
         heading,
-        alt: target.alt ?? aircraft.alt,
+        // A fix of the way in has a height to be at, not one to cruise to it
+        // at: until the way down begins that is the plan's own last height.
+        alt: target.alt ?? (target.via ? points[points.length - 1].alt : null) ?? aircraft.alt,
         name: target.name,
         distance: left,
         remaining,

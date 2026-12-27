@@ -1252,8 +1252,14 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
   // the thrust is set and the elevator flies the speed. The autothrottle only
   // holds speed once the climbing is over, and then the two numbers are the
   // same anyway.
+  // `target.vs` is for a height that is itself moving: a descent path. The
+  // error alone follows a slope from behind — three degrees at 140 kt is
+  // 3.7 m/s, which at this gain is 120 m above the path all the way down.
+  // `target.sink` is the most it may come down at, when that is less than
+  // the type's own: close to a runway a descent is an approach.
   const askedVs = holdAlt
-    ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03, -(type.apSink ?? 10), type.apClimb ?? 12)
+    ? clamp(((target.alt ?? a.alt) - a.alt) * 0.03 + (target.vs ?? 0),
+        -Math.min(type.apSink ?? 10, target.sink ?? Infinity), type.apClimb ?? 12)
     : (a.vs ?? 0);
   const wantedVs = holdAlt ? Math.min(askedVs, (type.apClimb ?? 12) * afford) : askedVs;
   let pitch = null;

@@ -33,12 +33,16 @@ function spot(end, x, y) {
   };
 }
 
+// A short strip is flown to by something slow, and from closer in.
+const sizeOf = (end) => (end.lengthM < 1200 ? 0.5 : 1);
+/** How far out along the centreline the join is, in metres. */
+export const joinDistance = (end) => 9 * NM * sizeOf(end);
+
 /** The fixes between `from` and the threshold of `end`, in order. */
 export function arrivalFixes(end, from) {
-  // A short strip is flown to by something slow, and from closer in.
-  const size = end.lengthM < 1200 ? 0.5 : 1;
+  const size = sizeOf(end);
   const final = 5 * NM * size;
-  const join = 9 * NM * size;
+  const join = joinDistance(end);
   const side = 3.5 * NM * size;
   const at = seenFrom(end, from);
   const fix = (name, x, y) => ({
@@ -87,6 +91,8 @@ export function createArrival({ onNotice, onPlot } = {}) {
 
   return {
     get ahead() { return fixes.slice(at); },
+    /** Where the fixes were plotted from, for the line to the first of them. */
+    get from() { return from; },
     clear() { fixes = []; at = 0; key = null; },
     update(end, aircraft) {
       if (!end) {
