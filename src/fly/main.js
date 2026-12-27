@@ -88,6 +88,8 @@ import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
 import {
   airportsReady,
+  cityOf,
+  loadAirportNames,
   loadAirports,
   nearestAirports,
   runwayMark,
@@ -1960,7 +1962,7 @@ async function main() {
       hits.innerHTML = '';
       return;
     }
-    await loadAirports().catch(() => null);
+    await loadAirportNames().catch(() => null);
     hits.innerHTML = searchAirports(query, 6)
       .map(
         (field) =>
@@ -4146,7 +4148,8 @@ async function main() {
       .map(
         (airport, i) =>
           `<li><button data-hit="${i}"><strong>${airport.ident} · ${airport.name}</strong>` +
-          `<span>${Math.round(airport.runways[0].lengthFt * 0.3048)} m ${airport.runways[0].surface}` +
+          `<span>${[airport.iata, cityOf(airport)].filter(Boolean).map((text) => `${text} · `).join('')}` +
+          `${Math.round(airport.runways[0].lengthFt * 0.3048)} m ${airport.runways[0].surface}` +
           ` · ${airport.country} · ${airport.elevationFt} ft</span></button></li>`,
       )
       .join('');
@@ -4158,8 +4161,10 @@ async function main() {
       renderHits();
       return;
     }
-    await loadAirports().catch(() => null);
-    worldHits = searchAirports(query);
+    // With the towns and three-letter codes: "New York", "JFK". The answer
+    // is for what the box holds when it lands, not for what was asked.
+    await loadAirportNames().catch(() => null);
+    worldHits = findInput.value.trim().length < 2 ? [] : searchAirports(findInput.value);
     renderHits();
   });
   picker.querySelector('[data-el="find"]').addEventListener('submit', (event) => event.preventDefault());
