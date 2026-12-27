@@ -251,7 +251,7 @@ for (const [name, width, height, mobile] of [
   // Airport". Once, on the laptop; the search does not depend on the screen.
   let search = null;
   if (seen && name === 'laptop') {
-    const type = async (text) => {
+    const type = async (text, want = 'KJFK') => {
       await evaluate(`(() => {
         const input = document.querySelector('.fly-start [data-el="find"] input');
         input.focus();
@@ -270,11 +270,16 @@ for (const [name, width, height, mobile] of [
             nohit: menu.querySelector('[data-el="nohit"]').textContent,
           };
         })()`);
-        if (got.ident === 'KJFK' || got.nohit) break;
+        if (got.ident === want || got.nohit) break;
       }
       return got;
     };
-    search = { town: await type('new york'), code: await type('jfk'), none: await type('qqzzxx') };
+    // And a town no airport is named for: before towns.js "bekasi" found
+    // nothing, now it finds the fields around it.
+    search = {
+      town: await type('new york'), code: await type('jfk'), near: await type('bekasi', 'WIHH'),
+      none: await type('qqzzxx'),
+    };
   }
   menuLayout.push({ name, width, height, seen, engine, search });
 }
@@ -498,6 +503,8 @@ for (const { name, width, height, seen, engine, search } of menuLayout) {
     check('zoekveld: "new york" vindt JFK en zegt waarom',
       search.town.ident === 'KJFK' && search.town.line.includes('New York'), search.town.line);
     check('zoekveld: "jfk" vindt JFK', search.code.ident === 'KJFK', search.code.line);
+    check('zoekveld: "bekasi" vindt de velden rond de stad en zegt hoe ver',
+      search.near.ident === 'WIHH' && /\d+ km W of Bekasi, West Java, Indonesia/.test(search.near.line), search.near.line || search.near.nohit);
     check('zoekveld: niets gevonden wordt gezegd',
       search.none.ident === null && search.none.nohit.includes('qqzzxx'), search.none.nohit);
   }

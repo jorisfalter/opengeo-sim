@@ -13,7 +13,8 @@
 // placed. A URL that already names a start skips the menu entirely, so every
 // link that worked before still works and lands where it says.
 import { GROUPS, PLACES, groupsOf } from './places.js';
-import { cityOf, loadAirportNames, loadAirports, matchedAlias, searchAirports } from './airports.js';
+import { cityOf, loadAirportNames, loadAirports, matchedAlias, nearestAirports, searchAirports } from './airports.js';
+import { loadTowns, searchRows, townWhere } from './towns.js';
 import { DEFAULT_TYPE, FLEET, typeFor } from './fleet.js';
 import { createDice, isCensored } from './dice.js';
 
@@ -46,7 +47,7 @@ export function askWhereToStart(params) {
   menu.innerHTML = `
     <div class="fly-picker__sheet">
       <h2>Where do you want to begin?</h2>
-      <p class="fly-start__lead">Pick a region for a hand-picked field, roll for one, or name any airfield on earth.</p>
+      <p class="fly-start__lead">Pick a region for a hand-picked field, roll for one, or name any town or airfield.</p>
       <div class="fly-start__who">
       <div class="fly-start__fleet" data-el="fleet">
         ${Object.values(FLEET)
@@ -76,8 +77,8 @@ export function askWhereToStart(params) {
       </div>
       <p class="fly-start__ready" data-el="ready"></p>
       <form data-el="find">
-        <label>Or any airfield on earth:
-          <input name="q" placeholder="City, name or code, e.g. New York, JFK or LSZS" autocomplete="off" />
+        <label>Or any town or airfield:
+          <input name="q" placeholder="Your town, an airport or its code" autocomplete="off" />
         </label>
       </form>
       <p class="fly-start__nohit" data-el="nohit" role="status"></p>
@@ -269,19 +270,33 @@ export function askWhereToStart(params) {
   // different spellings — the index for the first letters, the names for the
   // rest — and only the one for what is in the box may be drawn.
   const findInput = el('find').querySelector('input');
+  // A field the chosen aeroplane can take off from. Only the fields offered
+  // for a town are sorted by it; a field asked for by name is shown whatever
+  // is parked on the menu.
+  const fits = (field) =>
+    field.runways.some(
+      (runway) =>
+        (runway.lengthFt ?? 0) >= aircraft.minRunwayFt &&
+        (runway.surface === 'hard' || (aircraft.unpaved && runway.surface === 'soft')),
+    );
   const showHits = () => {
     const query = findInput.value.trim();
-    const found = query.length < 2 ? [] : searchAirports(query, 8);
+    // The airfields that answer to the query themselves, and — once the towns
+    // are here — the fields around the town it names (towns.js).
+    const found =
+      query.length < 2 ? [] : searchRows(query, searchAirports(query, 8), nearestAirports, { limit: 8, fits });
     el('hits').innerHTML = found
-      .map((field) => {
-        // Say why it answered, when the name does not: the town, the three
-        // letters, or the other name that was typed.
+      .map(({ airport: field, from, town }) => {
+        // Say why it answered, when the name does not: how far it is from the
+        // town that was typed, or else the field's own town, its three
+        // letters, or the other name that matched.
         const alias = matchedAlias(field, query);
         const where = [cityOf(field), field.country].filter(Boolean).join(', ');
+        const why = town ? [[from, townWhere(town)].filter(Boolean).join(', '), field.iata] : [field.iata, alias, where];
         return `<li><button type="button" data-ident="${escape(field.ident)}"><strong>${escape(
           field.ident,
         )}</strong> ${escape(field.name)}<span>${escape(
-          [field.iata, alias, where].filter(Boolean).join(' · '),
+          why.filter(Boolean).join(' · '),
         )} · ${Math.round((field.runways[0]?.lengthFt ?? 0) * 0.3048)} m ${escape(
           field.runways[0]?.surface ?? '',
         )}${isCensored(field.ident) ? ' · photograph censored' : ''}</span></button></li>`;
@@ -291,7 +306,7 @@ export function askWhereToStart(params) {
   };
   // The names are 200 kB that only a search needs, so they are asked for when
   // the box is first touched, which is a second or two before the third
-  // letter.
+  // letter. The towns are 370 kB and wait for that third letter.
   findInput.addEventListener('focus', () => loadAirportNames().catch(() => null), { once: true });
   findInput.addEventListener('input', async () => {
     const nohit = el('nohit');
@@ -301,18 +316,22 @@ export function askWhereToStart(params) {
       return;
     }
     const named = loadAirportNames().catch(() => null);
+    const towns = findInput.value.trim().length < 3 ? null : loadTowns();
     // The index is usually here already (the dice read it); draw from it at
-    // once and again when the names land, rather than wait for both.
+    // once and again when the names land, and again when the towns do,
+    // rather than wait for all three.
     const list = await loadAirports().catch(() => null);
     showHits();
     await named;
+    showHits();
+    await towns;
     const { query, found } = showHits();
     if (query.length < 2 || found.length) return;
     nohit.textContent = !list
       ? 'The list of airfields would not load. The regions and the dice above work without it.'
       : query.length < 3
         ? 'Two letters only match the start of a code. Keep typing.'
-        : `Nothing found for “${query}”. Try the nearest town, the three letters of ` +
+        : `Nothing found for “${query}”. Try the nearest larger town, the three letters of ` +
           'the airport (JFK) or its four-letter code (KJFK).';
   });
 

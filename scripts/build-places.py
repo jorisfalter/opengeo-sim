@@ -9,6 +9,9 @@ public/places/index.json with the list of cells that exist, and
 million.json with the cities of a million for a map zoomed far out. In a cell:
   regions: names; places: [name, lat, lon, population, region index, country],
 largest first.
+
+This empties public/places/, so write the towns the search box reads again
+afterwards: node scripts/build-town-search.mjs
 """
 import collections, json, os, re, shutil, sys
 

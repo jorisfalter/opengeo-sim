@@ -322,6 +322,34 @@ code and 530 of 530 by a town their name does not say. A keystroke reads every
 field and costs about 10 ms in Node; looking a field up by its ident no longer
 reads any name at all. The file is
 optional, like the runway corrections: without it the search is what it was.
+
+**Found by where you live.** That town is the one an airport is filed under,
+and most towns have no airport filed under them. Measured over GeoNames with
+the names file loaded, typing the town's own name: a field within 150 km came
+up for 74 % of the 637 cities of about a million and more (not for Bekasi,
+Depok or Callao),
+for 29 % of the towns of 100,000 to 300,000 and for 14 % of those of 15,000
+to 30,000. `src/fly/towns.js` adds the towns themselves —
+`node scripts/build-town-search.mjs` writes the 31,807 of 15,000 people and
+more from the cells in `public/places/` into `public/places/search.json`,
+778 kB and 371 kB over the wire, fetched at the third letter of the first
+search — and answers a town with up to three fields around it: distance
+counted against runway length (`(km + 6) / √(runway km)`), so Utrecht offers
+both Hilversum's grass and Schiphol; an air base and a field the aeroplane on
+the menu cannot use behind the others; nothing three times worse than the
+best. Each says how far and which way ("12 km W of Bekasi, West Java,
+Indonesia"). What follows the town has to be its region or country ("paris
+tx", "san jose costa rica"), and "st", "saint" and "sankt" are one word. An
+airfield that carries the query as a whole word stays on top, a town of
+exactly that name comes next, and airfields that merely contain the letters
+after that: "gent" is Ghent before Port-Gentil. After, same measurement: 100 %,
+100 % and 98 %, and 95 % or more in the four rows that show without
+scrolling. `npm run test:search` prints it. The file is kept by country and
+region as text and a search reads the regions as text, taking apart only the
+ones that have the letters: 5 ms when it lands instead of 230, about 2 ms a
+keystroke on top of the airfields. Without the file the search is what it was.
+Towns under 15,000 and names in the local language where GeoNames files the
+English one ("den haag") are not found.
 What it still cannot do is a place that is not an airfield's town: "st moritz"
 finds nothing, because Samedan is where the runway is. (2026-12-25)
 
