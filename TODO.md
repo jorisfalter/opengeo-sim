@@ -208,6 +208,15 @@
 - [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
 - [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
+## Laatste twee minuten (2026-12-25)
+
+- [x] **Gebakken steden zweefden** (2026-12-27)
+  Gebakken vakken kregen één hoogte-offset voor de hele wereld (die van het startveld): start bij Chambéry en heel Los Angeles hing 85 m in de lucht. Elk vak meet nu zijn eigen offset (mediaan over 9 gebouwen, na 8 s zonder antwoord de oude), muren 4 m de grond in. Gebakken bossen 's nachts donker, ook de bomen die na het laden nog geplant worden. Zwakke sterren verdwijnen in een nog lichte schemerlucht. `npm run test:footing` (bij de review: LA 0 % zwevend, was 100 %). Bij de review eruit: het fijnere rooster en de eigen exacte hoogtes voor gestreamde huizen (main deed dat al in #121), en `shot:final`. Tweede review (2026-12-27): op main met #98/#99 gezet; gebakken bomen worden 's nachts even donker als de gestreamde bomen van #98 (1 − 0,88 × nacht). `test:footing` opnieuw: LA, Chambéry, Courchevel geslaagd.
+- [ ] **randomlander: `scenery.js` is veranderd** (eigen offset per vak, bomen 's nachts donker); `npm run check:vendor ../randomlander` draaien en melden met `bot-msg`, nog niet gedaan.
+- [ ] `test:footing` staat in `package.json`, nog niet in CI (`.github/`, wacht op Joris).
+- [ ] **Schemering: de lucht is niet lichter dan de grond** (zon −4°, 2 nm: lucht 50–56/255, grond 35–68; bij KJAC en LOWI is de grond lichter).
+- [ ] **Taxibaanlampen als een tapijt blauwe schijven** in de schemering (LFLB, LFMN, EHAM op 0,5 nm).
+- [ ] **Zee met een herhaald ruitpatroon** op 2 nm (Calvi, Nice): `water.js`.
 
 ## Licht 's nachts, overal (2026-12-25)
 

@@ -275,6 +275,8 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       }));
     }
     tile.count = instances.length;
+    // [lat, lon, wall bottom, ground] a building, for scripts/test-footing.mjs.
+    tile.feet = Float32Array.from(tile.buildings.flatMap((b) => [b.lat, b.lon, b.foot, b.ground]));
     // Kept for the test that checks a baked box is left alone: two numbers
     // a building, against the kilobytes of geometry it has.
     tile.centres = Float32Array.from(tile.buildings.flatMap((b) => [b.lat, b.lon]));
@@ -488,6 +490,16 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         buildings,
         windows,
       };
+    },
+
+    /** [lat, lon, wall bottom, ground, tile zoom] of every building standing, for a test. */
+    footings() {
+      const out = [];
+      for (const tile of tiles.values()) {
+        if (!tile.primitive?.show || !tile.feet) continue;
+        for (let i = 0; i < tile.feet.length; i += 4) out.push([...tile.feet.subarray(i, i + 4), tile.z]);
+      }
+      return out;
     },
 
     /** [lat, lon] of every building standing, for a test. */
