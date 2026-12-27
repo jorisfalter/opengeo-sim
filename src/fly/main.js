@@ -51,6 +51,8 @@ import { createSkyline } from './skyline.js';
 import { SKYLINE_CREDIT } from './skylinetiles.js';
 import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
+import { createTreeStream } from './treestream.js';
+import { clearways } from './treetiles.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
@@ -86,6 +88,8 @@ import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
 import {
   airportsReady,
+  cityOf,
+  loadAirportNames,
   loadAirports,
   nearestAirports,
   runwayMark,
@@ -1300,6 +1304,24 @@ async function main() {
   });
   if (params.get('buildings') === '0' || params.get('skyline') === '0') skyline.toggle(false);
 
+  // And the woods everywhere the baked boxes do not plant their own
+  // (treestream.js): trees from OpenStreetMap's forests and parks, standing
+  // on the ground within reach of the aeroplane (1.6 km on a desktop). A box keeps its
+  // own wood; the two rings round Los Angeles and Delhi are towers only and
+  // forty kilometres across, so they are not boxes for this purpose — under
+  // a third of a degree is a box that was baked with its woods. `?trees=0`
+  // gives back the photograph alone. The monuments' patches count as boxes
+  // too, or the Champ de Mars plants a tree between the Eiffel Tower's legs.
+  const trees = createTreeStream(viewer, {
+    owned: () => ownedByScenery().boxes.filter(([s, w, n, e]) => n - s < 0.3 && e - w < 0.3),
+    runways: ([south, west, north, east]) => (airportsReady()
+      ? clearways(nearestAirports((south + north) / 2, (west + east) / 2, 40, 15), [south, west, north, east])
+      : []),
+    ready: Promise.all([boxesReady, loadAirports().catch(() => null)]),
+    onStatus: (message) => panel.notice(message),
+  });
+  if (params.get('trees') === '0') trees.toggle(false);
+
   // The roads everywhere the photograph is too coarse to show them
   // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
   // the Sentinel-2 base, so every national orthophoto still covers it.
@@ -1940,7 +1962,7 @@ async function main() {
       hits.innerHTML = '';
       return;
     }
-    await loadAirports().catch(() => null);
+    await loadAirportNames().catch(() => null);
     hits.innerHTML = searchAirports(query, 6)
       .map(
         (field) =>
@@ -3222,6 +3244,7 @@ async function main() {
       buildings.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
       monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
       skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
+      trees.update(aircraft.lat, aircraft.lon, aircraft.agl ?? 0, sky.state?.night ?? 0);
       cars.update(aircraft.lat, aircraft.lon, delta, {
         night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
@@ -4125,7 +4148,8 @@ async function main() {
       .map(
         (airport, i) =>
           `<li><button data-hit="${i}"><strong>${airport.ident} · ${airport.name}</strong>` +
-          `<span>${Math.round(airport.runways[0].lengthFt * 0.3048)} m ${airport.runways[0].surface}` +
+          `<span>${[airport.iata, cityOf(airport)].filter(Boolean).map((text) => `${text} · `).join('')}` +
+          `${Math.round(airport.runways[0].lengthFt * 0.3048)} m ${airport.runways[0].surface}` +
           ` · ${airport.country} · ${airport.elevationFt} ft</span></button></li>`,
       )
       .join('');
@@ -4137,8 +4161,10 @@ async function main() {
       renderHits();
       return;
     }
-    await loadAirports().catch(() => null);
-    worldHits = searchAirports(query);
+    // With the towns and three-letter codes: "New York", "JFK". The answer
+    // is for what the box holds when it lands, not for what was asked.
+    await loadAirportNames().catch(() => null);
+    worldHits = findInput.value.trim().length < 2 ? [] : searchAirports(findInput.value);
     renderHits();
   });
   picker.querySelector('[data-el="find"]').addEventListener('submit', (event) => event.preventDefault());
@@ -4203,6 +4229,7 @@ async function main() {
     streets,
     cars,
     film,
+    trees,
     nightglow,
     sky,
     rain,

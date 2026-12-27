@@ -105,6 +105,21 @@
 - [ ] Torens voorbij 8 km (en vanaf kruishoogte) ontbreken nog; vraagt een grovere bron.
 - [ ] `npm run test:skyline` in de `build`-job van CI (`.github/`, wacht op Joris).
 
+## Bomen, overal (2026-12-25)
+
+- [x] **Buiten de gebakken vakken stond er geen boom** (2026-12-25)
+  Bossen (`landcover` wood) en parken (3 op 10) uit dezelfde OpenFreeMap z13-tegel als de lantaarns en de wegen, op een rooster van 42 m (touch 60 m), in een worker (`treetiles.js`). `treestream.js` plant alleen de vakjes binnen 1,6 km (touch 0,9 km), dichtstbij eerst, via `plantSpots` in `trees.js`, en laat los wat achter raakt. Niets boven 2.500 m, in een gebakken vak, in water, gebouw, op weg of spoor, of op/naast/voor een baan (ook gras). 's Nachts donker. `?trees=0`; `npm run test:trees`; `docs/trees.md`. Review (2026-12-26): rebase op main; build, alle node-tests en `test:trees -- --live` groen (Rio 6.256, Schiphol 4); `test:google`, `test:scenery`, `test:startbaan`, `test:bakens` groen; `test:sky` groen (lokaal, "Alles goed"). `test:paneel` zweeg, op `main` net zo; `test:beton` niet gedraaid (poortslot bezet, hangt op `main` ook). Foto's (GPU bezet, software-rendering): Igls-helling 975 bomen op de grond, niets zwevend; EDDF 77, banen vrij; LFLB 0 gestroomd, gebakken bos plant (773 van 7.298 na 45 s).
+  Tweede review (2026-12-26): na rebase op #101–#104 kregen de bomen het Eiffeltoren-vak niet mee (Parijs is geen gebakken vak, het Champ de Mars is park); nu dezelfde `owned` als de gebouwenstroom en de skyline, monumenten inbegrepen.
+  Derde review (2026-12-27): rebase op #118–#122 (bomen nu in `dressTowns`, naast de auto's); build, alle node-tests uit CI, `test:fdm`, `test:trees` (ook `--live`: Rio 6.256, Schiphol 4) groen; browser (software-rendering): `test:sky`, `test:google`, `test:scenery`, `test:startbaan`, `test:bakens`, `test:paneel` groen; `test:beton` alle checks ok maar hangt bij de foto, op `main` precies zo.
+- [ ] **randomlander: `trees.js` heeft er een export bij** (`plantSpots`, achterwaarts compatibel). `check:vendor` (2026-12-26): alleen `src/vendor/opengeo/trees.js` verouderd. Nog melden met `bot-msg` (kon de review niet, geen sudo).
+- [ ] Bomen op een echte tablet meten (plafond 1.600); langste plantplak op desktop 12–86 ms bij de eerste boom op een nieuwe terreintegel.
+- [ ] Gebakken bossen 's nachts nakijken: `scenery.js` geeft `plantTrees` geen kleur mee, de stroom dimt wel.
+- [ ] Sprites lichter dan donker regenwoud, 42 m is geen gesloten kronendak: kleur per klimaat en dichtheid dichtbij. Joris moet kijken (Manaus, `lat=-3.03&lon=-59.99&alt=250&hdg=90`).
+- [ ] Alleen gemapte bossen: tuinwijken en houtwallen krijgen niets.
+- [ ] `npm run test:trees` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Op een echte GPU fotograferen (bij de review alleen software-rendering beschikbaar; Manaus en Innsbruck bij dag met en zonder `?trees=0`).
+- [ ] **Zwevende bomen bij Igls** (tweede review, 2026-12-26, software-rendering): `lat=47.235&lon=11.40&alt=1300&hdg=180` → 540 van 727 bomen geklemd op 1.480 m terwijl `globe.getHeight` daar ~900 m geeft; rechtsboven staan sparren in de lucht. Met `?trees=0` is dezelfde scène ook kapot (geen grond te zien, gebouwen zweven), dus de oorzaak zit waarschijnlijk in het terrein daar, maar de bomen maken het zichtbaar. Zwarte Woud (`lat=47.95&lon=8.0&alt=1500`): 470 op de grond, ~40 zo'n 50 m erboven; Manaus: op de grond. De stroom klemt met precies dezelfde `plantSpots`/`CLAMP_TO_GROUND` als de gebakken bossen die al live staan, en zonder bomen zweefde daar ook de rest: software-rendering. Joris kijkt na livegang op een echt toestel (Igls, Zwarte Woud); zweven ze daar wel, dan de stroom standaard uit.
+
 ## Luchtfoto na een storing (2026-12-25)
 
 - [x] **De grond en de kaart kwamen niet terug na een storing van de beeldserver** (2026-12-25)
@@ -201,6 +216,8 @@
 - [ ] **randomlander: `nightfield.js` en `windowspots.js` meenemen** — de gepubliceerde `nightscape.js` en `scenery.js` importeren ze nu; ze staan in vendor-sync. `npm run check:vendor ../randomlander` draaien en randomlander melden (`bot-msg`), nog niet gedaan.
 - [x] **Auto's op de gestreamde wegen** (2026-12-26, `cars.js`, `cartiles.js`, `?cars=0`). Niet gemeten op een echte videokaart.
 - [ ] **Straatlantaarns en ramen op een tablet meten** — tot ~35k extra punten 's nachts op desktop, niet op echte hardware gemeten.
+- [ ] **Landingslicht op de baan** (overgenomen 2026-12-27 uit PR #79, die gesloten is omdat #73 de rest al deed; geen haast)
+  De baan is 's nachts overal even donker. Idee: een lichtvlek voor de neus, aan als het gestel uit is, vol binnen 9° en weg buiten 36°, afnemend met 1/(1+(d/70 m)²). Bouwen bovenop `pavement.light(sky.gloom)` en `field.light()`, niet ernaast. Eerst op een tablet meten wat het kost.
 
 ## Startmenu (2026-12-25)
 
@@ -210,6 +227,17 @@
 - [ ] **Startmenu toegankelijk maken**: `role="dialog"`, focus in het menu, `aria-pressed` op toestel en startpositie (nu alleen kleur).
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.
+
+## Zoeken (2026-12-25)
+
+- [x] **Zoekveld vindt een veld op stad en IATA-code** (2026-12-25)
+  Zocht alleen op ICAO en officiële naam: "jfk", "cdg" en "lukla" gaven niets, en een lege lijst zei niets. Nu `public/airports/names.json` (OurAirports, publiek domein; `npm run build:names`): IATA, plaats, tot vier andere namen; 575 kB, ~208 kB gzip, pas opgehaald als een zoekveld wordt aangeraakt. Exacte ident blijft eerste treffer (alle `searchAirports(ident, 1)`-opvragingen in `main.js`). Geen treffer zegt wat wel werkt. `npm run test:search` (79 controles), drie controles in `test:sky`. Bij de review nagelopen: "new york" → KJFK, "jfk" → KJFK, "lukla" → VNLK, "paris" → LFPG.
+  2026-12-27 opnieuw op main gezet en nagelopen: zoekvelden in `main.js` vangen een mislukte index weer af (`.catch`), `test:sky` heeft zowel de vluchtmodel- als de zoekcontroles; `names.json` past nog op de index van #121 (geen verweesde idents). Build, alle CI-tests en `test:search` groen.
+- [ ] `test:search` staat in `package.json`, nog niet in CI (`.github/`).
+- [ ] **randomlander melden**: `airports.js` gewijzigd (nieuwe optionele exports, zonder `names.json` hetzelfde gedrag) en `names.json` staat in vendor-sync. `npm run check:vendor ../randomlander` draaien.
+- [ ] `names.json` opnieuw bouwen bij elke herbouw van de index (`npm run build:names`).
+- [ ] "paris" zet Châlons Vatry ("Paris-Châlons", lange baan) op twee, boven Orly.
+- [ ] Een plaats die geen veldplaats is ("st moritz" → Samedan) vindt niets: plaatsnamenlijst (Natural Earth) → dichtstbijzijnde velden. Landnaam via `Intl.DisplayNames`. Pijltjestoetsen door de treffers.
 
 ## Terrein na een storing (2026-12-25)
 

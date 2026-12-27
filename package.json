@@ -29,6 +29,8 @@
     "build:scenery": "node scripts/build-scenery.mjs",
     "build:night": "node scripts/build-nightscape.mjs",
     "build:airports": "node scripts/build-airport-index.mjs",
+    "build:names": "node scripts/build-airport-names.mjs",
+    "test:search": "node scripts/test-search.mjs",
     "build:routes": "node scripts/build-routes.mjs",
     "build:liners": "node scripts/build-liners.mjs",
     "build:model": "node scripts/build-traffic-model.mjs",
@@ -64,7 +66,8 @@
     "test:buildings": "node scripts/test-buildings.mjs",
     "test:buildings:sky": "node scripts/test-buildings-sky.mjs",
     "test:skyline": "node scripts/test-skyline.mjs",
-    "test:streets": "node scripts/test-streets.mjs"
+    "test:streets": "node scripts/test-streets.mjs",
+    "test:trees": "node scripts/test-trees.mjs"
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "^1.2.4-beta.4",

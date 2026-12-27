@@ -296,8 +296,34 @@ over the wire. 29,460 fields with at least one runway, 34,772 runways, from
 86,000 entries. Each runway row carries its two end coordinates, the published
 length, width and surface, the two runway numbers, and then three extras that
 are only written when they are not empty: the displaced thresholds, the two
-threshold elevations, and whether the runway is lit. Open the start picker, type an ICAO or a name, and you are
+threshold elevations, and whether the runway is lit. Open the start picker, type a city, a name or a code, and you are
 lined up on the longest runway.
+
+**Found by what you would type.** The search matched the ICAO ident and the
+official name and nothing else, and the official name of the airport of New
+York is "John F. Kennedy International Airport". Measured with the search as
+it was, over the 1,166 fields OurAirports calls a large airport: 51 came up
+first for their own three-letter code, and 642 were among the first eight for
+their own city; "new york" found Stewart, "jfk", "cdg" and "lukla" found
+nothing, and nothing was also what the menu said about it.
+`npm run build:names` writes `public/airports/names.json` beside the index —
+the IATA code (7,477 fields), the municipality where the name does not already
+say it (17,575) and up to four other names OurAirports lists (2,039: Idlewild,
+Lukla, NYC) — 572 kB, 208 kB over the wire, fetched when the search box is
+first touched and not before. The order is: the exact ident, the exact
+three-letter code, idents that begin with what was typed, then names, towns
+and other names — the whole word before a word that starts with it before a
+word that contains it, and the longest runway first within each. Punctuation
+is a space on both sides, so "paris orly" finds Paris-Orly. After, over the
+same 1,166: 1,165 first by code and 1,165 in the first eight by city.
+`npm run test:search` keeps a version of that measurement that needs no
+download: every field with a code and 3 km of runway, 1,243 of 1,243 first by
+code and 530 of 530 by a town their name does not say. A keystroke reads every
+field and costs about 10 ms in Node; looking a field up by its ident no longer
+reads any name at all. The file is
+optional, like the runway corrections: without it the search is what it was.
+What it still cannot do is a place that is not an airfield's town: "st moritz"
+finds nothing, because Samedan is where the runway is. (2026-12-25)
 
 **Four runways was a cap and Schiphol has six.** The build kept the four
 longest runways at each field, which is plenty at 33,729 of the 33,782 fields
