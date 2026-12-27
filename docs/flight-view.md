@@ -4145,8 +4145,10 @@ the place and the clothes of the card that names the field after a start:
   path and the lamps use, displaced ones included): metres past the landing
   threshold, metres left or right, and what is left to stop on. Past the
   first 900 m, or the first third of a shorter runway, it says *long*. Up to
-  60 m beside the pavement or 500 m before it the card says *Not on runway
-  18* and how far off; further than that, *Not on a runway*.
+  60 m beside the pavement or 500 m before it the card says *Beside runway
+  18* and how far off. Further than that it names no runway and says nothing
+  about one: the index cannot place every strip, and "not on a runway" over
+  asphalt you are rolling on would be the card that is wrong.
 - **A bounce** is wheels off the ground for a quarter of a second and back,
   which is why the card waits for a second and a half on the wheels before it
   appears. More than 15 m above where it touched is not a bounce but a

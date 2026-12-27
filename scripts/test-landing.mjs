@@ -299,15 +299,16 @@ console.log('\nOp papier');
   yes('12 m south of the line heading east is right of the centreline, on the pavement',
     spot && Math.abs(spot.crossM - 12) < 0.5 && spot.onPavement, JSON.stringify(spot));
   spot = whereOnRunway(ends, at(500, -40, 90));
-  yes('40 m north is beside the runway, and the card says not on it',
-    spot && !spot.onPavement && /^Not on runway 09 · 500 m past the threshold, 40 m left/.test(
+  yes('40 m north is beside the runway, and the card says so',
+    spot && !spot.onPavement && /^Beside runway 09 · 500 m past the threshold, 40 m left/.test(
       describeLanding({ sink: 1, kias: 100, bounces: 0, away: false }, spot, 100).where),
     describeLanding({ sink: 1, kias: 100, bounces: 0, away: false }, spot, 100).where);
   spot = whereOnRunway(ends, at(-120, 0, 90));
   yes('120 m before the threshold is short of it', spot && !spot.onPavement && Math.abs(spot.alongM + 120) < 3
     && /120 m short of the threshold/.test(describeLanding({ sink: 1, kias: 100, bounces: 0, away: false }, spot, 100).where));
-  yes('a field two kilometres from any runway is on none', whereOnRunway(ends, at(500, 2000, 90)) === null
-    && describeLanding({ sink: 1, kias: 100, bounces: 0, away: false }, null, 100).where === 'Not on a runway');
+  yes('a field two kilometres from any runway is on none, and the card then names none',
+    whereOnRunway(ends, at(500, 2000, 90)) === null
+    && describeLanding({ sink: 1, kias: 100, bounces: 0, away: false }, null, 100).where === '');
   yes('across the runway at right angles is on none', whereOnRunway(ends, at(500, 0, 180)) === null);
 
   const words = (sink) => describeLanding({ sink: sink * FT / 60, kias: 118, bounces: 0, away: false }, null, 110).title;

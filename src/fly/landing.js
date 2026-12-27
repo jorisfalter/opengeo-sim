@@ -220,7 +220,10 @@ const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
  * What to say about it: { title, where, how }, three short lines.
  *
  * `spot` is `whereOnRunway`'s answer or null; `vref` the approach speed for
- * the flap that was set, in knots, or null when the type has none.
+ * the flap that was set, in knots, or null when the type has none. With no
+ * runway found the middle line is empty rather than "not on a runway": the
+ * index cannot place every strip it knows of, and a card that says so over
+ * the asphalt you are rolling on would be the card being wrong, not you.
  */
 export function describeLanding(report, spot, vref) {
   const fpm = Math.max(10, Math.round((report.sink / FT) * 60 / 10) * 10);
@@ -240,9 +243,7 @@ export function describeLanding(report, spot, vref) {
           : `${metresWords(along)} m past the threshold`;
     where = spot.onPavement
       ? `Runway ${spot.runway} · ${lengthwise}${spot.long ? ' (long)' : ''}, ${side}`
-      : `Not on runway ${spot.runway} · ${lengthwise}, ${side}`;
-  } else if (!report.away) {
-    where = 'Not on a runway';
+      : `Beside runway ${spot.runway} · ${lengthwise}, ${side}`;
   }
 
   const parts = [];

@@ -127,7 +127,7 @@ for (const device of ['keys', 'touch']) {
     const ground = __fly.groundHeight(a.lat, a.lon);
     __fly.sim.teleport({
       lat: a.lat, lon: a.lon, alt: ground + 30, groundHeight: ground, heading: a.heading * 180 / Math.PI,
-      speed: 112, onGround: false, gear: true, flaps: 3, throttle: 0.15,
+      speed: 112, onGround: false, gear: true, flaps: 2, throttle: 0.15,
     });
     __fly.controls.setThrottle(0.15);
   })()`);
