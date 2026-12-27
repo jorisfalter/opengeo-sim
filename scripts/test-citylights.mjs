@@ -178,17 +178,34 @@ await check('lamps: a pixel with no ground yet gets none, and says which nodes i
   for (let k = 0; k < some.count; k += 1) assert.equal(some.height[k], 400);
 });
 
-await check('lamps: on a slope a lamp stands on the slope, not on a terrace', () => {
+await check('lamps: on a gentle slope a lamp stands on the slope, not on a terrace', () => {
   const slope = makeTile([CITY]);
-  // 100 m higher every pixel to the east.
-  for (let j = 0; j < GROUND_SIDE; j += 1) for (let i = 0; i < GROUND_SIDE; i += 1) slope.ground[j * GROUND_SIDE + i] = i * GROUND_STEP * 100;
+  // 10 m higher every pixel to the east: 40 m between nodes, not rugged.
+  for (let j = 0; j < GROUND_SIDE; j += 1) for (let i = 0; i < GROUND_SIDE; i += 1) slope.ground[j * GROUND_SIDE + i] = i * GROUND_STEP * 10;
   const all = lampsFrom(slope, over).lamps;
   let worst = 0;
   for (const [, lon, , , height] of all) {
     const col = ((lon + 180) / 360) * TILE_PX * 256 - TX * TILE_PX;
-    worst = Math.max(worst, Math.abs(height - col * 100));
+    worst = Math.max(worst, Math.abs(height - col * 10));
   }
   assert.ok(worst <= 0.5, `${worst.toFixed(1)} m off the slope`);
+});
+
+await check('lamps: in a valley between steep nodes a lamp stands at the lowest node, not in the air', () => {
+  const valley = makeTile([CITY]);
+  // A floor along one lattice column, walls rising 300 m a node either side.
+  const floorCol = Math.round(CITY[0] / GROUND_STEP);
+  for (let j = 0; j < GROUND_SIDE; j += 1) {
+    for (let i = 0; i < GROUND_SIDE; i += 1) valley.ground[j * GROUND_SIDE + i] = 200 + 300 * Math.abs(i - floorCol);
+  }
+  const all = lampsFrom(valley, over).lamps;
+  assert.ok(all.length > 50, `${all.length} lamps`);
+  for (const [, lon, , , height] of all) {
+    const col = ((lon + 180) / 360) * TILE_PX * 256 - TX * TILE_PX;
+    const lowest = 200 + 300 * Math.min(Math.abs(Math.floor(col / GROUND_STEP) - floorCol),
+      Math.abs(Math.floor(col / GROUND_STEP) + 1 - floorCol));
+    assert.equal(height, lowest);
+  }
 });
 
 await check('tiles: one tile in the middle of nowhere, its neighbours near an edge, the date line crossed', () => {

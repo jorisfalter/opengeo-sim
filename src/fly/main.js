@@ -139,13 +139,13 @@ function clockFrom(value) {
 // Eight is the top because that is where the simulation still holds together.
 // At sixteen the autopilot's outer loops, which run once a frame, cover two
 // seconds of flight per pass and lose a hundred knots before they catch it.
+const RATES = [0.25, 0.5, 1, 2, 4, 8];
+const LOW_RATE_CAP = 4;
+const LOW_ALTITUDE = 300; // metres above ground
 // How much of the night photograph is left under the lamps of distant towns.
 // At full strength (a quarter opacity) the middle of a city is a grey sheet
 // with the lamps lost on it; measured over Buenos Aires, docs/citylights.md.
 const GLOW_UNDER_LAMPS = 0.45;
-const RATES = [0.25, 0.5, 1, 2, 4, 8];
-const LOW_RATE_CAP = 4;
-const LOW_ALTITUDE = 300; // metres above ground
 const KT = 0.514444;
 // Below this, in knots over the ground, a thrust reverser is stowed: it has
 // stopped being worth anything and started ingesting the runway.

@@ -31,6 +31,13 @@ export const BLOCKS = TILE_PX / BLOCK_PX;
 // number of points asked, and a city is twenty thousand lit pixels.
 export const GROUND_STEP = 4;
 export const GROUND_SIDE = TILE_PX / GROUND_STEP + 1;
+// Between nodes that differ by more than this, the lattice is not the ground.
+// Measured against a 30 m elevation model at Innsbruck, Chambéry and Lugano
+// (Black Marble's own lit pixels, nodes at their true height): interpolated,
+// 12-30 % of lamps stood more than 75 m above the ground and 2-7 % more than
+// 150 m; at the lowest node over cells rougher than this, 0.4-1.9 % and
+// 0-0.4 %. docs/citylights.md.
+export const RUGGED_M = 60;
 
 const DEG = Math.PI / 180;
 const EARTH_M = 6378137;
@@ -211,6 +218,13 @@ export function scatterBlock(tile, bx, by, eye) {
         if (Number.isNaN(h11)) missing.add(n01 + 1);
         continue;
       }
+      // Where the four nodes disagree by more than RUGGED_M the pixel is in a
+      // valley or on a slope, and a lamp between them would hang in the air
+      // over the valley floor: it stands at the lowest node instead. Lamps
+      // that puts inside a slope are hidden by it, which is where the
+      // photograph's blur put light on a hillside with no houses anyway.
+      const low = Math.min(h00, h10, h01, h11);
+      const rugged = Math.max(h00, h10, h01, h11) - low > RUGGED_M;
       for (let n = 0; n < count; n += 1) {
         const u = chance(seed, n * 4);
         const v = chance(seed, n * 4 + 1);
@@ -218,7 +232,8 @@ export function scatterBlock(tile, bx, by, eye) {
         const fy = (row + v) / GROUND_STEP - gj;
         lats.push(latOf(py + v));
         lons.push(lonOf(px + u));
-        heights.push(h00 * (1 - fx) * (1 - fy) + h10 * fx * (1 - fy) + h01 * (1 - fx) * fy + h11 * fx * fy);
+        heights.push(rugged ? low
+          : h00 * (1 - fx) * (1 - fy) + h10 * fx * (1 - fy) + h01 * (1 - fx) * fy + h11 * fx * fy);
         // One lamp in three is a white one, as on streetlights.js's streets.
         led.push(chance(seed, n * 4 + 2) < 0.33 ? 1 : 0);
         // And they are not all one brightness: a floodlit yard, a back lane.

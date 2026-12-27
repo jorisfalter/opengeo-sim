@@ -98,7 +98,14 @@ a dead tile service, and that nothing is left standing.
 - The photograph is from 2016 and its pixel is 600 m: lamps are *where the
   light is*, not along streets. From more than a few kilometres that is what
   a town looks like; close in it is the street lamps' job.
-- A lamp's height is from a 2.4 km lattice. In a narrow valley a lamp near
-  the valley's edge stands tens of metres up the slope, and on a ridge some
-  stand inside the hill and are not drawn.
+- A lamp's height is from a 2.4 km lattice. Interpolated between nodes, a
+  valley town's lamps hung over the valley floor: measured against a 30 m
+  elevation model (AWS Terrarium, nodes at their true height, Black Marble's
+  own lit pixels within 18 km), 22 % of lamps stood more than 75 m up at
+  Innsbruck, 12 % at Chambéry, 30 % at Lugano, and 2-7 % more than 150 m.
+  So where the four nodes round a pixel differ by more than 60 m
+  (`RUGGED_M`), its lamps stand at the lowest of them: then 0.9, 0.4 and
+  1.9 % stand more than 75 m up, and at most 0.4 % more than 150 m. The
+  price is that 45-60 % of such a town's lamps are inside a slope and not
+  drawn, mostly light the photograph's blur spread up the valley walls.
 - Not measured on a real tablet or a real GPU.

@@ -2,12 +2,13 @@
 
 ## Stadslichten in de verte (2026-12-26)
 
-- [ ] **Een stad is 's nachts lampen tot de horizon** (tak `quota/improve-opengeo-sim-038`, niet live)
+- [x] **Een stad is 's nachts lampen tot de horizon** (2026-12-27)
   `citylights.js` leest NASA's Black Marble-tegels (niveau 8, dezelfde als `nightglow.js`) als getallen en zet lampen waar het licht vandaan kwam, tot 80 km (touch 45 km), max 36.000 (touch 9.000), grond op een rooster van 2,4 km. Binnen het bereik van de straatlantaarns niet getekend (`streets.cover()`). De gloed gaat onder de lampen naar 0,45. `?citylights=0`, `npm run test:citylights`, `docs/citylights.md`.
-  Review (2026-12-26): build en alle CI-tests groen, `test:sky` 63 goed. Chambéry vanaf de baan: lampen langs de horizon erbij, verder gelijk aan `main`. **Niet gezien**: een bergdal vanuit de lucht (Innsbruck: in software geen bruikbaar beeld, de GPU was er niet), dus niet uitgesloten dat lampen in een smal dal tientallen tot honderden meters zweven (rooster 2,4 km over dalwanden). Daarom niet live gezet.
-- [ ] **Op een echte GPU nalopen vóór live**: Innsbruck en Chambéry 's nachts vanaf ~1.500 m, zweven lampen in het dal? Frametijd met 36.000 punten (software: langste beeld 84 ms) en op een tablet.
+  Review 2026-12-27 (na rebase op #123): zweven in bergdalen nagemeten tegen een hoogtemodel van 30 m: geïnterpoleerd stond 12-30 % van de lampen > 75 m boven de grond (Innsbruck, Chambéry, Lugano). Nu staan lampen in een cel met > 60 m verschil op het laagste knooppunt: 0,4-1,9 % > 75 m; de rest zit in de helling en wordt niet getekend. Build, alle node-tests uit CI en `test:citylights` groen; beeld niet bekeken (Joris kijkt).
+- [ ] Na live, 's nachts: Innsbruck/Chambéry vanaf ~1.500 m (zweven er lampen boven het dal?) en Buenos Aires; beeldsnelheid op een tablet (`__fly.citylights.state()`: `layMs`, `groundMs`).
 - [ ] NASA stuurt de tegels `no-store`: bij elke nachtelijke start tot negen tegels (20–80 kB) opnieuw.
 - [ ] Met `?glow=0` verdwijnt de NASA-vermelding terwijl de lampen NASA's tegels nog gebruiken.
+- [ ] `test:citylights` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] **Start met `?lat=&lon=` eindigt soms op een willekeurig vliegveld** (bij review: 47,26 N 11,25 O → SBMT, overdag), ook gezien door de auteur. Oorzaak niet gevonden.
 
 ## Hoogtes hardop (2026-12-26)
