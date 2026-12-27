@@ -1,5 +1,13 @@
 # TODO
 
+## Laadtijd: de veldenindex (2026-12-26)
+
+- [x] **`airports/index.json` was 1,5 MB gzip bij elke start en bevroor de pagina ~0,4 s** (2026-12-27)
+  Nu `airports/index.pack.json` (bij elke build en `npm run dev` gemaakt door `scripts/pack-airports.mjs`, zelfde rijen in kolommen): gzip 1,46 → 0,96 MB, gelezen in stukjes. `index.json` blijft de bron en de terugval (404, voorpagina, kapot bestand). Review na rebase op #87/#98/#99: alle 29.460 velden identiek aan de oude weg, langste stuk 35–40 ms in Node op een drukke machine (was één blok van ~465 ms); build, `test:data`, `test:search`, `test:approach`, `test:veld`, `test:military`, `test:paving` goed. `docs/loading.md`, `npm run measure:load`.
+- [ ] randomlander melden: hun kopie van `airports.js` vraagt na een sync eerst `index.pack.json` (404, dan `index.json` zoals nu).
+- [ ] Na de deploy: `npm run check:deploy` en nakijken dat de server `index.pack.json` gecomprimeerd uitlevert.
+- [ ] `test:data` staat nog niet in CI (wacht op Joris).
+- [ ] Op een echte tablet meten hoe lang de stukjes daar duren.
 ## Stadslichten in de verte (2026-12-26)
 
 - [x] **Een stad is 's nachts lampen tot de horizon** (2026-12-27)
