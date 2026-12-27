@@ -16,7 +16,7 @@
 //   tile service not hammered, and nothing left behind.
 import assert from 'node:assert/strict';
 import {
-  BLOCKS, BLOCK_PX, GROUND_SIDE, GROUND_STEP, NEAR_DENSITY, PIXEL_M, TILE_PX,
+  BLOCKS, BLOCK_PX, GROUND_SIDE, GROUND_STEP, NEAR_DENSITY, PIXEL_M, RUNWAY_CLEAR_M, TILE_PX,
   blockWish, densityAt, glowMap, glowOf, horizonM, latOf, lonOf, scatterBlock, tilesAround,
 } from '../src/fly/citylamps.js';
 
@@ -208,6 +208,34 @@ await check('lamps: in a valley between steep nodes a lamp stands at the lowest 
   }
 });
 
+// A 3 km runway straight through the middle of the city, east-west.
+const RUNWAY = {
+  lat1: cityLat, lon1: cityLon - 0.02, lat2: cityLat, lon2: cityLon + 0.02, half: RUNWAY_CLEAR_M,
+};
+const crossing = (lat, lon) => {
+  const k = Math.cos((cityLat * Math.PI) / 180);
+  const along = (lon - RUNWAY.lon1) * 111320 * k;
+  const length = (RUNWAY.lon2 - RUNWAY.lon1) * 111320 * k;
+  return { along, across: Math.abs(lat - cityLat) * 111320, length };
+};
+await check('lamps: none on a runway or its strip, and the rest of the town as it was', () => {
+  const kept = lampsFrom(tile, { ...over, clear: [RUNWAY] }).lamps;
+  let before = 0;
+  for (const [lat, lon] of close.lamps) {
+    const { along, across, length } = crossing(lat, lon);
+    if (across < RUNWAY.half && along > -300 && along < length + 300) before += 1;
+  }
+  assert.ok(before > 100, `only ${before} lamps on the strip to begin with`);
+  for (const [lat, lon] of kept) {
+    const { along, across, length } = crossing(lat, lon);
+    assert.ok(!(across < RUNWAY.half && along > -300 && along < length + 300), `a lamp ${across.toFixed(0)} m off the centreline`);
+  }
+  assert.equal(kept.length, close.lamps.length - before);
+  // A runway in another block costs this one nothing.
+  const elsewhere = { ...RUNWAY, lat1: cityLat + 1, lat2: cityLat + 1 };
+  assert.deepEqual(lampsFrom(tile, { ...over, clear: [elsewhere] }).lamps, close.lamps);
+});
+
 await check('tiles: one tile in the middle of nowhere, its neighbours near an edge, the date line crossed', () => {
   const mid = tilesAround(latOf(TY * TILE_PX + 128), lonOf(TX * TILE_PX + 128), 30000);
   assert.deepEqual(mid.map((t) => t.key), [`${TX}/${TY}`]);
@@ -375,6 +403,47 @@ await check('tiles: one tile in the middle of nowhere, its neighbours near an ed
   lights.toggle(true);
   st = await step(cityLat, cityLon, 1);
   await check('stream: switched on again, the town is back', () => assert.ok(st.lamps > 2000));
+  // The airport index arrives after the town is standing.
+  {
+    let index = null;
+    const strips = [];
+    const runwaysAt = () => index;
+    const second = createCityLights(viewer, { pixels, sample, runways: runwaysAt });
+    const at = async (rounds) => {
+      for (let i = 0; i < rounds; i += 1) {
+        clock += 250;
+        second.update(cityLat, cityLon, 1, 1500, 60000, 0);
+        for (let k = 0; k < 4; k += 1) await settle();
+      }
+      return second.state();
+    };
+    const onStrip = () => {
+      let n = 0;
+      for (const p of standing) {
+        for (let k = 0; k < p.length; k += 1) {
+          const c = Cartographic(p.get(k).position);
+          const { along, across, length } = crossing(c.lat, c.lon);
+          if (across < RUNWAY.half - 1 && along > -299 && along < length + 299) n += 1;
+        }
+      }
+      return n;
+    };
+    lights.toggle(false);
+    await at(40);
+    const early = onStrip();
+    index = strips;
+    strips.push({ ...RUNWAY, half: 60 });
+    const late = await at(40);
+    await check(`stream: when the airports arrive the runway is cleared (${early} lamps on it before, ${onStrip()} after)`, () => {
+      assert.ok(early > 100, `${early}`);
+      assert.equal(onStrip(), 0);
+      assert.ok(late.lamps > 2000 && late.queued === 0, `${late.lamps}`);
+    });
+    second.destroy();
+    lights.toggle(true);
+    await step(cityLat, cityLon, 1);
+  }
+
   lights.destroy();
   await check('stream: destroy leaves nothing standing', () => assert.equal(standing.size, 0));
 }

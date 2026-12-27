@@ -45,6 +45,7 @@ import {
 import {
   BLOCKS, GLOW_ZOOM, GROUND_SIDE, TILE_PX,
   blockWish, glowMap, horizonM, nodePlace, scatterBlock, tilesAround,
+  RUNWAY_CLEAR_M,
 } from './citylamps.js';
 
 const TILES = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble'
@@ -84,9 +85,12 @@ async function fetchPixels(x, y, signal) {
 /**
  * @param {object} viewer
  * @param {{pixels?: (x: number, y: number, signal: AbortSignal) => Promise<Uint8ClampedArray>,
- *   sample?: typeof sampleTerrain}} [options]  both for the tests
+ *   sample?: typeof sampleTerrain,
+ *   runways?: (lat: number, lon: number, reachM: number) => object[] | null}} [options]
+ *   `pixels` and `sample` for the tests; `runways` gives treetiles.js'
+ *   `clearways` round a point, or null while the airport index is not there
  */
-export function createCityLights(viewer, { pixels = fetchPixels, sample = sampleTerrain } = {}) {
+export function createCityLights(viewer, { pixels = fetchPixels, sample = sampleTerrain, runways = () => [] } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const budget = phone ? { reach: 45000, cap: 9000 } : { reach: 80000, cap: 36000 };
   const tiles = new Map(); // 'x/y' -> tile
@@ -103,6 +107,8 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
   let owed = []; // lattice nodes whose ground is still to be asked
   let groundRetryAt = 0; // when a terrain request that failed may be made again
   let eye = null;
+  let clear = []; // runway strips round the plan, where no lamp stands
+  let clearReady = false;
   // What it has cost, for state(): the last terrain request from asking to
   // answer, the nodes asked in all, and the longest a frame spent laying.
   const stats = { groundMs: 0, groundAsked: 0, layMs: 0 };
@@ -185,7 +191,13 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
 
   /** Decide what every block in reach should hold, and queue what differs. */
   function plan(now) {
-    planned = { ...eye };
+    // The runways in reach, kept clear of lamps; asked once a plan. Until the
+    // airport index is there this is null, and every block is laid again
+    // when it arrives.
+    const strips = runways(eye.lat, eye.lon, eye.reach + 10000);
+    clear = (strips ?? []).map((r) => ({ ...r, half: Math.max(r.half, RUNWAY_CLEAR_M) }));
+    clearReady = strips !== null;
+    planned = { ...eye, clearReady };
     dirty = false;
     const wanted = tilesAround(eye.lat, eye.lon, eye.reach);
     const keep = new Set(wanted.map((t) => t.key));
@@ -230,6 +242,7 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
         || block.pending
         || block.near !== eye.near
         || block.far !== eye.far
+        || block.clearReady !== clearReady
         || Math.abs(block.alpha - eye.alpha) > 0.06
         || Math.abs(lamps - block.wish) > TOLERANCE * Math.max(block.wish, 8);
       if (stale) queue.push({ ...wish, lamps, scale });
@@ -242,7 +255,7 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
   function lay(job) {
     const view = scene();
     if (!view || job.tile.status !== 'ready') return;
-    const lamps = scatterBlock(job.tile, job.bx, job.by, { ...eye, scale: job.scale });
+    const lamps = scatterBlock(job.tile, job.bx, job.by, { ...eye, scale: job.scale, clear });
     const tile = job.tile;
     if (!(performance.now() < (tile.groundAt ?? 0))) {
       for (const index of lamps.missing) {
@@ -281,6 +294,7 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
       near: eye.near,
       far: eye.far,
       alpha: eye.alpha,
+      clearReady,
       // Lamps are still owed where the ground has not answered yet.
       pending: lamps.missing.length > 0,
     });
@@ -339,6 +353,7 @@ export function createCityLights(viewer, { pixels = fetchPixels, sample = sample
         || moved > REPLAN_M + 0.2 * height
         || climbed > 300 + 0.2 * planned.agl
         || planned.near !== near || planned.far !== far
+        || (!planned.clearReady && runways(lat, lon, 0) !== null)
         || Math.abs(planned.alpha - eye.alpha) > 0.06) plan(now);
     },
 

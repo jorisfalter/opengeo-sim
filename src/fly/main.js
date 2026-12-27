@@ -1486,7 +1486,18 @@ async function main() {
   // And the same photograph read as numbers: lamps stood where the light
   // came from, in every town in sight, out to eighty kilometres. This is
   // what makes a city at night a city. `?citylights=0` leaves the glow alone.
-  const citylights = createCityLights(viewer);
+  // Not on the runways: a big airfield is saturated white in that
+  // photograph, and a lamp scattered there could stand on the centreline.
+  // Every field within reach, small ones too (a few hundred at most).
+  const citylights = createCityLights(viewer, {
+    runways: (lat, lon, reachM) => {
+      if (!airportsReady()) return null;
+      const dLat = reachM / 111320;
+      const dLon = reachM / (111320 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+      return clearways(nearestAirports(lat, lon, 2000, reachM / 1000),
+        [lat - dLat, lon - dLon, lat + dLat, lon + dLon]);
+    },
+  });
   if (params.get('citylights') === '0') citylights.toggle(false);
   // Cloud, visibility and the gloom under a deck, all from the same
   // observation the wind comes from. `?sky=0` keeps the clear blue day this

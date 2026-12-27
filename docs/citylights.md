@@ -108,4 +108,13 @@ a dead tile service, and that nothing is left standing.
   1.9 % stand more than 75 m up, and at most 0.4 % more than 150 m. The
   price is that 45-60 % of such a town's lamps are inside a slope and not
   drawn, mostly light the photograph's blur spread up the valley walls.
+- Airfields: a big one is saturated white from fence to fence in the
+  photograph (Schiphol, Heathrow and Ezeiza all read 255 round the airport
+  point), and lamps scattered at random inside those pixels fell on the
+  runways, 25 m up, in the middle of the landing picture. Found at review.
+  No lamp now stands within 150 m of a runway's centreline or in the 300 m
+  past its ends (`RUNWAY_CLEAR_M`, using `clearways` from treetiles.js and
+  every field within reach); aprons and terminals keep theirs. Until the
+  airport index has loaded nothing is cleared, and every block is laid
+  again when it arrives.
 - Not measured on a real tablet or a real GPU.

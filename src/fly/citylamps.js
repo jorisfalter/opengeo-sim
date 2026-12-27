@@ -19,6 +19,7 @@
 //   lamps at the thin end and leaves the rest exactly where they were.
 //
 // citylights.js is the Cesium side. scripts/test-citylights.mjs checks this.
+import { inClearway } from './treetiles.js';
 
 export const GLOW_ZOOM = 8;
 export const TILE_PX = 256;
@@ -51,6 +52,13 @@ export const PIXEL_M = (2 * Math.PI * EARTH_M) / WORLD_PX;
 // them that still reads as separate points from five kilometres away.
 export const NEAR_DENSITY = 120;
 export const NEAR_RANGE_M = 5000;
+// An airfield is one of the brightest things in the photograph (Schiphol,
+// Heathrow and Ezeiza are saturated white from fence to fence), but its
+// light comes from the aprons, and a lamp scattered at random inside those
+// pixels lands on a runway as readily as anywhere. No lamp within this much
+// of a runway's centreline (the width of an instrument runway's strip), nor
+// in the 300 m past its ends; the runway's own lights are lights.js's.
+export const RUNWAY_CLEAR_M = 150;
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -173,8 +181,10 @@ function chance(a, b) {
  * this time, and the nodes are listed in `missing` so the caller can ask.
  *
  * @param {{x: number, y: number, glow: Uint8Array, ground: Float32Array}} tile
- * @param {{lat: number, lon: number, agl: number, reach: number, scale?: number}} eye
- *   `scale` thins every pixel alike, which is how the cap is kept.
+ * @param {{lat: number, lon: number, agl: number, reach: number, scale?: number,
+ *   clear?: {lat1: number, lon1: number, lat2: number, lon2: number, half: number}[]}} eye
+ *   `scale` thins every pixel alike, which is how the cap is kept; `clear`
+ *   are runway strips (treetiles.js' `clearways`) where no lamp stands.
  * @returns {{count: number, lat: Float64Array, lon: Float64Array, height: Float32Array,
  *   led: Uint8Array, shine: Uint8Array, missing: number[]}}
  */
@@ -187,6 +197,14 @@ export function scatterBlock(tile, bx, by, eye) {
   const shine = [];
   const missing = new Set();
   const { glow, ground } = tile;
+  // Only the strips that can reach into this block, so that the usual block
+  // with no airfield near it pays nothing per lamp.
+  const north = latOf(tile.y * TILE_PX + by * BLOCK_PX) + 0.01;
+  const south = latOf(tile.y * TILE_PX + (by + 1) * BLOCK_PX) - 0.01;
+  const west = lonOf(tile.x * TILE_PX + bx * BLOCK_PX) - 0.015;
+  const east = lonOf(tile.x * TILE_PX + (bx + 1) * BLOCK_PX) + 0.015;
+  const strips = (eye.clear ?? []).filter((r) => Math.max(r.lat1, r.lat2) > south
+    && Math.min(r.lat1, r.lat2) < north && Math.max(r.lon1, r.lon2) > west && Math.min(r.lon1, r.lon2) < east);
   for (let row = by * BLOCK_PX; row < (by + 1) * BLOCK_PX; row += 1) {
     const py = tile.y * TILE_PX + row;
     const lat = latOf(py + 0.5);
@@ -230,8 +248,11 @@ export function scatterBlock(tile, bx, by, eye) {
         const v = chance(seed, n * 4 + 1);
         const fx = (col + u) / GROUND_STEP - gi;
         const fy = (row + v) / GROUND_STEP - gj;
-        lats.push(latOf(py + v));
-        lons.push(lonOf(px + u));
+        const lampLat = latOf(py + v);
+        const lampLon = lonOf(px + u);
+        if (strips.length && inClearway(lampLat, lampLon, strips)) continue;
+        lats.push(lampLat);
+        lons.push(lampLon);
         heights.push(rugged ? low
           : h00 * (1 - fx) * (1 - fy) + h10 * fx * (1 - fy) + h01 * (1 - fx) * fy + h11 * fx * fy);
         // One lamp in three is a white one, as on streetlights.js's streets.
