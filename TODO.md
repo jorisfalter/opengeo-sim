@@ -206,6 +206,16 @@
 - [x] **Pauze kon het beeld stoppen** (2026-12-25): veldverkeer zonder eerste stap had geen positie (NaN).
 - [x] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdween de grond in de wolk ook (2026-12-26).
 
+## Sturen op de grond met de duim (2026-12-25)
+
+- [x] **Op een telefoon of tablet stuurde niets op de grond** (2026-12-25)
+  Het neuswiel luisterde alleen naar Q/E, een gamepad en de roerknoppen in de strip, en die strip is op touch verborgen. Nu is de zijwaartse uitslag van de duimstick op de grond een stuurwiel (`groundSteer` in `src/fly/controls.js`): vol tot 25 kt grondsnelheid, uitdovend tot 0 bij 50 kt, dode zone een tiende van de stick (~48 px), en alleen als de sleep meer zijwaarts dan omlaag is, zodat de start binnen 0,3 m van de baanas blijft. Tilt stuurt bewust niet. De standregel noemt op touch geen X-toets meer. `npm run test:stuur` (vier toestellen, in Node). Review 2026-12-27, na rebase op main (gras, wielen): `test:stuur` in het model opnieuw goed (PC-24 491°, A380 97° in 12 s vol duim; start binnen 0,2 m van zonder duim); in een echte browser niet nagemeten.
+- [ ] Op een echte telefoon en tablet proberen: dode zone en de grens 25/50 kt zijn alleen in het model en met touch-emulatie afgesteld.
+- [ ] `test:stuur` in CI (`.github/`, wacht op Joris), en een controle van de bedrading in `sky-check.mjs` (duim opzij op de grond → koers verandert).
+- [ ] Geen Taxi- of ATC-knop op touch: nu de duim stuurt, is de taxiroute daar de volgende stap.
+- [ ] Startmenu: de laadregel blijft op "Surveying the airfields against the terrain…" staan zolang het menu open is, terwijl alles geladen is.
+- [ ] Bovenbalk op touch: knoppen van 30 px hoog (Cockpit, Chase, Map, Plan, Start…), onder de 44 px.
+
 ## Wegen op de grond (2026-12-25)
 
 - [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
