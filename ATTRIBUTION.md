@@ -47,6 +47,16 @@ not be presented as field recordings of any particular type. They are shipped
 as part of this repository; the simulator only downloads them after the
 visitor switches sound on.
 
+The radio altimeter's voice, `public/sounds/callouts.mp3` ("five hundred",
+"fifty", "retard" and eight more words), is synthetic speech: **CMU Flite**
+with the `rms` voice from the **CMU ARCTIC** databases (Carnegie Mellon
+University, Language Technologies Institute; both under CMU's permissive
+BSD-style licences, free for any use with the copyright notice kept),
+rendered by ffmpeg's `flite` source and then band-limited and levelled by
+`scripts/build-callouts.mjs`. It is not a recording of any aircraft's
+warning system. Flite: Copyright (c) 1999-2016 Language Technologies
+Institute, Carnegie Mellon University.
+
 ## Geodata
 
 | Source | Used for | Licence | Requires |

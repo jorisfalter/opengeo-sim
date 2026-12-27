@@ -516,6 +516,15 @@ void main() {
     }
     scene *= u_warm;
   } else {
+    // What is behind the sky here is Cesium's star box and the moon. The box
+    // is shown from dusk on (sky.js), and its stars were carried through the
+    // air as they are, so a twilight sky still bright enough to read by was
+    // already dotted with them. A star is a point that has to beat the sky
+    // round it, so the dim ones go as the sky brightens, and the moon, bright
+    // enough to see by day, stays.
+    float skyL = dot(air.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float dim = 1.0 - smoothstep(0.35, 0.8, max(scene.r, max(scene.g, scene.b)));
+    scene *= 1.0 - dim * smoothstep(0.004, 0.05, skyL);
     float mu = dot(dir, u_sun);
     // Half a degree across, and dimmer at the limb.
     float disc = smoothstep(0.9999885, 0.9999925, mu);

@@ -11,6 +11,43 @@
 - [ ] 1.649 uitgelegde velden liggen nog > 60 m naast een OSM-baan: ruimer matchen voor uitgelegde banen.
 - [ ] De grens van arctisch Canada is getrokken tussen ingemeten velden, niet de officiële luchtruimgrens (~10 uitgelegde banen).
 - [ ] De index is nog de oude OurAirports-momentopname (vandaag 32 velden erbij, 8 weg, 55 gewijzigd). Bij herbouw ook `names.json` en `runwayfixes.json`.
+## Laadtijd: de veldenindex (2026-12-26)
+
+- [x] **`airports/index.json` was 1,5 MB gzip bij elke start en bevroor de pagina ~0,4 s** (2026-12-27)
+  Nu `airports/index.pack.json` (bij elke build en `npm run dev` gemaakt door `scripts/pack-airports.mjs`, zelfde rijen in kolommen): gzip 1,46 → 0,96 MB, gelezen in stukjes. `index.json` blijft de bron en de terugval (404, voorpagina, kapot bestand). Review na rebase op #87/#98/#99: alle 29.460 velden identiek aan de oude weg, langste stuk 35–40 ms in Node op een drukke machine (was één blok van ~465 ms); build, `test:data`, `test:search`, `test:approach`, `test:veld`, `test:military`, `test:paving` goed. `docs/loading.md`, `npm run measure:load`.
+- [ ] randomlander melden: hun kopie van `airports.js` vraagt na een sync eerst `index.pack.json` (404, dan `index.json` zoals nu).
+- [ ] Na de deploy: `npm run check:deploy` en nakijken dat de server `index.pack.json` gecomprimeerd uitlevert.
+- [ ] `test:data` staat nog niet in CI (wacht op Joris).
+- [ ] Op een echte tablet meten hoe lang de stukjes daar duren.
+## Stadslichten in de verte (2026-12-26)
+
+- [x] **Een stad is 's nachts lampen tot de horizon** (2026-12-27)
+  `citylights.js` leest NASA's Black Marble-tegels (niveau 8, dezelfde als `nightglow.js`) als getallen en zet lampen waar het licht vandaan kwam, tot 80 km (touch 45 km), max 36.000 (touch 9.000), grond op een rooster van 2,4 km. Binnen het bereik van de straatlantaarns niet getekend (`streets.cover()`). De gloed gaat onder de lampen naar 0,45. `?citylights=0`, `npm run test:citylights`, `docs/citylights.md`.
+  Review 2026-12-27 (na rebase op #123): zweven in bergdalen nagemeten tegen een hoogtemodel van 30 m: geïnterpoleerd stond 12-30 % van de lampen > 75 m boven de grond (Innsbruck, Chambéry, Lugano). Nu staan lampen in een cel met > 60 m verschil op het laagste knooppunt: 0,4-1,9 % > 75 m; de rest zit in de helling en wordt niet getekend. Build, alle node-tests uit CI en `test:citylights` groen; beeld niet bekeken (Joris kijkt). Tweede review 2026-12-27 (na rebase op #114/#119): grote velden zijn in Black Marble wit van hek tot hek (EHAM, EGLL, SAEZ gemeten), dus lampen lagen willekeurig óp de banen, 25 m hoog, midden in het landingsbeeld. Nu geen lamp binnen 150 m van een baanas of 300 m voorbij de baaneinden (`RUNWAY_CLEAR_M`, `clearways` uit `treetiles.js`, alle velden binnen bereik, 2-4 ms per plan); test erbij. Build, alle node-tests uit CI, `test:fdm`, `test:streets`, `test:trees`, `test:citylights` groen.
+- [ ] Na live, 's nachts: Innsbruck/Chambéry vanaf ~1.500 m (zweven er lampen boven het dal?), Buenos Aires, en een nachtnadering op Schiphol (banen donker, platforms wel lampen?); beeldsnelheid op een tablet (`__fly.citylights.state()`: `layMs`, `groundMs`).
+- [ ] NASA stuurt de tegels `no-store`: bij elke nachtelijke start tot negen tegels (20–80 kB) opnieuw.
+- [ ] Met `?glow=0` verdwijnt de NASA-vermelding terwijl de lampen NASA's tegels nog gebruiken.
+- [ ] `test:citylights` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] **Start met `?lat=&lon=` eindigt soms op een willekeurig vliegveld** (bij review: 47,26 N 11,25 O → SBMT, overdag), ook gezien door de auteur. Oorzaak niet gevonden.
+
+## Hoogtes hardop (2026-12-26)
+
+- [x] **De radiohoogtemeter telt de laatste voeten af** (2026-12-26)
+  `src/fly/callouts.js` + `public/sounds/callouts.mp3` (81 kB, CMU Flite `rms`, `npm run build:callouts`, pas na de tik op Sound opgehaald): 1000, 500, minimums (200), 100, 50–10; A320/A380 zeggen "minimum" en vanaf 20 ft "retard" zolang het gas niet dicht is. Alleen met wielen uit. `npm run test:callouts` (24/24), `npm run test:callouts:sky` in de pagina. Review: diff nagelopen, woorden zitten elk binnen hun vak van 1,25 s (ffmpeg silencedetect). Review 2026-12-27 (na rebase op #99): `gear` onbepaald (`?fdm=simple`) telt nu als uit; build, `test:callouts` 24/24, alle node-tests uit CI en `test:fdm` goed; `test:callouts:sky` in zijn eindvorm gedraaid (software, 0,2 beelden/s): alle 11 woorden en de landing goed. `test:sky` niet gedraaid (CI).
+- [ ] **Niemand heeft de stem gehoord** (ook de review niet, geen luidspreker): Joris, geluid aan, `?start=final`, luisteren naar niveau (`CALLOUT_LEVEL` in `sound.js`) en of "retard"/"minimums" goed klinken. Klinkt het slecht: `callouts.mp3` weghalen zet het netjes uit.
+- [ ] `test:callouts` in de `build`-job en `test:callouts:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Geen stem voor SINK RATE / GEAR / PULL UP; die staan alleen op het glas. Zelfde bestand en `sound.say()` kunnen ze dragen.
+- [ ] "Minimums" staat vast op 200 ft; geen instelbare beslissingshoogte.
+## Platform vol (2026-12-25)
+
+- [x] **Een hub had 22 toestellen op 400 plaatsen** (2026-12-25)
+  `onStands` in `movements.js`: wat geland is en nog niet weg (1–3 uur aankomsten, 's nachts 8–23 % van de dag). Schiphol 90 om 12:00, 123 om 03:00 (was 22). De rest boven de 22 rijdende staat stil op de plaatsen die het verkeer niet gebruikt (`standing` in `aerodrome.js`): passend bij de plaats, nooit vleugel in vleugel, pieren eerst. `tower.js` tekent de dichtstbijzijnde 60 (telefoon 12). `npm run test:veld`. Bij de review: na rebase op de kleuren-PR gaf `entityFor` `null` zolang de lak nog laadt; `stand()` sloeg daar op stuk, nu overgeslagen tot de volgende ronde. Review 2026-12-27: rebase op #108–#122 (toren opent nu ook velden in de lucht; `around` en `standing` samen in `createTower`), build, alle node-tests uit CI en `test:fdm` groen. Plannen van een platform van 450 plaatsen kost 40–75 ms, één keer per veld (meeste tijd in de afstanden tussen alle plaatsen). `aerodrome.js`, `movements.js` en `tower.js` worden niet door randomlander gekopieerd.
+- [ ] **Niet gezien en niet gemeten**: geen GPU tijdens bouw én review (software gaf alleen het laadscherm). Foto's maken (EHAM 12:00 en 03:00, EGLL nacht, een heuvelveld) en de beeldtijd meten met 60 extra modellen (10 draw calls per toestel).
+- [ ] Stilstaande toestellen staan met hun midden op het OSM-punt (neuswielstop): een halve romp terugzetten, en `gate`-nodes overslaan (`ground.js` moet de tag bewaren).
+- [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
+- [ ] Jouw taxiroute kan op een bezette plaats eindigen (het toestel verdwijnt op ~40 m). `taxi.js` bezette plaatsen laten overslaan.
+- [ ] Zakenjets op het GA-platform van een lijnveld; widebody van het rijdende verkeer kan nog op een smalle plaats komen.
+- [ ] De bezettingsgetallen zijn geschat, niet gefit: vergelijken met een telling (bv. luchtfoto's of ADS-B op de grond).
 
 ## Snelheid: lege wegtegels (2026-12-25)
 
@@ -220,6 +257,15 @@
 - [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
 - [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
+## Laatste twee minuten (2026-12-25)
+
+- [x] **Gebakken steden zweefden** (2026-12-27)
+  Gebakken vakken kregen één hoogte-offset voor de hele wereld (die van het startveld): start bij Chambéry en heel Los Angeles hing 85 m in de lucht. Elk vak meet nu zijn eigen offset (mediaan over 9 gebouwen, na 8 s zonder antwoord de oude), muren 4 m de grond in. Gebakken bossen 's nachts donker, ook de bomen die na het laden nog geplant worden. Zwakke sterren verdwijnen in een nog lichte schemerlucht. `npm run test:footing` (bij de review: LA 0 % zwevend, was 100 %). Bij de review eruit: het fijnere rooster en de eigen exacte hoogtes voor gestreamde huizen (main deed dat al in #121), en `shot:final`. Tweede review (2026-12-27): op main met #98/#99 gezet; gebakken bomen worden 's nachts even donker als de gestreamde bomen van #98 (1 − 0,88 × nacht). `test:footing` opnieuw: LA, Chambéry, Courchevel geslaagd.
+- [ ] **randomlander: `scenery.js` is veranderd** (eigen offset per vak, bomen 's nachts donker); `npm run check:vendor ../randomlander` draaien en melden met `bot-msg`, nog niet gedaan.
+- [ ] `test:footing` staat in `package.json`, nog niet in CI (`.github/`, wacht op Joris).
+- [ ] **Schemering: de lucht is niet lichter dan de grond** (zon −4°, 2 nm: lucht 50–56/255, grond 35–68; bij KJAC en LOWI is de grond lichter).
+- [ ] **Taxibaanlampen als een tapijt blauwe schijven** in de schemering (LFLB, LFMN, EHAM op 0,5 nm).
+- [ ] **Zee met een herhaald ruitpatroon** op 2 nm (Calvi, Nice): `water.js`.
 
 ## Licht 's nachts, overal (2026-12-25)
 
