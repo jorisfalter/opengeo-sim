@@ -74,6 +74,7 @@ import { createCars } from './cars.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
+import { createCityLights } from './citylights.js';
 import { createSky, cloudName } from './sky.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
@@ -141,6 +142,10 @@ function clockFrom(value) {
 const RATES = [0.25, 0.5, 1, 2, 4, 8];
 const LOW_RATE_CAP = 4;
 const LOW_ALTITUDE = 300; // metres above ground
+// How much of the night photograph is left under the lamps of distant towns.
+// At full strength (a quarter opacity) the middle of a city is a grey sheet
+// with the lamps lost on it; measured over Buenos Aires, docs/citylights.md.
+const GLOW_UNDER_LAMPS = 0.45;
 const KT = 0.514444;
 // Below this, in knots over the ground, a thrust reverser is stowed: it has
 // stopped being worth anything and started ingesting the runway.
@@ -1478,6 +1483,22 @@ async function main() {
   // from the lamps that are placed one by one. `?glow=0` turns it off.
   const nightglow = createNightglow(viewer);
   if (params.get('glow') === '0') nightglow.toggle();
+  // And the same photograph read as numbers: lamps stood where the light
+  // came from, in every town in sight, out to eighty kilometres. This is
+  // what makes a city at night a city. `?citylights=0` leaves the glow alone.
+  // Not on the runways: a big airfield is saturated white in that
+  // photograph, and a lamp scattered there could stand on the centreline.
+  // Every field within reach, small ones too (a few hundred at most).
+  const citylights = createCityLights(viewer, {
+    runways: (lat, lon, reachM) => {
+      if (!airportsReady()) return null;
+      const dLat = reachM / 111320;
+      const dLon = reachM / (111320 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+      return clearways(nearestAirports(lat, lon, 2000, reachM / 1000),
+        [lat - dLat, lon - dLon, lat + dLat, lon + dLon]);
+    },
+  });
+  if (params.get('citylights') === '0') citylights.toggle(false);
   // Cloud, visibility and the gloom under a deck, all from the same
   // observation the wind comes from. `?sky=0` keeps the clear blue day this
   // simulator had before it.
@@ -3256,13 +3277,20 @@ async function main() {
       });
       streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
         sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
+      // Beyond the streets, the towns: 0.9 so the two overlap by a street
+      // or two rather than leave a dark ring between them.
+      citylights.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
+        sky.enabled ? sky.state?.visibility ?? 60000 : 60000, streets.cover(aircraft.agl ?? 0) * 0.9);
     }
   };
   const dressField = () => {
     // The city glow is a question of height above the ground and nothing
     // else: at circuit height the street lamps have it, and by three
     // thousand feet they are too small to see and this is all there is.
-    nightglow.update(sky.state?.night ?? 0, Math.max(0, aircraft.agl ?? 0));
+    // Under the lamps of citylights.js it is turned down to less than half:
+    // the lamps are the city now, and the photograph only fills between them.
+    nightglow.update((sky.state?.night ?? 0) * (citylights.lit ? GLOW_UNDER_LAMPS : 1),
+      Math.max(0, aircraft.agl ?? 0));
     // The field you are at, which is not the runway you are flying to: taxi
     // lighting is worth seeing from the circuit as well as from the approach.
     const atField = airportsReady()
@@ -4249,6 +4277,7 @@ async function main() {
     film,
     trees,
     nightglow,
+    citylights,
     sky,
     rain,
     // The sound, and the factory behind it so scripts/lib/sound-check.mjs
