@@ -43,6 +43,12 @@ import {
   runwayPaint,
   runwaysOf,
   sortSurfaces,
+  STRIP_MARKER_LENGTH_M,
+  STRIP_MARKER_SPACING_M,
+  STRIP_MARKER_WIDTH_M,
+  stripMarkers,
+  stripWidthOf,
+  unpaved,
   widthOf,
 } from '../src/fly/paving.js';
 import {
@@ -50,6 +56,7 @@ import {
   createPavingSource,
   displacedEnds,
   drawnRunways,
+  drawnStrips,
   pavingBox,
   pavingGrade,
   pavingQuery,
@@ -537,7 +544,10 @@ console.log('Elk veld, op aanvraag');
   const apron = osm.find((x) => x.kind === 'apron');
   check(apron?.area && apron.holes?.length === 1 && apron.id === 'r3', 'het platform is een vlak met een gat');
   check(covered(rw, osm), 'de getekende baan ligt onder die van OpenStreetMap');
-  check(withDrawnRunways(osm, field).length === osm.length, 'en wordt dan niet nog eens getekend');
+  const added = withDrawnRunways(osm, field).filter((x) => x.drawn);
+  check(added.length === 1 && added[0].ref === '09G/27G' && unpaved(added[0]),
+    'en wordt dan niet nog eens getekend; alleen de grasbaan die OpenStreetMap mist komt erbij',
+    added.map((x) => x.ref).join());
   check(pavingGrade(withDrawnRunways(osm, field)) === 'full', 'een veld met baan en taxibanen is af');
   check(pavingGrade(withDrawnRunways([], field)) === 'drawn', 'zonder OpenStreetMap is het de getekende baan');
   check(pavingGrade([]) === 'none', 'en zonder baan niets');
@@ -552,7 +562,7 @@ console.log('Elk veld, op aanvraag');
   check(!covered(rw, [along(0, 250)]), 'een parallelle baan op 250 m is een andere');
   check(!covered(rw, [along(0, 0, null, 90)]), 'een kruisende baan is een andere');
   check(covered(rw, [along(550, 0, '9/27')]), 'een baan met hetzelfde nummer is hem, ook 550 m verderop (LICP)');
-  check(withDrawnRunways([along(0, 0, null, 90)], field).length === 2, 'dus naast een kruisende baan komt de getekende erbij');
+  check(withDrawnRunways([along(0, 0, null, 90)], field).filter((x) => !unpaved(x)).length === 2, 'dus naast een kruisende baan komt de getekende erbij');
 
   const box = pavingBox(field);
   check(box[0] < lat0 - 0.013 && box[2] > lat0 + 0.013, 'het vak loopt anderhalve kilometer voorbij de banen');
@@ -622,6 +632,125 @@ console.log('Elk veld, op aanvraag');
   const grass = { ...field, ident: 'GRAS', runways: [field.runways[1]] };
   const polite = createPavingSource({ baked: async () => null, ask: () => { throw new Error('mag niet'); } });
   check((await polite.get(grass)).from === 'skipped', 'een grasveldje is geen vraag aan Overpass waard');
+}
+
+console.log('Gras en grind: bakens, geen beton en geen verf');
+{
+  for (const word of ['grass', 'Grass', 'grass:mown', 'gravel', 'fine_gravel', 'dirt', 'earth', 'ground', 'sand', 'unpaved', 'compacted', 'grass;asphalt']) {
+    if (!unpaved({ surface: word })) fail(`${word} is onverhard`);
+  }
+  for (const word of ['asphalt', 'concrete', 'concrete:plates', 'paved', 'asfalt;beton', 'asphalt;grass', null, undefined, '']) {
+    if (unpaved({ surface: word })) fail(`${word} is verhard of onbekend, en blijft een plaat`);
+  }
+  ok('de woorden van OpenStreetMap voor gras, grind en aarde zijn onverhard; asfalt, beton en onbekend niet');
+
+  // A strip of 800 m by 30 m, west to east.
+  const line = [[0, 0], [800, 0]];
+  const marks = stripMarkers(line, 30);
+  const box = (ring) => ({
+    x0: Math.min(...ring.map((p) => p[0])), x1: Math.max(...ring.map((p) => p[0])),
+    y0: Math.min(...ring.map((p) => p[1])), y1: Math.max(...ring.map((p) => p[1])),
+  });
+  const boxes = marks.map(box);
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  check(marks.every((ring) => near(area(ring), STRIP_MARKER_LENGTH_M * STRIP_MARKER_WIDTH_M)),
+    'elk baken is 6 m bij 2 m: twee keer het minimum van Annex 14, 5.5.3', `${marks.length} bakens`);
+  check(boxes.every((b) => Math.max(Math.abs(b.y0), Math.abs(b.y1)) > 15 - 1e-6),
+    'geen baken ligt helemaal op de strook');
+  check(boxes.every((b) => b.y0 >= 15 - 1e-6 || b.y1 <= -15 + 1e-6 || b.x1 <= 1e-6 || b.x0 >= 800 - 1e-6),
+    'en geen baken steekt de strook in: de rand van het gras is de binnenkant van het baken');
+  const sides = boxes.filter((b) => near(b.x1 - b.x0, STRIP_MARKER_LENGTH_M) && b.x0 > STRIP_MARKER_LENGTH_M && b.x1 < 800 - STRIP_MARKER_LENGTH_M);
+  const left = sides.filter((b) => b.y0 > 0).map((b) => (b.x0 + b.x1) / 2).sort((p, q) => p - q);
+  const steps = left.slice(1).map((x, i) => x - left[i]);
+  check(sides.length === left.length * 2 && left.length >= 12,
+    'aan beide kanten evenveel', `${left.length} per kant`);
+  check(steps.every((d) => near(d, steps[0])) && steps[0] <= STRIP_MARKER_SPACING_M && steps[0] > STRIP_MARKER_SPACING_M / 2
+    && near(left[0], steps[0]) && near(800 - left[left.length - 1], steps[0]),
+    'op gelijke afstand, niet verder uit elkaar dan 60 m, ook tot de hoeken', `${steps[0].toFixed(1)} m`);
+  // The four corners: an arm along the side and an arm across the end, meeting outside the corner.
+  const corners = boxes.filter((b) => !sides.includes(b));
+  check(corners.length === 8, 'vier hoeken, elk een L van twee armen', `${corners.length}`);
+  const across = corners.filter((b) => near(b.y1 - b.y0, STRIP_MARKER_LENGTH_M));
+  check(across.length === 4 && across.every((b) => (b.x1 <= 1e-6 && near(b.x0, -STRIP_MARKER_WIDTH_M)) || (b.x0 >= 800 - 1e-6 && near(b.x1, 800 + STRIP_MARKER_WIDTH_M))),
+    'de dwarsarm ligt voor het eind, niet op de strook');
+  check(across.every((b) => near(Math.max(Math.abs(b.y0), Math.abs(b.y1)), 15 + STRIP_MARKER_WIDTH_M)),
+    'en loopt van de buitenhoek een bakenlengte naar binnen');
+  check(stripMarkers([[0, 0], [60, 0]], 30).length === 0 && stripMarkers(line, 0).length === 0,
+    'een stukje van 60 m of een strook zonder breedte krijgt niets');
+  // Along a bend the markers follow the line, as paint does.
+  const bent = stripMarkers([[0, 0], [400, 0], [400, 400]], 20);
+  check(bent.length === stripMarkers([[0, 0], [800, 0]], 20).length, 'een geknikte lijn krijgt er evenveel');
+  check(stripWidthOf({ kind: 'runway', width: 18 }) === 18 && stripWidthOf({ kind: 'runway', width: null }) === 25,
+    'een grasbaan zonder breedte is 25 m, niet de 45 m van een onbekende verharde baan');
+
+  // The index: a grass field has its strip drawn as markers, on its line.
+  const M = 111320;
+  const ew = M * Math.cos((45 * Math.PI) / 180);
+  const club = {
+    ident: 'GRAS', name: 'Grasveld', lat: 45, lon: 5,
+    runways: [{
+      leLat: 45, leLon: 5 - 350 / ew, heLat: 45, heLon: 5 + 350 / ew,
+      lengthFt: 700 / 0.3048, widthFt: 98, surface: 'soft', leId: '09', heId: '27',
+    }],
+  };
+  const strips = drawnStrips(club);
+  check(drawnRunways(club).length === 0, 'een grasbaan uit de index wordt geen betonplaat');
+  check(strips.length === 1 && unpaved(strips[0]) && strips[0].drawn && strips[0].width === 30 && strips[0].ref === '09/27',
+    'maar wel een strook met bakens, op de gepubliceerde breedte', `${strips[0]?.width} m`);
+  const all = withDrawnRunways([], club);
+  check(all.length === 1 && pavingGrade(all) === 'none', 'die als verharding niet meetelt: het veld blijft `none`');
+  check(drawnStrips({ ...club, runways: [{ ...club.runways[0], surface: 'water' }] }).length === 0
+    && drawnStrips({ ...club, runways: [{ ...club.runways[0], surface: 'other' }] }).length === 0,
+    'water en een onbekend oppervlak krijgen geen bakens');
+  const lostStrip = { ...club, runways: [{ ...club.runways[0], heLat: 45, heLon: club.runways[0].leLon }] };
+  check(drawnStrips(lostStrip).length === 0, 'en een grasbaan die alleen uit zijn nummer is uitgezet ook niet');
+  // The same ends typed in twice, once as asphalt and once as grass: one slab, no markers on it.
+  const twice = { ...club, runways: [{ ...club.runways[0], surface: 'hard', leId: '09R', heId: '27L' }, { ...club.runways[0], leId: '09L', heId: '27R' }] };
+  check(withDrawnRunways([], twice).length === 1 && !unpaved(withDrawnRunways([], twice)[0]),
+    'een grasbaan die de index boven op zijn eigen asfalt legt krijgt geen bakens');
+  const beside = { ...twice, runways: [twice.runways[0], { ...twice.runways[1], leLat: 45 + 70 / M, heLat: 45 + 70 / M }] };
+  check(withDrawnRunways([], beside).filter(unpaved).length === 1, 'en een grasbaan 70 m ernaast wel');
+  // OpenStreetMap's own grass runway covers the index's, and keeps its surface.
+  const g = (east, north) => ({ lat: 45 + north / M, lon: 5 + east / ew });
+  const osmGrass = surfacesFromOverpass({ elements: [
+    { type: 'way', id: 9, tags: { aeroway: 'runway', ref: '09/27', surface: 'grass' }, geometry: [g(-350, 5), g(350, 5)] },
+  ] }, club);
+  check(osmGrass.length === 1 && unpaved(osmGrass[0]) && withDrawnRunways(osmGrass, club).length === 1,
+    'heeft OpenStreetMap de grasbaan, dan komt die van de index er niet naast');
+
+  const bare = surfacesFromOverpass({ elements: [
+    { type: 'way', id: 10, tags: { aeroway: 'runway', ref: '09/27' }, geometry: [g(-350, 5), g(350, 5)] },
+    { type: 'way', id: 11, tags: { aeroway: 'runway', ref: '18/36' }, geometry: [g(0, -300), g(0, 300)] },
+    { type: 'way', id: 12, tags: { aeroway: 'runway', ref: '09/27', surface: 'asphalt' }, geometry: [g(-350, 5), g(350, 5)] },
+  ] }, club);
+  check(unpaved(bare[0]) && !unpaved(bare[1]) && !unpaved(bare[2]),
+    'een OSM-baan zonder oppervlak is gras als de index dat van die baan zegt; een andere baan en een getagde niet');
+
+  const both = surfacesFromOverpass({ elements: [
+    { type: 'way', id: 13, tags: { aeroway: 'runway', ref: '09/27' }, geometry: [g(-350, 5), g(350, 5)] },
+  ] }, { ...club, runways: [club.runways[0], { ...club.runways[0], surface: 'hard' }] });
+  check(!unpaved(both[0]), 'en niet als de index onder dat nummer ook een verharde baan heeft');
+
+  // Every baked field: what is laid and painted, counted the way pavement.js walks it.
+  let slabs = 0;
+  let strips2 = 0;
+  let painted = 0;
+  let skipped = 0;
+  for (const file of readdirSync('public/fly/paving').filter((f) => f.endsWith('.json'))) {
+    const data = JSON.parse(readFileSync(`public/fly/paving/${file}`, 'utf8'));
+    const sorted = sortSurfaces(data.surfaces);
+    const { to } = frameAt(...sorted[0].points[0]);
+    for (const s of sorted) {
+      if (!unpaved(s)) { slabs += 1; continue; }
+      if (s.kind === 'runway' && !s.area) {
+        strips2 += 1;
+        if (!stripMarkers(s.points.map(to), stripWidthOf(s)).length) skipped += 1;
+        painted += runwayPaint(s.points.map(to), widthOf(s), s.ref).length;
+      }
+    }
+  }
+  check(strips2 >= 6 && slabs > 5000, 'in de gebakken velden liggen grasbanen (Essen/Mülheim, Innsbruck, Zürich) tussen het beton',
+    `${strips2} grasbanen, ${slabs} verharde vlakken; ${painted} strepen verf die er niet meer op komen, ${skipped} te kort voor bakens`);
 }
 
 console.log('Baanoppervlak uit OurAirports');

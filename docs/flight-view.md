@@ -405,8 +405,64 @@ how sure the correction is:
 | --- | --- |
 | **The length is the declared one** | `length_ft` is published; the distance between the end coordinates is whatever the person who plotted them managed. They disagree by more than 40 m on one surveyed single-runway field in six. The line is trimmed to the declared length about its own middle. |
 | **A line that cannot measure itself cannot place itself** | When those two lengths disagree by more than 40 m the ends are demonstrably wrong, and the only other evidence is the airport position. If that is 10–150 m to one side, the line slides sideways onto it. Outside that band, nothing: under 10 m there is nothing to win, over 150 m the airport point is the terminal building. It fires on 2.3% of fields. |
-| **Ends that are not ends** | 158 rows have the same point twice, or two points 8,000 km apart. Those are laid out around the airport position on the heading in the runway number, the way the build step already handles the fields whose ends were never surveyed. `?start=` on one of those used to teleport you a continent away. |
+| **Ends that are not ends** | 158 rows have the same point twice, or two points 8,000 km apart. Those are laid out around the airport position on the heading in the runway number (a compass heading: see below), the way the build step already handles the fields whose ends were never surveyed. `?start=` on one of those used to teleport you a continent away. |
 | **The displaced threshold** | 3,746 runways have one and we were throwing it away. At LFMA it is 50 m, at Schiphol 18R 270 m, at Chambéry 18 230 m. |
+
+### A runway number is a compass heading
+
+Half the runways in the index (17,655 of 34,829) have a length and a name and
+no end coordinates; the build lays them out around the airport position on the
+heading in the number. Until 27 December 2026 that was ten times the number,
+drawn as a true bearing. The number is magnetic. Measured on the 17,007
+runways whose ends *were* surveyed, as the angle between the number and the
+line through the ends (`npm run test:magvar` prints it):
+
+| the number read as | middle error | more than 15° out |
+| --- | --- | --- |
+| a true heading | 5.5° | 2,260 (13%) |
+| a magnetic heading (World Magnetic Model 2025) | 3.3° | 197 (1.2%) |
+
+Fifteen degrees matters twice. It is a runway lying across the one on the
+photograph, with its ends 300–500 m in the bush; and it is the limit past
+which `checkRunways` no longer takes OpenStreetMap's runway for the same one,
+so neither the baked fix table nor the live check at the field put those
+back. Recife's 3 km runway 18/36 lies on 162° and was drawn on 180°, 484 m out
+at the ends; São Luís, João Pessoa, Macapá and Teresina the same, and every
+strip in Brazil (compass 20° west), New Zealand (20° east), South Africa and
+Alaska.
+
+`src/fly/magvar.js` is the model (public domain, degree 12, 3 kB of
+coefficients, held to NOAA's published test values within 0.005°), and
+`bearingOfNumber` is the rule: number × 10 plus the declination at the field.
+Two exceptions, both found in the data rather than assumed: a name that says
+so (`17T`) is true already, and Arctic Canada numbers every runway on true
+north — the surveyed fields north of the line in `CANADA_TRUE_EDGE` agree
+with their number to 3°, read through the compass they are 11–43° out.
+Antarctica (found in review) is left on the bare number as well: its
+stations number on true or grid north, and read off the compass Williams
+Field's skiways turned 140°. Its eight runway rows are as they were.
+
+The fix table was rebuilt on the turned index, and for a laid-out runway
+`build-runway-fixes.mjs` now tries the number both ways, because about three
+in a hundred were written down by somebody reading a farm strip's direction
+off a map (308 more matches). Over the 16,047 fields whose longest runway is laid out, against the
+OpenStreetMap strip of the right length within a kilometre of the field
+(9,812 have one), whatever the angle between them:
+
+| | before | after |
+| --- | --- | --- |
+| index runways recognised in OpenStreetMap, whole index | 22,368 | 24,479 |
+| drawn runway more than 10° off the strip | 2,765 | 734 |
+| a drawn end more than 60 m off the strip | 3,475 | 1,649 |
+| the same, hard runways of 850 m and more (what the dice roll) | 736 of 1,563 | 201 |
+| the same, South America only | 1,334 of 2,382 | 363 |
+
+2,213 fields moved more than 30 m closer and 198 further away; the 198 are
+nearly all strips that matched nothing before either. Where OpenStreetMap has
+no strip (6,235 fields) there is nothing to measure against, and the first
+table is the estimate. The index itself changed in those 17,498 runway rows
+and nowhere else: it is the committed snapshot of OurAirports as the new
+builder writes it, not a fresh download.
 
 The start point is then measured **back from the middle of the strip**, not
 forward from an end coordinate: the middle is the part of the line worth
@@ -2317,6 +2373,66 @@ that the hard way. So does this now. On the moving map they are collision-warnin
 height relative to yours in hundreds of feet, filled when they are within a
 thousand feet of your level.
 
+### The aeroplanes that are simply there
+
+A field's traffic (`aerodrome.js`) moves between sixty stands at most, because
+every one of them needs a way out, a way in and somebody to give way to, and
+it began with at most 22 aeroplanes on them. Schiphol has 453 stand lines in
+OpenStreetMap; Heathrow 524. So the busiest fields had the emptiest aprons: a
+pier was a row of gates with one aeroplane somewhere along it.
+
+How many there should be is `onStands` in `movements.js`: what landed and has
+not left. An hour's worth of arrivals at a field with a few flights a day,
+rising to three hours' worth from 1,200 movements a day, because a low-cost
+base turns an aeroplane round in forty minutes and a hub has the long-haul
+that stays three hours, the spare and the one in maintenance. At night the
+count goes up while the traffic goes down — the first wave of the morning
+leaves on aeroplanes that slept here: 8 % of a small field's daily arrivals
+stay the night, 23 % of a hub's, full from eleven to five and gone by eight.
+Nobody publishes this count, so these rates are chosen, not fitted.
+
+| on the ground | 03:00 | 07:00 | 12:00 | 22:00 | was |
+|---|---|---|---|---|---|
+| Schiphol | 123 | 59 | 90 | 107 | 22 |
+| Denver | 236 | 114 | 188 | 211 | 22 |
+| Haneda | 112 | 54 | 79 | 97 | 22 |
+| Geneva | 39 | 21 | 28 | 33 | 22 |
+| Eindhoven | 13 | 7 | 9 | 11 | 12 |
+| Lilongwe | 1 | 1 | 1 | 1 | 2 |
+
+The first 22 are the ones that move. The rest (`standing` in `aerodrome.js`,
+160 at most) are put on the stands the moving traffic does not use and stay
+there: who they are comes from the same timetable draw, so the tails are the
+airlines that fly here, and where they stand is decided by the room a stand
+has. That is the distance to the next stand, with one correction that turned
+out to matter: OSM often draws one stand as two lead-in lines under one name
+twenty metres apart, and measured between those two, Schiphol's D pier read
+as a row of bizjet stands. Stands of one name within sixty metres are one
+stand. An aeroplane goes on the snuggest kind of stand it fits, never where
+its wingtip would be within three metres of a neighbour's or of a stand in
+use, and a stand alone in a corner takes nothing bigger than a narrowbody.
+The stands nearest the middle of them all fill first, so the piers are full
+and the remote stands half empty.
+
+Planned on the real stand data, noon and night, moving + standing:
+
+| | noon | night | of which widebodies at noon |
+|---|---|---|---|
+| Schiphol | 22 + 68 | 22 + 101 | 23 |
+| Heathrow | 22 + 87 | 22 + 104 | 45 |
+| Singapore | 22 + 68 | 22 + 100 | 32 |
+| Denver | 17 + 87 | 17 + 92 | 4 |
+| Geneva | 22 + 6 | 22 + 17 | 0 |
+| Eindhoven | 9 + 0 | 9 + 0 | 0 |
+
+Denver wants 188 and gets 104: that is every stand that has the room.
+Eindhoven's traffic already uses every other stand. Planning takes 10 to 80 ms,
+once, when the field opens. They are drawn by `tower.js` — the nearest 60
+(12 on a phone), placed once and never touched again per frame. One that
+stands where you stop, or that you are about to taxi into, is taken away.
+`npm run test:veld` draws an apron and checks the rules; with a field's
+ident it checks them on the real one.
+
 ### The glass
 
 `src/fly/panel.js` is one SVG head-up display: speed on the left, altitude and
@@ -3876,6 +3992,67 @@ wind together under 0 dBFS.
 48 kHz. That is the price of stereo beds on a tablet; a mono downmix would
 halve it, and the stereo was kept because the beds are genuinely wide
 (left–right correlation 0.1–0.5).
+
+## The last feet, read out loud
+
+Below a thousand feet an aeroplane with a radio altimeter reads it to you:
+"one thousand", "five hundred", "minimums", "one hundred", and then the five
+that matter — fifty, forty, thirty, twenty, ten — which are how a pilot who
+is looking at the runway knows when to flare. Until now the simulator landed
+in silence and the flare was a guess from the `agl` figure on the glass,
+which is the one place you are not looking.
+
+**Which word, when** is `src/fly/callouts.js`, and it is only that: no audio,
+no browser, so `npm run test:callouts` flies it down an approach in Node.
+
+- The height is **wheels to ground**, not the centre of gravity's `agl`: on
+  the A380 those differ by nineteen feet, which is the whole of "ten".
+- A height is said once on the way down and not again until the aeroplane
+  has been a fifth above it (at least fifteen feet), so floating along the
+  runway at twenty feet is "twenty" once.
+- Several heights crossed in one slow frame: the lowest is said. A step of
+  more than 150 ft is the start menu moving the aeroplane, not a descent, and
+  says nothing.
+- **Gear down only.** A real radio altimeter calls regardless, but the
+  showcase fields are in the Alps and a low pass over a ridge would be read a
+  string of heights for ground nobody is landing on.
+- "Minimums" is at 200 ft, the decision height of an ordinary ILS, because
+  there is nowhere to set another.
+- **The two Airbuses** say "minimum", and "retard" from twenty feet for as
+  long as the thrust is not at idle — about once a second, given up after
+  eight seconds or on a go-around. The PC-24 and Concorde have the heights
+  only; on Concorde it was the flight engineer who read them, and the same
+  voice stands in for him.
+
+Measured in Node at 700 ft/min with a flare that halves the sink below 30 ft:
+all nine words once each, at most 0.19 ft late at sixty frames a second;
+fifty to forty to thirty are 0.85 s apart and the longest of those words is
+0.44 s, so each is finished before the next is due. At one frame a second
+"forty" is skipped rather than said late.
+
+**The voice** is one file, `public/sounds/callouts.mp3` (81 kB, eleven words,
+each in its own 1.25 s slot, so a word's place is its index and there is no
+table of offsets). It is CMU Flite's `rms` voice rendered by ffmpeg
+(`npm run build:callouts`; see ATTRIBUTION.md), a little faster, through the
+band of a cockpit speaker, and every word brought to the same -3 dB peak —
+measured, because a windowed normaliser left "ten" eleven decibels under
+"one thousand". It is fetched on the tap that switches sound on, like the
+other files, and it does not go through the engines' bus: the radio's duck
+would otherwise push "fifty" under a controller who happens to be talking.
+
+Nobody has listened to it. It was made and levelled on a server without a
+speaker, the same way the cabin sounds were mixed; whether `rms` saying
+"retard" is convincing is for an ear to say. `npm run test:callouts:sky`
+checks what can be checked without one: every word's slot holds sound and is
+quiet again before the next word's begins, and an approach flown by the
+page's own loop is read its heights.
+
+Run in software on 26 December (no GPU to be had): all eleven words peak at
+0.34–0.36 on the callout bus and are over 0.46–0.92 s into their 1.25 s
+slots; nothing is fetched before sound is on and one request after. The last
+130 ft into Courchevel in the page's own loop, at 0.6 frames a second: "forty"
+at 38 ft and "twenty" at 15 ft, both sounding, the rest crossed between two
+frames. All five at a visitor's frame rate has only been measured in Node.
 
 ## The dice, rolled before you press them
 
@@ -6407,7 +6584,7 @@ night, fade into the haze with it, and cost no triangles.
   a national photograph has pixels it covers the drawn roads with the real
   ones; where it has none, Sentinel shows through with the roads on it. No
   code has to know where a coverage ends. Tiles inside the box of an
-  orthophoto layer are answered blank without a fetch, except in the foreign
+  orthophoto layer are refused without a fetch, except in the foreign
   corners of such a box (`UNCOVERED`: Wallonia, Ontario, Tijuana, Zagreb…);
   a missing entry there costs that stretch its roads, a wide one costs a few
   hidden tiles.
@@ -6453,7 +6630,7 @@ Not done, and where it would go next:
 - A road that Sentinel does show (a motorway is two or three pixels of it)
   is drawn over itself, a few metres off where the two disagree.
 - Not measured on a tablet. The layer is textures only and most tiles of
-  the world are the one-pixel blank, but a city view holds 60 to 150
+  the world carry none (docs/streets.md, "Empty road tiles"), but a city view holds 60 to 150
   canvases of 1 MB each until the globe lets them go, the same as an
   orthophoto country does.
 - The service worker does not keep these tiles (`public/sw.js` lists hosts);

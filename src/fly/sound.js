@@ -35,6 +35,7 @@
 // widebody taxiing past and of almost nothing else, and it costs one
 // oscillator at 0.6 Hz wired into the core's gain.
 import { asset } from '../base.js';
+import { SLOT, slotOf } from './callouts.js';
 
 const DEFAULT_VOICE = {
   core: 42,
@@ -103,6 +104,16 @@ export const RECORDED = {
   flaps: { file: 'flaps.mp3', loop: false, lufs: -26.0, mix: 0.7 },
 };
 
+// The radio altimeter's voice: one file with every word in its own slot (see
+// callouts.js for which word when, scripts/build-callouts.mjs for the file).
+// It is not in RECORDED because it is not mixed like the rest: it does not go
+// through the engines' bus, so the radio's duck does not push it under a
+// controller who is talking at fifty feet — a height read late or not heard
+// is worse than none. Every word peaks at -3 dB in the file; this is where
+// that sits against engines the limiter holds at about -10.
+const CALLOUT_FILE = 'callouts.mp3';
+const CALLOUT_LEVEL = 0.5;
+
 // The loudness every file is brought to before its `mix` applies.
 const REFERENCE_LUFS = -21;
 
@@ -131,6 +142,8 @@ export function kitFor(type = {}) {
     reverse: airliner && (type.reverserEngines ?? []).length > 0,
     gear: airliner && type.fixedGear !== true,
     flaps: airliner && (type.flapDeg?.length ?? 2) > 1,
+    // A radio altimeter that talks is an airliner's and a business jet's.
+    callouts: airliner,
   };
 }
 
@@ -210,6 +223,8 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
   let gearRunning = false;
   let reverseOn = false;
   let flapsMovedAt = -Infinity;
+  // The radio altimeter's voice: its state, its buffer, and the word in the air.
+  const calls = { state: 'none', buffer: null, shot: null, error: null, last: null };
 
   function build() {
     ctx = new (window.AudioContext ?? window.webkitAudioContext)();
@@ -334,7 +349,13 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
       recorded[name] = gain;
     }
 
+    // The callouts, past the limiter and the duck: see CALLOUT_LEVEL.
+    const callGain = ctx.createGain();
+    callGain.gain.value = CALLOUT_LEVEL;
+    callGain.connect(ctx.destination);
+
     parts = {
+      callGain,
       duck, master, coreGain, coreFilter, oscillators, whine, whineGain, air, airGain,
       roll, rollGain, rattle, rattleGain, shakeDepth, hornGain, recorded,
     };
@@ -381,6 +402,27 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
           console.warn(`sound: ${spec.file} did not load (${slot.error}); the synthesised sound stays`);
         });
     }
+  }
+
+  /** The callouts' one file, on the same tap and with the same patience. */
+  function loadCalls() {
+    if (!KIT.callouts || calls.state !== 'none') return;
+    calls.state = 'loading';
+    fetch(asset(`${base}${CALLOUT_FILE}`))
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.arrayBuffer();
+      })
+      .then((data) => decode(ctx, data))
+      .then((decoded) => {
+        calls.buffer = decoded;
+        calls.state = 'ready';
+      })
+      .catch((error) => {
+        calls.state = 'failed';
+        calls.error = String(error?.message ?? error);
+        console.warn(`sound: ${CALLOUT_FILE} did not load (${calls.error}); no height callouts`);
+      });
   }
 
   const ready = (name) => samples[name]?.state === 'ready';
@@ -479,6 +521,42 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
       return samples[name]?.buffer?.duration ?? null;
     },
 
+    /** The callouts' file: 'none', 'loading', 'ready' or 'failed: why'. */
+    get callouts() {
+      return { state: calls.error ? `${calls.state}: ${calls.error}` : calls.state, last: calls.last, playing: Boolean(calls.shot) };
+    },
+
+    /**
+     * Say one word of the radio altimeter's (a key of WORDS in callouts.js),
+     * now. The word before it is cut short if it is still going, because at
+     * seven hundred feet a minute "forty" is due before a slow "fifty" ends
+     * and the height that matters is the newer one.
+     *
+     * @returns {boolean} whether it is sounding
+     */
+    say(word) {
+      const offset = slotOf(word);
+      if (!on || !parts || calls.state !== 'ready' || offset === null) return false;
+      const now = ctx.currentTime;
+      if (calls.shot) {
+        calls.shot.gain.gain.setTargetAtTime(0, now, 0.012);
+        calls.shot.source.stop(now + 0.06);
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = calls.buffer;
+      const gain = ctx.createGain();
+      source.connect(gain).connect(parts.callGain);
+      // The slot and no further, or the next word would follow this one.
+      source.start(now, offset, SLOT - 0.05);
+      const shot = { source, gain };
+      calls.shot = shot;
+      calls.last = word;
+      source.onended = () => {
+        if (calls.shot === shot) calls.shot = null;
+      };
+      return true;
+    },
+
     /** Engines down while the radio talks, and back up slowly after. */
     duck(yes) {
       ducked = yes;
@@ -497,6 +575,7 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
       if (!ctx) build();
       // Fetched here, on the tap, and never before it.
       load();
+      loadCalls();
       await ctx.resume();
       on = true;
       ramp(parts.master.gain, 1.0, 0.25);
@@ -521,8 +600,8 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
      * An analyser on the master bus, so a test can prove sound comes out —
      * or, with `{ out: true }`, after the limiter and the radio's duck, which
      * is what reaches the speaker; or, with `{ voice }`, on one voice alone:
-     * a recording by name, or 'engine', 'air' or 'wheels' for the
-     * synthesised ones.
+     * a recording by name, 'callouts' for the radio altimeter's words, or
+     * 'engine', 'air' or 'wheels' for the synthesised ones.
      */
     probe({ out = false, voice = null } = {}) {
       if (!ctx || !parts) return null;
@@ -532,6 +611,7 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
         engine: [parts.coreGain, parts.whineGain],
         air: [parts.airGain],
         wheels: [parts.rollGain, parts.rattleGain],
+        callouts: [parts.callGain],
       };
       const from = voice
         ? taps[voice] ?? [parts.recorded[voice]].filter(Boolean)

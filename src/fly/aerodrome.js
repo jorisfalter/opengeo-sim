@@ -105,6 +105,98 @@ export function approachRoute(end, from, small) {
   return { kind, ...fillet(corners, radii) };
 }
 
+// The one airliner model is 35.2 m from tip to tip, and tower.js draws it at
+// one of four sizes; these are the same four, so that what is planned here
+// is as wide as what is drawn there.
+const SPAN_M = 35.2;
+const drawnSize = (type) => (/^(7[4-8]|33|34|35|38)/.test(type ?? '') ? 1.55 : light(type) ? 0.46
+  : /^(DH|AT|ER|CR|E7|E9|SF)/.test(type ?? '') ? 0.8 : 1);
+/** Tip to tip, as drawn. */
+export const spanOf = (type) => SPAN_M * drawnSize(String(type ?? ''));
+// The room a stand has to have for each of the four, narrowest first: the
+// span and three metres, and for a widebody the 7.5 m that code E asks for
+// and a little, which also keeps it off a stand built for an A321.
+const ROOM_M = [0.46, 0.8, 1, 1.55].map((size) => SPAN_M * size + (size > 1 ? 7.5 : 3));
+const TIP_M = 3; // the least air between two wingtips
+const SAME_STAND_M = 10; // one stand drawn twice
+const SAME_NAME_M = 60; // and the same stand drawn as two lead-in lines
+
+/**
+ * The aeroplanes that are simply there: the rest of the apron.
+ *
+ * The traffic above moves between sixty stands at most, because every one of
+ * them needs a way out and a way in and somebody to give way to. Schiphol
+ * has four hundred and has ninety aeroplanes on them at noon; with only the
+ * moving ones drawn, a pier is a row of empty gates with one aeroplane
+ * somewhere along it. These are the others. They do not move, so they cost
+ * nothing to decide: who they are and where they stand is settled once.
+ *
+ * Who: the field's own timetable, through the same `name` the traffic uses,
+ * so the tails on the stands are the airlines that fly here.
+ *
+ * Where: on a stand that has the room. How much room a stand has is how far
+ * it is to the next one, as ground.js measures it — but OpenStreetMap often
+ * draws one stand as two lead-in lines with the same name twenty metres
+ * apart, and measured between those two a gate for an A321 reads as a
+ * bizjet's. So stands of one name within sixty metres are one stand first.
+ * An aeroplane goes on the snuggest kind of stand it fits, a widebody never
+ * on a narrow one, nothing where its wing would be within three metres of
+ * a neighbour's, and nothing in reach of a stand the moving traffic uses.
+ * A stand on its own in a corner has no neighbour to measure against and
+ * takes nothing bigger than a narrowbody.
+ *
+ * Which first: the stands nearest the middle of all of them, with a good
+ * deal of chance. The piers fill and the remote stands stay half empty,
+ * which is the order a real field uses them in.
+ *
+ * @param {object[]} stands  ground.js stands: lat, lon, ref, heading, pitch
+ * @param {object} o
+ * @param {number} o.want     how many, at most
+ * @param {() => object} o.name   the next aeroplane: sign, airline, type
+ * @param {object[]} [o.clear]    places to stay clear of: the stands in use
+ */
+export function standing(stands, { want, name, random = Math.random, clear = [] }) {
+  if (!(want >= 1) || !stands?.length || !name) return [];
+  const lat0 = stands[0].lat;
+  const flat = (p) => ({ x: (p.lon - stands[0].lon) * M * Math.cos(lat0 * DEG), y: (p.lat - lat0) * M });
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const sites = [];
+  for (const stand of stands) {
+    if (!Number.isFinite(stand.lat + stand.lon + stand.heading)) continue;
+    const one = { ...flat(stand), stand, ref: String(stand.ref ?? '').trim(), room: Infinity };
+    if (sites.some((o) => { const d = apart(o, one); return d < SAME_STAND_M || (one.ref && o.ref === one.ref && d < SAME_NAME_M); })) continue;
+    sites.push(one);
+  }
+  for (const a of sites) {
+    for (const b of sites) if (a !== b) a.room = Math.min(a.room, apart(a, b));
+    if (a.stand.pitch == null) a.room = Math.min(a.room, ROOM_M[3] - 1);
+  }
+  const mid = { x: sites.reduce((sum, s) => sum + s.x, 0) / sites.length, y: sites.reduce((sum, s) => sum + s.y, 0) / sites.length };
+  for (const s of sites) s.order = apart(s, mid) * (0.4 + random());
+  sites.sort((a, b) => a.order - b.order);
+  const busy = clear.map((p) => ({ ...flat(p), span: SPAN_M }));
+  const made = [];
+  // A few more draws than aeroplanes wanted: a field's third 747 in a row
+  // may find its two wide stands taken, and the next name is an A320.
+  for (let tries = Math.ceil(want * 1.5) + 4; tries > 0 && made.length < want; tries -= 1) {
+    const who = name();
+    const span = spanOf(who.type);
+    const kind = ROOM_M.findIndex((room) => room > span);
+    const fits = (s, most) => !s.taken && s.room >= ROOM_M[kind] && s.room < most
+      && busy.every((o) => apart(o, s) >= (o.span + span) / 2 + TIP_M);
+    const site = sites.find((s) => fits(s, ROOM_M[kind + 1] ?? Infinity)) ?? sites.find((s) => fits(s, Infinity));
+    if (!site) continue;
+    site.taken = true;
+    busy.push({ x: site.x, y: site.y, span });
+    made.push({
+      id: `s${made.length}`, phase: 'parked', ...who, span, lat: site.stand.lat, lon: site.stand.lon,
+      // Nose in, as the ones that move are parked: against the way out.
+      heading: wrap(site.stand.heading + 180), alt: 0, pitch: 0, bank: 0, gear: 1, speed: 0, stand: { ref: site.ref },
+    });
+  }
+  return made;
+}
+
 /**
  * The same way in, begun further out along its first leg: what vectoring an
  * arrival out of its way does, seen from the field. Long enough to take this
