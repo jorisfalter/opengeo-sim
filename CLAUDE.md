@@ -76,3 +76,9 @@ developer's laptop all do, and what `npm run test:google` checks. A key that
 reaches the browser is readable by anyone who opens the page; what protects
 it is the referrer restriction and the daily quota on the key itself, not
 secrecy. Never put one in the repository, in a build, or in a message.
+
+## Being found
+
+Joris, 27 December 2026: the live site may be found, by search engines and
+by people, and Joris is glad when it is. There is no active push for visitors:
+do no promotion and no SEO work.
