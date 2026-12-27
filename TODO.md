@@ -1,5 +1,13 @@
 # TODO
 
+## Hoogtes hardop (2026-12-26)
+
+- [x] **De radiohoogtemeter telt de laatste voeten af** (2026-12-26)
+  `src/fly/callouts.js` + `public/sounds/callouts.mp3` (81 kB, CMU Flite `rms`, `npm run build:callouts`, pas na de tik op Sound opgehaald): 1000, 500, minimums (200), 100, 50–10; A320/A380 zeggen "minimum" en vanaf 20 ft "retard" zolang het gas niet dicht is. Alleen met wielen uit. `npm run test:callouts` (24/24), `npm run test:callouts:sky` in de pagina. Review: diff nagelopen, woorden zitten elk binnen hun vak van 1,25 s (ffmpeg silencedetect). Review 2026-12-27 (na rebase op #99): `gear` onbepaald (`?fdm=simple`) telt nu als uit; build, `test:callouts` 24/24, alle node-tests uit CI en `test:fdm` goed; `test:callouts:sky` in zijn eindvorm gedraaid (software, 0,2 beelden/s): alle 11 woorden en de landing goed. `test:sky` niet gedraaid (CI).
+- [ ] **Niemand heeft de stem gehoord** (ook de review niet, geen luidspreker): Joris, geluid aan, `?start=final`, luisteren naar niveau (`CALLOUT_LEVEL` in `sound.js`) en of "retard"/"minimums" goed klinken. Klinkt het slecht: `callouts.mp3` weghalen zet het netjes uit.
+- [ ] `test:callouts` in de `build`-job en `test:callouts:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Geen stem voor SINK RATE / GEAR / PULL UP; die staan alleen op het glas. Zelfde bestand en `sound.say()` kunnen ze dragen.
+- [ ] "Minimums" staat vast op 200 ft; geen instelbare beslissingshoogte.
 ## Platform vol (2026-12-25)
 
 - [x] **Een hub had 22 toestellen op 400 plaatsen** (2026-12-25)
