@@ -718,6 +718,19 @@ console.log('Gras en grind: bakens, geen beton en geen verf');
   check(osmGrass.length === 1 && unpaved(osmGrass[0]) && withDrawnRunways(osmGrass, club).length === 1,
     'heeft OpenStreetMap de grasbaan, dan komt die van de index er niet naast');
 
+  const bare = surfacesFromOverpass({ elements: [
+    { type: 'way', id: 10, tags: { aeroway: 'runway', ref: '09/27' }, geometry: [g(-350, 5), g(350, 5)] },
+    { type: 'way', id: 11, tags: { aeroway: 'runway', ref: '18/36' }, geometry: [g(0, -300), g(0, 300)] },
+    { type: 'way', id: 12, tags: { aeroway: 'runway', ref: '09/27', surface: 'asphalt' }, geometry: [g(-350, 5), g(350, 5)] },
+  ] }, club);
+  check(unpaved(bare[0]) && !unpaved(bare[1]) && !unpaved(bare[2]),
+    'een OSM-baan zonder oppervlak is gras als de index dat van die baan zegt; een andere baan en een getagde niet');
+
+  const both = surfacesFromOverpass({ elements: [
+    { type: 'way', id: 13, tags: { aeroway: 'runway', ref: '09/27' }, geometry: [g(-350, 5), g(350, 5)] },
+  ] }, { ...club, runways: [club.runways[0], { ...club.runways[0], surface: 'hard' }] });
+  check(!unpaved(both[0]), 'en niet als de index onder dat nummer ook een verharde baan heeft');
+
   // Every baked field: what is laid and painted, counted the way pavement.js walks it.
   let slabs = 0;
   let strips2 = 0;

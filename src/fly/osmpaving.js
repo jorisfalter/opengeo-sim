@@ -72,18 +72,28 @@ export function pavingQuery([s, w, n, e], timeout = 180) {
 out body geom;`;
 }
 
+/** The index runways whose designator matches an OpenStreetMap ref. */
+function indexRunways(field, ref) {
+  if (!ref) return [];
+  const names = String(ref).split('/').map((s) => s.trim().toUpperCase());
+  return (field?.runways ?? []).filter((rw) => names.includes(String(rw.leId ?? '').toUpperCase())
+    || names.includes(String(rw.heId ?? '').toUpperCase()));
+}
+
 /** The published width of the runway whose designator matches, in metres. */
 function runwayWidth(field, ref) {
-  if (!ref) return null;
-  const names = String(ref).split('/').map((s) => s.trim().toUpperCase());
-  for (const rw of field.runways ?? []) {
-    const le = String(rw.leId ?? '').toUpperCase();
-    const he = String(rw.heId ?? '').toUpperCase();
-    if (names.includes(le) || names.includes(he)) {
-      return rw.widthFt > 0 ? Math.round(rw.widthFt * FT) : null;
-    }
-  }
-  return null;
+  const [rw] = indexRunways(field, ref);
+  return rw?.widthFt > 0 ? Math.round(rw.widthFt * FT) : null;
+}
+
+/**
+ * Whether the index says the runway of this name is grass or gravel. Every
+ * row of that name has to say so: 289 fields carry one pair of numbers twice,
+ * once as asphalt and once as the grass beside it.
+ */
+function softInIndex(field, ref) {
+  const rows = indexRunways(field, ref);
+  return rows.length > 0 && rows.every((rw) => rw.surface === 'soft');
 }
 
 const round = (value) => Math.round(value * 1e7) / 1e7;
@@ -127,7 +137,11 @@ export function surfacesFromOverpass(data, field) {
       width,
       closed,
       area,
-      surface: tags.surface ?? null,
+      // A runway traced without a surface is drawn as asphalt, which is
+      // right for most. Where the index says the runway of that name is
+      // grass or gravel, it is that (04V Saguache, 7,745 ft of gravel).
+      surface: tags.surface
+        ?? (kind === 'runway' && softInIndex(field, tags.ref) ? 'unpaved' : null),
       points,
       ...(holes.length ? { holes } : {}),
     });
@@ -185,7 +199,7 @@ export const paved = (rw) => rw.surface === 'hard' || (rw.surface === 'other' &&
  * Nor is anything unpaved: a grey slab on a grass strip is worse than the
  * photograph. Those are `drawnStrips`, below.
  */
-export const drawnRunways = (airport) => indexRunways(airport, paved, null);
+export const drawnRunways = (airport) => runwaysFromIndex(airport, paved, null);
 
 /**
  * The index's grass and gravel runways, as centreline surfaces: the same
@@ -195,9 +209,9 @@ export const drawnRunways = (airport) => indexRunways(airport, paved, null);
  * photograph of ten metres to the pixel the strip you were standing on was
  * not there.
  */
-export const drawnStrips = (airport) => indexRunways(airport, (rw) => rw.surface === 'soft', 'unpaved');
+export const drawnStrips = (airport) => runwaysFromIndex(airport, (rw) => rw.surface === 'soft', 'unpaved');
 
-function indexRunways(airport, wanted, surface) {
+function runwaysFromIndex(airport, wanted, surface) {
   const out = [];
   const scale = M_PER_DEG * Math.cos((airport.lat * Math.PI) / 180);
   (airport.runways ?? []).forEach((rw, i) => {
