@@ -3911,7 +3911,7 @@ async function main() {
     const called = paused ? null : callouts.step({
       wheelFt: ((aircraft.agl !== undefined ? aircraft.agl : aircraft.alt - ground) - type.parkedCg) / FT,
       onGround: Boolean(aircraft.onGround),
-      gearDown: Boolean(aircraft.gear),
+      gearDown: aircraft.gear !== false, // undefined is down, as for the model
       // What the engines are being asked for, not where the pilot's lever was
       // left: on the autopilot's flare the first is idle and the second is not.
       throttle: aircraft.throttle ?? axes.throttle ?? 0,
