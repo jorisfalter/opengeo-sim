@@ -48,6 +48,7 @@
     "test:groundpaint": "node scripts/test-groundpaint.mjs",
     "test:emptytiles": "node scripts/test-emptytiles.mjs",
     "test:military": "node scripts/test-military.mjs",
+    "test:magvar": "node scripts/test-magvar.mjs",
     "test:pilotparams": "node scripts/test-pilotparams.mjs",
     "test:google": "node scripts/test-google.mjs",
     "test:weather": "node scripts/test-weather-retry.mjs",

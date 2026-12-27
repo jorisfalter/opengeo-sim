@@ -371,8 +371,64 @@ how sure the correction is:
 | --- | --- |
 | **The length is the declared one** | `length_ft` is published; the distance between the end coordinates is whatever the person who plotted them managed. They disagree by more than 40 m on one surveyed single-runway field in six. The line is trimmed to the declared length about its own middle. |
 | **A line that cannot measure itself cannot place itself** | When those two lengths disagree by more than 40 m the ends are demonstrably wrong, and the only other evidence is the airport position. If that is 10–150 m to one side, the line slides sideways onto it. Outside that band, nothing: under 10 m there is nothing to win, over 150 m the airport point is the terminal building. It fires on 2.3% of fields. |
-| **Ends that are not ends** | 158 rows have the same point twice, or two points 8,000 km apart. Those are laid out around the airport position on the heading in the runway number, the way the build step already handles the fields whose ends were never surveyed. `?start=` on one of those used to teleport you a continent away. |
+| **Ends that are not ends** | 158 rows have the same point twice, or two points 8,000 km apart. Those are laid out around the airport position on the heading in the runway number (a compass heading: see below), the way the build step already handles the fields whose ends were never surveyed. `?start=` on one of those used to teleport you a continent away. |
 | **The displaced threshold** | 3,746 runways have one and we were throwing it away. At LFMA it is 50 m, at Schiphol 18R 270 m, at Chambéry 18 230 m. |
+
+### A runway number is a compass heading
+
+Half the runways in the index (17,655 of 34,829) have a length and a name and
+no end coordinates; the build lays them out around the airport position on the
+heading in the number. Until 27 December 2026 that was ten times the number,
+drawn as a true bearing. The number is magnetic. Measured on the 17,007
+runways whose ends *were* surveyed, as the angle between the number and the
+line through the ends (`npm run test:magvar` prints it):
+
+| the number read as | middle error | more than 15° out |
+| --- | --- | --- |
+| a true heading | 5.5° | 2,260 (13%) |
+| a magnetic heading (World Magnetic Model 2025) | 3.3° | 197 (1.2%) |
+
+Fifteen degrees matters twice. It is a runway lying across the one on the
+photograph, with its ends 300–500 m in the bush; and it is the limit past
+which `checkRunways` no longer takes OpenStreetMap's runway for the same one,
+so neither the baked fix table nor the live check at the field put those
+back. Recife's 3 km runway 18/36 lies on 162° and was drawn on 180°, 484 m out
+at the ends; São Luís, João Pessoa, Macapá and Teresina the same, and every
+strip in Brazil (compass 20° west), New Zealand (20° east), South Africa and
+Alaska.
+
+`src/fly/magvar.js` is the model (public domain, degree 12, 3 kB of
+coefficients, held to NOAA's published test values within 0.005°), and
+`bearingOfNumber` is the rule: number × 10 plus the declination at the field.
+Two exceptions, both found in the data rather than assumed: a name that says
+so (`17T`) is true already, and Arctic Canada numbers every runway on true
+north — the surveyed fields north of the line in `CANADA_TRUE_EDGE` agree
+with their number to 3°, read through the compass they are 11–43° out.
+Antarctica (found in review) is left on the bare number as well: its
+stations number on true or grid north, and read off the compass Williams
+Field's skiways turned 140°. Its eight runway rows are as they were.
+
+The fix table was rebuilt on the turned index, and for a laid-out runway
+`build-runway-fixes.mjs` now tries the number both ways, because about three
+in a hundred were written down by somebody reading a farm strip's direction
+off a map (308 more matches). Over the 16,047 fields whose longest runway is laid out, against the
+OpenStreetMap strip of the right length within a kilometre of the field
+(9,812 have one), whatever the angle between them:
+
+| | before | after |
+| --- | --- | --- |
+| index runways recognised in OpenStreetMap, whole index | 22,368 | 24,479 |
+| drawn runway more than 10° off the strip | 2,765 | 734 |
+| a drawn end more than 60 m off the strip | 3,475 | 1,649 |
+| the same, hard runways of 850 m and more (what the dice roll) | 736 of 1,563 | 201 |
+| the same, South America only | 1,334 of 2,382 | 363 |
+
+2,213 fields moved more than 30 m closer and 198 further away; the 198 are
+nearly all strips that matched nothing before either. Where OpenStreetMap has
+no strip (6,235 fields) there is nothing to measure against, and the first
+table is the estimate. The index itself changed in those 17,498 runway rows
+and nowhere else: it is the committed snapshot of OurAirports as the new
+builder writes it, not a fresh download.
 
 The start point is then measured **back from the middle of the strip**, not
 forward from an end coordinate: the middle is the part of the line worth

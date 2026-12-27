@@ -1,5 +1,16 @@
 # TODO
 
+## Banen op hun kompaskoers (2026-12-27)
+
+- [x] **De helft van de banen lag op het baannummer als ware koers** (2026-12-27)
+  17.655 van de 34.829 banen hebben geen ingemeten einden en worden om het veldpunt gelegd op nummer × 10. Dat nummer is magnetisch; nu `src/fly/magvar.js` (WMM2025, publiek domein) en `bearingOfNumber`, met `17T`, arctisch Canada en Antarctica op ware koers. Index: alleen baaneinden gedraaid, verder niets. `runwayfixes.json` opnieuw gebouwd (OSM van vandaag) en probeert een uitgelegde baan op beide lezingen. Volgens de auteur: uitgelegde velden met een OSM-baan eind > 60 m ernaast 3.475 → 1.649. Review 2026-12-27: Antarctica eruit gehaald (McMurdo draaide 140°, 8 baanrijen terug, 1 fixrij weg); `test:magvar` (94), build, `test:approach`, `test:fdm`, `test:data`, `test:search`, `test:military`, `test:paving`, `test:veld`, dobbelsteen goed.
+- [ ] Na live kijken: `?start=SBRF`, `?start=SBSL`, `?start=NZGB` staan op de echte baan; `?start=EBZH` is als voorheen.
+- [ ] **randomlander: `airports.js` importeert nu `magvar.js`** (staat in vendor-sync); `index.json` + `runwayfixes.json` horen samen mee. Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon de review niet).
+- [ ] `npm run test:magvar` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Driecijferige baannamen (`162`, `058`, militaire velden in VS en Noord-Korea) worden als `16`, `05` gelezen; als graden lezen.
+- [ ] 1.649 uitgelegde velden liggen nog > 60 m naast een OSM-baan: ruimer matchen voor uitgelegde banen.
+- [ ] De grens van arctisch Canada is getrokken tussen ingemeten velden, niet de officiële luchtruimgrens (~10 uitgelegde banen).
+- [ ] De index is nog de oude OurAirports-momentopname (vandaag 32 velden erbij, 8 weg, 55 gewijzigd). Bij herbouw ook `names.json` en `runwayfixes.json`.
 ## Laadtijd: de veldenindex (2026-12-26)
 
 - [x] **`airports/index.json` was 1,5 MB gzip bij elke start en bevroor de pagina ~0,4 s** (2026-12-27)
@@ -876,7 +887,7 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Bij een indexveld wordt niets getekend: je ziet de luchtfoto over het terreinmodel, en dat model heeft bulten waar een baan vlak is (EDGS: drie meter over 1,6 km). De wielen volgen nu het model, dus je zakt er niet meer in, maar de baan die je ziet golft wel. Het echte antwoord is de bol opensnijden en er een platform in leggen zoals bij de negen gebouwde velden — alleen is er voor 29.460 velden geen foto om erop te leggen en liggen duizenden OurAirports-lijnen tientallen meters naast het asfalt, dus een grijze plaat zou er vaker naast liggen dan erop. Pas zinvol voor velden waarvan de lijn is ingemeten.
 - [ ] **42 Franse velden zijn bij OurAirports verschoven** (2026-11-27)
   De herbouw van de index (6 nov → 27 nov) verplaatst de eerste baan van 3323 velden meer dan 20 m, waarvan 42 Franse. Grote: LFCZ Mimizan 771 m, LFIG Cassagnes 581, LFFL Bailleau 411, LFYS Ste Léocadie 378, LFJL Metz-Nancy 347. Veel ervan zijn velden die vroeger alleen een baannummer hadden en nu echte coördinaten — dus waarschijnlijk beter — maar de controleronde van 24 november keek naar de oude lijnen. Opnieuw door de meetmachine halen; LFFI Ancenis (153 m) en LFQC Lunéville (41 m) staan toch al op de lijst.
-- [ ] **OurAirports publiceert een ware koers en wij gebruiken het baannummer** (2026-11-27)
+- [x] **OurAirports publiceert een ware koers en wij gebruiken het baannummer** (2026-11-27) — opgelost via de kompasafwijking (2026-12-27, "Banen op hun kompaskoers"); `le_heading_degT` staat maar bij 743 banen zonder einden.
   `le_heading_degT` staat op 14.399 van de 39.791 banen. De velden zonder eindcoördinaten worden nu om het veldpunt gelegd op het baannummer maal tien — een magnetische koers, afgerond op tien graden, getekend als een ware. Met die kolom erbij is dat voor een derde van de banen niet meer nodig.
 - [ ] **Geen baan- of naderingsverlichting** (2026-11-26)
   De PAPI is er; de middenlijn, de drempelbalk en de randlichten zijn er niet. In de schemering is dat het verschil tussen een baan en een grijze streep. Zelfde machinerie als de PAPI (punt-primitieven uit de ingemeten lijn), meer lampen.

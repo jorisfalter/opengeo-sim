@@ -5,6 +5,7 @@
 // whose ends OurAirports never surveyed, laid out from the runway number and
 // length — and only fetched when somebody goes looking for somewhere to fly.
 import { asset, fetchData } from '../base.js';
+import { bearingOfNumber } from './magvar.js';
 
 const METERS_PER_DEGREE = 111320;
 const FT = 0.3048;
@@ -716,19 +717,18 @@ export function runwayLine(airport) {
   //    are a runway that has to be put back by hand — around the airport
   //    position, on the heading its number gives, which is what the build
   //    step already does for the thousands of fields whose ends were never
-  //    surveyed at all. Within a couple of degrees, because the number is
-  //    magnetic and this is drawn true.
-  const numbered = /^\s*(\d{1,2})/.exec(runway.leId ?? '');
-  const bearing = numbered ? Number(numbered[1]) * 10 : NaN;
+  //    surveyed at all. The number is a magnetic heading, so the compass's
+  //    error at the field goes into it here as it does there (magvar.js).
   if (!runway.measured && (!(span > 1) || off > Math.max(150, length * 0.35))) {
-    if (!(bearing >= 10 && bearing <= 360)) return null;
+    const bearing = bearingOfNumber(runway.leId, airport.lat, airport.lon, airport.country);
+    if (bearing === null) return null;
     const radians = (bearing * Math.PI) / 180;
     return {
       icao: airport.ident,
       name: airport.name,
       lat: airport.lat,
       lon: airport.lon,
-      heading: bearing % 360,
+      heading: ((bearing % 360) + 360) % 360,
       length,
       alongN: Math.cos(radians),
       alongE: Math.sin(radians),
