@@ -1,5 +1,16 @@
 # TODO
 
+## Platform vol (2026-12-25)
+
+- [x] **Een hub had 22 toestellen op 400 plaatsen** (2026-12-25)
+  `onStands` in `movements.js`: wat geland is en nog niet weg (1–3 uur aankomsten, 's nachts 8–23 % van de dag). Schiphol 90 om 12:00, 123 om 03:00 (was 22). De rest boven de 22 rijdende staat stil op de plaatsen die het verkeer niet gebruikt (`standing` in `aerodrome.js`): passend bij de plaats, nooit vleugel in vleugel, pieren eerst. `tower.js` tekent de dichtstbijzijnde 60 (telefoon 12). `npm run test:veld`. Bij de review: na rebase op de kleuren-PR gaf `entityFor` `null` zolang de lak nog laadt; `stand()` sloeg daar op stuk, nu overgeslagen tot de volgende ronde. Review 2026-12-27: rebase op #108–#122 (toren opent nu ook velden in de lucht; `around` en `standing` samen in `createTower`), build, alle node-tests uit CI en `test:fdm` groen. Plannen van een platform van 450 plaatsen kost 40–75 ms, één keer per veld (meeste tijd in de afstanden tussen alle plaatsen). `aerodrome.js`, `movements.js` en `tower.js` worden niet door randomlander gekopieerd.
+- [ ] **Niet gezien en niet gemeten**: geen GPU tijdens bouw én review (software gaf alleen het laadscherm). Foto's maken (EHAM 12:00 en 03:00, EGLL nacht, een heuvelveld) en de beeldtijd meten met 60 extra modellen (10 draw calls per toestel).
+- [ ] Stilstaande toestellen staan met hun midden op het OSM-punt (neuswielstop): een halve romp terugzetten, en `gate`-nodes overslaan (`ground.js` moet de tag bewaren).
+- [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
+- [ ] Jouw taxiroute kan op een bezette plaats eindigen (het toestel verdwijnt op ~40 m). `taxi.js` bezette plaatsen laten overslaan.
+- [ ] Zakenjets op het GA-platform van een lijnveld; widebody van het rijdende verkeer kan nog op een smalle plaats komen.
+- [ ] De bezettingsgetallen zijn geschat, niet gefit: vergelijken met een telling (bv. luchtfoto's of ADS-B op de grond).
+
 ## Snelheid: lege wegtegels (2026-12-25)
 
 - [x] **Lege wegtegels kostten elke grondtegel een textuur** (2026-12-27)
