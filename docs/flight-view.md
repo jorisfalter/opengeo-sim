@@ -6630,3 +6630,18 @@ the lowest corner of the square; in a hollow between posts that made a villa a
 tower of ten floors. Where a square falls more than 8 m the ground is now asked
 at each building, and the walls go down by `wallDepth`, at most 13.5 m. Flat
 country is as it was. The skyline beyond the far ring still uses the lattice.
+
+## Grass for the PC-24 (2026-12-27)
+
+The PC-24 is built for unpaved runways and the dice kept them from it. `unpaved`
+in `fleet.js` now lets soft runways into its sharp die, and `minRunwayFt` went
+from 3,280 to 2,750 so that Bovec's 850 m counts. Rolled 400 times, a fifth was
+grass. The world die stays paved: a mown strip cannot be seen on ten-metre
+ground. Fields with a number of OurAirports' own (FR-0349) are left out,
+because some of their lines lie in the next meadow.
+
+Grass is also grass to the wheels. `softUnder` (`airports.js`) says twice a
+second what is below, and `setSoft` (`jsbsim.js`) changes JSBSim's friction.
+At Bovec's height with rolling 0.05 and braking 0.30 the PC-24 rotates after
+382 m instead of 355, and stops from 102 knots in 571 m instead of 392. Wet or
+long grass is not modelled, nor is running off a paved runway onto the verge.

@@ -170,6 +170,7 @@ class Fdm {
     // fraction of full that is, which between them give the capacity.
     this.tanks = [];
     this.fuelCapacityLb = 0;
+    this.soft = false;
   }
 
   get(prop) {
@@ -178,6 +179,23 @@ class Fdm {
 
   set(prop, value) {
     this.sdk.setPropertyValue(prop, value);
+  }
+
+  /**
+   * Grass or gravel under the wheels instead of tarmac: they roll heavier and
+   * the brakes hold less. Usual figures for short dry grass. For the PC-24
+   * that is 30 m more to the rotate speed and half as far again to stop.
+   */
+  setSoft(soft) {
+    if (soft === this.soft) return;
+    this.soft = soft;
+    const units = [0, 1, 2].map((i) => (i ? `gear/unit[${i}]` : 'gear/unit'));
+    const names = ['rolling_friction_coeff', 'dynamic_friction_coeff', 'static_friction_coeff'];
+    this.tarmac ??= units.map((unit) => names.map((name) => this.get(`${unit}/${name}`)));
+    units.forEach((unit, i) => names.forEach((name, j) => {
+      const paved = this.tarmac[i][j];
+      if (Number.isFinite(paved)) this.set(`${unit}/${name}`, soft ? paved * [2.5, 0.72, 0.6][j] : paved);
+    }));
   }
 
   /**

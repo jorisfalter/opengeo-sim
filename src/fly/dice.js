@@ -32,7 +32,7 @@
 //
 // In the steady state that is the same one query per flight the simulator
 // already made — asked early instead of late.
-import { loadAirports, startFrom } from './airports.js';
+import { loadAirports, runwayLine, startFrom } from './airports.js';
 import { isMilitary } from './military.js';
 import { groundAt, groundKnown } from './ground.js';
 import { EXTRA_BOXES, inQuebec, OVERSEAS_BOXES } from './outlines.js';
@@ -98,9 +98,8 @@ const COVERED = [
   { name: 'Quebec', countries: ['CA'], box: boxOf(EXTRA_BOXES.quebec), inside: inQuebec, not: ['CSU3', 'CSY3', 'CYCL'] },
 ];
 
-// A PC-24 lands on gravel and grass in real life, but a random unsurveyed
-// 400 m strip is a bad first impression, so the dice ask for something a jet
-// can plainly use. OurAirports spells its surfaces freely — ASP, ASPH,
+// The dice ask for something the aeroplane can plainly use: hard, and since
+// 2026-12-27 grass and gravel too for the PC-24, on the sharp die (`usable`). OurAirports spells its surfaces freely — ASP, ASPH,
 // asphalt, CON, concrete, PEM — but `npm run build:airports` has already
 // sorted that out (scripts/lib/runway-surface.mjs) and writes one of hard,
 // soft, other, water or snow. Matching the raw spellings here found nothing
@@ -109,7 +108,7 @@ const COVERED = [
 // Düsseldorf, Los Angeles and Zürich, concrete all, were never rolled.
 //
 // How long the runway has to be is the aeroplane's business, not this file's:
-// a thousand metres for the PC-24, three thousand for the A380, both in
+// 850 metres for the PC-24, three thousand for the A380, both in
 // fleet.js. Counted over the index on 2026-12-25, after the censored fields
 // and the air bases are taken out: 9,485 hard fields in the world are long
 // enough for the PC-24 and 1,186 for the A380, 462 and 72 of them inside the
@@ -205,9 +204,13 @@ export const isCovered = (airport) =>
   );
 
 /** Can the dice offer this field at all, with this much runway wanted? */
-function usable(airport, covered, minLengthFt) {
+function usable(airport, covered, { minRunwayFt = 0, unpaved = false }) {
   const runway = airport?.runways?.[0];
-  if (!runway || !(runway.lengthFt >= minLengthFt) || runway.surface !== HARD) return false;
+  if (!runway || !(runway.lengthFt >= minRunwayFt)) return false;
+  // Grass and gravel for the aeroplane that is built for it, and only on the
+  // sharp die: a strip that is nothing but a mown field cannot be seen at all
+  // on ten-metre satellite ground, and the world's are mostly farm strips.
+  if (runway.surface !== HARD && !(unpaved && covered && runway.surface === 'soft')) return false;
   // Both dice, not just the sharp one: the world die lands in France often
   // enough, and a blurred field is no better for being a surprise.
   if (CENSORED.has(airport.ident)) return false;
@@ -218,7 +221,13 @@ function usable(airport, covered, minLengthFt) {
   if (isMilitary(airport.ident, airport.name)) return false;
   if (covered && !isCovered(airport)) return false;
   // Only offer what the simulator can actually line up on.
-  return Boolean(startFrom(airport));
+  if (!startFrom(airport)) return false;
+  if (runway.surface === HARD) return true;
+  // Nothing draws a grass strip but the photograph, so its line has to be
+  // right. Laid over the photographs of 38 of them, the fields with a real
+  // ICAO code were, and of the ones OurAirports numbered itself (FR-0349)
+  // some lay in the next meadow.
+  return !airport.ident.includes('-') && !runwayLine(airport)?.laidOut;
 }
 
 /**
@@ -276,7 +285,7 @@ export function createDice() {
   let index = null;
   let byIdent = new Map();
   const pools = new Map();
-  let wanted = 0;
+  let wanted = {};
   // Which die the next press is likely to be. The sharp one by default,
   // because it is the first button and the one worth pressing; moving the
   // pointer onto the other one says otherwise in time to matter.
@@ -321,7 +330,7 @@ export function createDice() {
   };
 
   const poolFor = (covered) => {
-    const key = `${covered}|${wanted}`;
+    const key = `${covered}|${wanted.minRunwayFt}|${Boolean(wanted.unpaved)}`;
     if (!pools.has(key)) {
       pools.set(key, (index ?? []).filter((airport) => usable(airport, covered, wanted)));
     }
@@ -409,21 +418,22 @@ export function createDice() {
 
   return {
     /**
-     * Rolls the dice ahead, for an aeroplane that wants this much runway.
+     * Rolls the dice ahead, for this aeroplane: `minRunwayFt` and `unpaved`
+     * from fleet.js.
      *
      * Safe to call again at any time: a queue that is still valid is kept as
      * it is, so changing from the PC-24 to the A380 drops the fields that are
      * now too short and leaves the rest, and changing back does not throw
      * away a field that has already been fetched.
      */
-    async plan(minRunwayFt = 0) {
+    async plan(type = {}) {
       if (!index) index = await loadAirports().catch(() => null);
       if (!index) return null;
       if (!byIdent.size) for (const airport of index) byIdent.set(airport.ident, airport);
       // Always, not only when the aeroplane changed: what came out of
       // localStorage was rolled by an older page, possibly for a different
       // aeroplane and possibly against an index that has since been rebuilt.
-      wanted = minRunwayFt;
+      wanted = type;
       for (const die of ['covered', 'world']) {
         queues[die] = queues[die].filter((ident) => usable(field(ident), die === 'covered', wanted));
       }

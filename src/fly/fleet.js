@@ -27,7 +27,7 @@ export const FLEET = {
     id: 'pc24',
     name: 'PC-24',
     label: 'PC-24',
-    note: 'Light twinjet · 8 t · happy on 1,000 m',
+    note: 'Light twinjet · 8 t · happy on 850 m, paved or grass',
     // What JSBSim needs: the model name and the files to put in front of it.
     model: 'pc24',
     files: ['aircraft/pc24/pc24.xml', 'engine/fj44.xml', 'engine/direct.xml'],
@@ -96,10 +96,12 @@ export const FLEET = {
     // refuse to go below idle in this aeroplane rather than quietly do
     // nothing when it does.
     reverserEngines: [],
-    // The shortest runway the start menu's dice will offer. A PC-24 lands on
-    // gravel and grass in real life, but a random unsurveyed 400 m strip is a
-    // bad first impression.
-    minRunwayFt: 3280,
+    // The shortest runway the start menu's dice will offer. The book asks
+    // 893 m at full weight; at the 7 t flown here the model leaves the ground
+    // after some 400 m of grass and stops in 570, so Bovec's 850 is enough.
+    minRunwayFt: 2750,
+    // Built for grass, gravel and snow, and the only one here that is.
+    unpaved: true,
     // The stand spacing this aeroplane wants, in metres, when it is put on a
     // parking position instead of on the runway. A row of stands is pitched
     // at the span it holds plus a clearance; 17.0 m of span wants a little
