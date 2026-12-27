@@ -38,6 +38,12 @@ Two other candidates were measured and dropped:
 - **Sports pitches and swimming pools** (pitches mapped at 19 of 24 fields,
   0.3 % of the ground). Too small to be what a visitor notices.
 
+![Regina, runway 26, without and with the snow that lay there on 27 December](img/snow-regina.jpg)
+
+Regina from behind the aeroplane, `?start=CYQR&snow=0` and `?snow=20`
+(software rendering). Frame brightness 124 → 162 of 255; the runway, the
+taxiway and the painted roads keep their own colour.
+
 ## What was built
 
 `src/fly/snow.js` (the asking and the arithmetic, no Cesium) and a method on
@@ -81,5 +87,7 @@ the sky, `sky.snow(look)` in `src/fly/sky.js`. Test: `npm run test:snow`
 - Sea ice: the model says nothing over water and nothing is drawn.
 - The model's snow is a forecast model's snow. It is not checked against a
   station; a SYNOP or METAR remark would be the place to look.
-- Not seen on a GPU. The look was judged on flat tiles, not in the flight
-  view with its air and its sun.
+- Not seen on a GPU or from the air. The look was judged on flat tiles and
+  on one software-rendered frame on the ground at Regina; an approach over
+  woods and a town under snow has not been looked at.
+- The corner map keeps its summer photograph.
