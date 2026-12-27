@@ -117,6 +117,10 @@ for (const [name, lat, lon] of [['Tuktoyaktuk', 69.43, -133.03], ['Fort Good Hop
   ['Churchill', 58.74, -94.07], ['Vancouver', 49.19, -123.18]]) {
   ok(`${name} is numbered on the compass`, bearingOfNumber('17', lat, lon, 'CA') === 170 + declination(lat, lon));
 }
+// Antarctica numbers on true or grid north; read magnetic, McMurdo's
+// Williams Field turned 140 degrees.
+ok('Antarctica is not read off the compass', bearingOfNumber('07', -77.87, 167.06, 'AQ') === 70
+  && bearingOfNumber('18', -79.78, -83.32, 'AQ') === 180);
 ok('the same spot in another country is not Canada', bearingOfNumber('17', 76.5, -68.7, 'GL') !== 170);
 
 const index = JSON.parse(readFileSync(resolve('public/airports/index.json'), 'utf8'));

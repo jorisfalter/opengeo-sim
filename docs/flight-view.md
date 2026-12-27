@@ -404,6 +404,9 @@ Two exceptions, both found in the data rather than assumed: a name that says
 so (`17T`) is true already, and Arctic Canada numbers every runway on true
 north — the surveyed fields north of the line in `CANADA_TRUE_EDGE` agree
 with their number to 3°, read through the compass they are 11–43° out.
+Antarctica (found in review) is left on the bare number as well: its
+stations number on true or grid north, and read off the compass Williams
+Field's skiways turned 140°. Its eight runway rows are as they were.
 
 The fix table was rebuilt on the turned index, and for a laid-out runway
 `build-runway-fixes.mjs` now tries the number both ways, because about three

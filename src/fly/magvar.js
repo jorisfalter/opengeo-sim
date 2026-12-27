@@ -184,7 +184,9 @@ function northOfTheCompass(lat, lon) {
  * to 0..360 — what it feeds is a sine and a cosine.
  *
  * A name that says so itself ("17T") is already true, and so is every runway
- * in Arctic Canada.
+ * in Arctic Canada and in Antarctica, where a compass is no use either and
+ * stations number on true or grid north: read magnetic, McMurdo's skiway
+ * turned 140 degrees.
  *
  * Measured on the 17,178 runways of the index whose ends were surveyed, as
  * the angle between this and the line through the two ends: read as a true
@@ -197,6 +199,6 @@ export function bearingOfNumber(name, lat, lon, country = '') {
   const number = read ? Number(read[1]) : NaN;
   if (!(number >= 1 && number <= 36)) return null;
   const magnetic = number * 10;
-  if (read[2] || (country === 'CA' && northOfTheCompass(lat, lon))) return magnetic;
+  if (read[2] || country === 'AQ' || (country === 'CA' && northOfTheCompass(lat, lon))) return magnetic;
   return magnetic + (declination(lat, lon) ?? 0);
 }
