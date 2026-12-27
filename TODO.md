@@ -191,6 +191,8 @@
 - [ ] **randomlander: `nightfield.js` en `windowspots.js` meenemen** — de gepubliceerde `nightscape.js` en `scenery.js` importeren ze nu; ze staan in vendor-sync. `npm run check:vendor ../randomlander` draaien en randomlander melden (`bot-msg`), nog niet gedaan.
 - [x] **Auto's op de gestreamde wegen** (2026-12-26, `cars.js`, `cartiles.js`, `?cars=0`). Niet gemeten op een echte videokaart.
 - [ ] **Straatlantaarns en ramen op een tablet meten** — tot ~35k extra punten 's nachts op desktop, niet op echte hardware gemeten.
+- [ ] **Landingslicht op de baan** (overgenomen 2026-12-27 uit PR #79, die gesloten is omdat #73 de rest al deed; geen haast)
+  De baan is 's nachts overal even donker. Idee: een lichtvlek voor de neus, aan als het gestel uit is, vol binnen 9° en weg buiten 36°, afnemend met 1/(1+(d/70 m)²). Bouwen bovenop `pavement.light(sky.gloom)` en `field.light()`, niet ernaast. Eerst op een tablet meten wat het kost.
 
 ## Startmenu (2026-12-25)
 
