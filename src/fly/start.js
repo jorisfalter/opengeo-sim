@@ -83,8 +83,8 @@ export function askWhereToStart(params) {
       <ul class="fly-picker__hits" data-el="hits"></ul>
       </div>
       <p data-el="note">The terrain and the satellite imagery are worldwide. Aerial photography a few
-        centimetres a pixel covers France, Switzerland, Austria, South Tyrol, the Netherlands,
-        Belgium, Germany, Czechia, Poland, Estonia, Spain, Portugal, Japan, southern Quebec and
+        centimetres a pixel covers France and its islands overseas, Switzerland, Austria, South Tyrol, the Netherlands,
+        Belgium, Germany, Czechia, Slovenia, Poland, Estonia, Spain, Portugal, Japan, southern Quebec and
         Tuscany, and the rest of Italy at 50 cm; only Chambéry and Courchevel have a surveyed runway under the wheels.</p>
       <p class="fly-start__status" data-el="status">Loading…</p>
     </div>`;

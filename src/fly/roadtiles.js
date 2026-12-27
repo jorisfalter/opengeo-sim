@@ -239,7 +239,8 @@ export const UNCOVERED = [
   [35.9, -2.2, 37.0, 4.4],      // the Algerian coast, in Spain's box
   [35.3, 6.6, 37.6, 11.6],      // Tunisia, in Italy's box
   [35.3, 14.0, 36.2, 14.8],     // Malta
-  [44.4, 13.55, 46.9, 18.8],    // Slovenia, Istria, Zagreb
+  [44.4, 13.55, 45.6, 18.8],    // Istria, Rijeka, Slavonia; a strip of Slovenia
+  [45.6, 15.6, 46.9, 18.8],     // Zagreb, Varaždin, south-west Hungary
   [43.0, 15.0, 44.4, 18.8],     // Dalmatia: Zadar, Split
   [41.8, 16.6, 43.0, 18.8],     // Dubrovnik, Montenegro
   [48.5, 17.0, 49.5, 18.9],     // western Slovakia, in Czechia's box

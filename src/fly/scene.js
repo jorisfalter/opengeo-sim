@@ -11,6 +11,7 @@ import {
   flemishLayer,
   germanLayers,
   orthoLayer,
+  overseasLayers,
   italianLayer,
   southTyrolLayer,
   tuscanLayer,
@@ -18,6 +19,7 @@ import {
   swissLayer,
   usLayer,
   czechLayer,
+  slovenianLayer,
   estonianLayer,
   japaneseLayer,
   polishLayer,
@@ -141,6 +143,7 @@ export async function createScene(container, { time }) {
   viewer.imageryLayers.add(italianLayer());
   viewer.imageryLayers.add(tuscanLayer());
   viewer.imageryLayers.add(orthoLayer());
+  for (const layer of overseasLayers()) viewer.imageryLayers.add(layer);
   // The Low Countries go on before Germany, and resolution is not what
   // decides it. PDOK is 8 cm against North Rhine-Westphalia's 10, so by the
   // coarse-to-fine rule it belongs on top — but its mosaic does not stop at
@@ -171,6 +174,8 @@ export async function createScene(container, { time }) {
   // These answer nothing at all outside their own ground, so they can lie on
   // top of the neighbours whose boxes they share.
   viewer.imageryLayers.add(czechLayer());
+  // White past its border, which is keyed out: over Italy's and Austria's boxes.
+  viewer.imageryLayers.add(slovenianLayer());
   viewer.imageryLayers.add(polishLayer());
   viewer.imageryLayers.add(estonianLayer());
   viewer.imageryLayers.add(japaneseLayer());

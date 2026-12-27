@@ -31,14 +31,15 @@ Coverage breadth is therefore worth more than a third aeroplane.
 | Estonia | Maa- ja Ruumiamet, TMS | zoom 18 |
 | Japan | GSI seamlessphoto, XYZ | zoom 18 |
 | Quebec, south | Imagerie continue, WMS | zoom 19 |
+| Slovenia | GURS DOF through the Forest Service (`prostor.zgs.gov.si`), WMS | 25 cm, zoom 19, white outside |
 
-The last six are from 2026-12-26. What was tried that day and left out:
+The last one is from 2026-12-27, the six before it from 2026-12-26. What was tried that day and left out:
 
 | Country | Why not |
 | --- | --- |
 | Luxembourg | the service timed out from three different networks; try again |
 | United States on the sharp die | NAIP is wired in, but took 13–45 s a tile or gave up. The cached `USGSImageryOnly` is quick and only 1.8 m a pixel |
-| Slovenia, Slovakia | 504 and 503 |
+| Slovakia | 503 |
 | Norway | the official host did not answer |
 | Denmark | needs a token |
 | Croatia, Taiwan | a watermark in the picture |
@@ -110,7 +111,7 @@ Hamburg, so a neighbour's service does not quietly fill in a city state.
 | DE Hamburg, DE Bremen | No working endpoint found; every candidate 404s. |
 | Denmark | `api.dataforsyningen.dk` serves capabilities but answers 403 on GetMap. Needs a free Dataforsyningen token. |
 | Norway | `opencache.statkart.no` is unreachable from this host (`No route to host`). Worth retrying from elsewhere before concluding anything. |
-| Slovenia | `storitve.eprostor.gov.si` resets the connection. |
+| Slovenia | **Superseded 2026-12-27:** `storitve.eprostor.gov.si` still answers 503, but the Forest Service serves the same 25 cm photograph, see above. |
 | Slovakia | `zbgisws.skgeodesy.sk` 404 on every WMTS form tried. |
 | New Zealand | `basemaps.linz.govt.nz` 400 — requires an API key. |
 | United Kingdom | Not a missing endpoint but a licence. Ordnance Survey's WMTS answers **401** without an API key, which breaks the keyless rule. The national aerial photography — APGB, flown by Getmapping and Bluesky — is not open data: Natural Resources Wales' own metadata for the copy it holds says the licence limits it to internal use. So Britain stays on Sentinel-2 at 10 m, and the only thing worth adding there is OpenStreetMap's buildings, which is what the three London boxes are. |

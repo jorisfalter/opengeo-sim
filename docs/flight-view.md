@@ -6614,3 +6614,19 @@ records the canvas (mp4 where the browser can, else webm), without titles
 and without sound. The weather, the light and the other traffic are those of
 the moment you watch it, not of the flight; the flaps of the model do not move,
 and its undercarriage is out or away with nothing in between.
+
+## Slovenia, France overseas, and houses on a slope (2026-12-27)
+
+Slovenia is drawn from the national 25 cm photograph through the Forest
+Service, because the survey's own server answers 503. France's islands and
+Guiana come from the same IGN service as the mainland, one layer per box in
+`OVERSEAS_BOXES` (`outlines.js`); the sheet of Saint Martin includes the Dutch
+half, so Princess Juliana is on it. Every runway field in those boxes answered
+a photograph at zoom 17.
+
+Saint-Barthélemy showed a mistake that every hill town had. A streamed
+building stood on ground read off a lattice of 300 m, and its walls ran down to
+the lowest corner of the square; in a hollow between posts that made a villa a
+tower of ten floors. Where a square falls more than 8 m the ground is now asked
+at each building, and the walls go down by `wallDepth`, at most 13.5 m. Flat
+country is as it was. The skyline beyond the far ring still uses the lattice.

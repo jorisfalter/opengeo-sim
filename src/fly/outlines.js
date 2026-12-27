@@ -8,7 +8,23 @@ export const EXTRA_BOXES = {
   poland: [48.99, 14.1, 54.86, 24.17],
   estonia: [57.5, 21.7, 59.75, 28.25],
   japan: [24.0, 122.9, 45.6, 146.0],
+  slovenia: [45.42, 13.37, 46.88, 16.61],
   quebec: [45.0, -79.55, 50.6, -57.1],
+};
+
+/**
+ * France outside Europe, from the same IGN service: Saint-Barthélemy with both
+ * halves of Saint Martin, Guadeloupe, Martinique, French Guiana, Réunion,
+ * Mayotte, and Saint-Pierre and Miquelon. [south, west, north, east].
+ */
+export const OVERSEAS_BOXES = {
+  saintBarth: [17.85, -63.2, 18.16, -62.75],
+  guadeloupe: [15.8, -61.85, 16.55, -60.98],
+  martinique: [14.36, -61.26, 14.92, -60.78],
+  guiana: [2.1, -54.6, 5.85, -51.6],
+  reunion: [-21.42, 55.18, -20.85, 55.87],
+  mayotte: [-13.03, 45.0, -12.6, 45.32],
+  saintPierre: [46.7, -56.45, 47.15, -56.1],
 };
 
 // Southern Quebec, coarsely, [lat, lon]: down the Ottawa river, along the
