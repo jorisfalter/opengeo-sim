@@ -39,7 +39,9 @@ import { createWhereCard } from './wherecard.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
-import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
+import {
+  createPavingSource, displacedEnds, drawnRunways, idbShelf, withDrawnRunways,
+} from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
 import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
@@ -3016,8 +3018,11 @@ async function main() {
       const off = Math.abs(((bearing - heading + 540) % 360) - 180);
       return off < 40;
     };
+    // `drawnRunways`, the paved ones only: a grass field's markers come
+    // from the index and are no reason to warm it, so it does not stand in
+    // front of the paved field behind it, nor cost an Overpass question.
     const fit = (field) => field && field !== here && !loaded[field.ident.toLowerCase()]
-      && withDrawnRunways([], field).length > 0;
+      && drawnRunways(field).length > 0;
     // The field ahead only once you are coming down to fields: at cruise a
     // new one comes into the cone every few minutes, and warming each would
     // spend the page's budget on fields overflown before the one landed at.
