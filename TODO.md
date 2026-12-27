@@ -1,5 +1,14 @@
 # TODO
 
+## Grasbanen (2026-12-27)
+
+- [x] **Gras- en grindbanen waren een geschilderde plaat, of er stond niets** (2026-12-27)
+  OSM tagt een grasbaan als `aeroway=runway`, dus die kreeg een donkergroene plaat met drempelstrepen en nummers; de 14.373 velden met alleen gras of grind kregen niets. Nu: onverhard krijgt geen plaat en geen verf, een onverharde baan krijgt witte bakens (6 × 2 m, om de ≤ 60 m) langs beide randen en een L op elke hoek, uit OSM waar die de baan heeft en anders van de indexlijn (`drawnStrips` in `osmpaving.js`, `stripMarkers` in `paving.js`). 15.161 velden, gemiddeld 35 bakens, hoogstens 292 (EHTL); bij review nagerekend. Geen extra vragen aan Overpass: bij review het vooruit-opwarmen teruggezet op alleen velden met een verharde indexbaan (de eerste versie warmde ook lange grasvelden op). `npm run test:paving` ("Gras en grind"), build, `test:approach`/`night`/`lights`/`fdm`/`veld` goed.
+- [ ] **Joris kijkt**: `?start=LFAP` (alleen gras) en `?start=EDLE` (gras naast asfalt), ook 's nachts. Te klein of te groot: `STRIP_MARKER_*` in `paving.js`. Nooit op een GPU gefotografeerd.
+- [ ] Annex 14 5.5.3 en de 90 m van CAP 168 komen uit het geheugen: nalezen. `docs/flight-view.md` heeft de cijfers nog niet.
+- [ ] **randomlander: `paving.js`, `pavement.js` en `osmpaving.js` zijn veranderd** (`pavement.js` importeert `stripMarkers`, `stripWidthOf`, `unpaved`; samen meenemen). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
+- [ ] Een indexlijn die naast de echte grasbaan ligt zet de bakens ernaast; niet gemeten hoe vaak. Heeft OSM alleen de grasbaan met hetzelfde nummer als een verharde indexbaan, dan wordt die verharde niet meer getekend.
+
 ## Snelheid: lege wegtegels (2026-12-25)
 
 - [x] **Lege wegtegels kostten elke grondtegel een textuur** (2026-12-27)
@@ -486,7 +495,7 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **Verharding op aanvraag op een tablet meten**: grote OSM-velden (YPDN: 260 taxibanen) tekenen nu net zoveel als een gebakken showcaseveld; niet op echte hardware gemeten.
 - [x] **Indexoppervlak: CON, GRS, GRE, GRVL, WAT goed gesorteerd** (2026-12-25)
   `scripts/lib/runway-surface.mjs` kent de FAA-codes; CON (o.a. EDDM, EDDL, KLAX, LSZH) was `other`, GRS/GRE/GRVL ook. Alleen de oppervlakkolom van `index.json` opnieuw gesorteerd uit runways.csv van 2026-12-25 (6.584 banen anders, verder niets). Dobbelsteen PC-24 8.425 → 9.485 velden, A380 899 → 1.186. 409 lange grind- en grasbanen (04V Saguache) kregen een grijze betonplaat, nu niet meer. Banen ≥ 8.000 ft in `other`: 1.000 → 100. Getest in `test:paving`; bij review nagerekend tegen de csv (34.805 van 34.809 gelijk, 4 sinds de bouw in OurAirports bewerkt).
-- [ ] **Grind- en grasbanen die OSM als grijze baan met verf tekent** (gezien bij review 2026-12-25)
+- [x] **Grind- en grasbanen die OSM als grijze baan met verf tekent** (gezien bij review 2026-12-25; 2026-12-27: met `surface`, of zonder als de index die baan `soft` noemt, nu een strook met bakens, zie Grasbanen; niet tegen het echte Overpass-antwoord van 04V/KU81 nagekeken, een antwoord dat al in de browser staat houdt zijn plaat tot het verloopt)
   Bij 04V Saguache en KU81 Cold Meadows (beide nu `soft` in de index) ligt er nog steeds een grijze baan met strepen, nu uit OpenStreetMap (`verharding 04V: 2 vlakken, 92 strepen`, voor en na deze wijziging hetzelfde beeld). Nagaan welk `surface` OSM daar heeft en of een OSM-baan zonder of met onverhard oppervlak nog verf moet krijgen.
 - [x] **Verf die over de rand van een smalle baan hangt** (gedaan 2026-12-24)
   Alle verf blijft nu `PAINT_EDGE_M` = 1 m binnen de rand, net als de touchdownzone al deed. De drempel houdt zijn aantal strepen (de breedtecode) en schuift ze dichter op: 3,55 m hart op hart op 18 m, 2,8 m op 15 m, 3,43 m in plaats van 3,6 m op 45 m. Het richtpunt schuift naar binnen en wordt pas smaller als het dichter dan 1,5 m bij de hartlijn zou komen; vanaf 30 m staat het nog op elf meter. Verste verf op 2.000 m, voor/na: 15 m 14,0/6,5; 18 m 14,0/8,0; 23 m 14,0/10,5; 30 m 15,3/14,0; 45 m 22,5/21,5. Getest in `test:paving`; bij review nagerekend en gefotografeerd bij Casper 17/35 (dag en nacht: het richtpunt lag in het gras, nu op het asfalt) en Tingwall.
