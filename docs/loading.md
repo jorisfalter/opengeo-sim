@@ -237,8 +237,8 @@ ground is sharper when the loading screen lifts was not measured either.
 `npm run test:sky` checks it twice: on the laptop, after the searches, no
 terrain of levels 1 to 13 may have been fetched behind the start menu
 (before: level 1 within a minute, see the table); and once the flight is up
-at Chambéry, every terrain tile of levels 1 to 6 fetched so far must be on
-or next to the start's own tile. In software the old page did not always get
+at Chambéry, no terrain tile of levels 1 to 6 fetched so far may lie more
+than 60 degrees of longitude from the start. In software the old page did not always get
 past level 0 in the time these take, so a pass does not prove much on its
 own; a failure does.
 

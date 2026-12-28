@@ -426,9 +426,10 @@ const fetched = await evaluate(`(() => {
 // starts in space over the Americas, and as long as the globe drew that view
 // behind the loading screen it fetched terrain and photographs for it, for
 // a flight in Savoie: tiles of level 1 over the Pacific and the Atlantic,
-// and their descendants. A tile of levels 1 to 6 (90 to 2.8 degrees)
-// is wanted only if the start is on it or next to it; level 0 is always
-// asked for, and the survey's own level-14 tiles are not what this is about.
+// and their descendants. So no tile of levels 1 to 6 may lie more than 60
+// degrees of longitude from the start. Not "on or next to the start's own
+// tile": a cockpit looking south from Chambéry, just over the edge at 45 N,
+// rightly asks for tiles two further on, down to the equator.
 // A software renderer draws a frame a second or so, so the first of the
 // start's own tiles may still be on the way when the flight begins.
 const coarseTiles = () => evaluate(`(() => {
@@ -442,11 +443,9 @@ const coarseTiles = () => evaluate(`(() => {
     if (z < 1 || z > 6) continue;
     all.push(z + '/' + x + '/' + y);
     const size = 180 / 2 ** z;
-    const west = -180 + x * size;
-    const south = -90 + y * size;
-    const near = at.lon >= west - size && at.lon <= west + 2 * size
-      && at.lat >= south - size && at.lat <= south + 2 * size;
-    if (!near) far.push(z + '/' + x + '/' + y);
+    const middle = -180 + (x + 0.5) * size;
+    const apart = Math.abs(((middle - at.lon + 540) % 360) - 180) - size / 2;
+    if (apart > 60) far.push(z + '/' + x + '/' + y);
   }
   return { all: all.length, far };
 })()`);
@@ -595,7 +594,7 @@ const check = (name, ok, saw) => {
 
 check('het vluchtmodel wordt één keer opgehaald', fetched.wasm === 1 && fetched.loader === 1 && fetched.model === 1,
   `wasm ${fetched.wasm}×, lader ${fetched.loader}×, pc24.xml ${fetched.model}×`);
-check('tijdens het laden alleen grove terreintegels rond de start', coarse.all > 0 && coarse.far.length === 0,
+check('tijdens het laden geen terrein van de andere kant van de wereld', coarse.all > 0 && coarse.far.length === 0,
   `${coarse.all} tegels van niveau 1–6, ${coarse.far.length} ver weg${coarse.far.length ? `: ${coarse.far.slice(0, 6).join(', ')}` : ''}`);
 check('overdag wordt de sterrenhemel niet opgehaald', stars.day.files === 0 && stars.day.said === false,
   `${stars.day.files} bestanden, zon ${stars.day.sunDeg}°`);

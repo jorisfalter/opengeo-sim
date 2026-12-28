@@ -250,25 +250,23 @@ console.log(`received ${mb(total).trim()} in ${requests.size} requests\n`);
 console.log('per kind\n' + table(groups) + '\n');
 if (!menu) console.log(`asked for before the simulator was up: ${mb(earlyTotal).trim()}\n` + table(early) + '\n');
 // The coarse terrain asked for while loading, levels 1 to 6 (90 to 2.8
-// degrees a tile): on or next to the start's own tile, or somewhere else —
+// degrees a tile): within 60 degrees of longitude of the start, or further —
 // which is what drawing Cesium's opening view of the Americas behind the
 // loading screen used to cost.
 const coarse = { near: { n: 0, bytes: 0 }, far: { n: 0, bytes: 0 } };
 for (const r of menu ? [] : requests.values()) {
   const m = /\/(\d+)\/(\d+)\/(\d+)\.terrain/.exec(r.url);
   if (!m || !(r.sent < upAt)) continue;
-  const [z, x, y] = m.slice(1).map(Number);
+  const [z, x] = m.slice(1).map(Number);
   if (z < 1 || z > 6) continue;
   const size = 180 / 2 ** z;
-  const west = -180 + x * size;
-  const south = -90 + y * size;
-  const near = startAt.lon >= west - size && startAt.lon <= west + 2 * size
-    && startAt.lat >= south - size && startAt.lat <= south + 2 * size;
+  const middle = -180 + (x + 0.5) * size;
+  const near = Math.abs(((middle - startAt.lon + 540) % 360) - 180) - size / 2 <= 60;
   const c = near ? coarse.near : coarse.far;
   c.n += 1;
   c.bytes += r.bytes;
 }
-if (!menu) console.log(`coarse terrain (levels 1–6) before the simulator was up: ${coarse.near.n} at the start (${mb(coarse.near.bytes).trim()}),`
+if (!menu) console.log(`coarse terrain (levels 1–6) before the simulator was up: ${coarse.near.n} on the start's side of the world (${mb(coarse.near.bytes).trim()}),`
   + ` ${coarse.far.n} elsewhere (${mb(coarse.far.bytes).trim()})\n`);
 const levels = new Map();
 for (const r of requests.values()) {
