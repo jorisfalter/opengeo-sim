@@ -21,7 +21,7 @@
 // the aim is what an orthophoto shows, not a map.
 //
 // No Cesium and no DOM in here, so scripts/test-roads.mjs runs it in node.
-import { decodeLines } from './vectortile.js';
+import { decodeLines, readTile } from './vectortile.js';
 
 export const ROADS_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const ROADS_CREDIT = 'Roads: OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors';
@@ -294,9 +294,15 @@ const EMPTY = { extent: 4096, groups: [], lines: 0 };
  * forgotten after `retryMs`, and three in a row stop the asking for that
  * long, so a service that is down costs one request a minute and not one
  * per tile.
+ *
+ * `read` is what fetches and decodes one tile, given its URL. Left out, that
+ * is done here; roaddrape.js hands in one that has it done in a worker
+ * (roadread.js), because a tile over a city takes 5 to 12 ms to decode on a
+ * desktop and a view over a city is thirty of them.
  */
 export function createRoadSource({
   fetchImpl = (...a) => fetch(...a), template = null, keep = 96, retryMs = 60000, now = () => Date.now(),
+  read = (url) => readTile(fetchImpl, url, decodeRoads),
 } = {}) {
   let found = template ? Promise.resolve(template) : null;
   const tiles = new Map(); // key -> promise of decoded roads, oldest first
@@ -326,14 +332,12 @@ export function createRoadSource({
     }
     try {
       const url = (await found).replace('{z}', z).replace('{x}', x).replace('{y}', y);
-      const res = await fetchImpl(url);
-      if (res.status === 204 || res.status === 404) return EMPTY;
-      if (!res.ok) throw new Error(`road tile HTTP ${res.status}`);
-      const data = new Uint8Array(await res.arrayBuffer());
+      const got = await read(url);
+      if (got.none) return EMPTY;
       failures = 0;
-      bytes += data.length;
+      bytes += got.bytes;
       fetched += 1;
-      return data.length ? decodeRoads(data) : EMPTY;
+      return got.decoded ?? EMPTY;
     } catch {
       return failed(key);
     }

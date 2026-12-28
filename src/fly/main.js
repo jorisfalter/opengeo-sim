@@ -75,6 +75,7 @@ import {
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createCraftLights } from './craftlights.js';
+import { createWindsocks } from './windsocks.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
@@ -1417,6 +1418,9 @@ async function main() {
     onCall: () => callTower(),
     onTune: () => changeTower(),
   });
+  // The destination's own wind once it is known, or the runway it gives you
+  // forty kilometres out is the one for the field behind you.
+  const reportAt = (at) => (windOn ? (at && at.ident === dest.field?.ident && dest.report) || weather.report : null);
   const tower = createTower(viewer, {
     radio,
     traffic,
@@ -1424,9 +1428,7 @@ async function main() {
     // The towers in reach, nearest first, for the button that changes them.
     around: (me) => (airportsReady()
       ? nearestAirports(me.lat, me.lon, 40, 60).filter((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)).slice(0, 6) : []),
-    // The destination's own wind once it is known, or the runway it gives you
-    // forty kilometres out is the one for the field behind you.
-    report: (at) => (windOn ? (at && at.ident === dest.field?.ident && dest.report) || weather.report : null),
+    report: reportAt,
     qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
     sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),
     when: () => trafficClock,
@@ -1505,6 +1507,10 @@ async function main() {
   // `?craftlights=0` leaves them off.
   const craftLights = createCraftLights(viewer);
   if (params.get('craftlights') === '0') craftLights.toggle(false);
+  // The windsocks, at every field near you, in the wind the tower reports
+  // there (windsock.js has where they stand). `?windsocks=0` leaves them out.
+  const windsocks = createWindsocks(viewer, terrain);
+  if (params.get('windsocks') === '0') windsocks.toggle(false);
   // And the rest of the field after dark: blue taxiways, red stop bars, the
   // floodlit apron, the terminal. Nothing is fetched or built by day.
   // `?field=0` keeps the aerodrome dark.
@@ -1732,6 +1738,7 @@ async function main() {
       // dus ze zweven of zakken erin. Gevonden door review.
       landmarks.toggle(false);
       monuments.toggle(false);
+      windsocks.toggle(false);
       skyline.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
@@ -1805,9 +1812,13 @@ async function main() {
   // twenty centimetres anywhere, which is how to see Nairobi under snow.
   // Google's own tiles are not imagery layers and cannot be whitened.
   const snowForced = params.has('snow') ? Number(params.get('snow')) : null;
+  // `?snowline=1200` puts the snow line at 1,200 m above the sea whatever the
+  // model says, which is how to see the Alps in winter in July.
+  const snowLineForced = params.has('snowline') ? Number(params.get('snowline')) : null;
   const snow = createSnow({
     enabled: !googleMode && snowForced !== 0,
     depthM: Number.isFinite(snowForced) && snowForced > 0 ? snowForced / 100 : null,
+    lineM: Number.isFinite(snowLineForced) ? snowLineForced : null,
   });
   let rainForced = params.has('rain') ? Number(params.get('rain')) : null;
   if (rainForced === 0) rain.toggle(false);
@@ -3432,6 +3443,9 @@ async function main() {
     pavement.update(atPaved?.ident ?? null, atPaved);
     warmPaving(atPaved);
     landmarks.update(atField?.ident ?? null);
+    windsocks.update(aircraft, {
+      report: reportAt, seconds: flightClock, night: sky.state?.night ?? 0, light: sky.gloom,
+    });
     // The concrete's grain is measured from the camera, so it has to be told
     // where the camera is before the frame is drawn, every frame.
     pavement.aim();
@@ -4478,6 +4492,7 @@ async function main() {
     taxi,
     tower,
     craftLights,
+    windsocks,
     radio,
     recorder,
     papi,

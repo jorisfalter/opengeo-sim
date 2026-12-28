@@ -796,8 +796,10 @@ export function createSky(viewer) {
      */
     snow(look) {
       const next = look ?? { cover: 0, brightness: 1, gamma: 1, saturation: 1 };
-      if (next.cover === snow.cover && next.brightness === snow.brightness) return;
+      const same = next.cover === snow.cover && next.brightness === snow.brightness;
+      // Kept either way: the snow line it may carry is read by update().
       snow = next;
+      if (same) return;
       colourLayers();
       setGloom(gloom);
     },
@@ -1170,6 +1172,14 @@ export function createSky(viewer) {
         // Leave scattered cloud, clear days and the night lights alone.
         fill: tinting && !inCloud ? 0.16 * smoothstep(clamp((under - 0.4) / 0.4, 0, 1)) * (1 - night) : 0,
         seaM,
+        // Snow above the snow line, where the ground under the aeroplane
+        // is not white already (then every photograph is, by its layer).
+        // At night it is all but left out: it would lie over the lights of
+        // a mountain town, which are a layer under it.
+        snow: Number.isFinite(snow.lineM)
+          ? { lineM: snow.lineM, draw: (snow.line ?? 1) * (1 - snow.cover) * (1 - 0.7 * night) }
+          : null,
+        light: gloom,
       });
 
       if (owned) {
