@@ -199,9 +199,10 @@ function buildGraph(data) {
       edge(b, a, cost);
     }
   }
-  const stands = collectStands(data, nodes, ways, onTaxiway);
+  const { stands, gates } = collectStands(data, nodes, ways, onTaxiway);
   measureStands(stands);
-  return { nodes, adj, stands, holds: collectHolds(data, nodes), taxiways, lines, onRunway, onTaxiway };
+  laneRoom(stands, lines);
+  return { nodes, adj, stands, gates, holds: collectHolds(data, nodes), taxiways, lines, onRunway, onTaxiway };
 }
 
 /**
@@ -268,12 +269,17 @@ function collectStands(data, nodes, ways, onTaxiway) {
     // A stand drawn as a point says nothing about which way an aeroplane
     // stands on it, so face it at the nearest taxiway and leave it at that.
     const taxi = nearestTaxi(point);
+    const gate = element.tags.aeroway === 'gate';
     stands.push({
       id: element.id,
       ...point,
       ref: element.tags.ref ?? element.tags.name ?? '',
       heading: taxi ? bearing(point, taxi.point) : null,
       pitch: null,
+      // A parking position drawn as a point is where the nose wheel stops;
+      // a gate is the door in the terminal the passengers walk through.
+      // One that is itself a node of a taxilane faces nowhere in particular.
+      ...(gate ? { gate: true } : { nose: taxi ? taxi.d > 1 : false }),
     });
   }
   for (const way of ways) {
@@ -291,9 +297,43 @@ function collectStands(data, nodes, ways, onTaxiway) {
       ref: way.tags.ref ?? way.tags.name ?? '',
       heading: bearing(standEnd, outEnd),
       pitch: null,
+      nose: true,
     });
   }
-  return stands;
+  // A gate is not a stand. It is the door in the terminal, or the end of the
+  // jet bridge against it, and an aeroplane put there stands with its nose
+  // through the wall: at Schiphol half the parked ones did. Where the field
+  // has parking positions those are the stands, and the gates are kept only
+  // to find a stand by the name on the gate. Where it has nothing but gates
+  // they are the best there is, as before.
+  const mapped = stands.filter((stand) => !stand.gate);
+  if (!mapped.length) return { stands, gates: [] };
+  return { stands: mapped, gates: stands.filter((stand) => stand.gate) };
+}
+
+/**
+ * How far each stand's nose-wheel stop is from the nearest taxiway or
+ * taxilane, as a line and not to its nearest node: `lane`, in metres. It
+ * says how far back an aeroplane can be put on the stand before its tail is
+ * over the lane the others taxi along (aerodrome.js standSpot).
+ */
+function laneRoom(stands, lines) {
+  const segments = [];
+  for (const line of lines) {
+    if (line.kind !== 'taxiway') continue;
+    for (let i = 1; i < line.points.length; i += 1) segments.push([line.points[i - 1], line.points[i]]);
+  }
+  const reach = 400 / 111320; // nothing further off than this is near
+  for (const stand of stands) {
+    if (!stand.nose) continue;
+    let lane = Infinity;
+    for (const [a, b] of segments) {
+      if (Math.min(a.lat, b.lat) > stand.lat + reach || Math.max(a.lat, b.lat) < stand.lat - reach) continue;
+      const t = along(stand, a, b);
+      lane = Math.min(lane, metres(stand, { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t }));
+    }
+    stand.lane = lane;
+  }
 }
 
 // How close two stand points have to be before they are the same stand drawn
@@ -377,6 +417,9 @@ function measureStands(stands) {
   return stands;
 }
 
+// How far from a gate's door its stand may be: a jet bridge and a little.
+const GATE_REACH_M = 120;
+
 /**
  * Which stand to put this aeroplane on.
  *
@@ -395,7 +438,16 @@ export function chooseStand(ground, { pitch = 0, ref = null } = {}) {
     const want = String(ref).trim().toLowerCase();
     const named = stands.filter((stand) => stand.ref.trim().toLowerCase() === want);
     if (named.length) return { stand: named[0], fit: 'named' };
-    return null;
+    // The name on a gate: the stand nearest that door, which is the one its
+    // jet bridge reaches, or the door itself where no stand is near it.
+    const door = (ground.gates ?? []).find((gate) => gate.ref.trim().toLowerCase() === want);
+    if (!door) return null;
+    let near = null;
+    for (const stand of stands) {
+      const d = metres(stand, door);
+      if (d < GATE_REACH_M && (!near || d < near.d)) near = { d, stand };
+    }
+    return { stand: near?.stand ?? door, fit: 'named' };
   }
   const measured = stands.filter((stand) => stand.pitch !== null);
   const fits = measured.filter((stand) => stand.pitch >= pitch);

@@ -167,6 +167,29 @@ export const spanOf = (type) => SPAN_M * drawnSize(String(type ?? ''));
 // and a little, which also keeps it off a stand built for an A321.
 const ROOM_M = [0.46, 0.8, 1, 1.55].map((size) => SPAN_M * size + (size > 1 ? 7.5 : 3));
 const TIP_M = 3; // the least air between two wingtips
+// Nose to tail as drawn, at size 1: liners/*.glb and light/*.glb.
+const LINER_LENGTH_M = 43;
+const LIGHT_LENGTH_M = 9.6;
+/** Nose to tail, as drawn. */
+export const lengthOf = (type) => (piston(type) ? LIGHT_LENGTH_M : LINER_LENGTH_M * drawnSize(String(type ?? '')));
+// OpenStreetMap puts a parking position where the nose wheel stops, and the
+// nose wheel is about a seventh of the way back from the nose — an A320's
+// five metres in thirty-eight, a Cessna's one in eight. A model is drawn
+// round its middle, so its middle goes this much of its length back from
+// that point, towards the way out. Put on the point itself, the nose stood
+// half a fuselage further in, through the pier: at Schiphol half the parked
+// aeroplanes had theirs inside a building.
+const NOSE_WHEEL = 0.36;
+// But never so far back that the tail is within this of the middle of the
+// taxilane behind the stand, where the others drive past it: half a wide
+// wingspan. A stand drawn too short for that keeps its aeroplane where it was.
+const TAIL_CLEAR_M = 20;
+/** The point an aeroplane this long stands on, at a stand: its middle; `most` metres back at most. */
+export function standSpot(stand, length, most = Infinity) {
+  const back = Math.min(length * NOSE_WHEEL, (stand.lane ?? Infinity) - length / 2 - TAIL_CLEAR_M, most);
+  if (!stand.nose || !Number.isFinite(stand.heading) || !(back > 0)) return { lat: stand.lat, lon: stand.lon };
+  return offset({ lat: stand.lat, lon: stand.lon, course: stand.heading }, back);
+}
 const SAME_STAND_M = 10; // one stand drawn twice
 const SAME_NAME_M = 60; // and the same stand drawn as two lead-in lines
 
@@ -238,7 +261,7 @@ export function standing(stands, { want, name, random = Math.random, clear = [] 
     site.taken = true;
     busy.push({ x: site.x, y: site.y, span });
     made.push({
-      id: `s${made.length}`, phase: 'parked', ...who, span, lat: site.stand.lat, lon: site.stand.lon,
+      id: `s${made.length}`, phase: 'parked', ...who, span, ...standSpot(site.stand, lengthOf(who.type)),
       // Nose in, as the ones that move are parked: against the way out.
       heading: wrap(site.stand.heading + 180), alt: 0, pitch: 0, bank: 0, gear: 1, speed: 0, stand: { ref: site.ref },
     });
@@ -662,7 +685,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       if (!via || via.d > 130) continue;
       if (stands.some((s) => metres(s.at, stand) < pitch - 1)) continue;
       const path = walk(out.prev, via.id);
-      const spot = { lat: stand.lat, lon: stand.lon };
+      // Whoever uses this stand, of about the size its neighbours leave
+      // room for; never so far back that it passes the taxiway it leaves by.
+      const length = clamp(stand.pitch ?? LINER_LENGTH_M, LIGHT_LENGTH_M, LINER_LENGTH_M * 1.55);
+      const spot = standSpot(stand, length, via.d - 10);
       if (via.d > 1) path.unshift(spot);
       if (path.length < 2) continue;
       const one = { at: stand, spot, ref: String(stand.ref ?? ''), via: via.id, taken: null, canArrive: false };
@@ -686,7 +712,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       for (const stand of stands) {
         if (!back.cost.has(stand.via)) continue;
         const path = walk(back.prev, stand.via).reverse();
-        if (metres(path[path.length - 1], stand.at) > 1) path.push(stand.spot);
+        if (metres(path[path.length - 1], stand.spot) > 1) path.push(stand.spot);
         lazily(stand, 'in', path);
         stand.canArrive = true;
       }
@@ -982,7 +1008,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const h = wrap(on(out, 3).heading + (noTug(c) ? 0 : 180));
       c.heading ??= h;
       if (noTug(c)) c.heading += clamp(wrap(h - c.heading), -9 * dt, 9 * dt);
-      if (!c.lat) Object.assign(c, { lat: c.stand.at.lat, lon: c.stand.at.lon });
+      if (!c.lat) Object.assign(c, { lat: c.stand.spot.lat, lon: c.stand.spot.lon });
       c.speed = 0; c.alt = 0; c.pitch = 0;
       return;
     }

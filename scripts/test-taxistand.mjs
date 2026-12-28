@@ -20,9 +20,9 @@ if (!globalThis.localStorage) {
 }
 const bare = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => bare(url, { ...init, headers: { 'User-Agent': 'opengeo-sim/1.0', ...(init.headers ?? {}) } });
-const { createAerodrome, offset, spanOf, standing } = await import('../src/fly/aerodrome.js');
+const { createAerodrome, lengthOf, offset, spanOf, standing } = await import('../src/fly/aerodrome.js');
 const { approachEnds } = await import('../src/fly/approach.js');
-const { dijkstra, graft, groundAt, metres, taxiStand } = await import('../src/fly/ground.js');
+const { chooseStand, dijkstra, graft, groundAt, metres, taxiStand } = await import('../src/fly/ground.js');
 const { FLEET } = await import('../src/fly/fleet.js');
 const { fieldTraffic, hash, onStands, pickRoute } = await import('../src/fly/movements.js');
 
@@ -151,6 +151,65 @@ const A380 = { pitch: FLEET.a380.standPitchM, span: FLEET.a380.spanM };
   check('de oude keuze eindigde op of tegen een bezette plaats', oldEnded > 0, `${oldEnded} van ${runs} landingen`);
   check('de nieuwe nooit', ended === 0, `${ended} van ${runs}`);
   check('en in twee uur krijgt geen aankomer jouw plaats of die ernaast', given === 0 && arrivals > 100, `${given} van ${arrivals} aankomers`);
+}
+
+// Where a parked aeroplane stands, against what OpenStreetMap draws: a stand
+// line whose far end is where the nose wheel stops, against a terminal, and
+// the gate in that terminal. The aeroplane's middle used to go on the stop,
+// with its nose half a fuselage further in, through the wall; or on the
+// gate, inside the building.
+{
+  const at = { lat: -0.5, lon: -30.5, course: 0 };
+  const p = (id, north, east) => ({ type: 'node', id, ...offset(at, north, east) });
+  const osm = (withStands) => ({
+    elements: [
+      // A taxilane running east, and a stand line north off it: from 15 m to
+      // 60 m, the stop at 60 m, the gate in the terminal behind it at 70 m.
+      p(1, 0, -200), p(2, 0, 0), p(3, 0, 200), p(4, 15, 0), p(5, 60, 0),
+      // and a runway 400 m south of it, joined at both ends of the taxilane.
+      p(20, -400, -1500), p(21, -400, -200), p(22, -400, 200), p(23, -400, 1300),
+      { ...p(24, -300, -200), tags: { aeroway: 'holding_position', ref: '09' } }, p(25, -300, 200),
+      { type: 'way', id: 12, nodes: [20, 21, 22, 23], tags: { aeroway: 'runway', ref: '09/27' } },
+      { type: 'way', id: 13, nodes: [21, 24, 1], tags: { aeroway: 'taxiway' } },
+      { type: 'way', id: 14, nodes: [22, 25, 3], tags: { aeroway: 'taxiway' } },
+      { ...p(6, 70, 0), tags: { aeroway: 'gate', ref: 'G7' } },
+      ...(withStands ? [] : [{ ...p(7, 70, 60), tags: { aeroway: 'gate', ref: 'G8' } }]),
+      { type: 'way', id: 10, nodes: [1, 2, 3], tags: { aeroway: 'taxilane' } },
+      ...(withStands ? [{ type: 'way', id: 11, nodes: [4, 5], tags: { aeroway: 'parking_position', ref: 'A1' } }] : []),
+    ],
+  });
+  const bare = globalThis.fetch;
+  for (const withStands of [true, false]) {
+    const text = JSON.stringify(osm(withStands));
+    globalThis.fetch = async () => new Response(text, { headers: { 'content-type': 'application/json' } });
+    const graph = await groundAt(at.lat + (withStands ? 0 : 0.5), at.lon);
+    globalThis.fetch = bare;
+    if (!withStands) {
+      check('een veld met alleen gates houdt ze als plaatsen', graph.stands.length === 2 && graph.stands.every((s) => s.gate));
+      continue;
+    }
+    const stop = offset(at, 60);
+    check('een gate is geen plaats waar er parkeerplaatsen zijn', graph.stands.length === 1 && graph.gates.length === 1, `${graph.stands.length} plaatsen, ${graph.gates.length} gates`);
+    check('?gate= met de naam van de gate geeft de plaats ervoor', chooseStand(graph, { ref: 'G7' })?.stand.ref === 'A1');
+    check('?gate= met de naam van de plaats zelf', chooseStand(graph, { ref: 'A1' })?.stand.ref === 'A1');
+    for (const type of ['320', 'E90', 'CNA']) {
+      const [c] = standing(graph.stands, { want: 1, name: () => ({ sign: 'X', type }) });
+      const L = lengthOf(type);
+      const back = metres(c, stop);
+      const nose = offset({ ...c, course: c.heading }, L / 2);
+      const past = (nose.lat - stop.lat) * 111320;
+      check(`${type}: midden achter het neuswielpunt, neus net voorbij`, past > 0.05 * L && past < 0.2 * L && c.lat < stop.lat && back > 0.3 * L,
+        `midden ${back.toFixed(1)} m terug, neus ${past.toFixed(1)} m voorbij het punt (romp ${L.toFixed(0)} m)`);
+    }
+    const sim = createAerodrome({
+      landing: { ...offset(at, -400, -1500), ident: 'TEST', runway: '09', pair: 0, course: 90, lengthM: 2800, widthM: 45, elevFt: 0 },
+      graph, perHour: 0, parked: 1, random: seeded(1), name: () => ({ sign: 'X', type: '320' }),
+    });
+    const spot = sim?.stands?.[0]?.spot;
+    check('ook wie rijdt staat met zijn midden achter het punt', spot && metres(spot, stop) > 10 && spot.lat < stop.lat, spot ? `${metres(spot, stop).toFixed(1)} m` : 'geen plaats');
+    const parkedOne = sim?.crafts.find((c) => c.phase === 'parked');
+    if (parkedOne) { sim.update(0.5); check('en wie er al staat ook', metres(parkedOne, spot) < 0.5); }
+  }
 }
 
 // A real field, when one is named: the count before and after.
