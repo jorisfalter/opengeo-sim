@@ -256,7 +256,7 @@ export function createWindsocks(viewer, terrain) {
     // you stand beside it, and the windsocks of the rule go with it.
     const key = known ? 'mapped' : field.runways.map((r) => [r.leLat, r.leLon, r.heLat, r.heLon, r.lengthFt].join()).join(';');
     let entry = up.get(field.ident);
-    if (!entry) { entry = { key: null, made: null, busy: false, retryAt: 0, tries: 0 }; up.set(field.ident, entry); }
+    if (!entry) { entry = { key: null, made: null, busy: false, retryAt: 0, tries: 0, failed: 0 }; up.set(field.ident, entry); }
     if (entry.key === key || entry.busy || now < entry.retryAt) return;
     entry.busy = true;
     const raising = async () => {
@@ -278,6 +278,11 @@ export function createWindsocks(viewer, terrain) {
       entry.made = made;
       entry.key = key;
     };
-    raising().catch(() => { entry.retryAt = performance.now() + 5000; }).finally(() => { entry.busy = false; });
+    // Five seconds after the first failure, then twice as long each time: where
+    // the terrain has a hole it has one the next time too.
+    raising().then(() => { entry.failed = 0; }, () => {
+      entry.retryAt = performance.now() + Math.min(300000, 5000 * 2 ** entry.failed);
+      entry.failed += 1;
+    }).finally(() => { entry.busy = false; });
   }
 }

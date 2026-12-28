@@ -16,6 +16,17 @@
 - [ ] Een plaatje is 263 kB (onverpakt) en komt pas na 1 tot 5 s: op een tablet/mobiel meten.
 - [ ] Gebouwen worden vrijgehouden met de OSM-omtrekken, getekend worden die van Overture: een boom kan in een huis staan dat OSM niet heeft. Meten hoe vaak.
 - [ ] Steile struikhellingen (El Hierro, GCHI: 26 % bevestigd) krijgen bomen die er niet staan; savanne onder 7 m krijgt niets; bos dat na 2020 gekapt is staat er nog.
+
+## Windzakken (2026-12-28)
+
+- [x] **Elk veld heeft zijn windzakken** (2026-12-28)
+  Er stond er nergens één. Nu 7.719 uit OpenStreetMap op 5.337 velden (`public/airports/windsocks.json`, 82 kB gzip), de andere 23.933 velden volgens de medianen daarvan, getoetst aan water, wegen, taxibanen en gebouwen in de stratentegel. Wijst en vult met de gemelde wind, lamp bij nacht op verlichte velden. `?windsocks=0`, `npm run test:windsocks` (ook `-- --live`), `npm run test:windsocks:sky`, `docs/windsocks.md`. Review 2026-12-28: rebase op #134 zonder conflict; een veld zonder terreinhoogte wordt niet meer elke 5 s opnieuw gevraagd maar steeds half zo vaak.
+- [ ] **Joris kijkt**: `?start=LFQM`, `?start=YBDV`: staat hij goed, is hij te klein?
+- [ ] Beeldtijd op een tablet meten; het lezen van de kaarttegel kost in Node tot ~35 ms, één keer per veld zonder gekarteerde windzak.
+- [ ] Witte ring op de grond eromheen (Annex 14), Amerikaanse segmented circle.
+- [ ] **Naderingslichten op elke verlichte baan**: 900 m met flitsers, terwijl OSM ze op 3 van 72 velden heeft. Vraagt een bron of een regel (lengte, soort veld).
+- [ ] `test:windsocks` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Snelheid: het platform onder een groot veld (2026-12-28)
 
 - [x] **De pagina bevroor seconden tot ruim een minuut na een start op de grond op een groot veld** (2026-12-28)
