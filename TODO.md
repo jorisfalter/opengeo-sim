@@ -1,5 +1,15 @@
 # TODO
 
+## Verkeer van nu, niet van 2014 (2026-12-28)
+
+- [x] **Een op de elf vluchten was van een maatschappij die niet meer bestaat; Berlijn had geen enkel lijntoestel** (2026-12-28)
+  `build-routes.mjs`: `DEFUNCT` (15 opgegaan/overgenomen → opvolger, o.a. US Airways→American, Alitalia→ITA, Germanwings en Air Berlin→Eurowings, Niki→Ryanair; 65 gestopt → weg), oude vliegveldcodes uit de OurAirports-keywords en `AIRPORT_MOVES` (TXL/SXF→BER, Siem Reap, Murcia, Tripoli). EDDB 0 → 930 per dag, KCLT American 47 → 93 %, LIRF eerst ITA. `routes.json` 332 → 318 kB gzip. Test in `test-liveries.mjs` (loopt mee in `test:traffic`), `docs/terminal.md`. Review 2026-12-28: rebase op #143/#144 zonder conflict; `routes.json` opnieuw gebouwd uit de bronnen = byte-gelijk; build en `test:veld` groen.
+- [ ] **Joris kijkt**: `?start=EDDB&traffic=1` (er staan en landen nu toestellen), `?start=LIRF&traffic=1` (ITA i.p.v. Alitalia).
+- [ ] Berlijn te druk (930 tegen ~600) en Eurowings eerst waar easyJet eerst is: Air Berlin→Eurowings is gekozen omdat Wenen anders half leeg is (Austrian staat in OpenFlights alleen als codeshare).
+- [ ] Spirit (Wikidata: opgeheven mei 2026) nakijken; Air Malta → KM Malta; Alaska's roepnaam is "Inc." (kapotte rij in OpenFlights).
+- [ ] Oekraïne en Rusland–EU vliegen nog in de dienstregeling: keuze Joris.
+- [ ] Nieuwe maatschappijen en routes na 2014 ontbreken nog: geen vrije actuele routedatabase gevonden.
+
 ## Snelheid: eerste beeld (2026-12-28)
 
 - [x] **Voorpagina en laadscherm bleven leeg tot de 3D-motor binnen was** (2026-12-28)
