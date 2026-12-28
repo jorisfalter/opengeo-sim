@@ -68,6 +68,40 @@ A **gamepad** is picked up as soon as it is moved: sticks for roll, pitch and
 rudder, triggers or the right stick for the throttle, face buttons for brakes,
 gear, flaps and camera. Nothing to configure.
 
+On a **touch screen** the right half of the glass is the stick — a thumb put
+down anywhere and dragged — the strip down the left edge is the throttle, and
+a row of buttons along the bottom does brakes, gear, flaps, autopilot, tilt
+and sound. The same thumb is the tiller on the ground (`groundSteer` in
+`controls.js`). Until 2026-12-25 it was not, and since the pedals were `Q`,
+`E` and two buttons in a strip that a touch screen hides, a phone or a tablet
+could not steer on the ground at all: measured in a touch browser at Samedan,
+brake off, a third of the power, thumb hard right for twelve seconds — 0.0° of
+turn, and about 300° with the tiller.
+
+It is a tiller and not a rudder, for two measured reasons (`npm run
+test:stuur`, the browser's own model in Node). A thumb is on the glass to lift
+the nose at rotation and never goes straight down; and a thumb put down early
+to wait for rotate speed does not wait in the middle, while any pedal at all
+takes the heading hold off and leaves the aeroplane holding whatever the nose
+had swung to. So: sideways travel goes to the pedals in full up to 25 kt over
+the ground, fades from there and is nothing from 50 kt on; the first tenth of
+the stick (48 px of thumb) is dead; and a drag that is more down than sideways
+does not steer. Metres off the runway's axis at lift-off:
+
+| | PC-24 | A320 | A380 | Concorde |
+| --- | --- | --- | --- | --- |
+| no thumb at all | 0.1 | 0.4 | 0.6 | 0.7 |
+| thumb = pedals at every speed, 0.21 sideways while rotating | 48.9 | 23.7 | 84.3 | 33.8 |
+| tiller to 50 kt, narrow dead band, thumb 43 px off-centre all the roll | 88 | 84 | 97 | 96 |
+| as built, thumb 0.33 … 1.0 sideways while rotating | 0.2–0.4 | 0.5–0.6 | 0.6–0.7 | 0.7–0.8 |
+| as built, thumb 43 px off-centre all the roll | 0.1 | 0.4 | 0.6 | 0.7 |
+
+Twelve seconds of full thumb at taxi speed turns the PC-24 491°, the A320
+186°, the Concorde 174° and the A380 97°. Above 50 kt nothing has changed: the
+aeroplane holds the heading it has, which is what keeps a landing roll
+straight until it has slowed enough to turn off. Tilt does not steer — a phone
+held in two hands is never quite level — but the thumb works with tilt on.
+
 Input runs on real elapsed time while the simulation step is clamped, so the
 throttle lever takes the same two seconds to travel whether the machine is
 managing sixty frames a second or six.
@@ -399,8 +433,64 @@ how sure the correction is:
 | --- | --- |
 | **The length is the declared one** | `length_ft` is published; the distance between the end coordinates is whatever the person who plotted them managed. They disagree by more than 40 m on one surveyed single-runway field in six. The line is trimmed to the declared length about its own middle. |
 | **A line that cannot measure itself cannot place itself** | When those two lengths disagree by more than 40 m the ends are demonstrably wrong, and the only other evidence is the airport position. If that is 10–150 m to one side, the line slides sideways onto it. Outside that band, nothing: under 10 m there is nothing to win, over 150 m the airport point is the terminal building. It fires on 2.3% of fields. |
-| **Ends that are not ends** | 158 rows have the same point twice, or two points 8,000 km apart. Those are laid out around the airport position on the heading in the runway number, the way the build step already handles the fields whose ends were never surveyed. `?start=` on one of those used to teleport you a continent away. |
+| **Ends that are not ends** | 158 rows have the same point twice, or two points 8,000 km apart. Those are laid out around the airport position on the heading in the runway number (a compass heading: see below), the way the build step already handles the fields whose ends were never surveyed. `?start=` on one of those used to teleport you a continent away. |
 | **The displaced threshold** | 3,746 runways have one and we were throwing it away. At LFMA it is 50 m, at Schiphol 18R 270 m, at Chambéry 18 230 m. |
+
+### A runway number is a compass heading
+
+Half the runways in the index (17,655 of 34,829) have a length and a name and
+no end coordinates; the build lays them out around the airport position on the
+heading in the number. Until 27 December 2026 that was ten times the number,
+drawn as a true bearing. The number is magnetic. Measured on the 17,007
+runways whose ends *were* surveyed, as the angle between the number and the
+line through the ends (`npm run test:magvar` prints it):
+
+| the number read as | middle error | more than 15° out |
+| --- | --- | --- |
+| a true heading | 5.5° | 2,260 (13%) |
+| a magnetic heading (World Magnetic Model 2025) | 3.3° | 197 (1.2%) |
+
+Fifteen degrees matters twice. It is a runway lying across the one on the
+photograph, with its ends 300–500 m in the bush; and it is the limit past
+which `checkRunways` no longer takes OpenStreetMap's runway for the same one,
+so neither the baked fix table nor the live check at the field put those
+back. Recife's 3 km runway 18/36 lies on 162° and was drawn on 180°, 484 m out
+at the ends; São Luís, João Pessoa, Macapá and Teresina the same, and every
+strip in Brazil (compass 20° west), New Zealand (20° east), South Africa and
+Alaska.
+
+`src/fly/magvar.js` is the model (public domain, degree 12, 3 kB of
+coefficients, held to NOAA's published test values within 0.005°), and
+`bearingOfNumber` is the rule: number × 10 plus the declination at the field.
+Two exceptions, both found in the data rather than assumed: a name that says
+so (`17T`) is true already, and Arctic Canada numbers every runway on true
+north — the surveyed fields north of the line in `CANADA_TRUE_EDGE` agree
+with their number to 3°, read through the compass they are 11–43° out.
+Antarctica (found in review) is left on the bare number as well: its
+stations number on true or grid north, and read off the compass Williams
+Field's skiways turned 140°. Its eight runway rows are as they were.
+
+The fix table was rebuilt on the turned index, and for a laid-out runway
+`build-runway-fixes.mjs` now tries the number both ways, because about three
+in a hundred were written down by somebody reading a farm strip's direction
+off a map (308 more matches). Over the 16,047 fields whose longest runway is laid out, against the
+OpenStreetMap strip of the right length within a kilometre of the field
+(9,812 have one), whatever the angle between them:
+
+| | before | after |
+| --- | --- | --- |
+| index runways recognised in OpenStreetMap, whole index | 22,368 | 24,479 |
+| drawn runway more than 10° off the strip | 2,765 | 734 |
+| a drawn end more than 60 m off the strip | 3,475 | 1,649 |
+| the same, hard runways of 850 m and more (what the dice roll) | 736 of 1,563 | 201 |
+| the same, South America only | 1,334 of 2,382 | 363 |
+
+2,213 fields moved more than 30 m closer and 198 further away; the 198 are
+nearly all strips that matched nothing before either. Where OpenStreetMap has
+no strip (6,235 fields) there is nothing to measure against, and the first
+table is the estimate. The index itself changed in those 17,498 runway rows
+and nowhere else: it is the committed snapshot of OurAirports as the new
+builder writes it, not a fresh download.
 
 The start point is then measured **back from the middle of the strip**, not
 forward from an end coordinate: the middle is the part of the line worth
@@ -3931,6 +4021,67 @@ wind together under 0 dBFS.
 halve it, and the stereo was kept because the beds are genuinely wide
 (left–right correlation 0.1–0.5).
 
+## The last feet, read out loud
+
+Below a thousand feet an aeroplane with a radio altimeter reads it to you:
+"one thousand", "five hundred", "minimums", "one hundred", and then the five
+that matter — fifty, forty, thirty, twenty, ten — which are how a pilot who
+is looking at the runway knows when to flare. Until now the simulator landed
+in silence and the flare was a guess from the `agl` figure on the glass,
+which is the one place you are not looking.
+
+**Which word, when** is `src/fly/callouts.js`, and it is only that: no audio,
+no browser, so `npm run test:callouts` flies it down an approach in Node.
+
+- The height is **wheels to ground**, not the centre of gravity's `agl`: on
+  the A380 those differ by nineteen feet, which is the whole of "ten".
+- A height is said once on the way down and not again until the aeroplane
+  has been a fifth above it (at least fifteen feet), so floating along the
+  runway at twenty feet is "twenty" once.
+- Several heights crossed in one slow frame: the lowest is said. A step of
+  more than 150 ft is the start menu moving the aeroplane, not a descent, and
+  says nothing.
+- **Gear down only.** A real radio altimeter calls regardless, but the
+  showcase fields are in the Alps and a low pass over a ridge would be read a
+  string of heights for ground nobody is landing on.
+- "Minimums" is at 200 ft, the decision height of an ordinary ILS, because
+  there is nowhere to set another.
+- **The two Airbuses** say "minimum", and "retard" from twenty feet for as
+  long as the thrust is not at idle — about once a second, given up after
+  eight seconds or on a go-around. The PC-24 and Concorde have the heights
+  only; on Concorde it was the flight engineer who read them, and the same
+  voice stands in for him.
+
+Measured in Node at 700 ft/min with a flare that halves the sink below 30 ft:
+all nine words once each, at most 0.19 ft late at sixty frames a second;
+fifty to forty to thirty are 0.85 s apart and the longest of those words is
+0.44 s, so each is finished before the next is due. At one frame a second
+"forty" is skipped rather than said late.
+
+**The voice** is one file, `public/sounds/callouts.mp3` (81 kB, eleven words,
+each in its own 1.25 s slot, so a word's place is its index and there is no
+table of offsets). It is CMU Flite's `rms` voice rendered by ffmpeg
+(`npm run build:callouts`; see ATTRIBUTION.md), a little faster, through the
+band of a cockpit speaker, and every word brought to the same -3 dB peak —
+measured, because a windowed normaliser left "ten" eleven decibels under
+"one thousand". It is fetched on the tap that switches sound on, like the
+other files, and it does not go through the engines' bus: the radio's duck
+would otherwise push "fifty" under a controller who happens to be talking.
+
+Nobody has listened to it. It was made and levelled on a server without a
+speaker, the same way the cabin sounds were mixed; whether `rms` saying
+"retard" is convincing is for an ear to say. `npm run test:callouts:sky`
+checks what can be checked without one: every word's slot holds sound and is
+quiet again before the next word's begins, and an approach flown by the
+page's own loop is read its heights.
+
+Run in software on 26 December (no GPU to be had): all eleven words peak at
+0.34–0.36 on the callout bus and are over 0.46–0.92 s into their 1.25 s
+slots; nothing is fetched before sound is on and one request after. The last
+130 ft into Courchevel in the page's own loop, at 0.6 frames a second: "forty"
+at 38 ft and "twenty" at 15 ft, both sounding, the rest crossed between two
+frames. All five at a visitor's frame rate has only been measured in Node.
+
 ## The dice, rolled before you press them
 
 *"kunnen we misschien op voorhand altijd een lijst van de next 5 random
@@ -6063,6 +6214,36 @@ observation says rain, and the rubber sits at the ends of the asphalt rather
 than at the displaced threshold. The index knows where the thresholds are;
 this module deliberately does not take the index, because it draws
 randomlander's payload as readily as our own.
+
+## The aeroplane's own files, asked for again (26 December 2026)
+
+A flight needs five requests before there is an aeroplane: JSBSim's loader,
+its WebAssembly, and three XML files (airframe, engine, thruster). They were
+each asked for once or twice, and the status of the XML answers was never
+read. `scripts/test-fdm-load.mjs` (`npm run test:fdmload`) spoils exactly one
+of them in a real browser and waits for the aeroplane at Chambéry:
+
+| what goes wrong | before | after |
+| --- | --- | --- |
+| aircraft XML answered 502, once | "JSBSim refused the aircraft model" | flies, asked 2× |
+| aircraft XML connection reset, twice | "Failed to fetch" | flies, asked 3× |
+| engine XML answered 503, twice | "JSBSim refused the aircraft model" | flies, asked 3× |
+| loader script answered 502, twice | "Failed to fetch dynamically imported module" | flies, asked 3× |
+| WebAssembly reset twice, or 502 once | flies | flies |
+| loader script reset once | flies | flies |
+| aircraft XML is a 404 | "JSBSim refused the aircraft model" | "aircraft/pc24/pc24.xml: HTTP 404" |
+
+Every "before" in the left column was the end of the page until a reload. The
+502 is the interesting one: the error page itself was written into JSBSim as
+the aeroplane, which is why the message blamed the model. A 502 for a second
+is what a static server gives while a new build is being copied onto it.
+
+The files now go through `fetchData` in `src/base.js` (0.4, 1.2 and 3.6 s,
+for a dropped connection, 408, 429 and 5xx; a 404 is an answer), and the
+engine is created in the same loop. A retry of the loader script carries
+`?try=N`, because a browser is allowed to remember a module that failed.
+What is left: a host that answers a missing file with its front page and a
+200 still ends on "JSBSim refused the aircraft model".
 
 ## Next
 

@@ -56,6 +56,9 @@ import {
   runwaysOf,
   shadeFor,
   sortSurfaces,
+  stripMarkers,
+  stripWidthOf,
+  unpaved,
   widthOf,
 } from './paving.js';
 
@@ -118,7 +121,7 @@ export function createPavement(viewer, { source = null } = {}) {
   // The field that last came back empty: only that one waits before it is
   // asked again, not the next field along.
   let retryFor = null;
-  let counts = { surfaces: 0, paint: 0, drawn: 0 };
+  let counts = { surfaces: 0, strips: 0, paint: 0, drawn: 0 };
   // Where the payload came from, when the source says: baked, shelf,
   // network, or index for the drawn runway alone.
   let origin = null;
@@ -134,7 +137,7 @@ export function createPavement(viewer, { source = null } = {}) {
     layers = [];
     aimed = [];
     tinted = [];
-    counts = { surfaces: 0, paint: 0, drawn: 0 };
+    counts = { surfaces: 0, strips: 0, paint: 0, drawn: 0 };
   };
 
   /**
@@ -315,7 +318,11 @@ export function createPavement(viewer, { source = null } = {}) {
 
       // Each runway's axis and thresholds, from all its pieces at once, and
       // which pieces without a ref belong to it: see runwaysOf.
-      const { runways, runwayOf } = runwaysOf(surfaces, to, data.displaced ?? null);
+      // Not the unpaved ones: they are not laid, and a grass overrun
+      // must not move the threshold the rubber is counted from.
+      const { runways, runwayOf } = runwaysOf(
+        surfaces.filter((s) => !unpaved(s)), to, data.displaced ?? null,
+      );
 
       // White and yellow paint in separate primitives. In one, where the two
       // overlap (a taxiway line run onto the runway) the shadow volumes mixed
@@ -353,6 +360,19 @@ export function createPavement(viewer, { source = null } = {}) {
         for (const surface of surfaces) {
           if (surface.kind !== kind) continue;
           const xy = surface.points.map(to);
+          // Grass, gravel and earth are not laid and not painted: the
+          // photograph is the surface, and a runway of it gets the white
+          // markers such a strip has in life. See paving.js.
+          if (unpaved(surface)) {
+            if (kind !== 'runway' || surface.area) continue;
+            const marks = stripMarkers(xy, stripWidthOf(surface));
+            for (const mark of marks) paint.push(instance(ringToPositions(mark, from), PAINT));
+            if (marks.length) {
+              counts.strips += 1;
+              if (surface.drawn) counts.drawn += 1;
+            }
+            continue;
+          }
           const bucket = bucketFor(surface);
           const batch = bucket.batch;
           const colour = bucket.colour;
