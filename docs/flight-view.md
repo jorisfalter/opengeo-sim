@@ -7534,39 +7534,41 @@ a base leg across the centreline and three kilometres beside it nothing is
 skipped. `node scripts/test-descent.mjs`: every case still passes for all
 four aircraft, the "inside" go-round included.
 
-## A route on a map, and how much fuel to take (2026-12-28)
+## 250 knots below ten thousand feet (2026-12-28)
 
-Joris asked whether a PC-24 may fly straight from Zwartberg to Melun, and how
-you know when you may take off with how much fuel. **Plan** (R) now has *Plan a
-route on the map* on top.
+Other people's aeroplanes in the sky (`traffic.js`, the Traffic button) flew
+each route at one speed, its length over its duration, from the first metre
+to the last. The duration has a quarter of an hour added for the climb and
+the descent, so that speed is not the cruise either: it is the average of a
+whole trip, and it was flown at 6,000 ft fifty kilometres from the runway as
+much as at FL370. The profile is below 10,000 ft for the first 35 km of a
+climb and the last 58 km of a descent (from and to a field at the sea), and
+the field's own last 26 km (`terminal.js`) is flown on its own, so 25 to 58
+km out a descending jet was the sky's, low, and fast.
 
-**The way** (`routeplan.js`) goes along VOR beacons
-(`public/airports/navaids.json`, 3,651 of them, OurAirports, public domain,
-`node scripts/build-navaids.mjs`) with little detour, few sharp corners and
-legs of about 120 km. Zwartberg to Melun goes by GSY and BSN, 1.3 % further
-than straight. It is a believable route and not an official one: airways,
-one-way rules and airspace are not in it. Drag a point to another beacon, pull
-the line to add one.
+Every third route of the table at 09:00 and 15:00 UTC, each jet's speed
+measured from where it is drawn now and ten seconds later:
 
-**The answer** is one of three: *Good to go*, *It fits, with little to spare*,
-*Not like this*, with a line for the take-off, the landing, the fuel and the
-most fuel the runway allows. It uses the runway the wind gives, the wind along
-it, temperature, height, grass and the displaced threshold. The slope of the
-runway is not counted.
+```
+                          before            after
+below 10,000 ft           median 362 kt     median 250 kt
+                          87 % over 260     none over 251
+above                     median 417 kt     median 430 kt, fastest 475
+```
 
-- Take-off: metres to 35 ft, plus 15 %. *Tight* is when it only fits without
-  that margin. Landing: metres from 50 ft to a stop, plus 25 %.
-- Fuel: taxi, climb, cruise and descent, plus 10 % and 45 minutes. No wind on
-  the way and no alternate airfield.
+`movements.js` now flies that stretch at 250 kt and lets the cruise make up
+the time (`paceOf`, `progressAt`, `secondsAt`, `speedAt`), so the duration is
+the same to the second: the timetable lands when it did, and as many are in
+the air at once. Near a busy field more of them are now low and close, because
+they take longer over the last 58 km: own flights within 80 km of Schiphol,
+06:00 to 20:00 UTC every two minutes, 2.62 → 2.97 on average, 0.82 → 1.28 of
+them below 10,000 ft (Paris CDG 3.46 → 3.80, 1.13 → 1.56). Routes the table
+already flies at 250 kt or less on average (short hops, propellers) are one
+speed as before. The field takes the aeroplane over at the sky's own speed
+there, which is now 250 kt rather than the trip's average, and slows it to
+the approach from that: the join is 1.3 m apart at most (was 2.4) and the
+same speed to 0.1 m/s.
 
-The numbers (`public/fly/performance.json`) are measured by flying each model
-in `public/fdm`, not taken from a manual: `node scripts/measure-performance.mjs`,
-again after any change to an aircraft file. The PC-24 with full tanks needs
-714 m to 35 ft in the model.
-
-*Use this route* makes it the flight plan and puts the fuel in the tanks, when
-the aeroplane stands still. Planned from another field, it puts you there
-first. In the air it starts where you are, with what is in the tanks.
-
-`npm run test:routeplan` (also flies a take-off and compares: 678 m said, 674 m
-flown), `npm run test:routeplan:page` in a browser.
+The change from 250 kt to the cruise is a step, at the point the profile
+passes 10,000 ft, not an acceleration over a minute or two; at three miles it
+is a speck that goes faster. `npm run test:traffic` checks the numbers above.
