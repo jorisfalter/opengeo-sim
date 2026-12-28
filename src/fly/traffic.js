@@ -438,6 +438,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           id: key, lat: where.lat, lon: where.lon, alt: where.alt + (flight.end ? WHEELS * slot.size : 0),
           heading: where.heading / DEG, pitch: where.pitch / DEG, bank: (where.roll ?? 0) / DEG, size: slot.size,
           phase: 'air',
+          // As the model is drawn (take()): airliner.glb, enlarged far off.
+          radius: 26.3, pixels: slot.pixels, most: 120,
           // Below ten thousand feet, which only the last 26 km of a flight is.
           landing: where.agl !== undefined && where.agl < 3000,
         });

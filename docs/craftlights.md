@@ -46,6 +46,19 @@ The landing light is the one that was in `tower.js`, moved here: same
 colour, same 35°, now a little larger than the strobes and also on the
 aeroplanes of the fields around you.
 
+The light aircraft of `build-light.mjs` have a table of their own
+(`LIGHT_LAMPS`), on its 11 m wing and 8.2 m fuselage, because the
+narrowbody's lamps scaled to 46 % would hang a metre beside its high wing.
+
+Far off a model is drawn larger than it is (`minimumPixelSize`: 5 px at the
+field, up to 24 px in the sky with a `maximumScale` of 120). Lamps at the
+real size would then sit inside the enlarged, depth-tested skin and never be
+seen, which is exactly where they matter. So `craftlights.js` spreads them
+by the same factor Cesium's Model uses: the scale that makes the bounding
+sphere (29.4 m for the liners, 8.1 m for the light aircraft, 26.3 m for
+`airliner.glb`, at scale 1) that many pixels across, capped at the
+`maximumScale`.
+
 ## What it costs
 
 Nine points per moving aeroplane in one `PointPrimitiveCollection`, kept and
@@ -59,7 +72,7 @@ tablet: there was none.
 - Your own aeroplane has no lamps, so the outside view of it at night is
   still dark.
 - The lamps sit where the narrowbody model has its wingtips, scaled; the
-  light-aircraft and widebody shapes differ by a metre or two.
+  widebody shape differs by a metre or two. Light aircraft have their own.
 - A lamp is a point: it does not light the ground, the fuselage or the cloud
   it flies through.
 - `?craftlights=0` switches them off.

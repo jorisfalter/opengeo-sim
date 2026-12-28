@@ -5,7 +5,8 @@
 - [x] **Verkeer draagt zijn lichten** (2026-12-28): rood/groen/wit volgens de bogen (110°/140°), rood knipperlicht, witte flitsers van baan tot baan, landingslicht; voor het verkeer van de toren, van de velden hiernaast en in de lucht. `craftlamps.js` (rekenwerk), `craftlights.js` (punten), `?craftlights=0`. `npm run test:craftlights`, `npm run test:craftlights:sky`, `docs/craftlights.md`. Review 2026-12-28: rebase op #127 zonder conflict; build, `test:craftlights` (58 goed), `test:lights`, `test:approach`, `test-traffic`, `test-terminal`, `test-station` groen; geen download erbij.
 - [ ] **Niemand heeft het gezien** (geen GPU bij bouw en review): Joris, `?start=EHAM&time=22:00`, een paar minuten wachten; ook overdag kijken of de flitsers niet te fel zijn. Knoppen: `PIXELS` in `craftlights.js`, `REACH_M` en `burn()` in `craftlamps.js`.
 - [ ] Je eigen toestel heeft geen lichten (buitenaanzicht 's nachts donker). Zelfde module: een tiende craft met de maten uit `fleet.js`.
-- [ ] De lampen staan op de maten van de narrowbody; lichte toestellen een eigen tabel geven.
+- [x] Lichte toestellen (#95) hebben een eigen lampentabel op hun 11 m-vleugel (2026-12-28, tweede review).
+- [x] Tweede review 2026-12-28: na #95 was `craft.size` weg, dus de lamphoogte NaN (stopt de renderer); opgelost met `c.wheels`. Lampen schalen nu mee met `minimumPixelSize` van het model, anders zaten ze ver weg in de vergrote romp en zag je ze niet. Build, `test:craftlights`, `test:craftlights:sky` (software), `test:veld`, `test:lights`, `test:approach`, `test:traffic` groen.
 - [ ] `test:craftlights` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] Beeldtijd met 70 toestellen op een tablet meten.
 

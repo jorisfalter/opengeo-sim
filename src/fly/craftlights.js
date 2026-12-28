@@ -6,7 +6,7 @@
 // between frames and handed on to the next aeroplane when one leaves; a lamp
 // that is dark is hidden and costs nothing, so a day flight writes a beacon
 // and a strobe per aeroplane now and then, and nothing else.
-import { Cartesian3, Color, NearFarScalar, PointPrimitiveCollection } from 'cesium';
+import { BoundingSphere, Cartesian3, Color, NearFarScalar, PointPrimitiveCollection } from 'cesium';
 import { FLASH_PERIOD_MS, LAMPS, burn, frameOf, lampAt, lampsNow, switchedOn } from './craftlamps.js';
 
 // A wingtip lamp is a filament behind coloured glass, the beacon a deeper
@@ -31,6 +31,26 @@ const SHADES = Object.fromEntries(Object.entries(COLOURS).map(([name, css]) => {
 // Bigger close to, smaller far off, as the landing light in tower.js was.
 const BY_DISTANCE = new NearFarScalar(1500, 1.6, 26000, 0.7);
 
+// The models are drawn with a minimumPixelSize, so far off an aeroplane is
+// drawn several times its size; lamps hung at its real size would then sit
+// inside its enlarged, depth-tested skin and never be seen. So they are
+// spread by the same factor Cesium's Model uses (scaleInPixels): the scale
+// that makes the model's bounding sphere `pixels` across, capped at its
+// maximumScale, and never below the scale it is drawn at.
+const sphere = new BoundingSphere();
+function drawnScale(viewer, craft, centre) {
+  const scale = craft.light ? 1 : craft.size ?? 1;
+  const r0 = craft.radius;
+  if (!(r0 > 0) || !(craft.pixels > 0)) return scale;
+  const { scene } = viewer;
+  sphere.center = centre;
+  sphere.radius = r0 * scale;
+  const perPixel = viewer.camera.getPixelSize(sphere, scene.drawingBufferWidth, scene.drawingBufferHeight);
+  if (!Number.isFinite(perPixel) || perPixel <= 0) return scale;
+  const wanted = (craft.pixels * perPixel) / (2 * r0);
+  return Math.max(scale, Math.min(craft.most ?? Infinity, wanted));
+}
+
 const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
 export function createCraftLights(viewer) {
@@ -44,6 +64,7 @@ export function createCraftLights(viewer) {
   const alphas = [];
   const at = [0, 0, 0];
   const position = new Cartesian3();
+  const centre = new Cartesian3();
 
   function make(id) {
     const h = hash(id);
@@ -70,8 +91,10 @@ export function createCraftLights(viewer) {
   return {
     /**
      * @param {object[]} crafts  each `{ id, lat, lon, alt, heading, pitch,
-     *   bank, size, phase, landing }` as craftlamps.js `frameOf` and
-     *   `lampsNow` take them
+     *   bank, size, light, phase, landing }` as craftlamps.js `frameOf`
+     *   and `lampsNow` take them, and how the model is drawn: `radius` (its
+     *   bounding sphere at scale 1), `pixels` (minimumPixelSize) and `most`
+     *   (maximumScale)
      * @param {object|null} sky  sky.js `state`: `night` and `visibility`
      * @param {number} ms
      * @param {{x: number, y: number, z: number}} from  the eye, earth-fixed
@@ -92,6 +115,8 @@ export function createCraftLights(viewer) {
           craft.seed = set.seed;
           craft.twice = set.twice;
           const body = frameOf(craft);
+          centre.x = body.origin[0]; centre.y = body.origin[1]; centre.z = body.origin[2];
+          body.size = drawnScale(viewer, craft, centre);
           const now = lampsNow(craft, body, eye, glow, ms, alphas);
           if (set.size !== size) {
             set.size = size;
@@ -101,7 +126,7 @@ export function createCraftLights(viewer) {
             const point = set.points[i];
             const shade = now ? Math.round(now[i] * STEPS) : 0;
             if (shade > 0) {
-              lampAt(body, LAMPS[i], at);
+              lampAt(body, body.lamps[i], at);
               position.x = at[0]; position.y = at[1]; position.z = at[2];
               point.position = position;
               lit += 1;

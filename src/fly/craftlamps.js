@@ -71,6 +71,20 @@ export const LAMPS = Object.freeze([
   { kind: 'landing', colour: 'landing', at: [0, 19.2, -0.4] },
 ].map((lamp) => Object.freeze(lamp)));
 
+/**
+ * The same nine lamps on the high-wing single of scripts/build-light.mjs,
+ * drawn at its own size (8.2 m long, 11 m across, the wing 0.9 m above the
+ * axis): position lamps and strobes at the wingtips, the beacon on the fin
+ * and under the belly, the tail lamp on the tail cone, the landing light in
+ * the cowling. Same order and kinds as LAMPS.
+ */
+export const LIGHT_LAMPS = Object.freeze([
+  [-5.6, 1.0, 0.95], [5.6, 1.0, 0.95], [0, -4.95, 0.3],
+  [0, -4.4, 1.95], [0, 0, -0.65],
+  [-5.6, 0.75, 0.95], [5.6, 0.75, 0.95], [0, -4.95, 0.45],
+  [0, 3.4, -0.05],
+].map((at, i) => Object.freeze({ ...LAMPS[i], at })));
+
 const TAXIING = Object.freeze({ nav: true, beacon: true, strobe: false });
 const FLYING = Object.freeze({ nav: true, beacon: true, strobe: true });
 
@@ -188,7 +202,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * @param {object} craft  lat, lon in degrees; alt of its middle in metres
  *   above the ellipsoid; heading (compass), pitch (nose up) and bank (right
  *   wing down) in degrees; size against the narrowbody
- * @returns {{ origin, right, forward, up, level: { right, forward }, size }}
+ * @returns {{ lamps, origin, right, forward, up, level: { right, forward }, size }}
  *   `level` is the same pair before pitch and bank: the compass, for arcs
  */
 export function frameOf(craft) {
@@ -207,10 +221,11 @@ export function frameOf(craft) {
   const right = mix(Math.cos(b), right0, -Math.sin(b), up1);
   const up = mix(Math.sin(b), right0, Math.cos(b), up1);
   return {
+    lamps: craft.light ? LIGHT_LAMPS : LAMPS,
     origin: fixed(craft.lat, craft.lon, craft.alt ?? 0),
     right, forward, up,
     level: { right: right0, forward: forward0 },
-    size: craft.size ?? 1,
+    size: craft.light ? 1 : craft.size ?? 1,
   };
 }
 

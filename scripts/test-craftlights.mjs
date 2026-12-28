@@ -11,7 +11,7 @@
 // What this cannot check is how it reads in the dark. That is a pair of
 // eyes: `fly.html?start=EHAM&time=22:00`.
 import {
-  LAMPS, NAV_ARC, LANDING_ARC, FLASH_PERIOD_MS, REACH_M,
+  LAMPS, LIGHT_LAMPS, NAV_ARC, LANDING_ARC, FLASH_PERIOD_MS, REACH_M,
   arc, burn, carried, fixed, flashing, frameOf, lampAt, lampsNow, seenFrom, switchedOn,
 } from '../src/fly/craftlamps.js';
 
@@ -95,6 +95,23 @@ console.log('Where the lamps sit');
   // The earth-fixed frame is the one Cesium uses: the poles and the equator.
   const eq = fixed(0, 0, 0); const pole = fixed(90, 0, 0);
   check(near(eq[0], 6378137, 0.001) && near(pole[2], 6356752.314, 0.01), 'WGS 84 radii', `${eq[0]} and ${pole[2].toFixed(3)}`);
+}
+
+console.log('On a light aircraft');
+{
+  // scripts/build-light.mjs: 11.04 m across, 8.2 m from spinner to tail cone.
+  check(LIGHT_LAMPS.length === LAMPS.length && LIGHT_LAMPS.every((l, i) => l.kind === LAMPS[i].kind && l.colour === LAMPS[i].colour),
+    'the same nine lamps, in the same order');
+  const xs = LIGHT_LAMPS.map((l) => l.at[0]); const ys = LIGHT_LAMPS.map((l) => l.at[1]);
+  check(near(Math.max(...xs) - Math.min(...xs), 11.04, 0.3), 'tip to tip as the model', `${(Math.max(...xs) - Math.min(...xs)).toFixed(2)} m`);
+  check(Math.max(...ys) < 3.6 && Math.min(...ys) > -5.1, 'nothing ahead of the spinner or behind the tail');
+  const p = { lat: 52, lon: 5, alt: 10, heading: 90, pitch: 0, bank: 0, size: 0.46, light: true };
+  const body = frameOf(p);
+  check(body.lamps === LIGHT_LAMPS && body.size === 1, 'a light aircraft hangs them on its own airframe, at its own size');
+  check(frameOf({ ...p, light: false }).lamps === LAMPS, 'an airliner on the narrowbody');
+  const tip = lampAt(body, body.lamps[1]);
+  const d = Math.hypot(...tip.map((v, i) => v - body.origin[i]));
+  check(d < 6, 'its green lamp is at its own wingtip, not a liner\'s', `${d.toFixed(2)} m from the middle`);
 }
 
 console.log('Seen from the cockpit');

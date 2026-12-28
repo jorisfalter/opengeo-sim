@@ -28,6 +28,10 @@ const WHEELS = 3.95;
 const LIVERIES = 8;
 // The light aircraft of build-light.mjs: its own wheels, its own paint.
 const LIGHT_WHEELS = 1.25;
+// The models' bounding spheres at scale 1, for the lamps (craftlights.js),
+// which have to be spread as far as minimumPixelSize enlarges the model.
+const LINER_RADIUS = 29.4;
+const LIGHT_RADIUS = 8.1;
 const LIGHT_LIVERIES = 4;
 const TAKE_ON_M = 26000;
 // A strip is taken on from much nearer, and not from high above it: nothing on
@@ -248,6 +252,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
     // How far its wheels are under its middle, as drawn.
     craft.wheels = small ? LIGHT_WHEELS : WHEELS * size;
+    // For its lamps (craftlights.js): which airframe they hang on, and how big.
+    craft.light = small;
+    craft.size = small ? 1 : size;
     craft.gearNode = new TranslationRotationScale();
     craft.shadeNode = new TranslationRotationScale();
     entity = viewer.entities.add({
@@ -296,8 +303,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       if (c.shadeNode.scale.x !== under) c.shadeNode.scale = new Cartesian3(under, under, under);
       // Landing lights: seen from far off long before the aeroplane is.
       lit.push({
-        id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + WHEELS * c.size + 0.06,
-        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, phase: c.phase,
+        id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + c.wheels + 0.06,
+        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, light: c.light, phase: c.phase,
+        radius: c.light ? LIGHT_RADIUS : LINER_RADIUS, pixels: 5, most: 6 * c.size,
         landing: ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000,
       });
     }
