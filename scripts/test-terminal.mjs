@@ -73,7 +73,7 @@ function day(ident, wind, hours) {
   // What the timetable asks for in those hours, to set what is flown against.
   for (const entry of entries) {
     const arriving = table.airports[entry.route[2]][0] === ident;
-    const shift = (arriving ? 1 - T.TERMINAL_KM / entry.km : T.TERMINAL_KM / entry.km) * entry.duration;
+    const shift = M.secondsAt(entry, arriving ? 1 - T.TERMINAL_KM / entry.km : T.TERMINAL_KM / entry.km);
     const from = midnight + hours[0] * 3600; const to = midnight + hours[1] * 3600;
     for (let n = Math.ceil((from - shift - entry.offset) / entry.period); entry.offset + n * entry.period + shift < to; n += 1) {
       if (M.flown(table, entry, n)) out.asked[arriving ? 'a' : 'd'] += 1;
@@ -191,8 +191,9 @@ for (const [ident, wind, least, hours = [0, 24]] of [['LFPG', WEST, 0.8], ['EGLL
     gap = widen(gap, metres(here, there));
     turn = widen(turn, wrap(here.heading - there.heading / (Math.PI / 180)));
     jump = widen(jump, here.end.elevFt * FT + here.agl - there.alt);
-    step = widen(step, metres(here, next) - (record.entry.km * 1000) / record.entry.duration);
-    speed = widen(speed, here.speed - (record.entry.km * 1000) / record.entry.duration);
+    const skySpeed = M.speedAt(record.entry, record.arrival ? 1 - gone : gone);
+    step = widen(step, metres(here, next) - skySpeed);
+    speed = widen(speed, here.speed - skySpeed);
   }
   check('the sky and the field agree where the aeroplane is when it changes hands', gap < 30 && jump < 3 && turn < 2 && speed < 4 && step < 4,
     `at most ${gap.toFixed(1)} m apart, ${jump.toFixed(1)} m in height, ${turn.toFixed(2)}° in heading, ${speed.toFixed(1)} m/s in speed`);

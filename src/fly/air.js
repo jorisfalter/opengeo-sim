@@ -499,6 +499,24 @@ void main() {
     total += w;
   }
   vec4 air = sum / total;
+  // Not one of the four looked at what this pixel looks at: a wire they all
+  // missed, or the sky right beside a wire they all hit. The mean of them is
+  // then sky laid over the wire and a black edge along it, so look a cell or
+  // two further, and failing that take the little air there is up to it.
+  if (total < 2e-4) {
+    vec4 wide = vec4(0.0);
+    float match_ = 0.0;
+    for (int y = -2; y <= 2; y++) {
+      for (int x = -2; x <= 2; x++) {
+        vec2 suv = clamp((floor(at + 0.5) + vec2(float(x), float(y)) + 0.5) / u_airSize, vec2(0.0), vec2(1.0));
+        float w = exp(-abs(log2(distanceAt(suv, slant) + 1.0) - own) * 9.0);
+        wide += textureLod(u_air, suv, 0.0) * w;
+        match_ += w;
+      }
+    }
+    if (match_ > 0.01) air = wide / match_;
+    else if (far < FAR * 0.5) air = mix(vec4(0.0, 0.0, 0.0, 1.0), air, 1.0 - exp(-far / 15000.0));
+  }
 
   vec3 scene = pow(max(texture(colorTexture, uv).rgb, vec3(0.0)), vec3(2.2));
   // What the picture had to clip — the sun on the water, a lamp — was

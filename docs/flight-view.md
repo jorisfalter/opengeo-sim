@@ -7533,3 +7533,42 @@ and 400 m right of the line NAV steers back towards it. On the downwind, on
 a base leg across the centreline and three kilometres beside it nothing is
 skipped. `node scripts/test-descent.mjs`: every case still passes for all
 four aircraft, the "inside" go-round included.
+
+## 250 knots below ten thousand feet (2026-12-28)
+
+Other people's aeroplanes in the sky (`traffic.js`, the Traffic button) flew
+each route at one speed, its length over its duration, from the first metre
+to the last. The duration has a quarter of an hour added for the climb and
+the descent, so that speed is not the cruise either: it is the average of a
+whole trip, and it was flown at 6,000 ft fifty kilometres from the runway as
+much as at FL370. The profile is below 10,000 ft for the first 35 km of a
+climb and the last 58 km of a descent (from and to a field at the sea), and
+the field's own last 26 km (`terminal.js`) is flown on its own, so 25 to 58
+km out a descending jet was the sky's, low, and fast.
+
+Every third route of the table at 09:00 and 15:00 UTC, each jet's speed
+measured from where it is drawn now and ten seconds later:
+
+```
+                          before            after
+below 10,000 ft           median 362 kt     median 250 kt
+                          87 % over 260     none over 251
+above                     median 417 kt     median 430 kt, fastest 475
+```
+
+`movements.js` now flies that stretch at 250 kt and lets the cruise make up
+the time (`paceOf`, `progressAt`, `secondsAt`, `speedAt`), so the duration is
+the same to the second: the timetable lands when it did, and as many are in
+the air at once. Near a busy field more of them are now low and close, because
+they take longer over the last 58 km: own flights within 80 km of Schiphol,
+06:00 to 20:00 UTC every two minutes, 2.62 → 2.97 on average, 0.82 → 1.28 of
+them below 10,000 ft (Paris CDG 3.46 → 3.80, 1.13 → 1.56). Routes the table
+already flies at 250 kt or less on average (short hops, propellers) are one
+speed as before. The field takes the aeroplane over at the sky's own speed
+there, which is now 250 kt rather than the trip's average, and slows it to
+the approach from that: the join is 1.3 m apart at most (was 2.4) and the
+same speed to 0.1 m/s.
+
+The change from 250 kt to the cruise is a step, at the point the profile
+passes 10,000 ft, not an acceleration over a minute or two; at three miles it
+is a speck that goes faster. `npm run test:traffic` checks the numbers above.

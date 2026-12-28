@@ -281,7 +281,16 @@ for (const [name, width, height, mobile] of [
       none: await type('qqzzxx'),
     };
   }
-  menuLayout.push({ name, width, height, seen, engine, search });
+  // Behind the menu nothing of the world is seen, so nothing below Cesium's
+  // two root tiles should be fetched: no terrain of levels 1 to 13 (14 is
+  // the boot survey of Chambéry and Courchevel). It was: the page drew the
+  // Earth from space over the Americas the whole time the menu was open.
+  // Read on the laptop, after the searches, when the menu has been up for
+  // a while.
+  const under = seen && search ? await evaluate(`performance.getEntriesByType('resource')
+    .map((entry) => /\\/(\\d+)\\/\\d+\\/\\d+\\.terrain/.exec(entry.name)?.[1])
+    .filter((z) => z !== undefined && Number(z) >= 1 && Number(z) <= 13)`) : null;
+  menuLayout.push({ name, width, height, seen, engine, search, under });
 }
 
 // Then the flight itself on that sideways phone: are the numbers you fly by
@@ -362,6 +371,28 @@ for (let i = 0; i < 120 && phoneGlass && !phoneRadio; i += 1) {
   })()`);
   if (!phoneRadio) await new Promise((r) => setTimeout(r, 500));
 }
+// And the row of buttons along the bottom, on the narrowest phones people
+// hold sideways. It was six buttons of 108 px or more from x = 96 whatever
+// the screen: 96 to 794 px or more, so on an iPhone SE (667 px) Tilt and Sound were
+// past the edge and on 740–780 px Sound was. Same page, smaller screen, with
+// the widest labels the buttons ever carry.
+const phoneKeys = [];
+for (const [width, height] of phoneGlass ? [[667, 375], [568, 320]] : []) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+  await new Promise((r) => setTimeout(r, 400));
+  phoneKeys.push({ width, ...await evaluate(`(() => {
+    const keys = [...document.querySelectorAll('.fly-touch__keys button')];
+    const labels = { touchBrake: 'Brake off', touchGear: 'Gear DOWN', touchFlaps: 'Flaps 15', touchAp: 'AP off', tiltButton: 'Tilt ✗', touchSound: 'Sound off' };
+    for (const key of keys) if (labels[key.dataset.el]) key.textContent = labels[key.dataset.el];
+    const lost = keys.filter((key) => {
+      const box = key.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return box.left < 0 || box.right > innerWidth || box.height < 44 || key.scrollWidth > key.clientWidth + 1 ||
+        !(top === key || key.contains(top));
+    }).map((key) => key.textContent.trim());
+    return { count: keys.length, lost };
+  })()`) });
+}
 await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 await send('Emulation.clearDeviceMetricsOverride');
 await send('Network.setBlockedURLs', { urls: [] });
@@ -413,6 +444,38 @@ const fetched = await evaluate(`(() => {
   const count = (tail) => names.filter((name) => name.split('?')[0].endsWith(tail)).length;
   return { wasm: count('jsbsim_wasm.wasm'), loader: count('jsbsim_wasm.mjs'), model: count('pc24/pc24.xml') };
 })()`);
+// The coarse terrain that came down while the page loaded. Cesium's camera
+// starts in space over the Americas, and as long as the globe drew that view
+// behind the loading screen it fetched terrain and photographs for it, for
+// a flight in Savoie: tiles of level 1 over the Pacific and the Atlantic,
+// and their descendants. So no tile of levels 1 to 6 may lie more than 60
+// degrees of longitude from the start. Not "on or next to the start's own
+// tile": a cockpit looking south from Chambéry, just over the edge at 45 N,
+// rightly asks for tiles two further on, down to the equator.
+// A software renderer draws a frame a second or so, so the first of the
+// start's own tiles may still be on the way when the flight begins.
+const coarseTiles = () => evaluate(`(() => {
+  const at = { lat: window.__fly.aircraft.lat, lon: window.__fly.aircraft.lon };
+  const all = [];
+  const far = [];
+  for (const entry of performance.getEntriesByType('resource')) {
+    const m = /\\/(\\d+)\\/(\\d+)\\/(\\d+)\\.terrain/.exec(entry.name);
+    if (!m) continue;
+    const [z, x, y] = m.slice(1).map(Number);
+    if (z < 1 || z > 6) continue;
+    all.push(z + '/' + x + '/' + y);
+    const size = 180 / 2 ** z;
+    const middle = -180 + (x + 0.5) * size;
+    const apart = Math.abs(((middle - at.lon + 540) % 360) - 180) - size / 2;
+    if (apart > 60) far.push(z + '/' + x + '/' + y);
+  }
+  return { all: all.length, far };
+})()`);
+let coarse = await coarseTiles();
+for (let i = 0; i < 60 && coarse.all === 0; i += 1) {
+  await new Promise((r) => setTimeout(r, 1000));
+  coarse = await coarseTiles();
+}
 
 // Everything below hands sky.update an observation and an aeroplane and reads
 // back what it made of them. `heightOf` is the page's own conversion, one
@@ -553,6 +616,8 @@ const check = (name, ok, saw) => {
 
 check('het vluchtmodel wordt één keer opgehaald', fetched.wasm === 1 && fetched.loader === 1 && fetched.model === 1,
   `wasm ${fetched.wasm}×, lader ${fetched.loader}×, pc24.xml ${fetched.model}×`);
+check('tijdens het laden geen terrein van de andere kant van de wereld', coarse.all > 0 && coarse.far.length === 0,
+  `${coarse.all} tegels van niveau 1–6, ${coarse.far.length} ver weg${coarse.far.length ? `: ${coarse.far.slice(0, 6).join(', ')}` : ''}`);
 check('overdag wordt de sterrenhemel niet opgehaald', stars.day.files === 0 && stars.day.said === false,
   `${stars.day.files} bestanden, zon ${stars.day.sunDeg}°`);
 check('en om middernacht wel, alle zes vlakken', stars.night.files === 6 && stars.night.said === true,
@@ -564,7 +629,7 @@ if (!firstScreen) {
     `kaart ${firstScreen.card} px, stap ${firstScreen.coach} px, ${firstScreen.overlap} px² over elkaar` +
     `${firstScreen.close ? '' : ', × bedekt'}${firstScreen.words ? '' : ', tekst bedekt'}`);
 }
-for (const { name, width, height, seen, engine, search } of menuLayout) {
+for (const { name, width, height, seen, engine, search, under } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {
     check(`startmenu op ${where} verschijnt`, false, 'geen menu');
@@ -586,6 +651,10 @@ for (const { name, width, height, seen, engine, search } of menuLayout) {
       search.near.ident === 'WIHH' && /\d+ km W of Bekasi, West Java, Indonesia/.test(search.near.line), search.near.line || search.near.nohit);
     check('zoekveld: niets gevonden wordt gezegd',
       search.none.ident === null && search.none.nohit.includes('qqzzxx'), search.none.nohit);
+  }
+  if (under) {
+    check('achter het startmenu geen terrein onder de twee wortels', under.length === 0,
+      under.length ? `niveaus ${under.join(', ')}` : 'alleen niveau 0 en de meting op 14');
   }
 }
 
@@ -610,6 +679,10 @@ if (!phoneGlass) {
     check('een andere toren kiezen kan daar ook', r.tune.hit && r.tune.height >= 40,
       r.tune.hit ? `${r.tune.height} px hoog` : `eronder: ${r.tune.under}`);
     check('het radiolog zelf vangt geen duim: daaronder ligt nog de stick', r.log.includes('fly-touch__stick'), r.log);
+  }
+  for (const k of phoneKeys) {
+    check(`op een telefoon van ${k.width} px op zijn kant zijn alle zes knoppen onderin te tikken`,
+      k.count === 6 && !k.lost.length, k.lost.length ? `niet: ${k.lost.join(', ')}` : `${k.count} knoppen`);
   }
 }
 
