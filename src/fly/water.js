@@ -22,6 +22,15 @@ const DEG = Math.PI / 180;
 // The waves repeat over this, which is why the camera's own position may be
 // wrapped to it. Long enough that two crests never look like twins.
 const PERIOD_M = 4096;
+// The snow line in the shader, in metres of height. The line itself is a
+// band this far to either side; a slope facing away from the sun carries
+// snow lower by up to SHADE (a slope of 35 degrees: 0.57 of it), one facing
+// it higher; RAGGED is the peak-to-peak of the noise on top. REACH is all
+// of them together, below which the shader does not look.
+const SNOW_BAND_M = 110;
+const SNOW_SHADE_M = 260;
+const SNOW_RAGGED_M = 240;
+const SNOW_REACH_M = SNOW_BAND_M + SNOW_SHADE_M + SNOW_RAGGED_M / 2;
 
 const SOURCE = `
 float seaHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -37,12 +46,50 @@ vec3 seaSky(vec3 r, vec3 s) {
   c += sunColor * 0.22 * pow(near, 5.0) * (1.0 - up) * (1.0 - cloudShade);
   return mix(c, deck, cloudShade * 0.85);
 }
+// The same lattice as seaNoise, closed on itself after \`cells\` steps: the
+// place it is asked about is wrapped every ${PERIOD_M} m (see \`at\`), and a
+// snow line that jumped whenever the camera crossed that would be seen.
+float snowNoise(vec2 p, float cells) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(seaHash(mod(i, cells)), seaHash(mod(i + vec2(1.0, 0.0), cells)), f.x),
+             mix(seaHash(mod(i + vec2(0.0, 1.0), cells)), seaHash(mod(i + vec2(1.0, 1.0), cells)), f.x), f.y);
+}
 czm_material czm_getMaterial(czm_materialInput surface) {
   czm_material m = czm_getDefaultMaterial(surface);
   // Over land, the light under a closed deck: a little cool skylight laid
   // over shadows that were photographed on a sunny day.
   m.diffuse = vec3(0.23, 0.27, 0.32);
   m.alpha = diffuseFill;
+  // Snow above the snow line (snow.js). The photograph under it is a summer
+  // and carries its own shadows, so the snow is lit here: by the sun where
+  // the slope faces it, by the sky where it does not.
+  float above = surface.height - snowLine;
+  if (snowDraw > 0.0 && above > -${SNOW_REACH_M}.0) {
+    // Which way the ground faces: east, north, up. Not surface.slope and
+    // surface.aspect, which are arc cosines of numbers that rounding puts
+    // just past one on level ground.
+    vec3 facing = vec3(dot(surface.normalEC, east), dot(surface.normalEC, north), dot(surface.normalEC, up));
+    // A tile that came without normals lies flat.
+    if (!(facing.z > 0.15)) facing = vec3(0.0, 0.0, 1.0);
+    vec3 from = -surface.positionToEyeEC;
+    vec2 where = at + vec2(dot(from, east), dot(from, north));
+    float grain = max(length(dFdx(where)), length(dFdy(where)));
+    // A snow line is not a contour: it hangs lower on the side away from
+    // the sun, and it is ragged. Raggedness finer than a pixel is left out.
+    float ragged = (snowNoise(where / 512.0, ${PERIOD_M / 512}.0) - 0.5) * 0.65 * (1.0 - smoothstep(160.0, 480.0, grain))
+      + (snowNoise(where / 128.0, ${PERIOD_M / 128}.0) - 0.5) * 0.35 * (1.0 - smoothstep(40.0, 120.0, grain));
+    above += facing.y * snowNorth * ${SNOW_SHADE_M}.0 + ragged * ${SNOW_RAGGED_M}.0;
+    float lying = smoothstep(-${SNOW_BAND_M}.0, ${SNOW_BAND_M}.0, above);
+    // Rock too steep to hold it shows through: 60 degrees keeps a quarter.
+    float held = mix(0.25, 1.0, smoothstep(0.5, 0.78, facing.z));
+    float beam = pow(max(dot(facing, sun), 0.0), 0.6) * smoothstep(-0.06, 0.12, sun.z) * (1.0 - cloudShade);
+    vec3 white = mix(vec3(0.56, 0.62, 0.72), vec3(0.66, 0.67, 0.69), cloudShade) + vec3(0.48, 0.43, 0.36) * beam;
+    white = min(white * snowLight, vec3(1.0));
+    float laid = lying * held * snowDraw * 0.94;
+    float both = laid + m.alpha * (1.0 - laid);
+    m.diffuse = (white * laid + m.diffuse * m.alpha * (1.0 - laid)) / max(both, 0.0001);
+    m.alpha = both;
+  }
   #ifdef HAS_WATER_MASK
   vec3 e = -surface.positionToEyeEC;
   vec2 rel = vec2(dot(e, east), dot(e, north));
@@ -147,6 +194,7 @@ export function createSea(viewer) {
         at: { x: 0, y: 0 }, time: 0.001, wind: vec(1, 0, 5), sun: vec(0, 0, 1),
         sunColor: vec(1, 1, 1), zenith: vec(0.1, 0.2, 0.4), horizon: vec(0.4, 0.5, 0.6),
         deck: vec(0.4, 0.4, 0.4), cloudShade: 0.001, diffuseFill: 0.001, seaM: 0.001,
+        snowLine: 9000.001, snowDraw: 0.001, snowLight: 1.001, snowNorth: 1.001,
       },
       source: SOURCE,
     },
@@ -189,7 +237,12 @@ export function createSea(viewer) {
   return {
     material,
     get state() {
-      return { windMs: Math.round(u.wind.z * 10) / 10, shade: u.cloudShade };
+      return {
+        windMs: Math.round(u.wind.z * 10) / 10,
+        shade: u.cloudShade,
+        snowLineM: u.snowDraw > 0 ? Math.round(u.snowLine) : null,
+        snowDraw: u.snowDraw,
+      };
     },
     /**
      * @param {object} o
@@ -197,8 +250,11 @@ export function createSea(viewer) {
      * @param {{x,y,z}} o.sun       east, north, up
      * @param {number} o.night      0 by day, 1 after civil twilight
      * @param {number} o.seaM       sea level above the ellipsoid
+     * @param {{lineM: number, draw: number}|null} [o.snow]  the snow line,
+     *        metres above the sea, and how much of it to draw (0 to 1)
+     * @param {number} [o.light]    what the photographs are dimmed by (night, overcast)
      */
-    update({ wind, sun, sunColor, zenith, horizon, under, night, fill, seaM }) {
+    update({ wind, sun, sunColor, zenith, horizon, under, night, fill, seaM, snow, light }) {
       const to = ((wind?.dir ?? 250) + 180) * DEG;
       u.wind.x = Math.sin(to);
       u.wind.y = Math.cos(to);
@@ -214,6 +270,18 @@ export function createSea(viewer) {
       u.cloudShade = under;
       u.diffuseFill = fill;
       if (Number.isFinite(seaM)) u.seaM = seaM;
+      // The snow line is metres above the sea; the ground's height in the
+      // shader is above the ellipsoid.
+      const drawn = Number.isFinite(snow?.lineM) ? Math.max(0, Math.min(1, snow.draw ?? 0)) : 0;
+      u.snowDraw = drawn;
+      if (drawn > 0) {
+        u.snowLine = snow.lineM + u.seaM;
+        u.snowLight = Math.max(0, light ?? 1);
+        // Away from the sun is north in the north. Near the equator the sun
+        // passes overhead and neither side is the shaded one.
+        const latDeg = viewer.camera.positionCartographic.latitude / DEG;
+        u.snowNorth = Math.max(-1, Math.min(1, latDeg / 20));
+      }
     },
   };
 }
