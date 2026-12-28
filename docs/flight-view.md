@@ -7745,3 +7745,48 @@ Measured that way at Schiphol at 22:00 in software rendering, standing on
 the runway (taxi light): the lower middle of the picture averaged 10.0 of 255
 with the light off and 25.7 with it on; the sky above 15.6 and 15.2.
 `?landinglight=0` turns it off.
+
+## Side stripes on every runway (2026-12-28)
+
+Thirty ordinary fields were drawn at random from the index, five per
+continent (`node scripts/paving-survey.mjs`, seed 2026), and what they all
+had in common was the paint and not the concrete: 26 of the 30 get their
+taxiways and aprons from OpenStreetMap, 29 get a runway, and every paved
+runway had threshold bars, numbers and a centreline, but no edges. A
+paved runway has a white line down each side, its outer edge on the edge of
+the asphalt (Annex 14, 5.2.7: 0.9 m from 30 m wide, 0.45 m below). Without it
+a runway seen from five kilometres out ends wherever the grey of the asphalt
+stops being distinguishable from the dry grass or sand beside it, which on 10
+m Sentinel ground is nowhere in particular.
+
+`sideStripes` in `paving.js` now paints them, the whole length of the
+pavement, the stretch before a displaced threshold included. Everything else
+on a runway already stops a metre short of the edge (`PAINT_EDGE_M`), so the
+stripes touch none of it on a straight runway. At a crossing the shorter
+runway's stripes stop at the longer one's pavement, which is the rule for the
+less important runway's markings; a runway OpenStreetMap carries twice gets
+one pair. Taxiways do not cut them. Which runways cross which is decided in
+`runwayMarks`, which `pavement.js` now calls for all its white runway paint,
+so the node test sees exactly what the page lays.
+
+Measured on the 16 baked fields and the 29 surveyed ones with an Overpass
+answer, through `runwayMarks`; 43 of the 45 have a paved runway:
+
+| | before | after |
+|---|---|---|
+| fields with a paved runway that have side stripes | 0 of 43 | 43 of 43 |
+| side stripe, total | 0 km | 459 km, 208 pieces |
+| of that lying on other white paint | — | 165 m (0.04 %) |
+
+The 165 m are the longer runway's stripe passing over a crossing runway's
+own centreline or bars (Brussels, San Francisco, JFK), and a metre or two
+where a 30 m bar is laid straight on an OpenStreetMap centreline with a
+slight kink in it; white on white in one primitive, which the taxiway lines
+already rely on (`paintRibbons`). `npm run test:paving` checks the widths,
+the edges, a displaced threshold, a crossing and a bend.
+
+What it still gets wrong. In life many short US runways for visual flying
+have no side stripes, and nothing open records which; the simulator paints
+the full precision set on every paved runway anyway, side stripes now
+included. A runway wider than 60 m has its stripes 30 m from the centreline
+in Annex 14; here they stay on the edge.

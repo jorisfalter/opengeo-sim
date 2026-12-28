@@ -120,6 +120,18 @@ export const GLYPH_LINE_GAP_M = 6;
 // runway's. Painted at 15 cm in life, which at any useful distance is less
 // than a pixel, so it is drawn wider — the one deliberate lie in this file.
 export const TAXI_LINE_M = 0.5;
+// The side stripes: a white line down each edge of a paved runway, its outer
+// edge on the edge of the pavement (Annex 14, 5.2.7). 0.9 m wide on a runway
+// of 30 m or more, 0.45 m on a narrower one. They are what makes a runway a
+// long thin rectangle from five kilometres out, when the asphalt itself is
+// the colour of the dry ground beside it. Everything else on the runway stops
+// PAINT_EDGE_M short of the edge, so on a straight runway the two never
+// touch: a stripe is at most 0.9 m wide and the rest stays a metre in.
+export const SIDE_STRIPE_M = 0.9;
+export const SIDE_STRIPE_NARROW_M = 0.45;
+export const SIDE_STRIPE_WIDE_FROM_M = 30;
+// How finely a stripe is cut where another runway crosses it.
+const SIDE_STEP_M = 2;
 
 // What a surface is made of, and what that does to the concrete shader.
 //
@@ -650,6 +662,126 @@ export function paintLines(runways, surfaces, to) {
   return { lines, painted };
 }
 
+/** A line moved sideways by `offsetM` (to port), each point along the same normal `ribbon` uses. */
+function offsetLine(points, offsetM) {
+  return points.map((p, i) => {
+    const before = i > 0 ? i - 1 : 0;
+    const after = i < points.length - 1 ? i + 1 : points.length - 1;
+    const dx = points[after][0] - points[before][0];
+    const dy = points[after][1] - points[before][1];
+    const len = Math.hypot(dx, dy) || 1;
+    return [p[0] - (dy / len) * offsetM, p[1] + (dx / len) * offsetM];
+  });
+}
+
+/** Whether a point is inside a ring (even-odd). */
+function insideRing(ring, x, y) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * The two side stripes of a runway, cut where another runway's pavement is.
+ *
+ * At a crossing the more important runway keeps its markings and the other
+ * one's are interrupted (Annex 14, 5.2.1): `over` is the runways that win
+ * over this one, as centrelines with a width, and a stripe stops where it
+ * would run onto one of them. That is also what keeps a runway that
+ * OpenStreetMap carries twice from getting its stripes twice. A taxiway does
+ * not cut it: the stripe runs on past every taxiway entry, with the yellow
+ * line crossing it, as it does in life.
+ *
+ * @param {Array<[number, number]>} xy  the runway centreline, in metres
+ * @param {number} widthM  the width of the pavement drawn on that line
+ * @param {Array<{xy: Array<[number, number]>, width: number}>} [over]
+ * @returns {Array<Array<[number, number]>>} rings of white paint
+ */
+export function sideStripes(xy, widthM, over = []) {
+  const points = xy.filter((p, i) => i === 0
+    || Math.hypot(p[0] - xy[i - 1][0], p[1] - xy[i - 1][1]) > 0.01);
+  const total = lengthOf(points);
+  if (points.length < 2 || total < 100 || !(widthM >= 2 * (PAINT_EDGE_M + 1))) return [];
+  const stripe = widthM >= SIDE_STRIPE_WIDE_FROM_M ? SIDE_STRIPE_M : SIDE_STRIPE_NARROW_M;
+  const half = widthM / 2;
+  const others = over
+    .map((o) => ribbon(o.xy, o.width))
+    .filter((ring) => ring.length >= 3)
+    .map((ring) => ({
+      ring,
+      box: ring.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)],
+        [Infinity, Infinity, -Infinity, -Infinity]),
+    }));
+  const covered = (x, y) => others.some(({ ring, box }) => x > box[0] && y > box[1] && x < box[2] && y < box[3]
+    && insideRing(ring, x, y));
+  const out = [];
+  for (const side of [1, -1]) {
+    const middle = side * (half - stripe / 2);
+    // The stretches of this side that are clear, sampled every two metres
+    // along the runway at the middle of the stripe.
+    const runs = [];
+    let from = others.length ? null : 0;
+    if (others.length) {
+      const steps = Math.ceil(total / SIDE_STEP_M);
+      for (let k = 0; k <= steps; k += 1) {
+        const s = Math.min(total, k * SIDE_STEP_M);
+        const at = alongLine(points, s);
+        const blocked = covered(at.x - at.dy * middle, at.y + at.dx * middle);
+        if (!blocked && from === null) from = k === 0 ? 0 : s - SIDE_STEP_M / 2;
+        if (blocked && from !== null) {
+          runs.push([from, s - SIDE_STEP_M / 2]);
+          from = null;
+        }
+      }
+    }
+    if (from !== null) runs.push([from, total]);
+    for (const [a, b] of runs) {
+      if (b - a < 5) continue;
+      const part = a <= 0 && b >= total ? points : alongPart(points, a, b);
+      if (part.length < 2) continue;
+      const outer = offsetLine(part, side * half);
+      const inner = offsetLine(part, side * (half - stripe));
+      out.push(outer.concat(inner.reverse()));
+    }
+  }
+  return out;
+}
+
+/**
+ * All the white paint on an aerodrome's runways, in metres.
+ *
+ * A runway is painted once along all its pieces where they lie in one line
+ * (paintLines), and a piece that does not on its own. Each gets its side
+ * stripes cut by the longer runways it crosses, so at a crossing the
+ * shorter one's are interrupted and a runway carried twice gets one pair.
+ *
+ * @param {Map} runways  from runwaysOf
+ * @param {Array<object>} surfaces  the aerodrome's surfaces; unpaved ones,
+ *   areas and anything not a runway are passed over
+ * @param {Function} to  [lat, lon] to metres
+ * @returns {Array<Array<[number, number]>>} rings of white paint
+ */
+export function runwayMarks(runways, surfaces, to) {
+  const paved = surfaces.filter((s) => !unpaved(s));
+  const { lines, painted } = paintLines(runways, paved, to);
+  const pieces = paved.filter((s) => s.kind === 'runway' && !s.area && !painted.has(s));
+  const strips = [
+    ...lines.map((line) => ({ key: line, xy: line.xy, width: line.width })),
+    ...pieces.map((s) => ({ key: s, xy: s.points.map(to), width: widthOf(s) })),
+  ].map((strip) => ({ ...strip, length: lengthOf(strip.xy) }))
+    .sort((a, b) => b.length - a.length);
+  const rank = new Map(strips.map((strip, i) => [strip.key, i]));
+  const over = (key) => strips.slice(0, rank.get(key));
+  const out = [];
+  for (const line of lines) out.push(...runwayPaint(line.xy, line.width, line.ref, line.before, over(line)));
+  for (const s of pieces) out.push(...runwayPaint(s.points.map(to), widthOf(s), s.ref, [0, 0], over(s)));
+  return out;
+}
+
 /**
  * How far up the runway the designator reaches, from the threshold.
  *
@@ -680,18 +812,22 @@ export function designatorRun(name) {
  * @param {[number, number]} [before]  metres of pavement in front of the
  *   threshold at the start and at the end of the line: where you may roll
  *   and take off but not touch down
+ * @param {Array<{xy, width}>|null} [over]  the runways that cross this one
+ *   and win, for the side stripes (see sideStripes); null paints none
  * @returns {Array<Array<[number, number]>>} rings of white paint
  */
-export function runwayPaint(xy, widthM, ref = null, before = [0, 0]) {
+export function runwayPaint(xy, widthM, ref = null, before = [0, 0], over = []) {
   const out = [];
+  // Down the whole length, the pavement before a displaced threshold too.
+  if (over) out.push(...sideStripes(xy, widthM, over));
   if (before[0] >= DISPLACED_MIN_M || before[1] >= DISPLACED_MIN_M) {
     const [a, b] = before.map((m) => (m >= DISPLACED_MIN_M ? m : 0));
     const whole = lengthOf(xy);
     const between = alongPart(xy, a, whole - b);
-    if (between.length < 2) return out;
+    if (between.length < 2) return [];
     out.push(...displacedPaint(xy, a, widthM));
     out.push(...displacedPaint([...xy].reverse(), b, widthM));
-    out.push(...runwayPaint(between, widthM, ref));
+    out.push(...runwayPaint(between, widthM, ref, [0, 0], null));
     return out;
   }
   const total = lengthOf(xy);
