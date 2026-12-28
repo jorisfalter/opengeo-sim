@@ -12,9 +12,9 @@ import {
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
-import { createAerodrome, offset, place, spanOf, standing } from './aerodrome.js';
+import { STRIP_M, TOWER_M, createAerodrome, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
 import { fieldKind, fieldTraffic, hash as unit, localHour, onStands, perHour, pickRoute, registration } from './movements.js';
-import { windRunways } from './approach.js';
+import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { createLiveries } from './livery.js';
 import { phrase, windWords } from './radio.js';
@@ -26,6 +26,15 @@ const DEG = Math.PI / 180;
 // The model stands on its wheels this far below its own middle.
 const WHEELS = 3.95;
 const LIVERIES = 8;
+// The light aircraft of build-light.mjs: its own wheels, its own paint.
+const LIGHT_WHEELS = 1.25;
+const LIGHT_LIVERIES = 4;
+const TAKE_ON_M = 26000;
+// A strip is taken on from much nearer, and not from high above it: nothing on
+// it can be seen from further, there are four times as many of them as there
+// are airports, and each one is a question to OpenStreetMap's shared server.
+const STRIP_ON_M = 9000;
+const STRIP_BELOW_M = 2500;
 const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
@@ -58,6 +67,10 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let runwayHeights = null;
   // Each airline in its own colours, repainted from one of the models here.
   const liveries = createLiveries(asset('fly/liners/0.glb'));
+  // A strip with no tower: its aeroplanes fly, and nobody speaks. What such a
+  // field should sound like on the radio is not decided, so it sounds as it
+  // did before there was anything on it.
+  let quiet = false;
 
   // What the controller has told you, and so what you may do next.
   let mine = null; // null | 'taxi' | 'hold' | 'takeoff' | 'inbound' | 'land'
@@ -95,14 +108,30 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       loadTable(),
     ]);
     const wind = report(place_);
-    const ends = windRunways(place_, wind, Math.max(1400, minRunwayM)).filter((e) => e.usable);
+    // An airport is flown from its runways of 1,400 m and more, as it was. A
+    // field that has none is a strip, and is flown from what it has.
+    const small = !approachEnds(place_, STRIP_M).some((e) => e.lengthM >= TOWER_M);
+    const least = small ? STRIP_M : Math.max(TOWER_M, minRunwayM);
+    const ends = windRunways(place_, wind, least, Math.min(least, MIN_LENGTH_M)).filter((e) => e.usable);
     if (!ends.length) return null;
-    const landing = ends[0].end;
+    // A strip is nothing without somewhere to stand, and that needs the map:
+    // without it whoever landed would have nowhere to go but out of sight.
+    // Asked again in five minutes, not sooner; the service is shared.
+    if (small && !ground) return 'later';
+    let landing = ends[0].end;
     // A parallel for the departures if there is one, then the same runway,
     // then anything the wind allows.
     const parallel = (e) => e.end.pair !== landing.pair && Math.abs(wrap(e.end.course - landing.course)) < 12;
-    const departures = [...ends.filter(parallel), ends[0], ...ends.slice(1).filter((e) => !parallel(e) && e.head > -4 && Math.abs(e.cross ?? 0) < 20)]
+    let departures = [...ends.filter(parallel), ends[0], ...ends.slice(1).filter((e) => !parallel(e) && e.head > -4 && Math.abs(e.cross ?? 0) < 20)]
       .map((e) => e.end);
+    // Up a mountain the wind has no say: Courchevel and Lukla are landed on
+    // uphill and left downhill, by everybody, always.
+    const oneWay = Math.abs(landing.slopePct ?? 0) >= STEEP_PCT;
+    if (oneWay) {
+      const pair = ends.filter((e) => e.end.pair === landing.pair).map((e) => e.end);
+      landing = pair.find((e) => e.slopePct > 0) ?? landing;
+      departures = [pair.find((e) => e.slopePct < 0) ?? landing];
+    }
     const { table } = traffic;
     // Who flies here and how often: movements.js, the same numbers the sky
     // between fields is flown with.
@@ -132,22 +161,50 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // at this hour, so a hub's apron is full, fuller at night, and Lilongwe's
     // has one or two. The first of them are the ones that will move.
     const there = Math.round(onStands(busy, localHour(place_.lon, when())));
-    const made = createAerodrome({ landing, departures, graph: ground, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard });
+    // Where the map has the runway and no way from it to a place to stand,
+    // which is most strips, the aeroplanes stand on an apron laid out beside
+    // it (aerodrome.js decides whether it is needed). On the side where the
+    // map has anything at all, a stand or a stretch of taxiway; failing that
+    // the side where the ground is most nearly level with the runway. Not when
+    // the map could not be asked: no answer is not "there is nothing here".
+    let apron = null;
+    const out = departures.find((end) => end.pair === landing.pair) ?? landing;
+    const airline = busy.routes.length > 0;
+    const mapped = ground ? [...(ground.stands ?? []), ...[...(ground.onTaxiway ?? [])].map((id) => ground.nodes.get(id))]
+      .filter(Boolean).map((p) => place(out, p).right).filter((right) => Math.abs(right) < 600) : [];
+    if (mapped.length) apron = { side: mapped.reduce((a, b) => a + b, 0) > 0 ? 1 : -1, airline };
+    else if (ground) {
+      const sides = await Promise.all([1, -1].map(async (side) => {
+        const spots = [offset(out, 60), ...stripGround(landing, out, { side, airline }).stands].map((p) => Cartographic.fromDegrees(p.lon, p.lat));
+        await sampleTerrainMostDetailed(viewer.terrainProvider, spots).catch(() => null);
+        const [runway, ...stands] = spots.map((p) => p.height ?? 0);
+        return { side, off: Math.max(...stands.map((h) => Math.abs(h - runway))) };
+      }));
+      // Equal on a flat field, and then it is the same side for everybody.
+      const flat = Math.abs(sides[0].off - sides[1].off) < 0.5;
+      apron = { side: flat ? (unit('apron', place_.ident) < 0.5 ? 1 : -1) : sides[0].off < sides[1].off ? 1 : -1, airline };
+    }
+    const made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard });
     made.still = made.stands.length ? standing(ground?.stands, {
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.map((s) => s.at),
     }) : [];
-    await level(made);
+    await level(made, small);
+    Object.assign(made, { quiet: small, least, oneWay });
     return made;
   }
 
   /**
    * Stands every point the traffic will use on the terrain under it. Asked
    * once per twenty metres: the taxiways are shared and so is the ground.
+   * A strip has a few dozen points and is often on a hillside, where twenty
+   * metres is a metre or two of height: there every point is asked for itself,
+   * or a Cessna stands in the air or in the slope.
    */
-  async function level(made) {
+  async function level(made, fine = false) {
     const strips = [made.landing, made.departing].map((end) => Array.from({ length: 13 }, (_, i) => offset(end, (end.lengthM * i) / 12)));
     const cells = new Map();
-    const cell = (p) => `${Math.round(p.lat * 5000)},${Math.round(p.lon * 3500)}`;
+    const cell = fine ? (p) => `${Math.round(p.lat * 1e6)},${Math.round(p.lon * 1e6)}`
+      : (p) => `${Math.round(p.lat * 5000)},${Math.round(p.lon * 3500)}`;
     const points = [...made.points, ...made.still, ...strips.flat()];
     for (const p of points) if (!cells.has(cell(p))) cells.set(cell(p), Cartographic.fromDegrees(p.lon, p.lat));
     await sampleTerrainMostDetailed(viewer.terrainProvider, [...cells.values()]);
@@ -164,7 +221,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
 
   /** Something happened out there; is it worth hearing? */
   function heard(kind, craft) {
-    if (!sim) return;
+    if (!sim || quiet) return;
     // You hear the frequency you are on, and nothing of the others.
     const works = desks.at(field, ['push', 'taxi', 'vacated'].includes(kind) ? 'ground' : 'tower');
     if (!desks.is(field, works.unit)) return;
@@ -183,17 +240,21 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     if (entity) return entity;
     // The airline's own paint where it is known; nobody's, by a hash, where
     // it is not. Not there yet means not drawn yet, for a frame or two.
-    const own = liveries.url(craft.airline);
+    const small = piston(craft.type);
+    const own = small ? null : liveries.url(craft.airline);
     if (own === undefined) return null;
     const livery = hash(craft.airline ?? craft.id) % LIVERIES;
     const size = /^(7[4-8]|33|34|35|38)/.test(craft.type ?? '') ? 1.55 : /^(CNJ|CN|BE)/.test(craft.type ?? '') ? 0.46
       : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
-    craft.size = size;
+    // How far its wheels are under its middle, as drawn.
+    craft.wheels = small ? LIGHT_WHEELS : WHEELS * size;
     craft.gearNode = new TranslationRotationScale();
     craft.shadeNode = new TranslationRotationScale();
     entity = viewer.entities.add({
       model: {
-        uri: own ?? asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size,
+        ...(small
+          ? { uri: asset(`fly/light/${livery % LIGHT_LIVERIES}.glb`), minimumPixelSize: 5, maximumScale: 6 }
+          : { uri: own ?? asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size }),
         nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
       },
       position: Cartesian3.ZERO,
@@ -225,7 +286,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const entity = entityFor(c);
       if (!entity) continue;
       seen.add(c.id);
-      const position = Cartesian3.fromDegrees(c.lon, c.lat, ground + c.alt + WHEELS * c.size + 0.06);
+      const position = Cartesian3.fromDegrees(c.lon, c.lat, ground + c.alt + c.wheels + 0.06);
       entity.position = position;
       hpr.heading = c.heading * DEG;
       hpr.pitch = c.pitch * DEG;
@@ -265,7 +326,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       // Its paint not there yet: tried again next time round.
       const entity = entityFor(c);
       if (!entity) continue;
-      const position = Cartesian3.fromDegrees(c.lon, c.lat, c.h + WHEELS * c.size + 0.06);
+      const position = Cartesian3.fromDegrees(c.lon, c.lat, c.h + c.wheels + 0.06);
       entity.position = position;
       entity.orientation = Transforms.headingPitchRollQuaternion(position, new HeadingPitchRoll(c.heading * DEG, 0, 0));
       placed.add(c.id);
@@ -289,7 +350,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   function close() {
     for (const entity of shown.values()) viewer.entities.remove(entity);
     shown.clear(); placed.clear();
-    sim = null; field = null; mine = null; kept = null;
+    sim = null; field = null; mine = null; kept = null; quiet = false;
   }
 
   /** Knots of wind from behind on this runway. */
@@ -379,7 +440,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     /** You pressed the button. Returns 'taxi' when a route should be drawn. */
     call(me) {
       if (desks.due) { change(me); return null; }
-      if (!sim) { radio.transmit([{ from: 'pilot', text: `Radio check, ${sign()}` }], { station: '', sign: sign(), mine: true }); return null; }
+      if (!sim || quiet) { radio.transmit([{ from: 'pilot', text: `Radio check, ${sign()}` }], { station: '', sign: sign(), mine: true }); return null; }
       if (me.onGround) {
         const on = sim.player.on === 'runway';
         if (mine === 'takeoff') { tell('clearedTakeoff'); return null; }
@@ -428,17 +489,26 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         if (me.onGround || going?.ident !== goal?.ident) tuned = null;
         goal = going;
         const want = wantedField(me, { field, going, tuned, nearest: nearest(me) });
-        if (letsGo(me, { field, want, going, tuned })) close();
+        // Not from a tower you are on the approach of to a strip you happen to pass.
+        const busy = ['inbound', 'continue', 'land'].includes(mine);
+        const byStrip = busy && want && longestM(want) <= TOWER_M && want.ident !== tuned?.ident && want.ident !== going?.ident
+          && field && metres(me, field) < TAKE_ON_M;
+        if (letsGo(me, { field, want, going, tuned }) && !byStrip) close();
         // A runway chosen before the weather was in, or before it turned: with
         // the wind now behind it, start the field again the right way round.
         // Not while you are working with the one you were given.
-        if (sim && mine === null && sim.player.on === null && tailwind(sim.landing) > 4 && windRunways(field, report(field), Math.max(1400, minRunwayM)).some((e) => e.usable && e.head > 0)) close();
+        // Nor on a slope, where the wind was never asked.
+        if (sim && !sim.oneWay && mine === null && sim.player.on === null && tailwind(sim.landing) > 4 && windRunways(field, report(field), sim.least, Math.min(sim.least, MIN_LENGTH_M)).some((e) => e.usable && e.head > 0)) close();
         // The wind decides everything here, so give the report time to come.
         if (want && firstAsked === null) firstAsked = now;
         const ready = report(field) !== null || now - firstAsked > 20000;
-        if (!field && !building && ready && want && (failed.get(want.ident) ?? 0) < now) {
+        // A strip only from close by and low down.
+        const strip = want && longestM(want) <= TOWER_M;
+        const near = want && (!strip || (metres(me, want) < STRIP_ON_M && me.aglM < STRIP_BELOW_M));
+        if (!field && !building && ready && near && (failed.get(want.ident) ?? 0) < now) {
           building = open(want).then((made) => {
             if (!enabled) return;
+            if (made === 'later') { failed.set(want.ident, now + 300000); return; }
             if (!made) { failed.set(want.ident, now + 1e9); return; }
             // Nobody is parked where you are standing.
             for (let i = made.crafts.length - 1; i >= 0; i -= 1) {
@@ -447,7 +517,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
             }
             // Changed your mind while it was being made ready.
             if (tuned && tuned.ident !== want.ident) return;
-            sim = made; field = want; stoodAt = 0;
+            sim = made; field = want; stoodAt = 0; quiet = made.quiet;
             wasAirborne = !me.onGround;
           }).catch((error) => { console.warn('veldverkeer', error); failed.set(want.ident, now + 60000); })
             .finally(() => { building = null; });
@@ -458,16 +528,19 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         if (now - stoodAt > STANDING_MS) { stoodAt = now; stand(me); }
         draw(me);
       }
-      const closeBy = sim && (() => { const p = place(sim.departing, me); return Math.abs(p.right) < 130 && p.along > -150 && p.along < sim.departing.lengthM * 0.6; })();
+      // Nobody to talk to at a strip: the others see you and keep out of your
+      // way, and that is all a strip does. Its frequencies are not yours.
+      const talk = sim && !quiet;
+      const closeBy = talk && (() => { const p = place(sim.departing, me); return Math.abs(p.right) < 130 && p.along > -150 && p.along < sim.departing.lengthM * 0.6; })();
       if (dt > 0) {
         desks.update(dt, me, {
-          field, going, on: sim?.player.on ?? null, out: sim?.player.out,
-          atHold: Boolean(sim) && sim.player.on !== 'runway' && (atHold || (mine === 'taxi' && closeBy)),
+          field: talk ? field : null, going, on: talk ? sim.player.on : null, out: talk ? sim.player.out : undefined,
+          atHold: Boolean(talk) && sim.player.on !== 'runway' && (atHold || (mine === 'taxi' && closeBy)),
         });
       }
       const { desk, due } = desks;
-      radio.station(desk ? label(desk) : building && !me.onGround ? 'Changing…' : sim && !me.onGround ? 'No frequency' : null, !me.onGround);
-      if (!sim) {
+      radio.station(desk ? label(desk) : building && !me.onGround ? 'Changing…' : talk && !me.onGround ? 'No frequency' : null, !me.onGround);
+      if (!talk) {
         lastOffer = null;
         radio.offer(due && `Contact ${label(due)}`); radio.status(null);
         return;
