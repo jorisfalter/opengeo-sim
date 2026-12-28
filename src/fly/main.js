@@ -1816,6 +1816,7 @@ async function main() {
       windsocks.toggle(false);
       skyline.toggle(false);
       pylons.toggle(false);
+      parked.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();

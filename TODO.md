@@ -1,5 +1,13 @@
 # TODO
 
+## Parkeerterreinen (2026-12-28)
+
+- [x] **Parkeerterreinen hebben nu asfalt en geparkeerde auto's, wereldwijd** (2026-12-28)
+  Steekproef van 48 verharde velden: 38 hebben een parkeerterrein binnen 2,5 km, geen enkel werd getekend. Uit dezelfde Overture-tegel als de masten (geen extra download), `parktiles.js`/`parkedcars.js`, `?parked=0`, `docs/parked.md`. Niet onder een nationale luchtfoto. Vakken tegenover getelde vakken: mediaan 1,05 (41 terreinen). Review 2026-12-28: rebase op #163 zonder conflict; `test:parked -- --live` gaf dezelfde tabel; in Googles 3D-wereld bleven de auto's staan, nu uit; build, `test:pylons`, `test:approach`, `test:fdm`, `test:roads`, `test:groundpaint`, `test:veld` groen; beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=EGKK`, `?start=LGAV`, `?start=FACT`: staan de auto's goed op het asfalt, en blijft het soepel op de tablet (niet gemeten)?
+- [ ] Bruggen liggen nog plat op het water: 27 van de 48 velden hebben er een langer dan 60 m, 14 een langer dan 150 m.
+- [ ] Een weg door een parkeerterrein wordt niet vrijgehouden: er kan een auto op staan.
+- [ ] `test:parked` in de `build`-job en `test:parked:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 ## Schuine daken (2026-12-28)
 
 - [x] **Elk huis buiten Nederland had een plat dak** (2026-12-28)
