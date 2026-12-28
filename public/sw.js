@@ -32,6 +32,8 @@ const HOSTS = new Set([
   'tiles.maaamet.ee',
   'cyberjapandata.gsi.go.jp',
   'servicesmatriciels.mern.gouv.qc.ca',
+  // USGS's tile cache of US photography, public domain.
+  'basemap.nationalmap.gov',
 ]);
 // Roughly a few hundred megabytes of tiles. The browser will evict the whole
 // cache if the origin runs out of quota, which is a fine failure mode.

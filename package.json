@@ -45,6 +45,7 @@
     "build:windsocks": "node scripts/build-windsocks.mjs",
     "test:windsocks": "node scripts/test-windsocks.mjs",
     "test:windsocks:sky": "node scripts/test-windsocks-sky.mjs",
+    "test:usimagery": "node scripts/test-us-imagery.mjs",
     "build:routes": "node scripts/build-routes.mjs",
     "build:liners": "node scripts/build-liners.mjs",
     "build:model": "node scripts/build-traffic-model.mjs",
