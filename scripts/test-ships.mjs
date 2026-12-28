@@ -6,7 +6,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { shipMesh } from '../src/fly/shipmesh.js';
 import {
-  CELLS, KIND, NO_WAY, WAY_STEP, createShipLoader, densityOf, hash, levelOf, planShips, sail, shareOf, shipsOf, waterMask,
+  CELLS, KIND, NO_WAY, WAY_STEP, bend, createShipLoader, densityOf, hash, levelOf, planShips, sail, shareOf, shipsOf, waterMask,
 } from '../src/fly/shiptracks.js';
 import { tileAt, tileBounds } from '../src/fly/vectortile.js';
 
@@ -92,6 +92,27 @@ assert.equal(shuttle.length, 1);
 const through = ferries.filter((s) => !s.shuttle);
 assert.ok(through.length >= 1);
 for (const s of through) assert.ok(Math.max(s.line[1], s.line.at(-1)) <= east + 1e-6, 'cut at the edge of the tile');
+
+// A wake has as much room as there is water beside the ship, no more.
+const canal = new Uint8Array([
+  ...layer('water', 3, 'river', [box(-64, 2000 - Math.round((200 / metres) * 4096), 4160, 2000 + Math.round((200 / metres) * 4096))]),
+  ...layer('transportation', 2, 'ferry', [[[-900, 2000], [5000, 2000]]]),
+]);
+const canals = shipsOf(canal, X, Y, () => 0);
+assert.ok(canals.length && canals.every((s) => s.room.length > 20 && s.room.every((m) => m >= 125 && m <= 225)), 'the banks of a canal');
+assert.ok(shipsOf(open, X, Y, () => full + 3).every((s) => s.room.every((m) => m === 500)), 'and none at sea');
+
+// At the quay a ferry lies against it, and its wake is no longer than its trip.
+for (let t = 0; t < 9000; t += 5) {
+  const { s, run } = sail(shuttle[0], 4000, t);
+  assert.ok(s >= shuttle[0].length / 2 - 1e-6 && s <= 4000 - shuttle[0].length / 2 + 1e-6, 'a ferry up the quay');
+  assert.ok(run >= 0 && run <= 4000 - shuttle[0].length + 1e-6);
+}
+
+// A long straight line follows the round sea: a chord of 39 km is 30 m under it.
+const bent = bend([51, 1, 51, 1.55]);
+assert.deepEqual([bent[0], bent[1], bent.at(-2), bent.at(-1)], [51, 1, 51, 1.55]);
+for (let k = 2; k < bent.length; k += 2) assert.ok(111320 * Math.cos((51 * Math.PI) / 180) * (bent[k + 1] - bent[k - 1]) <= 2001);
 
 // Even, without a jump, but for a lane's end; there it has faded out.
 for (const [ship, total] of [[shuttle[0], 4000], [through[0], 9000]]) {

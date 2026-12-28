@@ -41,6 +41,8 @@ const FERRY_GAP_M = 30000;
 const SHUTTLE_M = 12000; // a line this short has one boat, to and fro
 const EARTH = 40075016.686;
 const MASK = 512;
+const ROOM_M = 500; // a wake is never wider than this to one side
+const ROOM_EVERY_M = 250;
 
 export const KIND = { cargo: 0, ferry: 1, small: 2 };
 
@@ -123,8 +125,9 @@ function shipOf(kind, roll, size) {
  * @param {(cx: number, cy: number) => number} lane  the grid's byte for a
  *   cell counted in tenths of a degree from 180 W and 90 N
  * @returns {{kind: number, length: number, beam: number, speed: number,
- *   seed: number, phase: number, shuttle: boolean, line: number[]}[]}
- *   `line` is flat [lat, lon, ...] in the order it is sailed
+ *   seed: number, phase: number, shuttle: boolean, line: number[], room: number[]}[]}
+ *   `line` is flat [lat, lon, ...] in the order it is sailed; `room` is how
+ *   many metres of water there are beside it, evenly spaced along the line
  */
 export function shipsOf(bytes, x, y, lane) {
   const z = SHIP_ZOOM;
@@ -185,6 +188,32 @@ export function shipsOf(bytes, x, y, lane) {
   const wet = (u, v) => u >= 0 && v >= 0 && u < 1 && v < 1 && mask[Math.floor(v * MASK) * MASK + Math.floor(u * MASK)] === 1;
   const merc = (lat) => Math.asinh(Math.tan((lat * Math.PI) / 180));
   const [top, bottom] = [merc(north), merc(south)];
+  /** Metres of water to the nearer shore, every so often along a line. */
+  const roomAlong = (line) => {
+    const at = [];
+    const along = [0];
+    for (let k = 0; k < line.length; k += 2) {
+      at.push([(line[k + 1] - west) / (east - west), (top - merc(line[k])) / (top - bottom)]);
+      if (k) along.push(along.at(-1) + Math.hypot(at.at(-1)[0] - at.at(-2)[0], at.at(-1)[1] - at.at(-2)[1]) * metres);
+    }
+    const steps = Math.max(1, Math.ceil(along.at(-1) / ROOM_EVERY_M));
+    const dry = (u, v) => u >= 0 && v >= 0 && u < 1 && v < 1 && !wet(u, v);
+    const out = [];
+    for (let i = 0, k = 1; i <= steps; i += 1) {
+      const to = (along.at(-1) * i) / steps;
+      while (k < along.length - 1 && along[k] < to) k += 1;
+      const [[au, av], [bu, bv]] = [at[k - 1], at[k]];
+      const long = Math.max(1e-3, along[k] - along[k - 1]);
+      const t = (to - along[k - 1]) / long;
+      // A line cut at the edge ends on it, and past it nothing is known.
+      const [u, v] = [au + (bu - au) * t, av + (bv - av) * t].map((n) => Math.min(1 - 1e-6, Math.max(1e-6, n)));
+      const [du, dv] = [(bu - au) / long, (bv - av) / long]; // a metre ahead
+      let m = 0;
+      while (m < ROOM_M && !dry(u - dv * (m + 25), v + du * (m + 25)) && !dry(u + dv * (m + 25), v - du * (m + 25))) m += 25;
+      out.push(m);
+    }
+    return out;
+  };
   let laid = 0;
   for (let cy = Math.floor((90 - north) * 10); cy <= Math.floor((90 - south) * 10); cy += 1) {
     for (let cx = Math.floor((west + 180) * 10); cx <= Math.floor((east + 180) * 10); cx += 1) {
@@ -227,7 +256,7 @@ export function shipsOf(bytes, x, y, lane) {
       }
     }
   }
-  return ships;
+  return ships.map((ship) => ({ ...ship, room: roomAlong(ship.line) }));
 }
 
 /** The part of a segment inside the tile, or null. */
@@ -252,23 +281,38 @@ function clip([ax, ay], [bx, by], extent) {
  *
  * One on a lane sails off the end and begins again, fading over the last
  * few hundred metres; a ferry on a short line goes to and fro, and lies at
- * the quay for a while at either end.
+ * the quay, not halfway up it, for a while at either end. `run` is how much
+ * water it has sailed since it set out, which is as long as its wake can be.
  *
- * @returns {{s: number, way: 1|-1, speed: number, seen: number}}
+ * @returns {{s: number, way: 1|-1, speed: number, seen: number, run: number}}
  */
-export function sail({ speed, phase, shuttle }, total, seconds) {
+export function sail({ speed, phase, shuttle, length = 0 }, total, seconds) {
   if (!shuttle) {
     const s = (phase * total + seconds * speed) % total;
-    return { s, way: 1, speed, seen: Math.min(1, Math.min(s, total - s) / 300) };
+    return { s, way: 1, speed, seen: Math.min(1, Math.min(s, total - s) / 300), run: Math.max(0, s - length / 2) };
   }
-  const leg = total / speed;
+  const berth = Math.min(length, total) / 2;
+  const far = total - 2 * berth;
+  const leg = Math.max(1, far / speed);
   const rest = 240 + leg * 0.3;
   const t = (phase * 2 * (leg + rest) + seconds) % (2 * (leg + rest));
   const out = t < leg + rest;
   const gone = Math.min(1, (out ? t : t - leg - rest) / leg);
   // Under way and slowing down again over the first and last tenth.
   const pace = Math.min(1, gone * 10, (1 - gone) * 10);
-  return { s: (out ? gone : 1 - gone) * total, way: out ? 1 : -1, speed: speed * pace, seen: 1 };
+  return { s: berth + (out ? gone : 1 - gone) * far, way: out ? 1 : -1, speed: speed * pace, seen: 1, run: gone * far };
+}
+
+/** A line with a point at least every `most` metres: over 30 km a straight
+ * one runs 18 m under the sea, which is round. Flat [lat, lon, ...]. */
+export function bend(line, most = 2000) {
+  const out = [line[0], line[1]];
+  for (let k = 2; k < line.length; k += 2) {
+    const [a, o, b, p] = line.slice(k - 2, k + 2);
+    const n = Math.max(1, Math.ceil((111320 * Math.hypot(b - a, (p - o) * Math.cos((a * Math.PI) / 180))) / most));
+    for (let i = 1; i <= n; i += 1) out.push(a + ((b - a) * i) / n, o + ((p - o) * i) / n);
+  }
+  return out;
 }
 
 /** Reads the grid and the tile. `base` is where the grid's files are. */

@@ -6,7 +6,7 @@
 // this moves them along it and draws them.
 //
 // A zoom-10 tile of ships is one instanced draw for the hulls and one for
-// the wakes, thirteen numbers a ship written each frame. The bounds:
+// the wakes, fifteen numbers a ship written each frame. The bounds:
 // - reach: 22 km, 12 km on a touch screen, or what the visibility leaves;
 // - at most `maxCells` tiles of at most 48 ships;
 // - network: one tile a cell where ships were ever heard, 0.1 to 280 kB,
@@ -19,19 +19,20 @@ import {
 } from 'cesium';
 import { asset } from '../base.js';
 import { shipMesh } from './shipmesh.js';
-import { createShipLoader, planShips, sail } from './shiptracks.js';
+import { bend, createShipLoader, planShips, sail } from './shiptracks.js';
 import { startLoader } from './tileworker.js';
 
 const TICK_MS = 500;
 const RETRY_MS = 30000;
 const GROUND_LEVEL = 11;
 const DEG = Math.PI / 180;
-const SHIP_FLOATS = 13;
+const SHIP_FLOATS = 15;
 
 const COMMON_VS = `
-in vec3 place; in vec4 course; in vec4 size; in vec2 tone;
+in vec3 place; in vec4 course; in vec4 size; in vec4 tone;
 // course: which way (east, north), speed, how much of it is there
 // size: length, beam, freeboard, kind
+// tone: its paint, metres sailed since it set out, room for the wake here and at its end
 vec3 stand(vec2 across, float up, out vec3 right, out vec3 ahead, out vec3 zenith) {
   // The frame is that of the tile's middle, and the sea curves away from it.
   zenith = normalize(vec3(place.xy / 6371000.0, 1.0));
@@ -117,11 +118,13 @@ void main() {
 
 const WAKE_VS = `
 in vec2 spot;
-out vec2 v_behind; out vec4 v_ship;
+out vec2 v_behind; out vec4 v_ship; out float v_room;
 ${COMMON_VS}
 void main() {
-  // From the bow back, for about a minute and a half of sailing.
-  float trail = size.x + min(1500.0, course.z * 95.0);
+  // From the bow back, for about a minute and a half of sailing, and not to
+  // before it set out: that is where the shore is.
+  float trail = size.x + min(min(1500.0, course.z * 95.0), tone.y);
+  v_room = max(mix(tone.z, tone.w, spot.y), size.y * 0.5 + 8.0);
   float d = spot.y * trail;
   float wide = size.y * 0.5 + 4.0 + d * 0.34;
   v_behind = vec2(spot.x * wide, d);
@@ -133,7 +136,7 @@ void main() {
 }`;
 
 const WAKE_FS = `
-in vec2 v_behind; in vec4 v_ship;
+in vec2 v_behind; in vec4 v_ship; in float v_room;
 uniform float u_night;
 float roll(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float noise(vec2 p) {
@@ -155,6 +158,7 @@ void main() {
   float arm = exp(-pow((x - v_ship.y * 0.5 - d * 0.27) / drawn, 2.0)) * (own / drawn) * 0.65 * exp(-d / (v_ship.z * 0.45));
   float foam = mix(0.45 + 0.9 * noise(v_behind * vec2(0.35, 0.12)), 0.9, smoothstep(1.0, 6.0, pixel));
   float a = clamp(max(road, arm) * foam, 0.0, 0.85) * fade * v_ship.w * mix(1.0, 0.25, u_night);
+  a *= 1.0 - smoothstep(v_room * 0.7, v_room, x); // it stops at the bank
   if (a < 0.01) discard;
   out_FragColor = vec4(vec3(0.86, 0.90, 0.92) * mix(1.0, 0.12, u_night), a);
 }`;
@@ -181,7 +185,7 @@ class Fleet {
   /** Every ship to where it is now. */
   move(seconds) {
     this.ships.forEach((ship, i) => {
-      const { s, way, speed, seen } = sail(ship, ship.total, seconds);
+      const { s, way, speed, seen, run } = sail(ship, ship.total, seconds);
       const { points, along } = ship;
       const at = (m) => {
         const to = Math.min(ship.total, Math.max(0, m));
@@ -190,6 +194,11 @@ class Fleet {
         const t = (to - along[k - 1]) / Math.max(1e-3, along[k] - along[k - 1]);
         return [0, 1, 2].map((j) => points[k * 3 - 3 + j] + (points[k * 3 + j] - points[k * 3 - 3 + j]) * t);
       };
+      const room = (m) => {
+        const k = Math.min(1, Math.max(0, m / ship.total)) * (ship.room.length - 1);
+        const [lo, hi] = [ship.room[Math.floor(k)], ship.room[Math.ceil(k)]];
+        return lo + (hi - lo) * (k % 1);
+      };
       const here = at(s);
       // Heading over its own length and a bit, so that it swings round a
       // corner in the line instead of snapping.
@@ -197,7 +206,7 @@ class Fleet {
       const [e, n] = [(b[0] - a[0]) * way, (b[1] - a[1]) * way];
       const long = Math.hypot(e, n) || 1;
       const freeboard = ship.kind === 2 ? ship.length * 0.09 : 2 + ship.length * 0.04;
-      this.data.set([...here, e / long, n / long, speed, seen, ship.length, ship.beam, freeboard, ship.kind, ship.seed, 0], i * SHIP_FLOATS);
+      this.data.set([...here, e / long, n / long, speed, seen, ship.length, ship.beam, freeboard, ship.kind, ship.seed, run, room(s), room(s - way * (ship.length / 2 + Math.min(1500, speed * 95, run)))], i * SHIP_FLOATS);
     });
   }
 
@@ -225,7 +234,7 @@ class Fleet {
         }
       };
       add(own, vertices, stride, 0);
-      add([['place', 3], ['course', 4], ['size', 4], ['tone', 2]], this.moving, SHIP_FLOATS, 1);
+      add([['place', 3], ['course', 4], ['size', 4], ['tone', 4]], this.moving, SHIP_FLOATS, 1);
       const vertexArray = new VertexArray({ context, indexBuffer, attributes });
       const shaderProgram = ShaderProgram.fromCache({ context, vertexShaderSource, fragmentShaderSource, attributeLocations });
       this.made.push(vertexArray, shaderProgram);
@@ -309,8 +318,9 @@ export function createShips(viewer, { loader = null } = {}) {
       }
       const points = [];
       const along = [0];
-      for (let k = 0; k < ship.line.length; k += 2) {
-        Matrix4.multiplyByPoint(inverse, Cartesian3.fromDegrees(ship.line[k + 1], ship.line[k], height, undefined, p), p);
+      const line = bend(ship.line);
+      for (let k = 0; k < line.length; k += 2) {
+        Matrix4.multiplyByPoint(inverse, Cartesian3.fromDegrees(line[k + 1], line[k], height, undefined, p), p);
         if (k) along.push(along.at(-1) + Math.hypot(p.x - points.at(-3), p.y - points.at(-2)));
         points.push(p.x, p.y, p.z);
         radius = Math.max(radius, Cartesian3.magnitude(p));

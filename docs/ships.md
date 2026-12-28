@@ -47,7 +47,10 @@ place, so everybody has the same ships.
 for all three kinds together) and one for the wakes. Tiles within 22 km, at
 most nine; 12 km and four on a touch screen. The wake is a white road
 behind the screws and the two arms of the bow wave, as long as a minute and a
-half of sailing. At night there are masthead, side and stern lamps and lit
+half of sailing, but not longer than the ship has sailed nor wider than the
+water beside it, so that it stays off the shore. A track is bent to the round
+sea every 2 km: off Los Angeles a straight piece of 39 km ran 30 m under it.
+At night there are masthead, side and stern lamps and lit
 decks.
 
 Where no ship was ever heard no tile is fetched, so a flight inland costs one
