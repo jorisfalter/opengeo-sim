@@ -84,8 +84,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let quiet = false;
 
   // What the controller has told you, and so what you may do next.
-  let mine = null; // null | 'taxi' | 'hold' | 'takeoff' | 'inbound' | 'land'
+  let mine = null; // null | 'taxi' | 'hold' | 'takeoff' | 'inbound' | 'land' | 'reverse'
   let waitingSince = 0;
+  let landOn = null; // the runway you were cleared to land on
   let wasAirborne = false;
   let lastOffer = null;
   let tuned = null; // the field you chose yourself
@@ -196,7 +197,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const flat = Math.abs(sides[0].off - sides[1].off) < 0.5;
       apron = { side: flat ? (unit('apron', place_.ident) < 0.5 ? 1 : -1) : sides[0].off < sides[1].off ? 1 : -1, airline };
     }
-    const made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard });
+    const made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M) });
     made.still = made.stands.length ? standing(ground?.stands, {
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.map((s) => s.at),
     }) : [];
@@ -379,7 +380,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   function close() {
     for (const entity of shown.values()) viewer.entities.remove(entity);
     shown.clear(); placed.clear();
-    sim = null; field = null; mine = null; kept = null; quiet = false;
+    sim = null; field = null; mine = null; landOn = null; kept = null; quiet = false;
   }
 
   /** Knots of wind from behind on this runway. */
@@ -415,7 +416,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     } else if (me.onGround) {
       call(`holding point runway ${sim?.departing.runway ?? ''}, ready for departure`.replace('  ', ' '));
       if (sim) askTakeoff(me);
-    } else call(sim ? `${Math.max(1, Math.round(sim.player.out / 1852))} mile final runway ${sim.landing.runway}` : 'inbound');
+    } else call(sim ? `${Math.max(1, Math.round(sim.player.out / 1852))} mile final runway ${(sim.player.end ?? sim.landing).runway}` : 'inbound');
   }
   function join(me) {
     if (!sim) return;
@@ -483,7 +484,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         tell('taxi', {}, { unit: 'ground' });
         return 'taxi';
       }
-      if (sim.player.on === 'final') return null;
+      if (sim.player.on === 'final' || sim.player.on === 'against') return null;
       // Going somewhere else: this tower has nothing to clear you for.
       if (!landsHere(me, { field, going: goal, tuned }) && goal) return null;
       transmit('checkIn', desks.on(field, 'approach'), { to: desks.desk, text: `${passing(me)}, inbound for landing` });
@@ -564,7 +565,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const closeBy = talk && (() => { const p = place(sim.departing, me); return Math.abs(p.right) < 130 && p.along > -150 && p.along < sim.departing.lengthM * 0.6; })();
       if (dt > 0) {
         desks.update(dt, me, {
-          field: talk ? field : null, going, on: talk ? sim.player.on : null, out: talk ? sim.player.out : undefined,
+          // Handed to the tower on final, whichever end it is for.
+          field: talk ? field : null, going, on: talk ? (sim.player.on === 'against' ? 'final' : sim.player.on) : null, out: talk ? sim.player.out : undefined,
           atHold: Boolean(talk) && sim.player.on !== 'runway' && (atHold || (mine === 'taxi' && closeBy)),
         });
       }
@@ -609,16 +611,37 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         if (!why) clearTakeoff();
         waitingSince = now - 4000;
       }
+      // Cleared for one end and now on final for another: that has to be asked again.
+      if (airborne && mine === 'land' && sim.player.end && landOn && sim.player.end.runway !== landOn) { mine = null; landOn = null; sim.hold(false); }
       // Cleared by the tower, so not before you are on its frequency.
       if (airborne && on === 'final' && mine !== 'land' && desks.is(field, 'tower')) {
         const busy = sim.conflict(sim.landing);
         const runwayBusy = busy?.kind === 'runway' ? busy.craft : null;
         const firstIn = !sim.ahead(out).length;
-        if (out < 9000 && !runwayBusy && firstIn) { mine = 'land'; sim.hold(true); tell('clearedLand', { runway: sim.landing.runway }); }
+        if (out < 9000 && !runwayBusy && firstIn) { mine = 'land'; landOn = sim.landing.runway; sim.hold(true); tell('clearedLand', { runway: sim.landing.runway }); }
         else if (out < 9000 && mine !== 'continue') { mine = 'continue'; tell('continue', { why: firstIn ? 'departing traffic ahead' : `number ${sim.ahead(out).length + 1}, traffic ahead` }); }
-        else if (out < 1300 && runwayBusy) { mine = 'land'; tell('goAround', {}, { urgent: true }); }
+        else if (out < 1300 && runwayBusy) { mine = 'land'; landOn = sim.landing.runway; tell('goAround', {}, { urgent: true }); }
       }
-      if (airborne && mine === 'land' && on !== 'final' && on !== 'runway' && metres(me, sim.landing) > 6000) { mine = null; sim.hold(false); }
+      // On final for the far end of a runway in use, towards everybody who
+      // lands on it or leaves from it. A quiet tower gives it you, which is
+      // what one does for an aeroplane that asks; with somebody in the way,
+      // you are the one sent round.
+      if (airborne && on === 'against' && desks.is(field, 'tower') && out < 9000 && mine !== 'land' && mine !== 'reverse') {
+        const theirs = (sim.player.end.pair === sim.landing.pair ? sim.landing : sim.departing).runway;
+        const yours = sim.player.end.runway;
+        const found = sim.oneWay ? null : sim.against();
+        if (!sim.oneWay && !found) { mine = 'land'; landOn = yours; sim.hold(true); tell('clearedLand', { runway: yours }); }
+        else {
+          mine = 'reverse';
+          const why = !found ? `runway ${theirs} is one way`
+            : found.kind === 'final' ? `traffic on ${Math.max(1, Math.round(found.craft.out / 1852))} mile final runway ${theirs}`
+              : found.kind === 'departure' || found.craft.phase === 'takeoff' ? `traffic departing runway ${theirs}`
+                : found.craft.phase === 'lineup' || found.craft.phase === 'ready' ? `traffic lined up runway ${theirs}` : 'traffic on the runway';
+          tell('say', { text: `negative, runway ${theirs} in use, ${why}, go around and join final runway ${theirs}` }, { urgent: true });
+        }
+      }
+      if (mine === 'reverse' && on !== 'against' && on !== 'runway') mine = null;
+      if (airborne && mine === 'land' && on !== 'final' && on !== 'against' && on !== 'runway' && metres(me, sim.landing) > 6000) { mine = null; sim.hold(false); }
 
       // What the button would say.
       let offer = null;
@@ -627,14 +650,16 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         else if (on === 'runway' && me.speed < 15 && mine !== 'down') offer = 'takeoff';
         else if (on !== 'runway' && (atHold || (mine === 'taxi' && closeBy))) offer = 'takeoff';
         else if (on !== 'runway' && mine !== 'taxi' && me.speed < 3) offer = 'taxi';
-      } else if (airborne && mine === null && on !== 'final' && landsHere(me, { field, going, tuned })) offer = 'inbound';
+      } else if (airborne && mine === null && on !== 'final' && on !== 'against' && landsHere(me, { field, going, tuned })) offer = 'inbound';
       lastOffer = offer;
       radio.offer(desks.due ? `Contact ${label(desks.due)}`
         : offer && { takeoff: 'Request take-off', taxi: 'Request taxi', inbound: `Call ${label(desks.at(field, 'approach'))} for landing` }[offer]);
       const [out_, in_] = [sim.departing.runway, sim.landing.runway];
+      const theirs = sim.player.end && sim.player.end.pair !== sim.landing.pair ? out_ : in_;
       radio.status(offer || desks.due ? null : {
         taxi: `Taxi to runway ${out_}`, hold: 'Hold position, wait for clearance', takeoff: `Cleared for take-off, runway ${out_}`,
-        inbound: `Join final, runway ${in_}`, continue: 'Continue approach, not cleared yet', land: `Cleared to land, runway ${in_}`,
+        inbound: `Join final, runway ${in_}`, continue: 'Continue approach, not cleared yet', land: `Cleared to land, runway ${landOn ?? in_}`,
+        reverse: `Go around: runway ${theirs} in use`,
       }[mine]);
     },
 
