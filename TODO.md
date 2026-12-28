@@ -53,6 +53,17 @@
 - [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 - [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
 
+
+## Taxibanen als Overpass niet antwoordt (2026-12-28)
+
+- [x] **Een vliegveld had alleen een baan als Overpass traag of plat was** (2026-12-28)
+  Taxibanen en platforms kwamen buiten de gebakken velden alleen van Overpass: 3 van 7 willekeurige velden kregen niets (na 11 tot 50 s; kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 3 s of bij een fout (`pavingtiles.js`, `follow` in `osmpaving.js`); een laat antwoord van Overpass vervangt ze, de tegels gaan niet op de plank. `npm run test:paving`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #152/#153 (alleen `flight-view.md`, beide stukken gehouden); echte tegels nagelopen: LSZH, FALE, SBRF, EGLL, ENGM, KDEN elk `full` in 0,05 tot 0,55 s; build, `test:paving`, `test:approach`, `test:lights`, `test:night`, `test:groundpaint`, `test:emptytiles` groen.
+- [ ] **Joris kijkt**: `?start=FALE`, `?start=SBRF` in een privévenster: liggen er binnen een paar tellen taxibanen en een platform naast de baan?
+- [ ] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hangen nog alleen aan Overpass.
+- [ ] Een grastaxibaan uit de tegels wordt asfalt tot Overpass antwoordt (tegels hebben geen `surface`).
+- [ ] Spiegels nalopen: private.coffee gaf 504 op alles, openstreetmap.fr 405 op de taxivraag.
+- [ ] Zürich: van een platform in delen (`relation` met meer `outer`s) houdt `surfacesFromOverpass` alleen het eerste: 30 in plaats van 60 ha.
+
 ## Ander verkeer in eigen kleuren (2026-12-28)
 
 - [x] **Ander verkeer dichtbij in de kleuren van zijn maatschappij; wielen in en schaduw weg na de start** (2026-12-28)
