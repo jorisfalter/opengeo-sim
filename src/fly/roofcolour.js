@@ -168,9 +168,11 @@ export function roofColours(buildings, pixels, size, z, x, y) {
  * failure — a 404 over the pole, a timeout, a picture that will not decode
  * — is `null` too, never an error: a town in grey is better than no town.
  *
+ * `url` is for another picture read the same way (canopy.js).
+ *
  * @returns {((z: number, x: number, y: number, signal?: AbortSignal) => Promise<{pixels: Uint8ClampedArray, size: number}|null>)|null}
  */
-export function photoReader({ fetchImpl = (...a) => fetch(...a), timeoutMs = 5000, now = () => Date.now() } = {}) {
+export function photoReader({ fetchImpl = (...a) => fetch(...a), timeoutMs = 5000, now = () => Date.now(), url = photoUrl } = {}) {
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return null;
   // The buildings of a tile wait for its photograph. While the photograph's
   // server is not answering, every tile of a town would wait the full
@@ -186,7 +188,7 @@ export function photoReader({ fetchImpl = (...a) => fetch(...a), timeoutMs = 500
     const giveUp = () => patience.abort();
     signal?.addEventListener('abort', giveUp);
     try {
-      const res = await fetchImpl(photoUrl(z, x, y), { signal: patience.signal });
+      const res = await fetchImpl(url(z, x, y), { signal: patience.signal });
       answered = true;
       if (!res.ok) return null;
       const bitmap = await createImageBitmap(await res.blob());

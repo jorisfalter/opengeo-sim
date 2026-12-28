@@ -18,7 +18,9 @@
 //   lamps and the painted roads read, two in flight, nearest first, aborted
 //   when no longer wanted; a failed cell waits before it is asked again, and
 //   if the tile service cannot be found the stream stops asking for two
-//   minutes.
+//   minutes. And one picture of the measured canopy (canopy.js, 263 kB) per
+//   four cells, which the browser keeps for a year; `canopy: false` plants
+//   the mapped woods alone.
 //
 // The trees fade in over the last quarter of the reach, so a square never
 // appears: it is planted invisible and walks into view.
@@ -51,14 +53,14 @@ const METERS_PER_DEGREE = 111320;
  * @param {object} viewer
  * @param {{owned?: () => number[][], runways?: (bounds: number[]) => object[],
  *   ready?: Promise<unknown>, onStatus?: (message: string) => void, loader?: object,
- *   plant?: Function}} [options]
+ *   plant?: Function, canopy?: boolean}} [options]
  *   `owned` gives the boxes ([south, west, north, east]) whose woods somebody
  *   else plants. `runways(bounds)` gives treetiles' `clearways` for a tile.
  *   Nothing is asked for before `ready` settles, because a tile scattered
  *   before the boxes are known would plant a baked wood a second time.
  *   `loader` and `plant` are for the test.
  */
-export function createTreeStream(viewer, { owned = () => [], runways = () => [], ready = Promise.resolve(), onStatus, loader = null, plant = plantSpots } = {}) {
+export function createTreeStream(viewer, { owned = () => [], runways = () => [], ready = Promise.resolve(), onStatus, loader = null, plant = plantSpots, canopy = true } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   // The reach and the spacing are chosen so that the ceiling is never met:
   // unbroken forest out to reach + CHUNK_REACH_M is 7,400 trees at 42 m on a
@@ -123,7 +125,7 @@ export function createTreeStream(viewer, { owned = () => [], runways = () => [],
     } catch {
       // Without the airport index the woods are planted as mapped.
     }
-    source.load({ z: TREE_ZOOM, x: cell.x, y: cell.y, spacing: budget.spacing, boxes: owned(), strips }, signal)
+    source.load({ z: TREE_ZOOM, x: cell.x, y: cell.y, spacing: budget.spacing, boxes: owned(), strips, canopy }, signal)
       .then((result) => {
         if (signal.aborted || gone) return;
         cell.chunks = result.chunks;
@@ -266,6 +268,7 @@ export function createTreeStream(viewer, { owned = () => [], runways = () => [],
       }
       return {
         enabled,
+        canopy,
         dead: performance.now() < outageUntil,
         cells: all.length,
         loading: all.filter((c) => c.status === 'loading').length,

@@ -11,12 +11,17 @@
 // - treestream.js: only the squares round the aeroplane are planted, never
 //   more than the budget, nothing high up, what falls behind is let go, a
 //   dead service is left alone, and destroy leaves nothing standing;
-// - trees.js: the baked woods still plant through the same door.
+// - trees.js: the baked woods still plant through the same door;
+// - canopy.js: where the canopy was measured a tree stands whatever the map
+//   says, as tall as measured, and still not in water, a building, a road,
+//   a runway or a baked box; a low or unshaded reading is no tree; without
+//   the picture the mapped woods are planted exactly as before.
 import assert from 'node:assert/strict';
 import {
   CHUNKS, CLEAR_END_M, PARK_SHARE, TREE_SPACING_M, clearways, coldAt, createTreeLoader, inClearway, unpack, woodSpots,
 } from '../src/fly/treetiles.js';
 import { tileAt, tileBounds } from '../src/fly/vectortile.js';
+import { CANOPY_MIN_M, CANOPY_ZOOM, canopyHeight, canopyReader, canopyUrl, heightAt } from '../src/fly/canopy.js';
 
 let bad = 0;
 const check = async (what, fn) => {
@@ -275,6 +280,197 @@ await check('loader: the street lamps\' tile set, read once; the sea is empty; a
   await assert.rejects(dead.load({ z: Z, x: TX, y: TY }), (error) => error.fatal === true);
 });
 
+// ---- The measured canopy.
+// The tiles' shades: 8.33 of red a metre, (0, 102, 0) at thirty and above.
+const shade = (metres) => [Math.round(255 - metres / 0.12), Math.round(255 - (metres / 30) * 153), Math.round(255 - metres / 0.12), 255];
+/** A canopy picture of the zoom-12 tile over the test tile; `paint(u, v)` of that picture gives metres or 0. */
+function picture(paint, size = 256) {
+  const pixels = new Uint8ClampedArray(size * size * 4);
+  for (let py = 0; py < size; py += 1) {
+    for (let px = 0; px < size; px += 1) {
+      const metres = paint((px + 0.5) / size, (py + 0.5) / size);
+      if (metres === 'black') pixels.set([0, 0, 0, 255], (py * size + px) * 4);
+      else if (metres) pixels.set(shade(metres), (py * size + px) * 4);
+    }
+  }
+  return { pixels, size, z: CANOPY_ZOOM, x: TX >> 1, y: TY >> 1 };
+}
+// Where the test tile lies in its zoom-12 picture, and a place of the test
+// tile (one tile = 1) for a place of the picture.
+const QX = (TX & 1) / 2;
+const QY = (TY & 1) / 2;
+const inTile = (paint) => (pu, pv) => {
+  const u = (pu - QX) * 2;
+  const v = (pv - QY) * 2;
+  return u >= 0 && u < 1 && v >= 0 && v < 1 ? paint(u, v) : 0;
+};
+// Canopy over the fields in the south-east of the test tile, and nowhere else.
+const overFields = picture(inTile((u, v) => (u > 0.5 && v > 0.5 ? 20 : 0)));
+const inFields = (t) => { const [u, v] = unitOf(t.lat, t.lon); return u > 2048 && v > 2048; };
+
+await check('canopy: the shade is the height; a low, clear or unshaded pixel is no tree', () => {
+  assert.equal(canopyHeight(0, 0, 0, 0), 0);
+  assert.equal(canopyHeight(0, 0, 0, 255), 0, 'an opaque black pixel has no height');
+  assert.equal(canopyHeight(213, 230, 213, 255), 0, 'five metres is scrub on a slope as often as a tree');
+  assert.equal(canopyHeight(205, 225, 205, 255), 0);
+  assert.ok(Math.abs(canopyHeight(197, 220, 197, 255) - CANOPY_MIN_M) < 0.1);
+  assert.ok(Math.abs(canopyHeight(88, 155, 88, 255) - 20) < 0.1);
+  assert.equal(canopyHeight(0, 102, 0, 255), 30);
+  assert.ok(canopyUrl(12, 3, 4).endsWith(`/tch_${CANOPY_MIN_M}/12/3/4.png`));
+  const [s, w, n, e] = tileBounds(Z, TX, TY);
+  assert.ok(Math.abs(heightAt(overFields, s + (n - s) * 0.25, w + (e - w) * 0.75) - 20) < 0.1);
+  assert.equal(heightAt(overFields, s + (n - s) * 0.75, w + (e - w) * 0.75), 0);
+  assert.equal(heightAt(overFields, s - 1, w), 0, 'off the picture');
+});
+
+await check('canopy: trees stand in a field where they were measured, and the mapped wood is as it was', () => {
+  const mapped = all(woodSpots(bytes, Z, TX, TY));
+  const both = all(woodSpots(bytes, Z, TX, TY, { canopy: overFields }));
+  const perSide = Math.round(tileM / TREE_SPACING_M);
+  const added = both.filter(inFields);
+  assert.equal(mapped.filter(inFields).length, 0);
+  // The whole quarter, less the pixel's width of doubt along its two inner edges.
+  assert.ok(Math.abs(added.length - (perSide * perSide) / 4) < (perSide * perSide) / 4 * 0.04, `${added.length} trees in the fields`);
+  assert.equal(both.length - added.length, mapped.length);
+  const spots = new Set(both.map((t) => `${t.lat},${t.lon}`));
+  for (const t of mapped) assert.ok(spots.has(`${t.lat},${t.lon}`), 'a mapped tree moved or went');
+  // The picture is of the tile above: nothing of its other three quarters leaks in.
+  const elsewhere = picture((pu, pv) => (pu >= QX && pu < QX + 0.5 && pv >= QY && pv < QY + 0.5 ? 0 : 25));
+  assert.equal(woodSpots(bytes, Z, TX, TY, { canopy: elsewhere }).count, mapped.length);
+});
+
+await check('canopy: a tile the map has nothing in gets its trees; a clear picture, a deeper one or none gets none', () => {
+  const nothing = tile({ building: [{ type: 3, props: {}, parts: [square(100, 100, 200, 200)] }] });
+  const perSide = Math.round(tileM / TREE_SPACING_M);
+  const forest = woodSpots(nothing, Z, TX, TY, { canopy: picture(() => 30) }).count;
+  assert.ok(forest > perSide * perSide * 0.99, `${forest} of ${perSide * perSide}`);
+  assert.equal(woodSpots(nothing, Z, TX, TY, { canopy: picture(() => 0) }).count, 0);
+  assert.equal(woodSpots(nothing, Z, TX, TY, { canopy: picture(() => 5.5) }).count, 0);
+  assert.equal(woodSpots(nothing, Z, TX, TY, { canopy: picture(() => 'black') }).count, 0);
+  assert.equal(woodSpots(nothing, Z, TX, TY, { canopy: null }).count, 0);
+  assert.equal(woodSpots(nothing, Z, TX, TY, { canopy: { ...picture(() => 30), z: Z + 1 } }).count, 0);
+  assert.equal(woodSpots(nothing, Z, TX, TY, { canopy: { pixels: null, size: 0, z: 12, x: 0, y: 0 } }).count, 0);
+  // A picture of the tile itself is read as well as one of the tile above.
+  const own = { pixels: Uint8Array.of(...shade(30)), size: 1, z: Z, x: TX, y: TY };
+  assert.equal(woodSpots(nothing, Z, TX, TY, { canopy: own }).count, forest);
+});
+
+await check('canopy: a measured tree is no more allowed in water, a building, a road, a runway or a baked box', () => {
+  const unitM = tileM / 4096;
+  const pond = [200, 2000, 900, 2700];
+  const hall = [1500, 2000, 1700, 2200];
+  const town = tile({
+    water: [{ type: 3, props: { class: 'lake' }, parts: [square(...pond)] }],
+    building: [{ type: 3, props: {}, parts: [square(...hall)] }],
+    transportation: [{ type: 2, props: { class: 'motorway' }, parts: [[[-100, 3000], [4200, 3000]]] }],
+  });
+  const lon = W + (E - W) * 0.25;
+  const lat1 = S + (N - S) * 0.3;
+  const strips = clearways([{ runways: [{ leLat: lat1, leLon: lon, heLat: lat1 + 800 / 111320, heLon: lon, widthFt: 60, surface: 'soft' }] }], [S, W, N, E]);
+  const everywhere = picture(() => 18);
+  const open = woodSpots(tile({}), Z, TX, TY, { canopy: everywhere }).count;
+  const trees = all(woodSpots(town, Z, TX, TY, { canopy: everywhere, strips, skip: (lat) => lat > S + (N - S) * 0.9 }));
+  assert.ok(trees.length > open * 0.75 && trees.length < open * 0.92, `${open} → ${trees.length}`);
+  const k = Math.cos((lat1 * Math.PI) / 180);
+  for (const t of trees) {
+    const [u, v] = unitOf(t.lat, t.lon);
+    assert.ok(!(u > pond[0] && u < pond[2] && v > pond[1] && v < pond[3]), 'a tree in the pond');
+    assert.ok(!(u > hall[0] && u < hall[2] && v > hall[1] && v < hall[3]), 'a tree in the hall');
+    assert.ok(Math.abs(v - 3000) * unitM > 19.5, 'a tree on the motorway');
+    assert.ok(t.lat <= S + (N - S) * 0.9, 'a tree in the baked box');
+    const across = Math.abs(t.lon - lon) * 111320 * k;
+    const along = (t.lat - lat1) * 111320;
+    assert.ok(!(across < 59 && along > -(CLEAR_END_M - 1) && along < 800 + CLEAR_END_M - 1), 'a tree on the runway');
+  }
+});
+
+await check('canopy: no tree on an apron, a taxiway or a runway the index does not have; the rest of the field keeps its trees', () => {
+  const unitM = tileM / 4096;
+  const apron = [500, 500, 1100, 900];
+  const field = tile({
+    aeroway: [
+      { type: 3, props: { class: 'aerodrome' }, parts: [square(0, 0, 4096, 4096)] },
+      { type: 3, props: { class: 'apron' }, parts: [square(...apron)] },
+      { type: 2, props: { class: 'taxiway' }, parts: [[[0, 1500], [4096, 1500]]] },
+      { type: 2, props: { class: 'runway' }, parts: [[[0, 2500], [4096, 2500]]] },
+    ],
+  });
+  const open = woodSpots(tile({}), Z, TX, TY, { canopy: picture(() => 18) }).count;
+  const trees = all(woodSpots(field, Z, TX, TY, { canopy: picture(() => 18) }));
+  assert.ok(trees.length > open * 0.85 && trees.length < open, `${open} → ${trees.length}`);
+  for (const t of trees) {
+    const [u, v] = unitOf(t.lat, t.lon);
+    assert.ok(!(u > apron[0] && u < apron[2] && v > apron[1] && v < apron[3]), 'a tree on the apron');
+    assert.ok(Math.abs(v - 1500) * unitM > 24.5, 'a tree on the taxiway');
+    assert.ok(Math.abs(v - 2500) * unitM > 59.5, 'a tree on the runway');
+  }
+});
+
+await check('canopy: a park whose trees were measured is as full as they are; tall canopy is tall trees', () => {
+  const park = (t) => { const [u, v] = unitOf(t.lat, t.lon); return u > 2048 && v < 2048; };
+  const perSide = Math.round(tileM / TREE_SPACING_M);
+  const thin = all(woodSpots(bytes, Z, TX, TY)).filter(park).length;
+  const full = all(woodSpots(bytes, Z, TX, TY, { canopy: picture(inTile((u, v) => (u > 0.5 && v < 0.5 ? 15 : 0))) })).filter(park).length;
+  assert.ok(thin < full * 0.4 && full > (perSide * perSide) / 4 * 0.96, `${thin} → ${full}`);
+  const mean = (metres) => {
+    const trees = all(woodSpots(tile({}), Z, TX, TY, { canopy: picture(() => metres) })).map((t) => unpack(t.look)).filter((t) => t.kind === 'broad');
+    return trees.reduce((sum, t) => sum + t.tall, 0) / trees.length;
+  };
+  const low = mean(8);
+  const high = mean(30);
+  assert.ok(low < 11.5 && high > 17.5, `8 m canopy drawn ${low.toFixed(1)} m, 30 m drawn ${high.toFixed(1)} m`);
+});
+
+await check('canopy: the loader reads it beside the map tile, does without it, and can be told not to', async () => {
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/planet')) return { ok: true, status: 200, json: async () => ({ tiles: ['https://t.example/{z}/{x}/{y}.pbf'] }) };
+    return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer };
+  };
+  const mapped = woodSpots(bytes, Z, TX, TY).count;
+  const asked = [];
+  const withCanopy = createTreeLoader({ fetchImpl, canopy: async (z, x, y) => { asked.push(`${z}/${x}/${y}`); return overFields; } });
+  const both = await withCanopy.load({ z: Z, x: TX, y: TY });
+  assert.deepEqual(asked, [`${Z}/${TX}/${TY}`]);
+  assert.equal(both.count, woodSpots(bytes, Z, TX, TY, { canopy: overFields }).count);
+  assert.ok(both.count > mapped + 500);
+  assert.equal((await withCanopy.load({ z: Z, x: TX, y: TY, canopy: false })).count, mapped);
+  assert.equal(asked.length, 1, 'asked for the picture after being told not to');
+  for (const broken of [async () => null, async () => { throw new Error('no picture'); }, () => { throw new Error('no reader'); }]) {
+    const loader = createTreeLoader({ fetchImpl, canopy: (...a) => broken(...a) });
+    const result = await loader.load({ z: Z, x: TX, y: TY }).catch((error) => error);
+    assert.equal(result.count, mapped, `without the picture: ${result.message ?? result.count}`);
+  }
+  // In Node there is no canvas to read a picture with: the map alone.
+  assert.equal(canopyReader(), null);
+  assert.equal((await createTreeLoader({ fetchImpl }).load({ z: Z, x: TX, y: TY })).count, mapped);
+});
+
+await check('canopy: one picture serves the four tiles under it; a miss is asked again; only a few are kept', async () => {
+  const reads = [];
+  let down = false;
+  const read = async (z, x, y) => { reads.push(`${z}/${x}/${y}`); return down ? null : { pixels: new Uint8ClampedArray(4), size: 1 }; };
+  const reader = canopyReader({ read, keep: 2 });
+  const x0 = TX & ~1;
+  const y0 = TY & ~1;
+  const four = await Promise.all([reader(Z, x0, y0), reader(Z, x0 + 1, y0), reader(Z, x0, y0 + 1), reader(Z, x0 + 1, y0 + 1)]);
+  assert.deepEqual(reads, [`${CANOPY_ZOOM}/${x0 >> 1}/${y0 >> 1}`]);
+  for (const p of four) assert.deepEqual([p.z, p.x, p.y], [CANOPY_ZOOM, x0 >> 1, y0 >> 1]);
+  down = true;
+  assert.equal(await reader(Z, x0 + 2, y0), null);
+  await new Promise((done) => setTimeout(done, 0));
+  down = false;
+  assert.ok(await reader(Z, x0 + 2, y0), 'a miss was remembered');
+  assert.equal(reads.length, 3);
+  // Two kept: the first picture has been pushed out by the next two.
+  await reader(Z, x0 + 4, y0);
+  await reader(Z, x0, y0);
+  assert.equal(reads.length, 5);
+  await reader(Z, x0, y0);
+  assert.equal(reads.length, 5);
+  // A reader that throws is a miss, not an error.
+  assert.equal(await canopyReader({ read: async () => { throw new Error('x'); } })(Z, 0, 0), null);
+});
+
 // ---- The stream, against a fake loader and a fake planter.
 {
   const { createTreeStream } = await import('../src/fly/treestream.js');
@@ -306,9 +502,9 @@ await check('loader: the street lamps\' tile set, read once; the sea is empty; a
   let perSquare = 50;
   // Every cell is forest: `perSquare` trees in each of its 64 squares.
   const loader = {
-    async load({ z, x, y, boxes, strips }) {
+    async load({ z, x, y, boxes, strips, canopy }) {
       asked.push(`${z}/${x}/${y}`);
-      sentBoxes.push({ boxes, strips });
+      sentBoxes.push({ boxes, strips, canopy });
       if (failing > 0) {
         failing -= 1;
         const error = new Error('service down');
@@ -366,7 +562,19 @@ await check('loader: the street lamps\' tile set, read once; the sea is empty; a
     for (const s of sentBoxes) {
       assert.deepEqual(s.boxes, [[1, 2, 3, 4]]);
       assert.deepEqual(s.strips, [{ half: 60 }]);
+      assert.equal(s.canopy, true, 'the measured canopy is asked for unless switched off');
     }
+  });
+  await check('stream: `canopy: false` is the mapped woods alone', async () => {
+    const sent = [];
+    const plain = createTreeStream(viewer, { loader: { async load(request) { sent.push(request.canopy); return { chunks: [], count: 0 }; } }, plant, canopy: false });
+    await settle();
+    clock += 120;
+    plain.update(45, 6, 300);
+    await settle();
+    assert.ok(sent.length > 0 && sent.every((c) => c === false), JSON.stringify(sent));
+    assert.equal(plain.state().canopy, false);
+    plain.destroy();
   });
 
   // Across 30 km of forest and back: bounded all the way, and what is
@@ -496,6 +704,22 @@ if (process.argv.includes('--live')) {
     const eham = await count(52.31, 4.76);
     console.log(`      Rio ${rio} trees, Schiphol ${eham}`);
     assert.ok(rio > 3000 && eham < 300);
+  });
+  await check('live: the canopy tiles answer a browser, and stand trees round Rio Branco where the map has a fifth of them', async () => {
+    const { decodePng } = await import('./lib/png.mjs');
+    const template = await findStreetTiles();
+    const t = tileAt(-9.8689, -67.8981, Z); // SBRB
+    const res = await fetch(canopyUrl(CANOPY_ZOOM, t.x >> 1, t.y >> 1), { headers: { origin: 'https://example.org' } });
+    assert.ok(res.ok, `HTTP ${res.status}`);
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    assert.match(res.headers.get('content-type') ?? '', /^image\/png/);
+    const cover = { ...decodePng(Buffer.from(await res.arrayBuffer())), z: CANOPY_ZOOM, x: t.x >> 1, y: t.y >> 1 };
+    assert.equal(cover.size, 256);
+    const map = new Uint8Array(await (await fetch(tileUrl(template, Z, t.x, t.y))).arrayBuffer());
+    const mapped = woodSpots(map, Z, t.x, t.y).count;
+    const both = woodSpots(map, Z, t.x, t.y, { canopy: cover }).count;
+    console.log(`      Rio Branco ${mapped} trees from the map, ${both} with the canopy`);
+    assert.ok(both > mapped * 2 && both > 2500);
   });
 }
 
