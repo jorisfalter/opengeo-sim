@@ -32,7 +32,7 @@ export const BUILDINGS_CREDIT = '© Overture Maps Foundation, buildings ODbL (Op
 
 /** The release list. Overture keeps only the last two releases online; older ones answer 410. */
 export const STAC_CATALOG = 'https://stac.overturemaps.org/catalog.json';
-export const archiveFor = (release) => `https://tiles.overturemaps.org/${release}/buildings.pmtiles`;
+export const archiveFor = (release, theme = 'buildings') => `https://tiles.overturemaps.org/${release}/${theme}.pmtiles`;
 
 /**
  * Archive URLs to try, newest first, from the STAC catalogue.
@@ -41,7 +41,7 @@ export const archiveFor = (release) => `https://tiles.overturemaps.org/${release
  * existing within two months; that is a page that silently loses every
  * building in the world on a date nobody remembers.
  */
-export async function findArchives(fetchImpl = (...a) => fetch(...a)) {
+export async function findArchives(fetchImpl = (...a) => fetch(...a), theme = 'buildings') {
   const res = await fetchImpl(STAC_CATALOG);
   if (!res.ok) throw new Error(`STAC HTTP ${res.status}`);
   const catalog = await res.json();
@@ -52,7 +52,7 @@ export async function findArchives(fetchImpl = (...a) => fetch(...a)) {
     .sort()
     .reverse();
   if (!releases.length) throw new Error('no Overture release in the catalogue');
-  return releases.map(archiveFor);
+  return releases.map((release) => archiveFor(release, theme));
 }
 
 const METERS_PER_DEGREE = 111320;

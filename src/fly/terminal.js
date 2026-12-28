@@ -27,7 +27,7 @@
 // of Paris and Heathrow with it and counts.
 import { fillet, inbound, offset, place } from './aerodrome.js';
 import { windRunways } from './approach.js';
-import { along, courseDeg, cruiseLevel, flown, hash, profileFt, FLOOR_ABOVE_FT } from './movements.js';
+import { along, courseDeg, cruiseLevel, flown, hash, profileFt, secondsAt, speedAt, FLOOR_ABOVE_FT } from './movements.js';
 
 const DEG = Math.PI / 180;
 const FT = 0.3048;
@@ -365,10 +365,9 @@ export function createTerminal({ fieldOf, report = () => null }) {
     // A clock that has been set, not run: everything decided is void.
     if (last !== null && Math.abs(now - last) > 600) reset();
     last = now;
-    const { duration, period, offset: first, km, route } = entry;
+    const { period, offset: first, km, route } = entry;
     const from = table.airports[route[1]];
     const to = table.airports[route[2]];
-    const speed = (km * 1000) / duration;
     const gone = TERMINAL_KM / km;
     const floorFt = Math.max(from[3], to[3]) + FLOOR_ABOVE_FT;
     const point = (f) => {
@@ -378,7 +377,7 @@ export function createTerminal({ fieldOf, report = () => null }) {
     };
 
     if (ends.to) {
-      const handed = first + (1 - gone) * duration; // when candidate 0 is let go by the sky
+      const handed = first + secondsAt(entry, 1 - gone); // when candidate 0 is let go by the sky
       for (let n = Math.ceil((now - ARRIVAL_S - handed) / period); n <= Math.floor((now - handed) / period); n += 1) {
         const key = `a${entry.index}/${n}`;
         let record = records.get(key);
@@ -395,7 +394,7 @@ export function createTerminal({ fieldOf, report = () => null }) {
             // Above the threshold, where the sky had it.
             const height = (end) => Math.max(300, (profileFt(km - TERMINAL_KM, TERMINAL_KM, top, from[3], to[3]) - end.elevFt) * FT);
             record = book('L', onItsSide(using.landing, entryPoint), (end) => {
-              const path = pathFor('a', entry, end, () => arrivalPath(end, entryPoint, speed));
+              const path = pathFor('a', entry, end, () => arrivalPath(end, entryPoint, speedAt(entry, 1 - gone)));
               const at = (k) => t0 + path.time.a + k * path.time.b;
               return {
                 want: at(1), lo: at(K_ARRIVAL[0]), hi: at(K_ARRIVAL[1]),
@@ -414,7 +413,7 @@ export function createTerminal({ fieldOf, report = () => null }) {
     }
 
     if (ends.from) {
-      const joins = first + gone * duration; // when candidate 0 is taken over by the sky
+      const joins = first + secondsAt(entry, gone); // when candidate 0 is taken over by the sky
       for (let n = Math.ceil((now - joins) / period); n <= Math.floor((now + DEPARTURE_S - joins) / period); n += 1) {
         const key = `d${entry.index}/${n}`;
         let record = records.get(key);
@@ -427,7 +426,7 @@ export function createTerminal({ fieldOf, report = () => null }) {
             const top = cruiseLevel(km, entry.course, entry.kind, hash('l', entry.index, n), floorFt);
             const height = (end) => Math.max(300, (profileFt(TERMINAL_KM, km - TERMINAL_KM, top, from[3], to[3]) - end.elevFt) * FT);
             record = book('T', onItsSide(using.departing, exitPoint), (end) => {
-              const path = pathFor('d', entry, end, () => departurePath(end, exitPoint, speed));
+              const path = pathFor('d', entry, end, () => departurePath(end, exitPoint, speedAt(entry, gone)));
               const at = (k) => t1 - path.rollS - path.time.a - k * path.time.b;
               return {
                 want: at(1), lo: at(K_DEPARTURE[1]), hi: at(K_DEPARTURE[0]),

@@ -7,6 +7,24 @@
 - [ ] **Joris kijkt**: telefoon op zijn kant, `?start=lflb`: alle zes knoppen onderin in beeld en leesbaar?
 - [ ] Het bronnenpilletje linksonder ("ⓘ © IGN, …") ligt op aanraakschermen grotendeels onder de knoppenrij (gemeld door de schrijver). Licentievoorwaarde: pilletje of rij verplaatsen, keuze Joris.
 - [ ] Open kaart op een smalle telefoon ligt over de bovenkant van de rechterknoppen, en op 568 px over Map/Traffic in de bovenbalk.
+## Hoogspanningsmasten, windmolens en zendmasten (2026-12-28)
+
+- [x] **Hoogspanningslijnen, windmolens en zendmasten staan nu overal ter wereld** (2026-12-28)
+  Steekproef van 48 verharde velden: 39 hebben een hoogspanningslijn binnen ~6,5 km, geen enkele werd getekend. Uit Overture `base` (OSM, z13, in een worker), `pylontiles.js`/`pylonmesh.js`/`pylons.js`, `?pylons=0`, `docs/pylons.md`. `air.js`: dunne dingen kregen de nevel van de lucht erachter. Review 2026-12-28: rebase op #152/#153 zonder conflict; `test:pylons -- --live` gaf dezelfde tabel (UAFM 291 masten, EDHI 176 + 29 molens); build, `test:pylons`, `test:pylons:sky` (EKHO: 82 masten, 81 overspanningen, 55 molens, rotors draaien, geen fouten), `test:approach`, `test:lucht`, `test:airtint`, `test:eiffel`, `test:fdm` groen.
+- [ ] **Joris kijkt**: `?start=EKHO`, `?start=UAFM`, `?start=FARS`: draden dunne lijnen of streepjes? Beeldtijd op de tablet?
+- [ ] Draad boven de horizon voor een berg krijgt de kleur van de lucht (de shader kiest "lucht" op kijkrichting, niet op diepte): bij een bergveld nakijken.
+- [ ] Download in een grote stad 2-7 MB extra (de tegel bevat ook elk bankje).
+- [ ] Een mast is geen obstakel: je vliegt erdoorheen.
+- [ ] Zelfde tegels hebben ook kabelbanen, skiliften, bruggen en houten palen.
+- [ ] `test:pylons` in de `build`-job en `test:pylons:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] **randomlander: `air.js` is veranderd** (nevel naast dunne dingen). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+## Ander verkeer: 250 kt onder 10.000 ft (2026-12-28)
+
+- [x] **Luchtverkeer vloog op elke hoogte de gemiddelde reissnelheid** (2026-12-28)
+  Onder 10.000 ft (25–58 km van het veld) mediaan 362 kt, 87 % boven 260. Nu 250 kt op het stuk onder FL100 (`paceOf`/`progressAt` in `movements.js`), de kruis haalt de tijd in: duur, dienstregeling en aantal in de lucht gelijk. `test:traffic` meet het (0 van 197 boven 251 kt; kruis mediaan 430 kt). Review 2026-12-28: rebase op #156 (`docs/flight-view.md` en `TODO.md`, beide kanten gehouden); hele routetabel nagemeten: onder 10.000 ft niets boven 251 kt (was 59 % van de punten), snelste kruis 475 kt (was 472), aanvliegen en vertrek passen in de tijd van `terminal.js`; build en `test:veld` groen.
+- [ ] **Joris kijkt**: `?start=EHAM&traffic=1`, op 4.000–6.000 ft 30–60 km van het veld: drijven de toestellen in de buurt nu rustig voorbij?
+- [ ] De overgang 250 kt → kruis is een sprong waar het profiel 10.000 ft passeert, geen versnelling van een minuut.
+- [ ] Verkeer in de lucht voelt de wind niet (grondsnelheid = luchtsnelheid).
 
 ## Luchtfoto van de VS meteen (2026-12-28)
 
@@ -17,12 +35,21 @@
 - [ ] Alaska: de cache is daar 10 m SPOT; geen open scherpe bron gevonden.
 - [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 - [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Ander verkeer in eigen kleuren (2026-12-28)
 
 - [x] **Ander verkeer dichtbij in de kleuren van zijn maatschappij; wielen in en schaduw weg na de start** (2026-12-28)
   `traffic.js`: binnen 10 km (gehouden tot 12) het model van het veld in de kleuren uit `livery.js`, verder weg `airliner.glb` in de rompkleur of wit, een Cessna altijd `light/`. 91 % van de tijd in de lucht in eigen kleuren (was 0). `tower.js`: Cesium kopieert de `TranslationRotationScale` van een model, dus elk vertrekkend toestel hield wielen en grondschaduw; nu via `entity.model.nodeTransformations`. Review 2026-12-28: rebase op #151; een toestel dat van model wisselde terwijl het vorige nog laadde kon een stilstaand spooktoestel achterlaten, nu krijgt elk model een eigen entity. `test-liveries.mjs` (in `test:veld`) vliegt `traffic.js` zelf langs CDG.
 - [ ] **Joris kijkt**: `?start=LFPB&traffic=1`: Air France bij CDG in eigen kleuren? En op elk veld: wielen in en geen schaduw mee omhoog na de start?
 - [ ] `test-terminal-sky.mjs` (niet in CI) haalt in software op een volle machine de 600 s niet: korter maken.
+
+## Snelheid: niets tekenen achter het startmenu (2026-12-28)
+
+- [x] **Achter het startmenu en het laadscherm tekende de pagina de aarde vanuit de ruimte** (2026-12-28)
+  Cesium begint boven Amerika en bleef daar tot het eerste beeld van de vlucht. Nu kijkt de camera van de aarde weg tot de start bekend is en gaat dan naar de plek van de cockpit (`showWorldFrom` in `main.js`). Menu open, softwarematig getekend: 26 → 118 beelden in 20 s, geheugen 58 → 38 MB, terrein 1,20 → 0,60 MB. Een directe start (`?start=EHAM`) is niet lichter. `npm run measure:load -- fly.html --menu --wait 60`, `npm run test:sky`, `docs/loading.md`. Review 2026-12-28: rebase op #152, conflict in `sky-check.mjs` opgelost met beide kanten; de nieuwe controle in `test:sky` keurde terechte buurtegels van Chambéry af en kijkt nu alleen naar tegels meer dan 60 lengtegraden verderop; menu nagemeten (terrein 1,20 → 0,60 MB, geheugen 65 → 42 MB), `?start=lflb` even zwaar als eerst; build en tests zonder browser groen. `test:sky` haalde hier twee keer de tijdslimiet niet (drukke server): CI beslist.
+- [ ] **Joris, op de tablet**: `fly.html` zonder start: scrolt en typt het menu soepeler, en staat de grond er na de start minstens zo snel als eerst?
+- [ ] Het watermasker van het terrein is 64 kB onverpakt per tegel met land en water (Schiphol, niveau 0–14: 1,48 MB met, 0,49 MB zonder). De zee heeft het nodig: andere bron of een cache die inpakt.
+- [ ] Chambéry en Courchevel worden bij elke start opgemeten, ook vanaf Schiphol: 4 tegels, ~0,3 MB.
 
 ## Plaatskaart over de eerste startstap (2026-12-28)
 
@@ -194,7 +221,7 @@
 - [x] **`test:sky` op de tak** (2026-12-27): na rebase op #99 lokaal (software) "Alles goed", geluidscontrole inbegrepen; de eerdere 3× vastlopen kwam niet terug. Tweede review: `test:fdmload` 9 van 9 op de tak, op `main` falen "XML 502", "motor 503 twee keer" en "lader 502 twee keer"; build, `test:approach`, `test:data`, `test:autopilot`, `test:fdm` goed.
 - [ ] `test:fdmload` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Een host die voor een ontbrekend bestand zijn voorpagina met 200 stuurt eindigt nog op "JSBSim refused the aircraft model".
-- [ ] **Velden waar de start ver van het veld ligt**: YKDD (breedtegraad met verkeerd teken, 5.010 km), SASQ (1.350 km, rij in `runwayfixes.json` nakijken), 19NY (82 km), 89VA (34 km). Regel: baanmidden > ~10 km van het veldpunt = baan uitleggen rond het veldpunt (regel 0 in `runwayLine`).
+- [x] **Velden waar de start ver van het veld ligt** (2026-12-28): zie "Velden met hun baan op de verkeerde plek".
 - [x] **43 velden met water als eerste baan: het toestel start op een meer** (2026-12-28)
   OurAirports telt de waterstrook van een watervliegtuig als baan (KSFF "3W", KAUW "12W", KSGJ "17W"). `fromIndexRow` laat waterbanen weg als het veld een landbaan heeft (alle 65 velden, 79 stroken); `index.json` ongewijzigd. Review: op `main` 43 starts en 158 naderingen op water, op de tak 0, geen landbaan kwijt (34.750). `npm run test:approach` (sectie "Waterbanen").
 - [ ] **Joris kijkt**: `?start=KSFF`, `?start=KAUW`: toestel op het asfalt, menu "hard · runway 4L"; ATC bij `?start=KSGJ` zonder 17W/18W/12W.
@@ -409,8 +436,16 @@
 - [ ] Storing midden in de vlucht niet in de pagina gemeten (alleen bij de start en in de node-test).
 - [ ] `test:beton` blijft op de gehuurde GPU hangen ("Runtime.evaluate zweeg"), op `main` net zo (2026-12-26): de GPU-omgeving, niet deze wijziging. Herladen na een storing niet op een tablet gemeten.
 - [ ] Nationale luchtfotolagen vragen ook maar één keer; daar is een 404 "niet ons land", dus eerst de HTTP-status nodig.
-- [ ] Zes velden zetten het toestel ver van het veld (SASQ 1350 km, YKDD 5010 km, 19NY 82 km, 89VA 34 km, EGAH 21 km, 3LA8 8 km): `runwayLine` moet een lijn wantrouwen waarvan het midden kilometers van het veldpunt ligt.
+- [x] Zes velden zetten het toestel ver van het veld (2026-12-28): vijf opgelost, zie "Velden met hun baan op de verkeerde plek"; 3LA8 (8 km, punt fout) staat nog open.
   (2026-12-26, tegen OSM nagekeken door de schrijver van de PDOK/vakken-wijziging, niet door de review) Het zijn er ~20, en "wantrouw de lijn" klopt maar voor de helft: lijn goed, punt fout bij SASQ, 3LA8, 01OL, GQPT, US-1131, 64NC, PABA, ZYHB, 45CN, NV11, YEMJ; punt goed, lijn fout bij YKDD, OG14, ZMDZ, 0IN4, TE37, TA52, UB16; OSM heeft niets bij 19NY, 89VA, EGAH, SVFU, UT26, 04OR, 5H3, YDDY, WY70, YSEA. Dus per veld: `build-runway-fixes.mjs` ook rond het veldpunt laten zoeken, geen regel in `runwayLine`.
+
+## Velden met hun baan op de verkeerde plek (2026-12-28)
+
+- [x] **Vijf velden zetten je tot 5.010 km van het veld neer** (2026-12-28)
+  Een baan van de juiste lengte op de verkeerde plek kwam door elke controle van `runwayLine`: YKDD (minteken weg, op zee bij Taiwan), SASQ (baan van een ander veld, 1.348 km), 19NY (een graad, 82 km), 89VA (34 km), EGAH (21 km). Nu in `fromIndexRow`: baanmidden > 10 km van het veldpunt = einden fout; een verloren teken of hele graad wordt hersteld als het midden dan binnen 1,5 km komt (YKDD, 19NY houden hun ingemeten lijn), anders legt regel 0 hem uit rond het veldpunt. OSM-fix alleen bij het veld. Review: op `main` 16 van de 18 controles fout, op de tak "Alles klopt"; starts > 10 km van het veld 5 → 0, geen andere baan verschoven. `npm run test:approach` ("Ver van het veld").
+- [ ] **Joris kijkt**: `?start=YKDD`, `?start=19NY`, `?start=SASQ`: sta je op het veld?
+- [ ] **randomlander: `airports.js` veranderd** (zelfde vorm, vijf velden andere einden). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
+- [ ] Nog over: 3LA8 (8 km, veldpunt fout, baan goed) en de punt-fout-velden uit de lijst hierboven; per veld via `build-runway-fixes.mjs`. `windsocks.json` niet herbouwd voor deze vijf (`windsock.js` had al een eigen grens).
 
 ## Kleuren van de maatschappijen (2026-12-25)
 
@@ -421,7 +456,7 @@
 - [ ] Geen limiet op het aantal overgeschilderde modellen (312 kB per schema, hoogstens 131).
 - [ ] Keuze voor Joris: verkeer in de lucht standaard aan? De reden om het uit te laten (1 MB routetabel) geldt niet meer, de toren haalt hem toch al op.
 - [x] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg). (2026-12-26, zie "Verkeer bij het veld hiernaast")
-- [ ] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt.
+- [x] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt. (2026-12-28, zie bovenaan)
 ## Gat in de grond onder een laag dek (2026-12-25)
 
 - [x] **Huizen zweefden in een gat vlak onder de wolken** (2026-12-25, vlucht van Joris vanaf LFPB, bij Villacoublay)
@@ -1221,3 +1256,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **Hun reparaties staan nu ook hier, en `check:vendor` controleert zichzelf** (2026-12-28)
   Gele taxilijn die zichzelf kruist (`paintRibbons`, VTBS), Cesiums eigen lucht blijft tot de onze echt klaar is (`airCanOwnSky`). `vendor-sync.mjs`: `outlines.js` ontbrak; een gepubliceerd bestand waarvan een import niet gepubliceerd is, stopt het script nu, en bij een verouderde `runwayfixes.json` waarschuwt het over de index.
+
+## Routekaart en brandstof (2026-12-28)
+
+- [x] **Plankaart: route langs bakens, en of je mag vertrekken met hoeveel brandstof** (2026-12-28)
+  `routeplan.js`, `planmap.js`, `performance.json` (gemeten), `navaids.json`. `docs/route-planner.md`. `npm run test:routeplan`, `test:routeplan:page`.
+- [ ] **Stap 2: luchtruim op de kaart** (Luik, Charleroi, Parijs, militair), de route eromheen en de radio die toestemming vraagt. openAIP mag (CC BY-NC 4.0, bronvermelding, gratis simulator; nagekeken 2026-12-28), zonder account: `https://www.openaip.net/data/exports`, `{cc}_asp.geojson` per land. Wordt de simulator ooit betaald: opnieuw bekijken.
+- [ ] De wind onderweg en een uitwijkhaven tellen niet mee in de brandstof; de helling van de baan niet in de startafstand.
+- [ ] `test:routeplan` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] De planner vanuit het startmenu openen (nu: eerst een vlucht beginnen, dan R).

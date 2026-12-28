@@ -48,6 +48,7 @@ import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
 import { createDescent } from './descent.js';
 import { createPlan, distanceBetween } from './plan.js';
+import { createPlanMap } from './planmap.js';
 import { createArrival } from './arrival.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
@@ -56,6 +57,8 @@ import { SKYLINE_CREDIT } from './skylinetiles.js';
 import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
 import { createTreeStream } from './treestream.js';
+import { createPylons } from './pylons.js';
+import { PYLONS_CREDIT } from './pylontiles.js';
 import { clearways } from './treetiles.js';
 import { CANOPY_CREDIT } from './canopy.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
@@ -301,6 +304,24 @@ async function main() {
     time: sceneTime,
     persistence: { tries: GROUND_TRIES, onWait: groundIsLate },
   });
+  // No world until there is a place to see it from. Cesium starts with its
+  // camera in space over the Americas and draws that every frame, behind a
+  // loading screen that is opaque, for as long as the loading lasts; and it
+  // fetches terrain and photographs for it, for a flight that may begin in
+  // Amsterdam. So until the start is known the camera looks out into space,
+  // away from the earth. Cesium still loads its two root tiles, which it
+  // does whatever the camera sees (QuadtreePrimitive selectTilesForRendering),
+  // so the first frame has a coarse world under it as before; nothing below
+  // them is visible, so nothing below them is asked for. `showWorldFrom`
+  // then puts the camera where the flight begins, and the tiles fetched
+  // behind the loading screen are the ones the first frame needs.
+  {
+    const away = Cartesian3.fromDegrees(0, 0, 20000000);
+    viewer.camera.setView({
+      destination: away,
+      orientation: { direction: Cartesian3.normalize(away, new Cartesian3()), up: Cartesian3.UNIT_Z },
+    });
+  }
   // The global photograph under everything is asked for again when a tile of
   // it does not arrive; Cesium on its own asks once and leaves the ground
   // bare or blurred. Done here, before the first frame is drawn, rather than
@@ -690,6 +711,24 @@ async function main() {
   }
 
   /**
+   * Puts the camera roughly where the cockpit will be, so that the globe
+   * loads from there. The frame loop takes the camera over once the flight
+   * begins; until then this only decides which tiles come down first, so a
+   * height from the field's published elevation is near enough.
+   */
+  function showWorldFrom(place) {
+    if (Number.isFinite(place?.lat) && Number.isFinite(place?.lon)) {
+      const height = Number.isFinite(place.alt) ? place.alt
+        : Number.isFinite(place.elevationFt) ? place.elevationFt * FT + datum
+          : Number.isFinite(place.msl) ? place.msl + datum : 0;
+      viewer.camera.setView({
+        destination: Cartesian3.fromDegrees(place.lon, place.lat, height + 3),
+        orientation: { heading: CesiumMath.toRadians(place.heading ?? 0), pitch: CesiumMath.toRadians(-2), roll: 0 },
+      });
+    }
+  }
+
+  /**
    * Puts a field start on the surface the flight model will actually feel.
    *
    * The same patch of grass gets measured twice. The place is resolved against
@@ -811,6 +850,10 @@ async function main() {
     : startPlace.airport
       ? resolvePlace(startPlace)
       : null;
+  // The world can start loading now: the stand, the flight model and the
+  // last measurements below take seconds, and this is where the aeroplane
+  // will be, give or take an apron.
+  if (lineUp) showWorldFrom(lineUp);
   let departure =
     startPlace.onGround && lineUp
       ? { lat: lineUp.lat, lon: lineUp.lon, ref: startPlace.runwayId ?? '' }
@@ -873,9 +916,9 @@ async function main() {
   const zoneAnswer =
     fieldClock && !fieldClock.utc && lineUp ? askZone(lineUp.lat, lineUp.lon) : null;
   status('Starting the flight model…');
-  const start = await placeOnFeed(
-    startPlace.terrainStart ? await resolveWorldPlace(startPlace) : resolvePlace(startPlace),
-  );
+  const resolved = startPlace.terrainStart ? await resolveWorldPlace(startPlace) : resolvePlace(startPlace);
+  showWorldFrom(resolved);
+  const start = await placeOnFeed(resolved);
   terrainService.update({ lat: start.lat, lon: start.lon, agl: start.onGround ? 0 : 1500 });
   // Keep a height that was measured at the spot. The feed below falls back to
   // the last ground it knew, which at boot is the Alpine runway this file
@@ -922,6 +965,7 @@ async function main() {
         return fdm.speedbrake;
       },
       teleport: (place) => fdm.reset(place),
+      loadFuel: (kg) => fdm.loadFuel(kg),
       get: (prop) => fdm.get(prop),
       // Writing a property by hand is for the measuring scripts in scripts/
       // and for the console; nothing in the page uses it.
@@ -961,6 +1005,7 @@ async function main() {
       setSpeedbrake: () => {},
       speedbrake: false,
       teleport: (place) => Object.assign(aircraft, createAircraft(place)),
+      loadFuel: () => null, // it has no tanks
       get: () => NaN,
     };
   }
@@ -1394,6 +1439,12 @@ async function main() {
   });
   if (params.get('trees') === '0') trees.toggle(false);
 
+  // And the high-voltage lines, the wind turbines and the radio masts, which
+  // nothing else here draws (pylons.js). They wait for the boxes only so that
+  // the towns go first. `?pylons=0` leaves them out.
+  const pylons = createPylons(viewer, { ready: boxesReady });
+  if (params.get('pylons') === '0') pylons.toggle(false);
+
   // The roads everywhere the photograph is too coarse to show them
   // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
   // the Sentinel-2 base, so every national orthophoto still covers it.
@@ -1758,6 +1809,7 @@ async function main() {
       monuments.toggle(false);
       windsocks.toggle(false);
       skyline.toggle(false);
+      pylons.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -1804,6 +1856,7 @@ async function main() {
   });
   panel.attribute(PAINT_CREDIT);
   panel.attribute(SKYLINE_CREDIT);
+  panel.attribute(PYLONS_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -1905,6 +1958,8 @@ async function main() {
   planSheet.innerHTML = `
     <div class="fly-picker__sheet">
       <h2>Flight plan</h2>
+      <button type="button" class="fly-plan__route" data-action="plan-map">Plan a route on the map
+        <span>Beacons, runway length and fuel, worked out for the ${type.name}</span></button>
       <ul class="fly-plan__legs" data-el="legs"></ul>
       <form data-el="planfind">
         <label>Add an airfield:
@@ -2034,6 +2089,33 @@ async function main() {
     renderPlan();
   }
 
+  // The route planner. What it hands back becomes the plan above, and the
+  // fuel goes in the tanks: only of an aeroplane that stands still, because
+  // that is where the tanker is.
+  const planMap = createPlanMap({
+    type,
+    here: () => aircraft,
+    weather: () => windOn,
+    onNotice: (message) => panel.notice(message),
+    onUse: async ({ from, to, points, altM, fuelKg, move, go }) => {
+      if (move) {
+        await goTo({ icao: from.ident });
+        if (!aircraft.onGround || distanceBetween(aircraft, from) > 10000) return; // goTo said why
+      }
+      plan.clear();
+      const alt = Math.round((altM + datum) / 10) * 10;
+      for (const p of points) plan.add({ name: p.ident, lat: p.lat, lon: p.lon, alt });
+      plan.add({ name: `${to.ident} ${to.name}`.trim(), lat: to.lat, lon: to.lon, alt });
+      const still = aircraft.onGround && (aircraft.groundSpeed ?? 0) < 1;
+      const loaded = fuelKg !== null && still ? sim.loadFuel(fuelKg) : null;
+      renderPlan();
+      minimap.refreshFields();
+      panel.notice(`To ${to.ident}${points.length ? ` by ${points.map((p) => p.ident).join(', ')}` : ''}`
+        + (loaded === null ? '' : ` · ${Math.round(loaded)} kg of fuel`)
+        + (go === 'no' ? ' · against the advice' : '') + ' · P to fly it');
+    },
+  });
+
   const showPlan = (open) => {
     planSheet.classList.toggle('is-open', open);
     if (!open) return;
@@ -2054,6 +2136,10 @@ async function main() {
     switch (action.action) {
       case 'plan-close':
         showPlan(false);
+        break;
+      case 'plan-map':
+        showPlan(false);
+        planMap.show(true);
         break;
       case 'plan-clear':
         plan.clear();
@@ -3455,6 +3541,13 @@ async function main() {
       monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
       skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
       trees.update(aircraft.lat, aircraft.lon, aircraft.agl ?? 0, sky.state?.night ?? 0);
+      pylons.update(aircraft, {
+        night: sky.state?.night ?? 0,
+        wind: reportAt(aircraft),
+        sky: sky.air?.enabled ? sky.air.light.sky : null,
+        visibility: sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
+        seconds: flightClock,
+      });
       cars.update(aircraft.lat, aircraft.lon, delta, {
         night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
@@ -4545,6 +4638,7 @@ async function main() {
     cars,
     film,
     trees,
+    pylons,
     nightglow,
     citylights,
     sky,
@@ -4636,6 +4730,7 @@ async function main() {
     approach: () => appState,
     lookahead,
     plan,
+    planMap,
     armPlan,
     scene,
     sim,
