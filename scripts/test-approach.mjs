@@ -9,7 +9,7 @@ import {
 } from '../src/fly/approach.js';
 import { readFileSync } from 'node:fs';
 import { fromIndexRow, runwayLine, startFrom } from '../src/fly/airports.js';
-import { misplaced, onAsphalt } from '../src/fly/field.js';
+import { fieldGrid, misplaced, onAsphalt } from '../src/fly/field.js';
 
 const FT = 0.3048;
 const DEG = Math.PI / 180;
@@ -290,6 +290,128 @@ is('geen landbaan weggegooid', all.reduce((n, a) => n + a.runways.length, 0), ro
 const lake = fromIndexRow(['LAKE', 'Alleen water', 47, -122, 10, 'US',
   [[47, -122, 47.01, -122, 3650, 200, 'water', '18W', '36W']]]);
 is('een veld met alleen water houdt zijn baan', lake.runways.length, 1);
+
+// The grid under a field's platform (fieldGrid in field.js). It is worked out
+// from the pavement outwards; here is the way it used to be done, every cell
+// of the box against every segment, and the two have to agree: the same
+// cells, in the same order, at the same distance from the pavement.
+{
+  const HALF = { runway: 30, taxiway: 14, stand: 26 };
+  const FADE = 55;
+  const theOldWay = (ground) => {
+    const parts = [];
+    for (const line of ground.lines) {
+      for (let i = 0; i + 1 < line.points.length; i += 1) parts.push({ a: line.points[i], b: line.points[i + 1], half: HALF[line.kind] });
+    }
+    for (const stand of ground.stands) parts.push({ a: stand, b: stand, half: HALF.stand });
+    let south = 90; let north = -90; let west = 180; let east = -180;
+    for (const part of parts) {
+      for (const point of [part.a, part.b]) {
+        south = Math.min(south, point.lat); north = Math.max(north, point.lat);
+        west = Math.min(west, point.lon); east = Math.max(east, point.lon);
+      }
+    }
+    const lonScale = eqM * Math.cos((((south + north) / 2) * Math.PI) / 180);
+    const reach = Math.max(...parts.map((part) => part.half)) + FADE;
+    south -= reach / eqM; north += reach / eqM; west -= reach / lonScale; east += reach / lonScale;
+    const widthM = (east - west) * lonScale;
+    const heightM = (north - south) * eqM;
+    let cell = 25;
+    let nx = Math.ceil(widthM / cell) + 1;
+    let ny = Math.ceil(heightM / cell) + 1;
+    let asked = 0;
+    const nearest = (lat, lon) => {
+      let best = Infinity;
+      for (const { a, b, half } of parts) {
+        asked += 1;
+        const ax = (a.lon - lon) * lonScale; const ay = (a.lat - lat) * eqM;
+        const dx = (b.lon - lon) * lonScale - ax; const dy = (b.lat - lat) * eqM - ay;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+        const d = Math.hypot(ax + dx * t, ay + dy * t) - half;
+        if (d < best) best = d;
+        if (best <= 0) return 0;
+      }
+      return Math.max(0, best);
+    };
+    let wanted = [];
+    for (let guard = 0; guard < 6; guard += 1) {
+      wanted = [];
+      for (let j = 0; j < ny; j += 1) {
+        for (let i = 0; i < nx; i += 1) {
+          const away = nearest(south + (j * cell) / eqM, west + (i * cell) / lonScale);
+          if (away <= FADE) wanted.push({ i, j, away });
+        }
+      }
+      if (wanted.length <= 1600) break;
+      cell *= 1.45;
+      nx = Math.ceil(widthM / cell) + 1;
+      ny = Math.ceil(heightM / cell) + 1;
+    }
+    return { cell, nx, ny, wanted, segments: parts.length, asked };
+  };
+
+  // An aerodrome from a seed: runways, taxiways that wander, stands in rows.
+  let seed = 20261228;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const aerodrome = (lat0, lon0, spanM, taxiways, stands) => {
+    const k = eqM * Math.cos((lat0 * Math.PI) / 180);
+    const at = (x, y) => ({ lat: lat0 + y / eqM, lon: lon0 + x / k });
+    const lines = [
+      { kind: 'runway', points: [at(-spanM / 2, 0), at(spanM / 2, 0)] },
+      { kind: 'runway', points: [at(-spanM / 3, -spanM / 3), at(spanM / 4, spanM / 3)] },
+    ];
+    for (let n = 0; n < taxiways; n += 1) {
+      let x = (rnd() - 0.5) * spanM;
+      let y = (rnd() - 0.5) * spanM * 0.8;
+      const points = [at(x, y)];
+      const steps = 3 + Math.floor(rnd() * 8);
+      for (let step = 0; step < steps; step += 1) {
+        x += (rnd() - 0.5) * 160;
+        y += (rnd() - 0.5) * 160;
+        points.push(at(x, y));
+      }
+      lines.push({ kind: 'taxiway', points });
+    }
+    return { lines, stands: Array.from({ length: stands }, (_, n) => at(-400 + (n % 20) * 45, 250 + Math.floor(n / 20) * 70)) };
+  };
+
+  const compare = async (name, ground, grows) => {
+    const began = performance.now();
+    const old = theOldWay(ground);
+    const oldMs = performance.now() - began;
+    const clock = { t: 0, pauses: 0 };
+    const tally = {};
+    const started = performance.now();
+    // A clock that jumps 4 ms each time it is read: every second look at it is
+    // a slice used up, so the grid has to hand the page a turn again and again.
+    const grid = await fieldGrid(ground, {
+      now: () => { clock.t += 4; return clock.t; },
+      pause: async () => { clock.pauses += 1; },
+      tally,
+    });
+    const newMs = performance.now() - started;
+    is(`${name}: zelfde rooster`, `${grid.nx}x${grid.ny} van ${grid.cell.toFixed(2)} m`, `${old.nx}x${old.ny} van ${old.cell.toFixed(2)} m`);
+    is(`${name}: rooster ${grows ? 'gegroeid tot het in het budget past' : 'op 25 m gebleven'}`, grid.cell > 25, grows);
+    const cells = (wanted, nx) => wanted.map((w) => w.j * nx + w.i).join(',');
+    is(`${name}: zelfde ${old.wanted.length} cellen in dezelfde volgorde`, cells(grid.wanted, grid.nx) === cells(old.wanted, old.nx), true);
+    let worst = 0;
+    for (const w of old.wanted) worst = Math.max(worst, Math.abs(grid.away[w.j * grid.nx + w.i] - w.away));
+    near(`${name}: grootste verschil in afstand tot de verharding over ${old.wanted.length} cellen (m)`, worst, 0, 1e-6);
+    is(`${name}: de pagina krijgt tussendoor de beurt (${clock.pauses}x)`, clock.pauses > 0 && tally.slices === clock.pauses + 1, true);
+    console.log(`       ${old.segments} segmenten: oud ${old.asked.toLocaleString('en')} afstanden in ${oldMs.toFixed(0)} ms, nu ${newMs.toFixed(1)} ms`);
+    // Only where there is something to win: at a small field both are a few
+    // milliseconds and the difference is the noise of the machine.
+    if (grows) is(`${name}: minstens vijf keer zo snel als vanaf het rooster`, newMs * 5 < oldMs, true);
+  };
+  await compare('klein veld', aerodrome(45.6, 5.9, 1500, 12, 20), false);
+  await compare('groot veld', aerodrome(52.3, 4.76, 3600, 140, 120), true);
+  await compare('veld op het zuidelijk halfrond', aerodrome(-33.9, 151.2, 2600, 60, 40), true);
+  is('zonder verharding geen rooster', await fieldGrid({ lines: [], stands: [] }), null);
+}
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} fout(en).`);
 process.exit(bad === 0 ? 0 : 1);
