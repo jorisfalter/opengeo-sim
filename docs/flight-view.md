@@ -4116,6 +4116,61 @@ slots; nothing is fetched before sound is on and one request after. The last
 at 38 ft and "twenty" at 15 ft, both sounding, the rest crossed between two
 frames. All five at a visitor's frame rate has only been measured in Node.
 
+## How the landing was
+
+Flying into the ground has a card. A landing had nothing: the wheels touched,
+the tower handed over a taxi route, and whether that had been 150 ft/min on
+the numbers or 900 on the grass beside them was something you had to have
+felt, in a simulator where nothing can be felt. A pilot knows a landing by
+three things — how hard, how fast, where on the runway — and all three are in
+the model on the frame the wheels touch. `src/fly/landing.js` reads them
+there and stands three lines at the top of the screen for twelve seconds, in
+the place and the clothes of the card that names the field after a start:
+
+    Firm landing · 490 ft/min
+    Runway 18 · 420 m past the threshold, 3 m left of the centreline
+    116 kt, 6 above approach speed · bounced once · 1,600 m of runway left
+
+- **The rate** is the aeroplane's rate of descent on the last frame before a
+  wheel touches, plus the rate at which the ground itself was rising under it
+  — the median of the last quarter second of that, so one frame in which a
+  finer terrain tile arrives is not a slope. On a level runway the second
+  part is zero and the card is JSBSim's own `h-dot`; flown level onto
+  Courchevel's 18.5 per cent it is 2,140 ft/min with the altimeter standing
+  still, which is what the gear met. Under 120 is *soft*, under 300 *good*,
+  under 600 *firm*, and from 600 — the 10 ft/s a transport undercarriage is
+  certified for — *hard*, and the card says where that number comes from.
+- **Where** is the nearest centreline among both ends of every runway of the
+  four fields within 12 km (`approachEnds`, the same thresholds the glide
+  path and the lamps use, displaced ones included): metres past the landing
+  threshold, metres left or right, and what is left to stop on. Past the
+  first 900 m, or the first third of a shorter runway, it says *long*. Up to
+  60 m beside the pavement or 500 m before it the card says *Beside runway
+  18* and how far off. Further than that it names no runway and says nothing
+  about one: the index cannot place every strip, and "not on a runway" over
+  asphalt you are rolling on would be the card that is wrong.
+- **A bounce** is wheels off the ground for a quarter of a second and back,
+  which is why the card waits for a second and a half on the wheels before it
+  appears. More than 15 m above where it touched is not a bounce but a
+  *touch-and-go*, said at once; what comes down afterwards is a landing of
+  its own.
+- **Not a landing**: less than three seconds in the air or less than 10 m
+  above the ground since the last contact (wheels skipping on the take-off
+  roll, an aeroplane dropped by a late terrain tile), a start or a jump, and
+  an arrival that ended the flight.
+
+`npm run test:landing` flies it in Node with the browser's own flight model,
+all four aeroplanes, onto a runway laid at a known place: the PC-24 asked for
+197, 492 and 787 ft/min arrives at 197, 492 and 786 and the card says 200,
+490 and 790; the position is within 8 m of 400 m past the threshold. It also
+measured something about the aeroplanes rather than the card: the hand that
+holds a rate in the PC-24 puts the A380 down at 1,000 ft/min and 155 kt, and
+with the attitude held and the lever closed it goes back up 31 m for sixteen
+seconds and returns at 1,700. Nothing dumps the lift at touchdown. That is
+the flight model's and is left as found. `npm run test:landing:page` is the
+same in the page: left to come down from 30 m over Chambéry's runway, the
+card has to appear, name the runway and fit a phone held sideways.
+
 ## The dice, rolled before you press them
 
 *"kunnen we misschien op voorhand altijd een lijst van de next 5 random
