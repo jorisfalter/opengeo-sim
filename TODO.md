@@ -1,5 +1,13 @@
 # TODO
 
+## Koersen op het kompas (2026-12-28)
+
+- [x] **Alle koersen op het glas waren ware koersen, geen kompaskoersen** (2026-12-28)
+  Op KSFO 28R stond er 298, een kompas zegt 285. Nu `src/fly/compass.js` (op het WMM van `magvar.js`): koersband, HDG, baanlijst, bestemming, routekaart en wind (glas, ATC, toren) magnetisch; van binnen blijft alles waar. Over 30.708 ingemeten baaneinden meer dan 10° naast het baannummer: 28,4 % → 3,7 %. MAG of TRU (arctisch Canada, Antarctica, boven 82° N) staat naast de koers. `npm run test:compass`, `test:paneel`. Review 2026-12-28: telling nagemeten, geen conflict met `main`; build, `test:compass` (46), `test:approach`, `test:autopilot`, `test:fdm`, `test:veld` goed. Tweede review 2026-12-29: rebase op #173, conflicten in `main.js`, `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; build en node-tests opnieuw gedraaid, browsertests aan CI.
+- [ ] **Joris kijkt**: `?start=KSEA`, `?start=KSFO`: past de koers bij het baannummer, en staat MAG niet in de weg?
+- [ ] `test:compass` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] **randomlander: `weather.js` en `magvar.js` zijn veranderd** (achterwaarts compatibel: `say` in `createWeather`, exports `variation` en `trueNorthAt`). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+
 ## Straten na een haperende verbinding (2026-12-28)
 
 - [x] **Eén gemist verzoek kostte alle geschilderde straten zolang je er bleef** (2026-12-28)
