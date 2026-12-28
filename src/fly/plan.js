@@ -76,8 +76,12 @@ export function createPlan({ onNotice } = {}) {
     /** The way in, as arrival.js has it now. Nothing clears it. */
     approach(fixes = [], threshold = null, from = null) {
       if (index === points.length - 1 && fixes[0] !== via[0]) {
-        // A fix behind you: the leg to the next one starts there.
-        if (via.length && fixes[0] === (via[1] ?? undefined)) origin = { lat: via[0].lat, lon: via[0].lon };
+        // A fix behind you: the leg to the next one starts there. More than
+        // one at once when you lined up on final by your own way, and then
+        // it is the last of them, which lies on the centreline. None left
+        // but a runway still aimed at is all of them behind you.
+        const passed = fixes.length ? via.indexOf(fixes[0]) : threshold || via.length === 1 ? via.length : -1;
+        if (passed > 0) origin = { lat: via[passed - 1].lat, lon: via[passed - 1].lon };
         // Plotted again, from somewhere else: then the line to its first
         // fix starts there too. Left where the plan was armed, the line
         // could have the aeroplane already past the fix, and it was then

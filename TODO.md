@@ -81,7 +81,10 @@
 - [ ] Op een steile strip (> ~4 %) zakt het neuswiel nog: het vliegmodel staat er waterpas.
 - [ ] Vlucht van Joris 28 dec 08:17 (GCRR-GCFV): steeds ~50 ms per beeld (20 fps), 6 tot 29 haperingen per meetpunt. De lucht stond al op de laagste stand (`air` 0), dus die is het niet. Eerst: Joris vliegt een keer met `&res=1`; sneller = te veel pixels, even traag = rekenwerk.
 - [ ] In de film zweven wolkenkrabbers uit de verte boven de heuvels.
-- [ ] De planlijn wijst op short final nog terug naar "DOWNWIND 01"; de plantekst ligt over de brandstoftijd.
+- [x] **De planlijn wees op short final nog terug naar "DOWNWIND 01"** (2026-12-28)
+  Wie met de hand een kort circuit vloog, hield alle punten (DOWNWIND, BASE, JOIN, FINAL) voor zich, en NAV liet daar los met "plan complete". Nu ben je op final binnen de JOIN, binnen 300 m + 8° van de hartlijn en koers binnen 30° (`established()` in `arrival.js`), en is de rest voorbij. Niet als de route op final zelf getekend werd: dan blijft de ronde via base. `node scripts/test-arrival.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-28: rebase op #154, conflict in `docs/flight-view.md` opgelost met beide kanten; de nieuwe test faalt op de oude `arrival.js` (4 punten vóór je); build, `test:approach`, `test:veld` en `test:descent` groen.
+- [ ] **Joris kijkt**: `?start=GCRR&to=GCFV`, met de hand een kort circuit: wijst de lijn op final naar de baan, zegt hij "On final", en houdt NAV de hartlijn?
+- [ ] De plantekst ligt over de brandstoftijd.
 - [ ] `test:own` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Op de baan blijven na de landing (2026-12-28)
