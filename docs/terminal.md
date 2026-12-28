@@ -120,7 +120,8 @@ that one's height against the finest terrain tile under it.
   (`sharedLiveries`), so KLM is loaded once. Each aeroplane keeps its entity
   for as long as it is drawn; until this they were handed out in order of
   distance and swapped bodies whenever two changed places. The swap at 10 km
-  is a reload of the model, cached, so at most a frame or two without it.
+  is a new entity with the other model, never another file on the same one:
+  Cesium leaves a model that was still loading hanging in the scene.
   `npm run test:traffic` (via `test-liveries.mjs`) checks the choice, and
   `test-terminal-sky.mjs` that the page draws painted airliners near CDG.
 - **Gear and shadow go through the entity.** Cesium copies the

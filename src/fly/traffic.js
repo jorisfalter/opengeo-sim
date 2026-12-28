@@ -83,6 +83,7 @@ const RUNWAY_POINTS = 5;
  * @param {() => string|null} [o.own]     the field the tower is flying, which is left to it
  */
 export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false, fieldOf = null, report = () => null, own = () => null } = {}) {
+  const SPECK = asset('fly/airliner.glb');
   // How many to draw at once. A phone is drawing the world as well.
   const MAX_LIVE = max;
   let table = null;
@@ -98,7 +99,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   let scannedAt = null;
   let census = null;
   let live = []; // { id, body, flight }, one per aeroplane for as long as it is drawn
-  const pool = []; // bodies nobody is using: { entity, gear, shade (their scales), uri }
+  const pool = []; // specks nobody is using: { entity, gear, shade (their scales), uri }
   // The airline's paint, from the same models the field's traffic is drawn in.
   const liveries = sharedLiveries(asset('fly/liners/0.glb'));
   let list = []; // what the map is shown
@@ -165,7 +166,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     const model = drawnAs({ light: slot.light, now: slot.model, km: away, paint });
     if (model === 'light') return { model, uri: asset(`fly/light/${Math.min(MODEL.light.schemes - 1, Math.floor(hash('m', icao, slot.id) * MODEL.light.schemes))}.glb`), scale: 1 };
     if (model === 'liner') return { model, uri: paint ?? asset(`fly/liners/${Math.min(MODEL.liner.schemes - 1, Math.floor(hash('m', icao) * MODEL.liner.schemes))}.glb`), scale: slot.size };
-    if (model === 'sky') return { model, uri: asset('fly/airliner.glb'), scale: slot.size };
+    if (model === 'sky') return { model, uri: SPECK, scale: slot.size };
     return null;
   }
 
@@ -226,15 +227,20 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     };
   }
 
-  function take() {
-    const body = pool.pop();
+  /**
+   * An entity drawn from this file, and from no other for as long as it lives.
+   * Changing the file of one whose model is still loading leaves both in the
+   * scene: Cesium adds each as it arrives and remembers the last, and the other
+   * hangs in the sky where it was. Taking the entity away is safe at any time.
+   */
+  function take(uri) {
+    const body = uri === SPECK ? pool.pop() : null;
     if (body) {
       body.entity.show = true;
       return body;
     }
     // The gear and the shadow are nodes of the field's models; airliner.glb
     // has neither, and does not mind being told about them.
-    const uri = asset('fly/airliner.glb');
     const entity = viewer.entities.add({
       model: {
         uri,
@@ -250,8 +256,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   }
 
   function release(body) {
-    body.entity.show = false;
-    pool.push(body);
+    if (!body) return;
+    if (body.uri === SPECK) {
+      body.entity.show = false;
+      pool.push(body);
+    } else viewer.entities.remove(body.entity);
   }
 
   /**
@@ -463,7 +472,6 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           next.push(slot);
         }
         for (const slot of had.values()) release(slot.body);
-        for (const slot of next) slot.body ??= take();
         live = next;
       }
 
@@ -477,9 +485,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           flight.progress = (seconds - (flight.offset + flight.n * flight.period)) / flight.duration;
           where = state(flight);
         }
-        const { entity } = slot.body;
         // Off the runway since the last census: gone, and not on the map.
-        entity.show = Boolean(where);
+        if (slot.body) slot.body.entity.show = Boolean(where);
         if (!where) return null;
         const away = distanceKm(aircraft.lat, aircraft.lon, where.lat, where.lon);
         const key = `${flight.index}/${flight.n}`;
@@ -497,21 +504,20 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           slot.pixels = null;
         }
         const sign = slot.sign;
-        const body = slot.body;
         // Near is near through the air: one at FL360 over your head is a speck.
         const drawn = modelFor(slot, Math.hypot(away, (where.alt - (aircraft.alt ?? 0)) / 1000));
-        if (drawn && (drawn.model !== slot.model || body.uri !== drawn.uri)) {
+        if (drawn && slot.body?.uri !== drawn.uri) {
+          release(slot.body);
+          slot.body = take(drawn.uri);
           slot.model = drawn.model;
-          if (body.uri !== drawn.uri) {
-            body.uri = drawn.uri;
-            entity.model.uri = drawn.uri;
-          }
-          entity.model.scale = drawn.scale;
+          slot.pixels = null;
+          slot.body.entity.model.scale = drawn.scale;
           // The field's models carry their own paint; the speck is tinted.
-          entity.model.color = drawn.model === 'sky' ? tint(sign.airline[0]) : Color.WHITE;
+          slot.body.entity.model.color = drawn.model === 'sky' ? tint(sign.airline[0]) : Color.WHITE;
         }
-        // A body handed over from the pool may still be wearing the last one's model.
-        const model = MODEL[slot.model ?? 'sky'];
+        const { body } = slot;
+        const { entity } = body;
+        const model = MODEL[slot.model];
         const scale = slot.model === 'light' ? 1 : slot.size;
         // Wheels down for the runway (a Cessna's never go up), and the shadow
         // under them on it.

@@ -197,6 +197,54 @@ console.log('\nGear up, shadow off');
   check('and so does traffic.js', /nodeTransformations\[name\]\.scale =/.test(sky) && !/\b(gear|shade)(Node)?\.scale = /.test(sky));
 }
 
+console.log('\nThe sky itself, flown past Charles de Gaulle');
+{
+  // traffic.js as the page runs it, on Cesium's own entities. An entity whose
+  // file changes while the first is still loading leaves both in the scene,
+  // one of them standing still for ever, so none may ever change file.
+  const { createServer } = await import('vite');
+  const { EntityCollection, JulianDate } = await import('cesium');
+  const vite = await createServer({ configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, ssr: { external: ['cesium'] } });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => new Response(readFileSync(`public${new URL(url, 'http://x').pathname}`));
+  try {
+    const { createTraffic } = await vite.ssrLoadModule('/src/fly/traffic.js');
+    const entities = new EntityCollection();
+    const traffic = createTraffic({ entities }, { enabled: true });
+    await traffic.load();
+    const time = JulianDate.now();
+    const files = new Map(); const seen = { liner: 0, sky: 0, light: 0 };
+    let changed = 0; let wrong = 0; let most = 0; let painted_ = 0; let gear = 0;
+    const real = performance.now; let ms = real.call(performance);
+    performance.now = () => ms;
+    try {
+      // Sixty kilometres either side of the field, at FL200, in twenty minutes.
+      for (let i = 0; i <= 1200; i += 1) {
+        ms += 600;
+        traffic.update({ lat: 49 + (i - 600) * 0.0009, lon: 2.55, alt: 6000 }, 36000 + i);
+        if (i % 50 === 0) await new Promise((r) => setTimeout(r, 5)); // the paint arrives
+        for (const e of entities.values) {
+          const uri = String(e.model.uri.getValue(time).url ?? e.model.uri.getValue(time));
+          if (files.has(e.id) && files.get(e.id) !== uri) changed += 1;
+          files.set(e.id, uri);
+        }
+        const visible = entities.values.filter((e) => e.show);
+        most = Math.max(most, entities.values.length);
+        if (visible.length !== traffic.lit.length) wrong += 1;
+        for (const d of traffic.drawn) { if (d.model) seen[d.model] += 1; if (d.uri?.startsWith('blob:')) painted_ += 1; }
+        gear += visible.filter((e) => e.model.nodeTransformations.getValue(time).gear.scale.x === 1).length;
+      }
+      check('airliners near, specks far, some in their own paint', seen.liner > 0 && seen.sky > 0 && painted_ > 0, `${JSON.stringify(seen)}, ${painted_} painted`);
+      check('no entity ever changes its file', changed === 0, `${files.size} entities, ${changed} changes`);
+      check('as many visible as there are aeroplanes, every frame', wrong === 0, `${wrong} frames wrong`);
+      check('and none pile up', most <= 80, `${most} at most, for 40 drawn`);
+      check('wheels up in the cruise', gear === 0, `${gear} with them down`);
+      traffic.toggle(false);
+      check('switched off, nothing is left in the sky', entities.values.every((e) => !e.show));
+    } finally { performance.now = real; }
+  } finally { globalThis.fetch = realFetch; await vite.close(); }
+}
+
 console.log('\nFiled under a namesake');
 {
   const left = Object.keys(AIRLINE_FIXES).filter((icao) => codes.has(icao));
