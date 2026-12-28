@@ -1,5 +1,17 @@
 # TODO
 
+## Fuerteventura: drempel, stuur, gebouwen, PC-24 (2026-12-28)
+
+- [x] **Verschoven drempel getekend, stuur veert niet terug, geen gebouwen op de taxibaan, nieuwe PC-24 met verende poten en schaduw** (2026-12-28)
+  `docs/flight-view.md` (onderaan) en `docs/buildings.md`. `npm run test:own`, `test:paving`, `test:stuur`, `test:buildings`.
+- [ ] **Joris kijkt**: `?start=GCFV&view=chase`. Is de helling die blijft staan prettig? Glimt de lak goed op een echte videokaart?
+- [ ] De A320, A380 en Concorde hebben buiten nog het oude platenmodel, zonder schaduw. Voor de A320 ligt `public/fly/liners/` klaar.
+- [ ] Op een steile strip (> ~4 %) zakt het neuswiel nog: het vliegmodel staat er waterpas.
+- [ ] Vlucht van Joris 28 dec 08:17 (GCRR-GCFV): steeds ~50 ms per beeld (20 fps), 6 tot 29 haperingen per meetpunt. Oorzaak zoeken.
+- [ ] In de film zweven wolkenkrabbers uit de verte boven de heuvels.
+- [ ] De planlijn wijst op short final nog terug naar "DOWNWIND 01"; de plantekst ligt over de brandstoftijd.
+- [ ] `test:own` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Snelheid: wegtegels in een worker (2026-12-28)
 
 - [x] **De twee wegenlagen haalden en decodeerden hun vectortegels op de hoofdthread** (2026-12-28)

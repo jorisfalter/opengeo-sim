@@ -128,6 +128,16 @@ own where a square falls more than 8 m (#121). Measured at review
 (2026-12-27): Lagos p90 1.8 m, 0 % floating, 1.0 % sunk; Gap p90 0.3 m, 0 %,
 0 %; Genova, the steepest, p90 0.1 m, 0 %, 0 %.
 
+## Not on the taxiway
+
+Overture fills in what OpenStreetMap lacks with outlines traced by machine from
+photographs (`@geometry_source` Google or Microsoft), and those see buildings in
+parked aeroplanes, jet bridges and markings. On the pavement of an airfield:
+Fuerteventura 45, Lanzarote 13, Johannesburg 193, Bangkok 161, Palma and Faro
+none (2026-12-28). Once a field's pavement is known, a traced outline on a
+runway or taxiway is taken away, and on an apron when it is smaller than
+1,500 m². An outline somebody drew by hand stays. `npm run test:buildings`.
+
 ## Numbers in the browser
 
 `npm run test:buildings:sky`, 2026-12-24, headless Chrome on SwiftShader on a
