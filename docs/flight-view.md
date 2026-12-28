@@ -7366,3 +7366,23 @@ The nosewheel ran inside the runway for three reasons, all fixed:
 
 `npm run test:own`. Photographed in SwiftShader at Le Bourget and
 Fuerteventura; not seen on a real graphics card.
+
+## The ground is asked for again (2026-12-28)
+
+All terrain comes from one server that is not ours, and every request to it
+was made once. One dropped request for its list of tiles (`layer.json`) was a
+page that said "Could not load the flight" until it was reloaded. A dropped
+tile of the globe was written off for as long as that ground stayed loaded,
+and with a root tile that is half the world. The tile under the start is asked
+for twice; with both gone the aeroplane was put at another field's height.
+
+`terrainretry.js` asks again, after 0.4, 1.2, 3.6, 10, 20 and then every 30 s.
+The globe's own tiles for as long as they are in view; a height somebody waits
+for four times, some five seconds. A start waits for the server up to about
+four minutes and says so on the loading line. A jump in flight does not: it
+says there is no ground height there yet and leaves you where you were. A
+refusal (404, 403) is an answer and is not asked again, and a tile that fails
+five times while others arrive is let go, as before.
+
+`npm run test:terrein:opnieuw` is the arithmetic, in node. `npm run
+test:terrein:start` spoils the requests in a real browser, eight ways.

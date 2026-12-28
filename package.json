@@ -75,6 +75,8 @@
     "test:eiffel": "node scripts/test-eiffel.mjs",
     "test:pieken": "node scripts/test-spikes.mjs",
     "test:terrein": "node scripts/test-terrain.mjs",
+    "test:terrein:opnieuw": "node scripts/test-terrain-retry.mjs",
+    "test:terrein:start": "node scripts/test-terrain-load.mjs",
     "test:beeld": "node scripts/test-imagery-retry.mjs",
     "test:beeld:sky": "node scripts/test-imagery.mjs",
     "test:data": "node scripts/test-fetchdata.mjs",
