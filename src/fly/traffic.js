@@ -154,7 +154,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   };
 
   /**
-   * Which model it is drawn as, this far away: { model, uri, scale }, or null
+   * Which model it is drawn as, this many km away in a straight line: { model, uri, scale }, or null
    * while its airline's paint is still being mixed (it stays as it was).
    */
   function modelFor(slot, away) {
@@ -498,7 +498,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         }
         const sign = slot.sign;
         const body = slot.body;
-        const drawn = modelFor(slot, away);
+        // Near is near through the air: one at FL360 over your head is a speck.
+        const drawn = modelFor(slot, Math.hypot(away, (where.alt - (aircraft.alt ?? 0)) / 1000));
         if (drawn && (drawn.model !== slot.model || body.uri !== drawn.uri)) {
           slot.model = drawn.model;
           if (body.uri !== drawn.uri) {
