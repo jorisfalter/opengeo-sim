@@ -32,19 +32,33 @@ Coverage breadth is therefore worth more than a third aeroplane.
 | Japan | GSI seamlessphoto, XYZ | zoom 18 |
 | Quebec, south | Imagerie continue, WMS | zoom 19 |
 | Slovenia | GURS DOF through the Forest Service (`prostor.zgs.gov.si`), WMS | 25 cm, zoom 19, white outside |
+| United States: lower 48 | USGS `USGSImageryOnly` tile cache (zoom 13–16), USDA NAIP Plus `exportImage` over it (its levels 16–17) | 1.9 m from the cache, then 60 cm |
+| Hawaii, Puerto Rico | USGS `USGSImageryOnly` tile cache, zoom 13–16 | ~2 m |
 
 The last one is from 2026-12-27, the six before it from 2026-12-26. What was tried that day and left out:
 
 | Country | Why not |
 | --- | --- |
 | Luxembourg | the service timed out from three different networks; try again |
-| United States on the sharp die | NAIP is wired in, but took 13–45 s a tile or gave up. The cached `USGSImageryOnly` is quick and only 1.8 m a pixel |
+| United States on the sharp die | NAIP took 13–45 s a tile or gave up. Since 2026-12-28 the cached `USGSImageryOnly` (1.9 m) lies under it, so the ground is a photograph at once, but the 60 cm detail still waits for NAIP |
 | Slovakia | 503 |
 | Norway | the official host did not answer |
 | Denmark | needs a token |
 | Croatia, Taiwan | a watermark in the picture |
 | Lithuania, New South Wales | reuse terms not clear enough |
 | Queensland | 2–6 s a tile |
+
+**The US, 2026-12-28.** NAIP alone was the US photograph, and its image
+service mosaics every tile to order: twelve tiles over LAX, JFK, Denver and
+Asheville at zoom 15 to 17 took 4 to 51 s each, median 16 s. Until they came
+the ground was Sentinel-2. USGS's tile cache of the same imagery
+(`basemap.nationalmap.gov/.../USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`,
+public domain, CORS `*`) answered the same ground at ten US fields in 0.07 to
+0.47 s, up to zoom 16, also over Hawaii and Puerto Rico. Outside the US it
+answers pure white at zoom 11–12 and pure black (or a 404) from 13, so the
+layer starts at 13 and keys black out; some coastal tiles are PNG with the sea
+transparent. NAIP is now asked only for its levels 16 and 17, the detail the
+cache does not have. `npm run test:usimagery` (`-- --live` asks the service).
 
 Outside their own ground they behave differently, and that decides how each
 is stacked: Wallonia is white (keyed out, like Flanders), Czechia, Poland and
