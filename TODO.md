@@ -1,5 +1,12 @@
 # TODO
 
+## Toetsen op een niet-Amerikaans toetsenbord (2026-12-28)
+
+- [x] **Op een Frans of Belgisch toetsenbord deed "hold W" niets** (2026-12-28)
+  Toetsen werden gelezen op hun plaats op een Amerikaans toetsenbord (`event.code`). Op AZERTY waren W en M dood, was Q rollen in plaats van roer en wisselde de komma de besturingswet; op QWERTZ riep Y de toren niet. Nu telt wat op de toets staat (`controlOf` in `src/fly/controls.js`), en de plaats alleen als er niets bruikbaars op staat. De Franse Z blijft gas geven. `npm run test:keys`, ook in `test:veld`. Review 2026-12-28: rebase op #141 zonder conflict; `test:keys` faalt op de oude code en slaagt nu; build, `test:approach`, `test:veld`, `test:coach`, `test:stuur` groen.
+- [ ] Op een echt AZERTY-toetsenbord proberen: `?start=lflb&coach=1`, B, dan W vasthouden.
+- [ ] Op AZERTY is de toets `;`/`.` nu roer links zonder shift en roer rechts met shift; op QWERTZ roepen Y en Z allebei de toren.
+- [ ] Coach op touch: bij "gas" wordt de schuif niet omrand.
 ## Snelheid: eerste beeld (2026-12-28)
 
 - [x] **Voorpagina en laadscherm bleven leeg tot de 3D-motor binnen was** (2026-12-28)

@@ -109,6 +109,16 @@ managing sixty frames a second or six.
 Touching the controls disengages the autopilot, the way it would in the
 aeroplane.
 
+**A letter is the one printed on the key.** Until 2026-12-28 the keys were
+read by their position on an American keyboard (`event.code`). On a French or
+Belgian keyboard that left `W` and `M` dead, made `Q` roll instead of rudder
+and let the comma switch the control law, so the take-off coach's "hold W"
+could not be followed; on a German one `Y` did not call the tower. `controlOf`
+in `controls.js` now takes the printed letter, and the position only when the
+key prints nothing that is a control: Cyrillic, the unshifted digits of a
+French row, and the French `Z`, which sits where `W` is and still opens the
+throttle. `npm run test:keys` presses them all.
+
 **A focused text field owns the keyboard.** Every control here is a letter,
 and the axis keys have to swallow their own keypresses — a `W` that scrolls
 the page is not a throttle — so the window-level listener that reads them was
