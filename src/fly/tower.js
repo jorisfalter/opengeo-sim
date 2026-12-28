@@ -16,7 +16,7 @@ import { LEAD_IN_S, STRIP_M, TOWER_M, createAerodrome, longestM, offset, piston,
 import { fieldKind, fieldTraffic, hash as unit, localHour, onStands, perHour, pickRoute, registration } from './movements.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
-import { createLiveries } from './livery.js';
+import { sharedLiveries } from './livery.js';
 import { phrase, windWords } from './radio.js';
 import { landsHere, letsGo, nextStation, wantedField } from './station.js';
 import { createDesks } from './desks.js';
@@ -77,7 +77,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let firstAsked = null;
   let runwayHeights = null;
   // Each airline in its own colours, repainted from one of the models here.
-  const liveries = createLiveries(asset('fly/liners/0.glb'));
+  const liveries = sharedLiveries(asset('fly/liners/0.glb'));
   // A strip with no tower: its aeroplanes fly, and nobody speaks. What such a
   // field should sound like on the radio is not decided, so it sounds as it
   // did before there was anything on it.
@@ -317,10 +317,12 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       hpr.pitch = c.pitch * DEG;
       hpr.roll = (c.bank ?? 0) * DEG;
       entity.orientation = Transforms.headingPitchRollQuaternion(position, hpr);
+      // Told through the entity: Cesium copied the two nodes it was made
+      // with, so changing them alone left the gear down and the shadow on.
       const up = c.gear === 0 ? 0.001 : 1;
-      if (c.gearNode.scale.x !== up) c.gearNode.scale = new Cartesian3(up, up, up);
+      if (c.gearNode.scale.x !== up) entity.model.nodeTransformations.gear.scale = c.gearNode.scale = new Cartesian3(up, up, up);
       const under = c.alt < 1.5 ? 1 : 0.001;
-      if (c.shadeNode.scale.x !== under) c.shadeNode.scale = new Cartesian3(under, under, under);
+      if (c.shadeNode.scale.x !== under) entity.model.nodeTransformations.shade.scale = c.shadeNode.scale = new Cartesian3(under, under, under);
       // Landing lights: seen from far off long before the aeroplane is.
       lit.push({
         id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + c.wheels + 0.06,

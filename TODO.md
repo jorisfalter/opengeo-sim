@@ -1,5 +1,12 @@
 # TODO
 
+## Ander verkeer in eigen kleuren (2026-12-28)
+
+- [x] **Ander verkeer dichtbij in de kleuren van zijn maatschappij; wielen in en schaduw weg na de start** (2026-12-28)
+  `traffic.js`: binnen 10 km (gehouden tot 12) het model van het veld in de kleuren uit `livery.js`, verder weg `airliner.glb` in de rompkleur of wit, een Cessna altijd `light/`. 91 % van de tijd in de lucht in eigen kleuren (was 0). `tower.js`: Cesium kopieert de `TranslationRotationScale` van een model, dus elk vertrekkend toestel hield wielen en grondschaduw; nu via `entity.model.nodeTransformations`. Review 2026-12-28: rebase op #151; een toestel dat van model wisselde terwijl het vorige nog laadde kon een stilstaand spooktoestel achterlaten, nu krijgt elk model een eigen entity. `test-liveries.mjs` (in `test:veld`) vliegt `traffic.js` zelf langs CDG.
+- [ ] **Joris kijkt**: `?start=LFPB&traffic=1`: Air France bij CDG in eigen kleuren? En op elk veld: wielen in en geen schaduw mee omhoog na de start?
+- [ ] `test-terminal-sky.mjs` (niet in CI) haalt in software op een volle machine de 600 s niet: korter maken.
+
 ## Plaatskaart over de eerste startstap (2026-12-28)
 
 - [x] **De veldkaart lag bij een eerste start over de eerste coachregel** (2026-12-28)
