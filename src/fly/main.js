@@ -92,6 +92,7 @@ import { createSnow, SNOW_CREDIT } from './snow.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
+import { createPavingTiles } from './pavingtiles.js';
 import { createLandmarks } from './landmarks.js';
 import { createMonuments } from './monuments.js';
 import { createWindows } from './windows.js';
@@ -1654,7 +1655,8 @@ async function main() {
   //
   // Every other field gets its concrete the same way, fetched: the baked
   // file when there is one, else OpenStreetMap's answer to the same
-  // question (kept in the browser for a month), and until that arrives, or
+  // question (kept in the browser for a month), or the same map's vector
+  // tiles when that server is busy, and until that arrives, or
   // where OpenStreetMap has none, the index's paved runways drawn on their
   // published line. `?paving=baked` is the old behaviour: baked files only.
   const pavingSource = createPavingSource({
@@ -1663,6 +1665,7 @@ async function main() {
       return response.ok ? response.json() : null;
     },
     ask: (query) => askOverpass(query),
+    tiles: createPavingTiles(),
     shelf: idbShelf(),
   });
   // Low enough for the concrete to matter. Higher up the drawn runway is
@@ -1697,8 +1700,11 @@ async function main() {
       await new Promise((done) => setTimeout(done, 5000));
       if (pavement.state.icao !== icao) return;
     }
-    const data = await pavingSource.get(airport);
-    if (data.surfaces.length || !drawn.length) draw(data);
+    // Overpass's answer, and the vector tiles' while it is slow or when it
+    // does not come at all.
+    await pavingSource.follow(airport, (data) => {
+      if (data.surfaces.length || !drawn.length) draw(data);
+    });
   };
   const pavement = createPavement(viewer, {
     source: params.get('paving') === 'baked' ? null : pavingFrom,

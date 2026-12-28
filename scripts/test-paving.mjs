@@ -65,7 +65,10 @@ import {
   pavingQuery,
   surfacesFromOverpass,
   withDrawnRunways,
+  withoutDoubtfulRunways,
 } from '../src/fly/osmpaving.js';
+import { aerowaysFromTiles, clipLine, createPavingTiles } from '../src/fly/pavingtiles.js';
+import { tileAt, tileToLonLat } from '../src/fly/vectortile.js';
 
 let bad = 0;
 const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
@@ -657,6 +660,133 @@ console.log('Elk veld, op aanvraag');
   const grass = { ...field, ident: 'GRAS', runways: [field.runways[1]] };
   const polite = createPavingSource({ baked: async () => null, ask: () => { throw new Error('mag niet'); } });
   check((await polite.get(grass)).from === 'skipped', 'een grasveldje is geen vraag aan Overpass waard');
+}
+
+console.log('Overpass antwoordt niet: dezelfde lijnen uit de vectortegels');
+{
+  // A tile encoder, just enough for the `aeroway` layer.
+  const varint = (n) => { const out = []; while (n > 127) { out.push((n % 128) | 128); n = Math.floor(n / 128); } out.push(n); return out; };
+  const sub = (field, body) => [...varint(field * 8 + 2), ...varint(body.length), ...body];
+  const text = (value) => [...new TextEncoder().encode(value)];
+  const zig = (n) => varint(n < 0 ? -2 * n - 1 : 2 * n);
+  const E = 4096;
+  const encode = (features) => {
+    const keys = ['class', 'ref'];
+    const values = [];
+    const body = [];
+    for (const { kind, ref, line, ring } of features) {
+      const tags = [];
+      for (const [k, v] of [kind, ref].entries()) {
+        if (!v) continue;
+        tags.push(...varint(k), ...varint(values.length));
+        values.push(v);
+      }
+      const points = line ?? ring;
+      let [x, y] = [0, 0];
+      const step = ([u, v]) => { const out = [...zig(u - x), ...zig(v - y)]; [x, y] = [u, v]; return out; };
+      const geometry = [...varint(9), ...step(points[0]), ...varint((points.length - 1) * 8 + 2), ...points.slice(1).flatMap(step), ...(ring ? varint(15) : [])];
+      body.push(...sub(2, [...sub(2, tags), ...varint(24), ...varint(line ? 2 : 3), ...sub(4, geometry)]));
+    }
+    return new Uint8Array(sub(3, [...sub(1, text('aeroway')), ...body,
+      ...keys.flatMap((k) => sub(3, text(k))), ...values.flatMap((v) => sub(4, sub(1, text(v)))), ...varint(40), ...varint(E)]));
+  };
+
+  const cut = clipLine([[-100, 50], [50, 50], [50, 4200], [60, 4200], [60, 4000]], 4096);
+  check(cut.length === 2 && cut[0][0][0] === 0 && cut[0].at(-1)[1] === 4096 && cut[1][0][1] === 4096,
+    'een lijn wordt precies op de rand van de tegel geknipt', JSON.stringify(cut));
+
+  // Two tiles side by side with one airport over the edge between them. The
+  // runway's halves miss each other by three units, as rounding makes them.
+  const z = 14;
+  const left = tileAt(45.02, 5.005, z);
+  const right = { ...left, x: left.x + 1 };
+  const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const tiles = [
+    { ...left, bytes: encode([
+      { kind: 'runway', ref: '09/27', line: [[3000, 2000], [4160, 2000]] },
+      { kind: 'runway', line: [[3000, 1000], [3600, 1000]] }, // the gliders' grass, no name
+      { kind: 'taxiway', ref: 'A', line: [[3000, 2300], [4160, 2300]] },
+      { kind: 'apron', ring: box(3300, 2400, 860, 300) },
+      { kind: 'taxiway', ring: box(3100, 2900, 700, 700) }, // a loop round 300 m of grass
+      { kind: 'taxiway', ring: box(3000, 2280, 900, 40) }, // the asphalt of A, as an outline
+      { kind: 'aerodrome', ring: box(2000, 500, 2160, 3500) },
+    ]) },
+    { ...right, bytes: encode([
+      { kind: 'runway', ref: '09/27', line: [[-64, 2003], [1500, 2003]] },
+      { kind: 'taxiway', ref: 'A', line: [[-64, 2300], [1500, 2300]] },
+      { kind: 'apron', ring: box(-64, 2400, 300, 300) },
+      { kind: 'taxiway', line: [[4000, 100], [4050, 100]] }, // another field's
+    ]) },
+  ];
+  const place = (tile, u, v) => { const [lon, lat] = tileToLonLat(tile.z, tile.x, tile.y, u, v, E); return [lat, lon]; };
+  const [w, e, mid] = [place(left, 3000, 2000), place(right, 1500, 2003), place(right, 0, 2000)];
+  const airport = {
+    ident: 'TEGL', lat: mid[0], lon: mid[1],
+    runways: [{ leLat: w[0], leLon: w[1], heLat: e[0], heLon: e[1], leId: '09', heId: '27', widthFt: 148, lengthFt: 5080, surface: 'hard' }],
+  };
+  const around = [mid[0] - 0.02, w[1] - 0.001, mid[0] + 0.02, e[1] + 0.001];
+  const raw = surfacesFromOverpass(aerowaysFromTiles(tiles, around), airport);
+  const runways = raw.filter((x) => x.kind === 'runway' && x.ref);
+  const { to } = frameAt(...mid);
+  const long = (x) => x.points.map(to).reduce((sum, p, i, all) => sum + (i ? Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) : 0), 0);
+  const [a, b] = [w, e].map(to);
+  const want = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  check(runways.length === 1 && Math.abs(long(runways[0]) - want) < 5 && runways[0].width === 45,
+    'een baan over twee tegels is weer een baan, met de breedte uit de index', `${runways.map((x) => long(x).toFixed(0))} m van ${want.toFixed(0)}`);
+  const taxi = raw.filter((x) => x.kind === 'taxiway');
+  check(taxi.filter((x) => x.ref === 'A').length === 1, 'een taxibaan ook, en die van een ander veld telt niet mee', `${taxi.length}`);
+  check(taxi.filter((x) => x.area).length === 1 && taxi.filter((x) => !x.area && !x.ref).length === 1,
+    'een lus om gras blijft een lijn, de omtrek van het asfalt is een vlak');
+  const aprons = raw.filter((x) => x.kind === 'apron');
+  const edge = place(right, 0, 0)[1];
+  check(aprons.length === 2 && aprons.every((x) => x.area && x.points.some((p) => Math.abs(p[1] - edge) < 2e-7)),
+    'een platform over de rand is twee vlakken die elkaar raken');
+  const sure = withoutDoubtfulRunways(raw);
+  check(raw.length - sure.length === 1 && sure.filter((x) => x.kind === 'runway').length === 1,
+    'een baan zonder naam naast de andere wordt geen beton: de tegel zegt niet of het gras is');
+
+  // And the source, with Overpass away.
+  const json = { tiles: ['https://t/{z}/{x}/{y}'] };
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    calls += 1;
+    if (!url.includes('//t/')) return Response.json(json);
+    const hit = tiles.find((t) => url.endsWith(`/${t.z}/${t.x}/${t.y}`));
+    return hit ? new Response(hit.bytes) : new Response(null, { status: 404 });
+  };
+  const down = async () => { throw new Error('504'); };
+  const kept = new Map();
+  const shelf = { get: async (k) => kept.get(k) ?? null, put: async (k, v) => { kept.set(k, v); } };
+  const source = createPavingSource({ baked: async () => null, ask: down, tiles: createPavingTiles({ fetchImpl }), shelf });
+  const got = await source.get(airport).catch(() => null);
+  check(got?.from === 'tiles' && pavingGrade(withDrawnRunways(got.surfaces, airport)) === 'full',
+    'zonder Overpass heeft het veld zijn taxibanen en platform');
+  const asked = calls;
+  await source.get(airport);
+  check(calls === asked && kept.size === 0, 'een keer gevraagd, en niet op de plank: morgen mag Overpass weer');
+
+  // Slow, not down: the tiles in the meantime, then the real answer.
+  const follow = async (ask, tileAnswer, wait) => {
+    const seen = [];
+    const from = createPavingSource({ baked: async () => null, ask, tiles: tileAnswer });
+    await from.follow(airport, (data) => seen.push(data.from), wait).catch((error) => seen.push(error.message));
+    return seen.join(' ');
+  };
+  const good = async () => aerowaysFromTiles(tiles, around);
+  const slowly = (then) => () => new Promise((done, no) => { setTimeout(() => then(done, no), 60); });
+  const ways = { elements: [{ type: 'way', id: 1, tags: { aeroway: 'taxiway' }, geometry: [{ lat: w[0], lon: w[1] }, { lat: e[0], lon: e[1] }] }] };
+  const cases = [
+    ['vlot antwoord: de tegels blijven weg', async () => ways, 20, good, 'network'],
+    ['traag antwoord: eerst de tegels, dan Overpass', slowly((done) => done(ways)), 20, good, 'tiles network'],
+    ['traag en dan mis: de tegels, een keer', slowly((done, no) => no(new Error('504'))), 20, good, 'tiles'],
+    ['meteen mis: de tegels, zonder te wachten', down, 5000, good, 'tiles'],
+    ['allebei mis: de fout van Overpass', down, 20, down, '504'],
+    ['niets in de tegels: idem', down, 20, async () => ({ elements: [] }), '504'],
+  ];
+  for (const [what, ask, wait, answer, expected] of cases) {
+    const seen = await follow(ask, answer, wait);
+    check(seen === expected, what, seen);
+  }
 }
 
 console.log('Gras en grind: bakens, geen beton en geen verf');
