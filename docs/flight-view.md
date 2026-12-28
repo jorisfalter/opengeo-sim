@@ -7494,5 +7494,10 @@ approaches from 20 km on a 3° path, counted inside 9 km:
 | now: given the runway | 14 of 20 | 1 of 20 |
 | now, given it: traffic within 2.4 km / runway taken | 0 / 0 | 0 / 0 |
 
+Of parallel runways the one whose centreline you are nearest to counts: on
+final for one that is not in use you are not taken for the one beside it. A
+flight that begins on short final for the far end has the runway cleared for it
+(`makeRoom`), as on the normal end.
+
 A busy field nearly always sends you round, as a real one would. A strip
 without a tower (`quiet`) still says nothing; its departures do wait for you.

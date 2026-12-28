@@ -523,7 +523,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         goal = going;
         const want = wantedField(me, { field, going, tuned, nearest: nearest(me) });
         // Not from a tower you are on the approach of to a strip you happen to pass.
-        const busy = ['inbound', 'continue', 'land'].includes(mine);
+        const busy = ['inbound', 'continue', 'land', 'reverse'].includes(mine);
         const byStrip = busy && want && longestM(want) <= TOWER_M && want.ident !== tuned?.ident && want.ident !== going?.ident
           && field && metres(me, field) < TAKE_ON_M;
         if (letsGo(me, { field, want, going, tuned }) && !byStrip) close();
