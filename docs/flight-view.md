@@ -2442,6 +2442,11 @@ the route table that decides where those pixels go is a megabyte fetched
 before the first frame. So nothing is fetched until `T` is pressed, and
 `?traffic=1` is there for anyone who wants it from the start.
 
+Since 2026-12-28 there is one exception: the ones above FL260 are flown with
+the traffic off too, because they leave a trail across the sky, and that one
+does look at. They use the route table the tower has fetched by then and are
+not on the map. See `docs/contrails.md`.
+
 `scripts/build-routes.mjs` joins **OpenFlights**' route and airline databases
 to OurAirports' positions and writes 48,753 routes, 445 airlines and 2,804
 airports into `public/airports/routes.json` — a megabyte, fetched the first
