@@ -4313,14 +4313,39 @@ the place and the clothes of the card that names the field after a start:
 `npm run test:landing` flies it in Node with the browser's own flight model,
 all four aeroplanes, onto a runway laid at a known place: the PC-24 asked for
 197, 492 and 787 ft/min arrives at 197, 492 and 786 and the card says 200,
-490 and 790; the position is within 8 m of 400 m past the threshold. It also
-measured something about the aeroplanes rather than the card: the hand that
-holds a rate in the PC-24 puts the A380 down at 1,000 ft/min and 155 kt, and
-with the attitude held and the lever closed it goes back up 31 m for sixteen
-seconds and returns at 1,700. Nothing dumps the lift at touchdown. That is
-the flight model's and is left as found. `npm run test:landing:page` is the
-same in the page: left to come down from 30 m over Chambéry's runway, the
+490 and 790; the position is within 8 m of 400 m past the threshold.
+`npm run test:landing:page` is the same in the page: left to come down from 30 m over Chambéry's runway, the
 card has to appear, name the runway and fit a phone held sideways.
+
+### And it stays down
+
+That test had found something about the aeroplanes rather than the card: put
+down with the lever closed, they flew off again. With full flap the A320's
+wing makes a lift coefficient of 2.0 with the nose level and needs 1.7 to
+carry the aeroplane at approach speed, so at touchdown nothing was holding it
+on the runway. A real one has every spoiler panel open by itself when the
+main wheels touch, and so does this one now (`dumpLift` in `jsbsim.js`,
+`CLgroundspoiler` in the three aircraft files): three quarters of the flaps'
+lift and 0.12 of the wing's go, 0.05 of drag comes. A three-degree approach
+flown to the runway, lever closed at thirty feet, brakes a second and a half
+after the first contact:
+
+| | before: back up | off the ground | stopped in | now: back up | off the ground | stopped in |
+|---|---|---|---|---|---|---|
+| PC-24, 650 ft/min | 0.6 m | 1.5 s | 581 m | 0.1 m | 0.3 s | 405 m |
+| A320, 720 ft/min | 2.4 m | 4.9 s | 807 m | 0.1 m | 0.4 s | 532 m |
+| A320, 750 ft/min, 10 kt fast | 6.3 m | 7.3 s | 1,015 m | 0.0 m | 0.8 s | 608 m |
+| A380, 1,400 ft/min | 20 m | 14.7 s | 1,481 m | 0.9 m | 1.0 s | 761 m |
+
+Nobody pulls them. They open above 72 knots with a main wheel on the ground
+and the lever closed, which is also a take-off given up; they shut when the
+lever is opened, more than three metres off the ground, and below 30 knots.
+The line under the engine figures says *spoilers* while they are out. Land
+with the power still on and they stay in, and it will float and skip as it
+would in life. Concorde has none, and its bounce of a metre is its own.
+The coefficients are chosen, not published: they leave the A320 about a
+quarter of its lift. On full brakes, dry, the rolls above are on the short
+side of what the real aeroplanes need.
 
 ## The dice, rolled before you press them
 
