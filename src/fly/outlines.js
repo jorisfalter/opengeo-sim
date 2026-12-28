@@ -27,6 +27,21 @@ export const OVERSEAS_BOXES = {
   saintPierre: [46.7, -56.45, 47.15, -56.1],
 };
 
+/**
+ * Where USGS's tile cache of US photography is asked for (providers.js,
+ * `usCachedLayers`), [south, west, north, east]. The lower forty-eight's box
+ * is NAIP's and takes in strips of Canada, Mexico and the Bahamas, where the
+ * cache answers black or nothing and is keyed out; roadtiles.js lists those
+ * strips in UNCOVERED. Hawaii and Puerto Rico hold no other country's ground.
+ * Not Alaska, where the cache is 10 m SPOT; not the Virgin Islands, whose
+ * British half sits in the same square of sea.
+ */
+export const US_CACHE_BOXES = {
+  lower48: [24.4, -125, 49.4, -66.9],
+  hawaii: [18.8, -160.6, 22.4, -154.7],
+  puertoRico: [17.85, -67.98, 18.55, -65.2],
+};
+
 // Southern Quebec, coarsely, [lat, lon]: down the Ottawa river, along the
 // 45th parallel, up the borders with Maine and New Brunswick, round Gaspé
 // and along the north shore. Kept a little inside where it matters.

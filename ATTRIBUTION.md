@@ -70,6 +70,7 @@ Institute, Carnegie Mellon University.
 | **Autonome Provinz Bozen – Südtirol**, Orthofoto 2023 | South Tyrol imagery in the flight view | CC BY 4.0 | Attribution |
 | **basemap.at** Orthofoto | Austrian imagery in the flight view | Open Government Data Austria / CC BY 4.0 | Attribution, wording fixed as "Data source: basemap.at" |
 | **GeoBasis-DE**, thirteen state surveying authorities (NW, NI, HE, RP, SL, BW, BY, TH, SN, ST, BB/BE, MV, SH) | German imagery in the flight view | Open data: CC BY 4.0 (NI, BY, TH, SH), dl-de/by-2-0 (RP, BW, BB/BE), no constraints (NW, HE, SL), Saxony's portal terms (SN) | Attribution |
+| **USGS The National Map**: `USGSImageryOnly` tile cache and USDA **NAIP Plus** image service | US imagery in the flight view: the lower forty-eight, Hawaii and Puerto Rico (`src/fly/providers.js`) | Public domain (US government work) | Nothing; credited as "USGS The National Map, USDA NAIP" |
 | **OurAirports** | The world airfield index and runway ends; the IATA codes, towns and other names the search finds a field by (`public/airports/names.json`) | Public domain (Unlicense) | Nothing |
 | **World Magnetic Model 2025** (NOAA NCEI and the British Geological Survey) | The compass's error at a field, to turn a runway number into a true bearing where the runway's ends were never surveyed (`src/fly/magvar.js`) | Public domain | Nothing |
 | **OpenFlights** routes and airlines | The robot traffic's airlines and city pairs | ODbL 1.0 | Attribution, **and share-alike on derived databases** |

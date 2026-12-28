@@ -303,6 +303,24 @@ async function main() {
     time: sceneTime,
     persistence: { tries: GROUND_TRIES, onWait: groundIsLate },
   });
+  // No world until there is a place to see it from. Cesium starts with its
+  // camera in space over the Americas and draws that every frame, behind a
+  // loading screen that is opaque, for as long as the loading lasts; and it
+  // fetches terrain and photographs for it, for a flight that may begin in
+  // Amsterdam. So until the start is known the camera looks out into space,
+  // away from the earth. Cesium still loads its two root tiles, which it
+  // does whatever the camera sees (QuadtreePrimitive selectTilesForRendering),
+  // so the first frame has a coarse world under it as before; nothing below
+  // them is visible, so nothing below them is asked for. `showWorldFrom`
+  // then puts the camera where the flight begins, and the tiles fetched
+  // behind the loading screen are the ones the first frame needs.
+  {
+    const away = Cartesian3.fromDegrees(0, 0, 20000000);
+    viewer.camera.setView({
+      destination: away,
+      orientation: { direction: Cartesian3.normalize(away, new Cartesian3()), up: Cartesian3.UNIT_Z },
+    });
+  }
   // The global photograph under everything is asked for again when a tile of
   // it does not arrive; Cesium on its own asks once and leaves the ground
   // bare or blurred. Done here, before the first frame is drawn, rather than
@@ -692,6 +710,24 @@ async function main() {
   }
 
   /**
+   * Puts the camera roughly where the cockpit will be, so that the globe
+   * loads from there. The frame loop takes the camera over once the flight
+   * begins; until then this only decides which tiles come down first, so a
+   * height from the field's published elevation is near enough.
+   */
+  function showWorldFrom(place) {
+    if (Number.isFinite(place?.lat) && Number.isFinite(place?.lon)) {
+      const height = Number.isFinite(place.alt) ? place.alt
+        : Number.isFinite(place.elevationFt) ? place.elevationFt * FT + datum
+          : Number.isFinite(place.msl) ? place.msl + datum : 0;
+      viewer.camera.setView({
+        destination: Cartesian3.fromDegrees(place.lon, place.lat, height + 3),
+        orientation: { heading: CesiumMath.toRadians(place.heading ?? 0), pitch: CesiumMath.toRadians(-2), roll: 0 },
+      });
+    }
+  }
+
+  /**
    * Puts a field start on the surface the flight model will actually feel.
    *
    * The same patch of grass gets measured twice. The place is resolved against
@@ -813,6 +849,10 @@ async function main() {
     : startPlace.airport
       ? resolvePlace(startPlace)
       : null;
+  // The world can start loading now: the stand, the flight model and the
+  // last measurements below take seconds, and this is where the aeroplane
+  // will be, give or take an apron.
+  if (lineUp) showWorldFrom(lineUp);
   let departure =
     startPlace.onGround && lineUp
       ? { lat: lineUp.lat, lon: lineUp.lon, ref: startPlace.runwayId ?? '' }
@@ -875,9 +915,9 @@ async function main() {
   const zoneAnswer =
     fieldClock && !fieldClock.utc && lineUp ? askZone(lineUp.lat, lineUp.lon) : null;
   status('Starting the flight model…');
-  const start = await placeOnFeed(
-    startPlace.terrainStart ? await resolveWorldPlace(startPlace) : resolvePlace(startPlace),
-  );
+  const resolved = startPlace.terrainStart ? await resolveWorldPlace(startPlace) : resolvePlace(startPlace);
+  showWorldFrom(resolved);
+  const start = await placeOnFeed(resolved);
   terrainService.update({ lat: start.lat, lon: start.lon, agl: start.onGround ? 0 : 1500 });
   // Keep a height that was measured at the spot. The feed below falls back to
   // the last ground it knew, which at boot is the Alpine runway this file

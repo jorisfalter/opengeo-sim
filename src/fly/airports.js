@@ -260,6 +260,65 @@ const onLand = (runways) => {
 };
 
 /**
+ * A runway that is not at its airfield.
+ *
+ * Every other check on a runway's ends plays them off against its published
+ * length (`runwayLine`, rule 0). A row whose two ends are a runway of the
+ * right length, in the wrong place, passes all of them, and the aeroplane
+ * was started there: Gudai Darri, a mine in the Pilbara, on the sea south of
+ * Taiwan, 5,010 km away, because its runway's latitude has lost its minus
+ * sign; Four Seasons, New York, 82 km east, a degree out in longitude; Hidden
+ * River, Virginia, 34 km north; Laboulaye, Argentina, 1,348 km north on the
+ * runway of another field. The menu, the map and the name all said the
+ * airfield; only the aeroplane was elsewhere.
+ *
+ * Below `FAR_M` the farthest a runway's middle lies from its field's point
+ * is 8.2 km (a ranch strip in Louisiana) and then 6.6 km; Schiphol's
+ * Polderbaan is 5.5. Past it, in the index of 2026-12-27, there are only
+ * these four and Halley, every one of them wrong, and the field point is
+ * what the visitor chose. (And Amravati, whose one bad end already had rule
+ * 0 lay it out.) The two typing mistakes that explain whole rows — a lost
+ * sign, a wrong whole degree — are undone where that puts the middle within
+ * `MENDED_M` of the field point:
+ * then two independent numbers agree, and the surveyed heading and length are
+ * worth keeping. Anything else is given no ends at all, so that `runwayLine`
+ * lays the runway out around the field point on its number, as it does for
+ * every runway OurAirports never surveyed, and the approach and the map leave
+ * it alone. `npm run test:approach` ("Ver van het veld") holds the index to
+ * it.
+ */
+const FAR_M = 10000;
+const MENDED_M = 1500;
+
+const fieldDistance = (lat, lon, [a, b, c, d]) =>
+  Math.hypot(((a + c) / 2 - lat) * METERS_PER_DEGREE,
+    ((b + d) / 2 - lon) * METERS_PER_DEGREE * Math.cos((lat * Math.PI) / 180));
+
+/** The ends if they are at the field, or nothing. */
+const nearField = (lat, lon, ends) => (fieldDistance(lat, lon, ends) <= FAR_M ? ends : null);
+
+function placed(lat, lon, ends) {
+  // Missing ends are rule 0's business already.
+  if (!ends.every(Number.isFinite) || nearField(lat, lon, ends)) return ends;
+  const [a, b, c, d] = ends;
+  const midLat = (a + c) / 2;
+  const midLon = (b + d) / 2;
+  const dLat = Math.round(lat - midLat);
+  const dLon = Math.round(lon - midLon);
+  const tries = [
+    [-a, b, -c, d],
+    [a, -b, c, -d],
+    [a + dLat, b, c + dLat, d],
+    [a, b + dLon, c, d + dLon],
+  ];
+  const mended = tries
+    .map((t) => [fieldDistance(lat, lon, t), t])
+    .filter(([m]) => m <= MENDED_M)
+    .sort((x, y) => x[0] - y[0])[0];
+  return mended ? mended[1] : [lat, lon, lat, lon];
+}
+
+/**
  * One row of public/airports/index.json, as every reader of the index sees
  * it. `fixes` is the `fields` table of runwayfixes.json, or nothing.
  */
@@ -281,8 +340,11 @@ export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runwa
         // asphalt puts somewhere else, are corrected here, on the way in,
         // so that every reader of it sees the same runway. The hand wins.
         const measured = measuredFor(ident, leId);
-        const fromOsm = measured ? null : osmEndsFor(fixes, ident, leId, leLat, leLon, heLat, heLon);
-        const [a, b, c, d] = measured ?? fromOsm ?? [leLat, leLon, heLat, heLon];
+        // OSM's ends are only taken at the field: at Laboulaye they were
+        // matched to the record's ends, which are another field's.
+        const osm = measured ? null : osmEndsFor(fixes, ident, leId, leLat, leLon, heLat, heLon);
+        const fromOsm = osm && nearField(lat, lon, osm);
+        const [a, b, c, d] = measured ?? fromOsm ?? placed(lat, lon, [leLat, leLon, heLat, heLon]);
         return {
           leLat: a, leLon: b, heLat: c, heLon: d,
           // OSM's ends are traced over the photograph and are trusted

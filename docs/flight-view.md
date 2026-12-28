@@ -7501,3 +7501,74 @@ flight that begins on short final for the far end has the runway cleared for it
 
 A busy field nearly always sends you round, as a real one would. A strip
 without a tower (`quiet`) still says nothing; its departures do wait for you.
+
+## On final by your own way (2026-12-28)
+
+On Joris' flight from Lanzarote to Fuerteventura the line on the map still
+pointed back to "DOWNWIND 01" on short final. The way in (`arrival.js`) had
+been plotted from north of the field: downwind, base, join, final. Flown by
+hand in a tight circuit and turned in at three kilometres, none of those four
+fixes was ever reached, and none counted as passed — only a fix *on* the
+centreline could be passed by being beyond it, and the downwind came first.
+So the line went six kilometres to the side, and NAV, pressed there, either
+turned for the downwind or, with the leg drawn from where the plan was
+plotted, said "plan complete" and let go.
+
+Now an aeroplane that comes onto final inside the join — within 300 m plus
+eight degrees of the extended centreline, heading within 30° of the runway —
+has every fix behind it that is not on the centreline ahead of it, and the
+leg to what is left starts at the last of those (`plan.approach`). Plotted
+while already on final, as when NAV is switched on 12 km out at 3,000 ft, the
+way round by base is meant and is still flown: it only counts once the
+aeroplane has been out of that cone since the plot. Pointing elsewhere is not
+enough: NAV's own turn onto the way round can pass through the runway's
+heading, and in 544 of 3,564 simulated starts close in that cut it short; 24
+are left, which drift out of the cone and turn back through it. The same when
+the last waypoint before the field lies on final.
+
+`node scripts/test-arrival.mjs` (in `test:veld`), the GCFV circuit: before,
+four fixes still ahead on short final; now none, "On final, runway 01", and
+NAV steers within 5° of the runway. Turned in at 12 km only FINAL is left,
+and 400 m right of the line NAV steers back towards it. On the downwind, on
+a base leg across the centreline and three kilometres beside it nothing is
+skipped. `node scripts/test-descent.mjs`: every case still passes for all
+four aircraft, the "inside" go-round included.
+
+## 250 knots below ten thousand feet (2026-12-28)
+
+Other people's aeroplanes in the sky (`traffic.js`, the Traffic button) flew
+each route at one speed, its length over its duration, from the first metre
+to the last. The duration has a quarter of an hour added for the climb and
+the descent, so that speed is not the cruise either: it is the average of a
+whole trip, and it was flown at 6,000 ft fifty kilometres from the runway as
+much as at FL370. The profile is below 10,000 ft for the first 35 km of a
+climb and the last 58 km of a descent (from and to a field at the sea), and
+the field's own last 26 km (`terminal.js`) is flown on its own, so 25 to 58
+km out a descending jet was the sky's, low, and fast.
+
+Every third route of the table at 09:00 and 15:00 UTC, each jet's speed
+measured from where it is drawn now and ten seconds later:
+
+```
+                          before            after
+below 10,000 ft           median 362 kt     median 250 kt
+                          87 % over 260     none over 251
+above                     median 417 kt     median 430 kt, fastest 475
+```
+
+`movements.js` now flies that stretch at 250 kt and lets the cruise make up
+the time (`paceOf`, `progressAt`, `secondsAt`, `speedAt`), so the duration is
+the same to the second: the timetable lands when it did, and as many are in
+the air at once. Near a busy field more of them are now low and close, because
+they take longer over the last 58 km: own flights within 80 km of Schiphol,
+06:00 to 20:00 UTC every two minutes, 2.62 → 2.97 on average, 0.82 → 1.28 of
+them below 10,000 ft (Paris CDG 3.46 → 3.80, 1.13 → 1.56). Routes the table
+already flies at 250 kt or less on average (short hops, propellers) are one
+speed as before. The field takes the aeroplane over at the sky's own speed
+there, which is now 250 kt rather than the trip's average, and slows it to
+the approach from that: the join is 1.3 m apart at most (was 2.4) and the
+same speed to 0.1 m/s.
+
+The change from 250 kt to the cruise is a step, at the point the profile
+passes 10,000 ft, not an acceleration over a minute or two; at three miles it
+is a speck that goes faster. `npm run test:traffic` checks the numbers above.

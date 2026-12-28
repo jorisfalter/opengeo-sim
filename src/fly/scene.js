@@ -17,6 +17,7 @@ import {
   tuscanLayer,
   spanishLayer,
   swissLayer,
+  usCachedLayers,
   usLayer,
   czechLayer,
   slovenianLayer,
@@ -181,6 +182,9 @@ export async function createScene(container, { time, persistence }) {
   viewer.imageryLayers.add(japaneseLayer());
   // Quebec under NAIP: along the 45th parallel the American photograph wins.
   viewer.imageryLayers.add(quebecLayer());
+  // USGS's tile cache first, NAIP's slow exports over it for the last two
+  // levels: a photograph of the US in a second, sharpened when NAIP arrives.
+  for (const layer of usCachedLayers()) viewer.imageryLayers.add(layer);
   viewer.imageryLayers.add(usLayer());
   // Cesium limits itself to six requests per host, which is an HTTP/1 rule.
   // Every service we use speaks HTTP/2, where a dozen streams share a single

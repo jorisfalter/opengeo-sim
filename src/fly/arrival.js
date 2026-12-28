@@ -68,6 +68,30 @@ export function arrivalFixes(end, from) {
 }
 
 /**
+ * Inside the join and near the extended centreline: `own` is where the
+ * aeroplane is as `seenFrom` has it. The cone widens with the distance out,
+ * about eight degrees, plus 300 m.
+ */
+const inCone = (end, own) => own.y < 0 && own.y > -joinDistance(end)
+  && Math.abs(own.x) <= 300 + 0.15 * -own.y;
+
+/**
+ * In there and pointing down it. Thirty degrees of heading leaves room for
+ * a crosswind's crab but not for a base leg.
+ */
+function established(end, aircraft, own) {
+  if (!inCone(end, own) || !Number.isFinite(aircraft.heading)) return false;
+  const off = aircraft.heading - end.course * DEG;
+  return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 30 * DEG;
+}
+
+/** A fix on the centreline that is still between `own` and the runway. */
+function onCentrelineAhead(end, fix, own) {
+  const its = seenFrom(end, fix);
+  return Math.abs(its.x) < 1 && its.y > own.y;
+}
+
+/**
  * Follows the fixes for an aeroplane that may or may not be flown by the
  * autopilot. `update` returns the ones still ahead.
  */
@@ -77,8 +101,15 @@ export function createArrival({ onNotice, onPlot } = {}) {
   let key = null;
   let closest = Infinity;
   let from = null; // where it was plotted from
+  // Whether it has been out of that cone since then. Plotted from inside it,
+  // the way round by base is the point: too close or too high to land, so
+  // round and in again, and that is not to be cut short. Pointing elsewhere
+  // is not enough: the turn onto the way round can itself pass through the
+  // runway's heading.
+  let strayed = false;
   const plot = (end, aircraft) => {
     from = { lat: aircraft.lat, lon: aircraft.lon };
+    strayed = false; // `update` sees to it, once it is flying
     fixes = arrivalFixes(end, aircraft);
     at = 0;
     closest = Infinity;
@@ -111,22 +142,37 @@ export function createArrival({ onNotice, onPlot } = {}) {
         if (seenFrom(end, aircraft).y > end.lengthM + 3 * NM) plot(end, aircraft);
         return this.ahead;
       }
-      const speed = Math.max(40, aircraft.speed ?? 100);
-      const next = fixes[at];
-      const away = metresTo(aircraft, next);
-      closest = Math.min(closest, away);
-      const own = seenFrom(end, aircraft);
-      const its = seenFrom(end, next);
-      const reach = Math.max(900, Math.min(5000, (0.9 * speed * speed) / (9.81 * Math.tan(25 * DEG))));
-      // On the centreline and past it is past it, however it was got to.
-      const passed = Math.abs(its.x) < 1 && Math.abs(own.x) < 2500 && own.y > its.y;
-      if (away < reach || passed) {
-        at += 1;
+      const advance = (to) => {
+        at = to;
         closest = Infinity;
         const then = fixes[at];
         onNotice?.(then
           ? `Next: ${then.name}, ${then.ft} ft`
           : `On final, runway ${end.runway}`);
+      };
+      const own = seenFrom(end, aircraft);
+      // Lined up inside the join by a way of your own — a tight circuit, a
+      // visual base, a turn in short — is on final, and whatever was still
+      // to come of the downwind and the base is behind you. Until 2026-12-28
+      // the line, and NAV if you pressed it, kept going back for a downwind
+      // fix six kilometres to the side (Joris, GCRR to GCFV's 01).
+      if (!inCone(end, own)) strayed = true;
+      else if (strayed && established(end, aircraft, own)) {
+        let to = at;
+        while (to < fixes.length && !onCentrelineAhead(end, fixes[to], own)) to += 1;
+        if (to > at) advance(to);
+        if (at >= fixes.length) return this.ahead;
+      }
+      const speed = Math.max(40, aircraft.speed ?? 100);
+      const next = fixes[at];
+      const away = metresTo(aircraft, next);
+      closest = Math.min(closest, away);
+      const its = seenFrom(end, next);
+      const reach = Math.max(900, Math.min(5000, (0.9 * speed * speed) / (9.81 * Math.tan(25 * DEG))));
+      // On the centreline and past it is past it, however it was got to.
+      const passed = Math.abs(its.x) < 1 && Math.abs(own.x) < 2500 && own.y > its.y;
+      if (away < reach || passed) {
+        advance(at + 1);
       } else if (away > closest + 7000) {
         // You went another way. Then so does the line.
         plot(end, aircraft);
