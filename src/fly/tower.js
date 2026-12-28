@@ -58,7 +58,10 @@ const MOST_STANDING = 160;
 const STANDING_MS = 2000;
 // A field is run for a while before it is shown: up to half a second of work
 // at a hub, so it is done this much at a time and no more than once a frame.
+// Where a frame takes long the share of it counts instead: a fixed five
+// milliseconds of a two-second frame would keep the field empty for minutes.
 const LEAD_SLICE_MS = 5;
+const LEAD_SHARE = 0.2;
 const FRAME_MS = 16;
 
 export function createTower(viewer, { radio, traffic, nearest, around = () => [], report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
@@ -201,11 +204,14 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // As it would be had you been here all along: somebody on final, somebody
     // taxiing, somebody at the hold.
     let from = performance.now();
+    let slice = LEAD_SLICE_MS;
     for (let left = LEAD_IN_S; left > 0; left -= 1) {
       made.lead(1);
-      if (performance.now() - from < LEAD_SLICE_MS) continue;
+      const now = performance.now();
+      if (now - from < slice) continue;
       await new Promise((resolve) => { setTimeout(resolve, FRAME_MS); });
       from = performance.now();
+      slice = Math.max(LEAD_SLICE_MS, (from - now) * LEAD_SHARE);
     }
     Object.assign(made, { quiet: small, least, oneWay });
     return made;
