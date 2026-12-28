@@ -2550,8 +2550,8 @@ in the morning, on the real taxiways and the real timetable, eight runs each
 Lilongwe has two movements an hour and still looks like it.
 
 It is flown in steps of a second instead of a quarter, and costs 0.2 to 0.7 s
-of work, done five milliseconds at a time and once a frame at most, with the
-radio silent. Then `makeRoom()` finds you in the middle of it. Whoever would
+of work, done five milliseconds a frame, or a fifth of the frame where frames
+are slow, with the radio silent. Then `makeRoom()` finds you in the middle of it. Whoever would
 be in your way is taken out: on the runway you are on, landing on it within
 four minutes, within 80 m of you on the ground or 4 km in the air. From there
 on you are one of them, as before. `npm run test:veld` checks all of it.
