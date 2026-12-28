@@ -1805,9 +1805,13 @@ async function main() {
   // twenty centimetres anywhere, which is how to see Nairobi under snow.
   // Google's own tiles are not imagery layers and cannot be whitened.
   const snowForced = params.has('snow') ? Number(params.get('snow')) : null;
+  // `?snowline=1200` puts the snow line at 1,200 m above the sea whatever the
+  // model says, which is how to see the Alps in winter in July.
+  const snowLineForced = params.has('snowline') ? Number(params.get('snowline')) : null;
   const snow = createSnow({
     enabled: !googleMode && snowForced !== 0,
     depthM: Number.isFinite(snowForced) && snowForced > 0 ? snowForced / 100 : null,
+    lineM: Number.isFinite(snowLineForced) ? snowLineForced : null,
   });
   let rainForced = params.has('rain') ? Number(params.get('rain')) : null;
   if (rainForced === 0) rain.toggle(false);
