@@ -171,6 +171,14 @@ whether the page has been drawn; `-- --measure` prints the first paint on a
 10 Mbit/s line and a processor slowed four times. What it does not change:
 the start menu is part of the program and still comes after the engine.
 
+| first paint, three runs each | before | now |
+|---|---|---|
+| front page | 6.0, 6.9, 7.8 s | **0.26, 0.26, 0.28 s** |
+| `fly.html` | 2.7, 2.8, 6.4 s | **0.32, 0.32, 0.36 s** |
+
+Headless Chrome drawing in software on a busy server, so the seconds of the
+"before" column are rough; the engine being in it or not is what differs.
+
 ## Still on the list
 
 - **The start menu before the engine**: it needs none of Cesium itself, but it
