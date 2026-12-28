@@ -204,7 +204,7 @@
 - [x] **`test:sky` op de tak** (2026-12-27): na rebase op #99 lokaal (software) "Alles goed", geluidscontrole inbegrepen; de eerdere 3× vastlopen kwam niet terug. Tweede review: `test:fdmload` 9 van 9 op de tak, op `main` falen "XML 502", "motor 503 twee keer" en "lader 502 twee keer"; build, `test:approach`, `test:data`, `test:autopilot`, `test:fdm` goed.
 - [ ] `test:fdmload` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Een host die voor een ontbrekend bestand zijn voorpagina met 200 stuurt eindigt nog op "JSBSim refused the aircraft model".
-- [ ] **Velden waar de start ver van het veld ligt**: YKDD (breedtegraad met verkeerd teken, 5.010 km), SASQ (1.350 km, rij in `runwayfixes.json` nakijken), 19NY (82 km), 89VA (34 km). Regel: baanmidden > ~10 km van het veldpunt = baan uitleggen rond het veldpunt (regel 0 in `runwayLine`).
+- [x] **Velden waar de start ver van het veld ligt** (2026-12-28): zie "Velden met hun baan op de verkeerde plek".
 - [x] **43 velden met water als eerste baan: het toestel start op een meer** (2026-12-28)
   OurAirports telt de waterstrook van een watervliegtuig als baan (KSFF "3W", KAUW "12W", KSGJ "17W"). `fromIndexRow` laat waterbanen weg als het veld een landbaan heeft (alle 65 velden, 79 stroken); `index.json` ongewijzigd. Review: op `main` 43 starts en 158 naderingen op water, op de tak 0, geen landbaan kwijt (34.750). `npm run test:approach` (sectie "Waterbanen").
 - [ ] **Joris kijkt**: `?start=KSFF`, `?start=KAUW`: toestel op het asfalt, menu "hard · runway 4L"; ATC bij `?start=KSGJ` zonder 17W/18W/12W.
@@ -419,8 +419,16 @@
 - [ ] Storing midden in de vlucht niet in de pagina gemeten (alleen bij de start en in de node-test).
 - [ ] `test:beton` blijft op de gehuurde GPU hangen ("Runtime.evaluate zweeg"), op `main` net zo (2026-12-26): de GPU-omgeving, niet deze wijziging. Herladen na een storing niet op een tablet gemeten.
 - [ ] Nationale luchtfotolagen vragen ook maar één keer; daar is een 404 "niet ons land", dus eerst de HTTP-status nodig.
-- [ ] Zes velden zetten het toestel ver van het veld (SASQ 1350 km, YKDD 5010 km, 19NY 82 km, 89VA 34 km, EGAH 21 km, 3LA8 8 km): `runwayLine` moet een lijn wantrouwen waarvan het midden kilometers van het veldpunt ligt.
+- [x] Zes velden zetten het toestel ver van het veld (2026-12-28): vijf opgelost, zie "Velden met hun baan op de verkeerde plek"; 3LA8 (8 km, punt fout) staat nog open.
   (2026-12-26, tegen OSM nagekeken door de schrijver van de PDOK/vakken-wijziging, niet door de review) Het zijn er ~20, en "wantrouw de lijn" klopt maar voor de helft: lijn goed, punt fout bij SASQ, 3LA8, 01OL, GQPT, US-1131, 64NC, PABA, ZYHB, 45CN, NV11, YEMJ; punt goed, lijn fout bij YKDD, OG14, ZMDZ, 0IN4, TE37, TA52, UB16; OSM heeft niets bij 19NY, 89VA, EGAH, SVFU, UT26, 04OR, 5H3, YDDY, WY70, YSEA. Dus per veld: `build-runway-fixes.mjs` ook rond het veldpunt laten zoeken, geen regel in `runwayLine`.
+
+## Velden met hun baan op de verkeerde plek (2026-12-28)
+
+- [x] **Vijf velden zetten je tot 5.010 km van het veld neer** (2026-12-28)
+  Een baan van de juiste lengte op de verkeerde plek kwam door elke controle van `runwayLine`: YKDD (minteken weg, op zee bij Taiwan), SASQ (baan van een ander veld, 1.348 km), 19NY (een graad, 82 km), 89VA (34 km), EGAH (21 km). Nu in `fromIndexRow`: baanmidden > 10 km van het veldpunt = einden fout; een verloren teken of hele graad wordt hersteld als het midden dan binnen 1,5 km komt (YKDD, 19NY houden hun ingemeten lijn), anders legt regel 0 hem uit rond het veldpunt. OSM-fix alleen bij het veld. Review: op `main` 16 van de 18 controles fout, op de tak "Alles klopt"; starts > 10 km van het veld 5 → 0, geen andere baan verschoven. `npm run test:approach` ("Ver van het veld").
+- [ ] **Joris kijkt**: `?start=YKDD`, `?start=19NY`, `?start=SASQ`: sta je op het veld?
+- [ ] **randomlander: `airports.js` veranderd** (zelfde vorm, vijf velden andere einden). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
+- [ ] Nog over: 3LA8 (8 km, veldpunt fout, baan goed) en de punt-fout-velden uit de lijst hierboven; per veld via `build-runway-fixes.mjs`. `windsocks.json` niet herbouwd voor deze vijf (`windsock.js` had al een eigen grens).
 
 ## Kleuren van de maatschappijen (2026-12-25)
 
