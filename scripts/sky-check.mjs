@@ -377,6 +377,35 @@ if (!(await evaluate('!!window.__fly'))) {
   process.exit(1);
 }
 console.log('geladen:', await evaluate('window.__fly.type.name'));
+// A first start puts up two things at once: the card that names the field
+// (wherecard.js) and the first take-off step (coach.js). The card lay over
+// the step: on this laptop over the coach's × and the end of its line, on a
+// phone over the line itself. Asked the way a pointer asks: what is on top
+// where the × and the words are drawn, while both are up?
+let firstScreen = null;
+for (let i = 0; i < 60 && !firstScreen; i += 1) {
+  firstScreen = await evaluate(`(() => {
+    const card = document.querySelector('.fly-where:not(.fly-landing)');
+    const coach = document.querySelector('.fly-coach');
+    if (!card?.classList.contains('is-on') || !coach?.getClientRects().length) return null;
+    const a = card.getBoundingClientRect();
+    const b = coach.getBoundingClientRect();
+    const onTop = (node) => {
+      const box = node.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return top === node || node.contains(top);
+    };
+    return {
+      overlap: Math.round(Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+        Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))),
+      close: onTop(coach.querySelector('.fly-coach__close')),
+      words: onTop(coach.querySelector('.fly-coach__text')),
+      card: Math.round(a.top) + '–' + Math.round(a.bottom),
+      coach: Math.round(b.top) + '–' + Math.round(b.bottom),
+    };
+  })()`);
+  if (!firstScreen) await new Promise((r) => setTimeout(r, 500));
+}
 // What the early request must not become is a second one: the engine and the
 // aeroplane asked for when the page opens are the ones the flight uses.
 const fetched = await evaluate(`(() => {
@@ -528,6 +557,13 @@ check('overdag wordt de sterrenhemel niet opgehaald', stars.day.files === 0 && s
   `${stars.day.files} bestanden, zon ${stars.day.sunDeg}°`);
 check('en om middernacht wel, alle zes vlakken', stars.night.files === 6 && stars.night.said === true,
   `${stars.night.files} bestanden, zon ${stars.night.sunDeg}°`);
+if (!firstScreen) {
+  check('de veldkaart en de eerste startstap staan samen op het scherm', false, 'niet allebei gezien');
+} else {
+  check('de veldkaart ligt niet over de eerste startstap', firstScreen.overlap === 0 && firstScreen.close && firstScreen.words,
+    `kaart ${firstScreen.card} px, stap ${firstScreen.coach} px, ${firstScreen.overlap} px² over elkaar` +
+    `${firstScreen.close ? '' : ', × bedekt'}${firstScreen.words ? '' : ', tekst bedekt'}`);
+}
 for (const { name, width, height, seen, engine, search } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {
