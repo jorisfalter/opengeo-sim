@@ -1,5 +1,14 @@
 # TODO
 
+## Start vanaf een veld zonder ICAO-code (2026-12-28)
+
+- [x] **Een veld zonder ICAO-code begon in Chambéry** (2026-12-28)
+  Het zoekveld en de dobbelstenen geven een code door; de start kende alleen codes van 3–4 tekens. 4.417 van de 29.460 velden (`DE-0062`, nummers van OurAirports) vielen zonder melding terug op Chambéry. Nu één regel, `placeFor` in `places.js`; `test:startbaan` loopt de hele index na. Review 2026-12-28: rebase op #141 zonder conflict; alle 4.417 genummerde velden (ook in kleine letters uit een link) vinden zichzelf en krijgen een startpositie; build, `test:approach`, `test:search`, `test:coach`, `test-dice` en `test:startbaan` groen (de EHAM-windstart in die browsertest faalde één keer op timing, daarna twee keer groen, net als op `main`).
+- [ ] **Joris kijkt**: `fly.html?start=de-0062`: sta je op de graspiste bij Antersberg (ten zuidoosten van München), niet in Chambéry?
+- [ ] Onbekende code in een link (`?start=zzzz`) opent stil Chambéry; zeg het.
+- [ ] Startmenu: "vlieg vanaf het veld bij jou in de buurt" (locatie van de browser, `fieldsNear` in `towns.js`). Vraagt een locatietoestemming: Joris beslist.
+- [ ] Knoppenrij op touch is ~728 px breed: op smalle telefoons of met een notch valt Sound mogelijk buiten beeld (berekend, niet gezien).
+
 ## Fuerteventura: drempel, stuur, gebouwen, PC-24 (2026-12-28)
 
 - [x] **Verschoven drempel getekend, stuur veert niet terug, geen gebouwen op de taxibaan, nieuwe PC-24 met verende poten en schaduw** (2026-12-28)
