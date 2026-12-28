@@ -403,6 +403,21 @@ async function askModel(lat, lon) {
   }
 }
 
+/**
+ * How much of the wind at a height above the ground is the free air's, 0–1.
+ *
+ * Under 200 m it is all the station's: that is the air a windsock and a
+ * landing are in, and a model's wind must never be what moves the aeroplane
+ * over the threshold of a field that has an observation. By 1,000 m the
+ * ground has let go. Smooth in between, so a climb goes through no step.
+ */
+export const FREE_FROM_M = 200;
+export const FREE_FULL_M = 1000;
+export function freeShare(aglM) {
+  const t = Math.min(1, Math.max(0, (aglM - FREE_FROM_M) / (FREE_FULL_M - FREE_FROM_M)));
+  return t * t * (3 - 2 * t);
+}
+
 /** ISA temperature at a height, in Celsius. */
 export const isaC = (altM) => 15 - 0.0065 * altM;
 
@@ -638,6 +653,21 @@ export function createWeather({ onNotice } = {}) {
   const bump = { u: 0, v: 0, w: 0 };
   const TURB_TAU = 2.6; // seconds for an eddy to pass
   let turbKt = 0;
+  // How much of the wind is the forecast's wind at height (aloft.js) rather
+  // than the station's carried upwards: none up to FREE_FROM_M above the
+  // ground, all of it from FREE_FULL_M. It follows the height with a lag,
+  // because the height is the one above the ground under the aeroplane and a
+  // ridge passing two hundred metres below would otherwise swap fifty knots
+  // of free air for the valley's eight and back within a second.
+  // The lag is for ground that moves under an aeroplane that is flying, and
+  // for nothing else: on the runway there is no free air whatever happened a
+  // second ago, and a height that changes by more than FREE_JUMP_M between
+  // two frames is the aeroplane having been put somewhere else.
+  let free = 0;
+  let freeAgl = null;
+  const FREE_TAU = 10; // seconds
+  const FREE_GROUND_M = 30;
+  const FREE_JUMP_M = 200;
 
   /**
    * How rough it is, in knots of root-mean-square gust.
@@ -758,10 +788,15 @@ export function createWeather({ onNotice } = {}) {
      * north component of its velocity is negative. Getting this backwards
      * gives an aeroplane that takes off downwind and lands long, and it looks
      * entirely plausible on the glass.
+     *
+     * `kt` and `deg` are the steady wind at that height, gusts in and bumps
+     * out: what a wind readout in the aeroplane shows.
      */
-    vector(aglM, seconds, { gusts = true, turbulence = true, dt = 0 } = {}) {
+    vector(aglM, seconds, { gusts = true, turbulence = true, dt = 0, aloft = null } = {}) {
       if (!report || report.windKt === null) {
         turbKt = 0;
+        free = 0;
+        freeAgl = null;
         return { north: 0, east: 0, down: 0, kt: 0, deg: null, turbKt: 0 };
       }
       // The profile through the boundary layer. The reported wind is at ten
@@ -778,14 +813,34 @@ export function createWeather({ onNotice } = {}) {
       const veer = 20 * Math.min(1, height / 600);
       const gust = report.gustKt && report.gustKt > report.windKt ? report.gustKt - report.windKt : 0;
       const wobble = gusts ? swell(seconds) : 0;
-      const kt = Math.max(0, (report.windKt + gust * Math.max(0, wobble)) * layer);
+      let kt = Math.max(0, (report.windKt + gust * Math.max(0, wobble)) * layer);
       // A variable wind has no direction to report, so it is given one that
       // wanders: 40 degrees of swing over a couple of minutes.
-      const deg =
+      let deg =
         report.windDeg === null
           ? (Math.sin(seconds / 37) * 40 + 360) % 360
           : (report.windDeg + veer + wobble * (gust > 0 ? 6 : 2) + 360) % 360;
       const rad = deg * DEG;
+      let north = -Math.cos(rad) * kt;
+      let east = -Math.sin(rad) * kt;
+      // Above the boundary layer the station has nothing more to say, and the
+      // caller may know what the forecast has there (`aloft`: the velocity of
+      // the air at this height, north and east in knots). The two are mixed
+      // as velocities, so the station's gusts fade out with its wind. Without
+      // `aloft` nothing here changes anything.
+      const wanted = aloft ? freeShare(aglM) : 0;
+      const moved = freeAgl === null || Math.abs(aglM - freeAgl) > FREE_JUMP_M;
+      freeAgl = aglM;
+      free =
+        dt > 0 && !moved && aglM > FREE_GROUND_M
+          ? free + (wanted - free) * (1 - Math.exp(-dt / FREE_TAU))
+          : wanted;
+      if (aloft && free > 0) {
+        north += (aloft.north - north) * free;
+        east += (aloft.east - east) * free;
+        kt = Math.hypot(north, east);
+        if (kt > 0.01) deg = (Math.atan2(-east, -north) / DEG + 360) % 360;
+      }
 
       // The bumps, on top of the wind rather than instead of it.
       let gustN = 0;
@@ -818,8 +873,8 @@ export function createWeather({ onNotice } = {}) {
       }
 
       return {
-        north: -Math.cos(rad) * kt + gustN,
-        east: -Math.sin(rad) * kt + gustE,
+        north: north + gustN,
+        east: east + gustE,
         down: gustD,
         kt,
         deg,

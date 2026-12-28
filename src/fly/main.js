@@ -59,6 +59,7 @@ import { clearways } from './treetiles.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
+import { createAloft } from './aloft.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
@@ -991,6 +992,10 @@ async function main() {
   //               JSBSim for, so that goes in once per observation rather
   //               than sixty times a second.
   const weather = createWeather({ onNotice: (message) => panel.notice(message) });
+  // The wind above the boundary layer, from the forecast model: see aloft.js.
+  // `windNow` is the wind the flight model was last given, for the glass.
+  const aloft = createAloft();
+  let windNow = null;
   let windOn = windWanted;
   let baroStd = false;
   let airAt = null;
@@ -1030,13 +1035,15 @@ async function main() {
    */
   function updateWeather(dt, seconds) {
     weatherClock += dt;
-    if (weatherClock > 5) {
+    const asking = weatherClock > 5;
+    if (asking) {
       weatherClock = 0;
       weather.refresh(aircraft.lat, aircraft.lon, { prefer: atcFieldNow()?.ident });
     }
     if (!useJsbsim) return;
     const report = weather.report;
     if (!windOn || !report) {
+      windNow = null;
       if (airAt !== 'off') {
         airAt = 'off';
         sim.setStandardAir?.();
@@ -1052,8 +1059,25 @@ async function main() {
       });
       offerWindRunway();
     }
-    sim.setWind?.(weather.vector(aircraft.agl ?? 300, seconds, { dt }));
+    // Only asked for once there is a wind to put it on top of and a flight
+    // model to feel it; it answers from what it has for half an hour.
+    if (asking) aloft.refresh(aircraft.lat, aircraft.lon);
+    windNow = weather.vector(aircraft.agl ?? 300, seconds, { dt, aloft: aloft.at(aircraft.alt - datum) });
+    sim.setWind?.(windNow);
   }
+
+  /**
+   * The wind for the glass. On the ground it is the observation, gust and
+   * all, because that is the wind the tower reads out and the runway was
+   * chosen by. In the air it is the wind where the aeroplane is, which a
+   * thousand feet up is already another one and at cruise has nothing to do
+   * with any windsock — to the nearest five degrees, so it does not flicker.
+   */
+  const windShown = () => {
+    if (!windOn) return null;
+    if (!windNow || windNow.deg === null || aircraft.onGround || !((aircraft.agl ?? 0) > 15)) return weather.report;
+    return { windDeg: (Math.round(windNow.deg / 5) * 5) % 360 || 360, windKt: windNow.kt, gustKt: null };
+  };
 
   /**
    * The runway the wind wants, offered once, on the ground, before you go.
@@ -2215,6 +2239,9 @@ async function main() {
           valley is not an observation and should not look like one. The wind
           has a boundary layer, so it is weaker at wheel height than at a
           hundred feet, and gusts between the steady wind and the gust figure.
+          Above about three thousand feet over the ground it is the forecast
+          model's wind for that height — the jet stream included — and the
+          figure beside the compass is the wind where the aeroplane is.
           Where more than one aerodrome is reporting, <strong>Weather from</strong>
           lists them and the weather comes from whichever one you press — the
           title at the top of this panel is the field whose runways are listed
@@ -2294,6 +2321,20 @@ async function main() {
   function atcRunways(field) {
     const report = field?.ident === dest.field?.ident && dest.report ? dest.report : weather.report;
     return windRunways(field, windOn ? report : null, (type.minRunwayFt ?? 0) * FT);
+  }
+
+  /**
+   * The wind where the aeroplane is, under the station's own in the panel:
+   * in the air the two are different winds and the panel is where they can
+   * stand next to each other. Nothing on the ground, where they are one.
+   */
+  function windHereRow() {
+    const shown = windShown();
+    if (!shown || shown === weather.report) return '';
+    const where = `${(Math.round((aircraft.alt - datum) / FT / 100) * 100).toLocaleString('en')} ft`;
+    return `<div><dt>Wind here</dt><dd>${windText(shown)} at ${where}${
+      aloft.profile ? '' : ' — no forecast for this height yet'
+    }</dd></div>`;
   }
 
   function renderAtc() {
@@ -2384,6 +2425,7 @@ async function main() {
         ${stations}
         <dl>
           <div><dt>Wind</dt><dd>${windText(report)}</dd></div>
+          ${windHereRow()}
           <div><dt>QNH</dt><dd>${report.qnhHpa === null ? '—' : `${Math.round(report.qnhHpa)} hPa`}</dd></div>
           <div><dt>Temp</dt><dd>${report.tempC === null ? '—' : `${Math.round(report.tempC)} °C`}${
             report.dewC === null ? '' : ` / dew ${Math.round(report.dewC)} °C`
@@ -4019,7 +4061,7 @@ async function main() {
       // The wind, as a windsock would show it, and the pressure the altimeter
       // is set to. Both are blank when the weather is switched off, which is
       // the honest reading: there is then no wind rather than no information.
-      wind: windOn ? weather.report : null,
+      wind: windShown(),
       qnh: windOn ? qnhNow() : null,
       baroStd,
       tilting: controls.tilting,
