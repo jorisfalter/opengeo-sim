@@ -92,7 +92,7 @@ import { createLandmarks } from './landmarks.js';
 import { createMonuments } from './monuments.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
-import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
+import { GROUPS, PLACES, findPlace, groupsOf, placeFor } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
 import { createLandingCard, createLandingWatch, describeLanding, whereOnRunway } from './landing.js';
@@ -243,9 +243,7 @@ const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
 // flying, and with the menu up the dice ask for it themselves.
 if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
 {
-  const named = params.get('start');
-  const place = named ? findPlace(named) : null;
-  const byIdent = place ? Boolean(place.icao) : /^[a-z0-9]{3,4}$/i.test(named ?? '');
+  const byIdent = Boolean(placeFor(params.get('start'))?.icao);
   if (byIdent && !(params.has('lat') && params.has('lon'))) loadAirports().catch(() => {});
 }
 const loading = document.querySelector('#loading');
@@ -730,13 +728,7 @@ async function main() {
   const wanted = picked ?? params.get('start');
   let startPlace =
     fromUrl ??
-    findPlace(wanted) ??
-    // Not one of the curated places. If it reads like an ident, the world
-    // index has it — which is what makes ?start=EHAM work from a link, and
-    // what the search box and the dice in the menu hand back.
-    (/^[a-z0-9]{3,4}$/i.test(wanted ?? '')
-      ? { id: wanted.toLowerCase(), name: wanted.toUpperCase(), note: 'from the world index', icao: wanted }
-      : null) ??
+    placeFor(wanted) ??
     findPlace('lflb');
 
   // A start place may name an airfield rather than hold a position. The menu

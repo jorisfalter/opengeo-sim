@@ -27,7 +27,7 @@ npm run dev   # then open /fly.html
 | `air` | `0` gives back Cesium's sky with billboards and sheets; `high` marches more pixels, for photographs |
 | `namen` | `1` writes the names of buildings and piers in the air again |
 | `traffic` | `1` puts other people's aeroplanes in the sky from the start; otherwise they are off and `T` switches them on |
-| `start` | a place from `src/fly/places.js` — the six airfields `lflb` `lflj` `lsgg` `lfli` `lflp` `lfhm`, or `final`, `tarentaise`, `montblanc`, `matterhorn`, `amsterdam`, `grandcanyon`, `fuji` — **or any ICAO code in the world index**, such as `eham` or `lszs`. Giving it at all skips the start menu, which is what makes a shared link land where it says |
+| `start` | a place from `src/fly/places.js` — the six airfields `lflb` `lflj` `lsgg` `lfli` `lflp` `lfhm`, or `final`, `tarentaise`, `montblanc`, `matterhorn`, `amsterdam`, `grandcanyon`, `fuji` — **or the code of any field in the world index**, such as `eham`, `lszs` or, for a field without an ICAO code, OurAirports' own number (`de-0062`). Giving it at all skips the start menu, which is what makes a shared link land where it says |
 | `lat`, `lon`, `alt`, `hdg`, `speed` | start anywhere instead; `alt` is metres above sea level |
 | `view` | `cockpit`, `chase` or `free` |
 | `res` | how many pixels the world is drawn with per CSS pixel. The default is the screen's own, capped at 2 (phones excepted); `res=1` is Cesium's own default and what this used to do |
