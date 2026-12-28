@@ -9,12 +9,16 @@
 //    route is flown (movements.js), which is how tower.js picks who comes;
 //  - that a repainted model is the same model: same geometry byte for byte,
 //    only the four paint materials changed, a valid binary glTF;
+//  - that the sky's traffic (traffic.js) is drawn in the same colours when
+//    it is near, and a Cessna as a Cessna;
+//  - that the gear and the shadow are hidden in a way Cesium hears;
 //  - that the airlines the route file filed under a defunct namesake are
 //    under their own name: Barcelona's first airline is Vueling.
 import { readFileSync } from 'node:fs';
 
 const M = await import('../src/fly/movements.js');
-const { createLiveries, liveryOf, painted, repaint } = await import('../src/fly/livery.js');
+const { FAR_KM, NEAR_KM, createLiveries, drawnAs, liveryOf, painted, repaint, sharedLiveries } = await import('../src/fly/livery.js');
+const { piston } = await import('../src/fly/aerodrome.js');
 const { AIRLINE_FIXES, DEFUNCT, SUCCESSORS, AIRPORT_MOVES } = await import('./build-routes.mjs');
 
 let bad = 0;
@@ -136,6 +140,109 @@ console.log('\nThe same aeroplane in another paint');
   await new Promise((r) => setTimeout(r, 20));
   console.warn = warn;
   check('no base model: back to the eight that were there', broken.url('KLM') === null);
+}
+
+console.log('\nIn the sky between fields');
+{
+  // Weighted by time in the air, which is how often one is there to be met:
+  // flights a day times the length of the route.
+  let all = 0; let own = 0; let small = 0;
+  table.routes.forEach((route, i) => {
+    const w = M.routeDaily(table, i) * route[4];
+    all += w;
+    const type = table.equipment[route[3]];
+    if (piston(type)) small += w;
+    else if (liveryOf(table.airlines[route[0]][0])) own += w;
+  });
+  console.log(`       of the time aloft: ${pct(own / all)} in its airline's colours when near (was 0: one model, a colour from a hash), ${(100 * small / all).toFixed(2)} % a light aircraft in its own model (was a small airliner)`);
+  check('most of what is met in the sky wears its own colours up close', own / all > 0.6, pct(own / all));
+  check('a light aircraft is a light aircraft, near or far', ['liner', 'sky', null].every((now) => drawnAs({ light: true, now, km: 3 }) === 'light' && drawnAs({ light: true, now, km: 80 }) === 'light'));
+  check('far off an airliner is the speck', drawnAs({ km: 40, paint: 'blob:klm' }) === 'sky' && drawnAs({ now: 'liner', km: FAR_KM + 0.1, paint: 'blob:klm' }) === 'sky');
+  check('near, the field\'s airliner, painted or in one of the eight', drawnAs({ now: 'sky', km: NEAR_KM - 0.1, paint: 'blob:klm' }) === 'liner' && drawnAs({ km: 2, paint: null }) === 'liner');
+  check('between the two distances it stays what it was', drawnAs({ now: 'sky', km: (NEAR_KM + FAR_KM) / 2, paint: 'blob:klm' }) === 'sky'
+    && drawnAs({ now: 'liner', km: (NEAR_KM + FAR_KM) / 2, paint: 'blob:klm' }) === 'liner');
+  check('while its paint is mixed it stays as it is, and a new one is the speck meanwhile', drawnAs({ now: 'sky', km: 3, paint: undefined }) === null
+    && drawnAs({ km: 3, paint: undefined }) === 'sky');
+  // The field's and the sky's share one set of models: KLM is one blob, loaded once.
+  let fetched = 0;
+  const fetcher = async () => { fetched += 1; return { ok: false, status: 404 }; };
+  const a = sharedLiveries('shared.glb', { fetcher }); const b = sharedLiveries('shared.glb', { fetcher });
+  const warn = console.warn; console.warn = () => {};
+  a.url('KLM'); b.url('KLM'); b.destroy();
+  await new Promise((r) => setTimeout(r, 20));
+  console.warn = warn;
+  check('the tower and the sky ask one set of liveries, fetched once', a === b && fetched === 1, `${fetched} fetch`);
+}
+
+console.log('\nGear up, shadow off');
+{
+  // The gear and the shadow are nodes, shown or hidden by their scale. Cesium
+  // copies the TranslationRotationScale an entity is made with, so changing
+  // that object afterwards does nothing: every aeroplane climbed away with its
+  // wheels down and its ground shadow under it. It has to go through the
+  // entity's property, which is what tower.js and traffic.js now do.
+  const { Cartesian3, Entity, JulianDate, TranslationRotationScale } = await import('cesium');
+  const node = new TranslationRotationScale();
+  const entity = new Entity({ model: { uri: 'x.glb', nodeTransformations: { gear: node } } });
+  const now = JulianDate.now();
+  node.scale = new Cartesian3(0.001, 0.001, 0.001);
+  const ignored = entity.model.nodeTransformations.getValue(now).gear.scale.x === 1;
+  entity.model.nodeTransformations.gear.scale = new Cartesian3(0.001, 0.001, 0.001);
+  const heard = entity.model.nodeTransformations.getValue(now).gear.scale.x === 0.001;
+  check('Cesium does not see the node object change, and does see its property set', ignored && heard);
+  const tower = readFileSync('src/fly/tower.js', 'utf8');
+  const sky = readFileSync('src/fly/traffic.js', 'utf8');
+  check('tower.js tells the entity, for the gear and for the shadow',
+    /nodeTransformations\.gear\.scale =/.test(tower) && /nodeTransformations\.shade\.scale =/.test(tower));
+  check('and so does traffic.js', /nodeTransformations\[name\]\.scale =/.test(sky) && !/\b(gear|shade)(Node)?\.scale = /.test(sky));
+}
+
+console.log('\nThe sky itself, flown past Charles de Gaulle');
+{
+  // traffic.js as the page runs it, on Cesium's own entities. An entity whose
+  // file changes while the first is still loading leaves both in the scene,
+  // one of them standing still for ever, so none may ever change file.
+  const { createServer } = await import('vite');
+  const { EntityCollection, JulianDate } = await import('cesium');
+  const vite = await createServer({ configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, ssr: { external: ['cesium'] } });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => new Response(readFileSync(`public${new URL(url, 'http://x').pathname}`));
+  try {
+    const { createTraffic } = await vite.ssrLoadModule('/src/fly/traffic.js');
+    const entities = new EntityCollection();
+    const traffic = createTraffic({ entities }, { enabled: true });
+    await traffic.load();
+    const time = JulianDate.now();
+    const files = new Map(); const seen = { liner: 0, sky: 0, light: 0 };
+    let changed = 0; let wrong = 0; let most = 0; let painted_ = 0; let gear = 0;
+    const real = performance.now; let ms = real.call(performance);
+    performance.now = () => ms;
+    try {
+      // Sixty kilometres either side of the field, at FL200, in twenty minutes.
+      for (let i = 0; i <= 1200; i += 1) {
+        ms += 600;
+        traffic.update({ lat: 49 + (i - 600) * 0.0009, lon: 2.55, alt: 6000 }, 36000 + i);
+        if (i % 50 === 0) await new Promise((r) => setTimeout(r, 5)); // the paint arrives
+        for (const e of entities.values) {
+          const uri = String(e.model.uri.getValue(time).url ?? e.model.uri.getValue(time));
+          if (files.has(e.id) && files.get(e.id) !== uri) changed += 1;
+          files.set(e.id, uri);
+        }
+        const visible = entities.values.filter((e) => e.show);
+        most = Math.max(most, entities.values.length);
+        if (visible.length !== traffic.lit.length) wrong += 1;
+        for (const d of traffic.drawn) { if (d.model) seen[d.model] += 1; if (d.uri?.startsWith('blob:')) painted_ += 1; }
+        gear += visible.filter((e) => e.model.nodeTransformations.getValue(time).gear.scale.x === 1).length;
+      }
+      check('airliners near, specks far, some in their own paint', seen.liner > 0 && seen.sky > 0 && painted_ > 0, `${JSON.stringify(seen)}, ${painted_} painted`);
+      check('no entity ever changes its file', changed === 0, `${files.size} entities, ${changed} changes`);
+      check('as many visible as there are aeroplanes, every frame', wrong === 0, `${wrong} frames wrong`);
+      check('and none pile up', most <= 80, `${most} at most, for 40 drawn`);
+      check('wheels up in the cruise', gear === 0, `${gear} with them down`);
+      traffic.toggle(false);
+      check('switched off, nothing is left in the sky', entities.values.every((e) => !e.show));
+    } finally { performance.now = real; }
+  } finally { globalThis.fetch = realFetch; await vite.close(); }
 }
 
 console.log('\nFiled under a namesake');

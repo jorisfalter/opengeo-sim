@@ -440,5 +440,79 @@ const pct = (x) => `${Math.round(x * 100)} %`;
   check('ook als die luchthaven twintig kilometer verder ligt', pick(field('GRAS', 52.04, 2000), field('GROOT', 52.2, 9000, 'hard')) === 'GROOT');
 }
 
+// You, on final for the far end of the runway everybody uses: nose to nose
+// with whoever lands on it and leaves from it. Before, the field saw nobody
+// on final, so it lined departures up and landed arrivals into you. Now it
+// knows that end: no departure lines up towards you, and the tower (tower.js)
+// gives you the runway when `against()` finds nobody in the way, and sends
+// you round when it does. Given it, nobody is in the way.
+{
+  const { landing: land, graph: g } = drawn();
+  const rev = { ...land, runway: '27', low: true, ...offset(land, land.lengthM), course: 270 };
+  let k = 0;
+  const fly = (perHour) => {
+    let meets = 0; let busy = 0; let seen = 0; let given = 0; let runs = 0;
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const sim = createAerodrome({ landing: land, graph: g, perHour, random: seeded(seed), ends: [land, rev],
+        name: () => ({ sign: `R${(k += 1)}`, type: 'A320' }) });
+      for (let t = 0; t < 600 + seed * 37; t += 0.5) sim.update(0.5);
+      runs += 1;
+      // Twenty kilometres out on a three-degree path at 135 kt, then down the runway.
+      let along = -20000; let againstSeen = false; let cleared = false; let speed = 70;
+      for (let t = 0; t < 600 && speed > 8; t += 0.5) {
+        along += speed * 0.5;
+        const alt = Math.max(0, -along * Math.tan(3 * Math.PI / 180) + 15);
+        if (alt === 0) speed -= 1.5;
+        const me = { ...offset(rev, along), aglM: alt, onGround: alt === 0, heading: rev.course, speed };
+        sim.update(0.5, me);
+        if (sim.player.on === 'against') againstSeen = true;
+        // The tower's question, nine kilometres out. Sent round is the end of it.
+        if (!cleared && sim.player.on === 'against' && -along < 9000) {
+          if (sim.against()) break;
+          cleared = true; sim.hold(true);
+        }
+        if (!cleared) continue;
+        for (const c of sim.crafts) if (c.alt > 30 && metres(c, me) < 2400 && Math.abs(c.alt - alt) < 150) meets += 0.5;
+        if (alt < 30 && sim.crafts.some((c) => ['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase)
+          || (c.phase === 'final' && c.out < 1500))) busy += 0.5;
+      }
+      if (againstSeen) seen += 1;
+      if (cleared) given += 1;
+    }
+    return { meets, busy, seen, given, runs };
+  };
+  // Busy, an arrival every three minutes or so: the far end is nearly always
+  // refused, as a real tower would.
+  for (const [perHour, what, least] of [[6, 'stil veld', 12], [36, 'druk veld', 0]]) {
+    const r = fly(perHour);
+    check(`${what}: wie de andere kant op aanvliegt, wordt gezien`, r.seen === r.runs, `${r.seen} van ${r.runs}`);
+    check(`${what}: krijgt de baan ${least ? 'meestal' : 'soms'}`, r.given >= least, `${r.given} van ${r.runs}, de andere keren een doorstart`);
+    check(`${what}: dan komt niemand hem in de lucht tegemoet`, r.meets === 0, `${r.meets} s binnen 2,4 km en 150 m`);
+    check(`${what}: en is de baan vrij als hij neerkomt`, r.busy === 0, `${r.busy} s iemand op of vlak voor de baan onder 30 m`);
+  }
+
+  // A parallel runway nobody uses: on final for that one you meet nobody, and
+  // the tower must not clear you for the one beside it.
+  const beside = { ...rev, runway: '27R', pair: 1, ...offset(rev, 0, 900) };
+  const at = (end, out) => ({ ...offset(end, -out), aglM: out * 0.0524 + 15, onGround: false, heading: end.course, speed: 70 });
+  const two = createAerodrome({ landing: land, graph: g, perHour: 36, random: seeded(3), ends: [land, rev, beside], name: () => ({ sign: `R${(k += 1)}`, type: 'A320' }) });
+  two.update(0.5, at(beside, 8000));
+  const wrong = two.player.on;
+  two.update(0.5, at(rev, 8000));
+  check('op finale voor een parallelle baan die niet in gebruik is: niet verward met die ernaast', wrong === null && two.player.end === rev, `${wrong}, ${two.player.end?.runway}`);
+
+  // Begun on short final for the far end: a field that is already busy makes room there too.
+  let blocked = 0; let before = 0;
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const sim = createAerodrome({ landing: land, graph: g, perHour: 36, random: seeded(seed), ends: [land, rev], name: () => ({ sign: `R${(k += 1)}`, type: 'A320' }) });
+    sim.lead(900);
+    sim.update(0.01, at(rev, 6000));
+    if (sim.against()) before += 1;
+    sim.makeRoom(at(rev, 6000));
+    if (sim.against()) blocked += 1;
+  }
+  check('begonnen op korte finale voor de andere kant: niemand komt je tegemoet', before > 0 && blocked === 0, `${before} van 20 keer iemand in de weg, daarna ${blocked}`);
+}
+
 console.log(bad ? `${bad} fout` : 'Alles goed.');
 process.exit(bad ? 1 : 0);

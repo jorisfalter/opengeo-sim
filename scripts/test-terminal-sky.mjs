@@ -157,6 +157,17 @@ check('one of them low on its way in or out', lowSeen ? `${lowSeen.callsign} ${l
 check('one of them on a runway', rolling ? `${rolling.callsign} ${rolling.from}-${rolling.to}` : 'none', Boolean(rolling));
 if (rolling) check('standing on the terrain under it', `${(rolling.alt - rolling.ground).toFixed(1)} m above it`, Math.abs(rolling.alt - rolling.ground) < 3);
 check('every one of them somewhere', `${bad} without a position`, bad === 0);
+// Near, the field's own airliner in its airline's paint; far off, the speck.
+// Le Bourget is eight kilometres from Charles de Gaulle, so its traffic is near.
+let drawn = [];
+for (let i = 0; i < 30; i += 1) {
+  drawn = (await evaluate('window.__fly.traffic.drawn')) ?? [];
+  if (drawn.some((d) => d.model === 'liner' && d.uri?.startsWith('blob:'))) break;
+  await sleep(1);
+}
+const count = (m) => drawn.filter((d) => d.model === m).length;
+const painted = drawn.filter((d) => d.model === 'liner' && d.uri?.startsWith('blob:'));
+check('near ones in the field\'s model, some in their airline\'s paint', `${count('liner')} airliners (${painted.length} painted: ${[...new Set(painted.map((d) => d.airline))].join(' ')}), ${count('sky')} specks, ${count('light')} light`, count('liner') > 0 && painted.length > 0);
 const frames = await evaluate('(async () => { const a = window.__fly.viewer.scene.frameState.frameNumber; await new Promise((r) => setTimeout(r, 3000)); return window.__fly.viewer.scene.frameState.frameNumber - a; })()');
 check('and the page is still drawing', `${frames} frames in 3 s`, frames > 0);
 

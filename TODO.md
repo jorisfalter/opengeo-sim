@@ -9,6 +9,12 @@
 - [ ] Alaska: de cache is daar 10 m SPOT; geen open scherpe bron gevonden.
 - [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 - [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
+## Ander verkeer in eigen kleuren (2026-12-28)
+
+- [x] **Ander verkeer dichtbij in de kleuren van zijn maatschappij; wielen in en schaduw weg na de start** (2026-12-28)
+  `traffic.js`: binnen 10 km (gehouden tot 12) het model van het veld in de kleuren uit `livery.js`, verder weg `airliner.glb` in de rompkleur of wit, een Cessna altijd `light/`. 91 % van de tijd in de lucht in eigen kleuren (was 0). `tower.js`: Cesium kopieert de `TranslationRotationScale` van een model, dus elk vertrekkend toestel hield wielen en grondschaduw; nu via `entity.model.nodeTransformations`. Review 2026-12-28: rebase op #151; een toestel dat van model wisselde terwijl het vorige nog laadde kon een stilstaand spooktoestel achterlaten, nu krijgt elk model een eigen entity. `test-liveries.mjs` (in `test:veld`) vliegt `traffic.js` zelf langs CDG.
+- [ ] **Joris kijkt**: `?start=LFPB&traffic=1`: Air France bij CDG in eigen kleuren? En op elk veld: wielen in en geen schaduw mee omhoog na de start?
+- [ ] `test-terminal-sky.mjs` (niet in CI) haalt in software op een volle machine de 600 s niet: korter maken.
 
 ## Plaatskaart over de eerste startstap (2026-12-28)
 
@@ -1020,7 +1026,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **Een baan die ATC heeft uitgegeven blijft de baan, ook als je andersom landt** (gezien 2026-11-30, opgelost 2026-12-25)
   `linedUp()` in `approach.js`: binnen 6° van de hartlijn, koers binnen 25°, 400 m–10 km uit, hooguit 2.500 ft boven de drempel. Draai je zo de finale in voor het andere einde, dan wordt dat de baan in gebruik (via `useRunway`, dus ook in de flare en op de grond), met een melding. De windbaan van de bestemming geeft meteen toe; een baan die je bij ATC vraagt terwijl je al op finale voor de andere zit, blijft staan (anders leek de knop niets te doen). Circuit, klim-uit, hoog overvliegen en flare tellen niet.
-- [ ] De toren (`tower.js`) houdt zijn eigen landingsbaan en klaart je nog voor 23 als je op 05 landt, tegen zijn verkeer in.
+- [x] De toren (`tower.js`) hield zijn eigen landingsbaan en zag je niet als je op 05 landde, tegen zijn verkeer in (opgelost 2026-12-28)
+  `aerodrome.js` kent nu alle baaneinden (`ends`): op finale voor het andere einde ben je `against`. Geen vertrekker lijnt op binnen 21 km, landers komen achter je; vanaf 9 km geeft de toren je de baan als `against()` niemand vindt, anders een doorstart met de reden. Getekend veld, 20 naderingen: de oude code zag je 0 van 20 keer; nu stil veld 14, druk veld 1 van 20 de baan, en dan niemand in de weg. `test-aerodrome.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-28: rebase op #151, conflict met #144 (druk veld bij aankomst) opgelost met beide kanten; hersteld: op finale voor een ongebruikte parallelle baan werd je voor de baan ernaast geklaard, en een klaring voor het ene einde gold ook nog voor het andere. `tower.js` los in Node gevlogen op LFLB, EHAM, EGKK, LFBO en LFMN: klaring en doorstart kloppen. Build, `test:veld`, `test:approach`, `test:fdm` groen; nieuwe test faalt op de oude `aerodrome.js`.
+- [ ] **Joris kijkt**: `?start=LFLB`, circuit, landen op de andere kant: "cleared to land" op een stil uur; op `?start=EHAM` een doorstart, en geen lijnvliegtuig dat je tegemoet komt.
+- [ ] Nog niet: een strip zonder toren houdt zijn landers niet voor je vast; finale voor een parallelle of kruisende baan die niet in gebruik is krijgt geen antwoord; "that is now the runway in use" verschijnt ook als de toren je daarna rondstuurt.
 - [ ] randomlander: `approach.js` heeft er een export bij (`linedUp`), achterwaarts compatibel. Melden + `npm run check:vendor ../randomlander`.
 
 ## Volgende ronde (2026-11-30, alle vier klaar)
