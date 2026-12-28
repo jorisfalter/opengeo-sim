@@ -56,6 +56,7 @@ import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
 import { createTreeStream } from './treestream.js';
 import { clearways } from './treetiles.js';
+import { CANOPY_CREDIT } from './canopy.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
@@ -951,7 +952,7 @@ async function main() {
   // ---- the glass ----------------------------------------------------------
   const panel = createPanel(document.querySelector('#hud'), {
     title: type.title,
-    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT} · ${ROADS_CREDIT} · ${SNOW_CREDIT}`,
+    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT} · ${ROADS_CREDIT} · ${SNOW_CREDIT} · ${CANOPY_CREDIT}`,
     // The speeds the airframe says no at, so the glass can say it first.
     limits: {
       vle: type.vle,
@@ -1329,7 +1330,9 @@ async function main() {
   if (params.get('buildings') === '0' || params.get('skyline') === '0') skyline.toggle(false);
 
   // And the woods everywhere the baked boxes do not plant their own
-  // (treestream.js): trees from OpenStreetMap's forests and parks, standing
+  // (treestream.js): trees from OpenStreetMap's forests and parks, and
+  // wherever the canopy was measured from orbit (canopy.js; `?canopy=0` is
+  // the map alone), standing
   // on the ground within reach of the aeroplane (1.6 km on a desktop). A box keeps its
   // own wood; the two rings round Los Angeles and Delhi are towers only and
   // forty kilometres across, so they are not boxes for this purpose — under
@@ -1343,6 +1346,7 @@ async function main() {
       : []),
     ready: Promise.all([boxesReady, loadAirports().catch(() => null)]),
     onStatus: (message) => panel.notice(message),
+    canopy: params.get('canopy') !== '0',
   });
   if (params.get('trees') === '0') trees.toggle(false);
 
