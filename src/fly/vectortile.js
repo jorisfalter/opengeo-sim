@@ -390,7 +390,7 @@ export function tileId(z, x, y) {
   return TZ[z] + d;
 }
 
-async function gunzip(bytes) {
+export async function gunzip(bytes) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
