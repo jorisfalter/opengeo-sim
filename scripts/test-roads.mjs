@@ -22,7 +22,10 @@
 // five places from the real service, with bytes, decode time and what is in
 // it. Five requests and the TileJSON; it reads, it does not crawl.
 import assert from 'node:assert/strict';
-import { decodeLines, tileAt } from '../src/fly/vectortile.js';
+import { deserialize, serialize } from 'node:v8';
+import { decodeLines, decodeTile, tileAt } from '../src/fly/vectortile.js';
+import { createStrokeSource, strokesOf } from '../src/fly/groundpaint.js';
+import { createRoadReader, packRoads, readVia, unpackRoads } from '../src/fly/roadread.js';
 import {
   createRoadSource, decodeRoads, drawRoads, findRoadTiles, MAX_LEVEL, metresPerPixel, roadStyle, roadsWanted,
   SOURCE_MAX_ZOOM, sourceTile, UNCOVERED,
@@ -311,6 +314,110 @@ await check('a TileJSON that cannot be read is empty tiles, not an exception', a
   assert.equal((await source.tile(14, 1, 1)).lines, 0);
 });
 
+// ---- Off the main thread (roadread.js). There is no Worker in Node, so the
+// reader is called here and its answer copied the way a message copies it.
+const PLANET = { tiles: ['https://example.test/p/{z}/{x}/{y}.pbf'] };
+const posted = (reader) => ({ load: async (request) => structuredClone(await reader.load(request)) });
+
+await check('a layer that is not wanted is not read, wherever its name stands', () => {
+  // A layer of nonsense with a good name in front: read, it would throw.
+  const broken = [];
+  bytesOf(1, str('poi'), broken);
+  bytesOf(4, [0x20, 0x80], broken);
+  const rubbish = [];
+  bytesOf(3, broken, rubbish);
+  const both = new Uint8Array([...rubbish, ...TILE]);
+  assert.throws(() => decodeLines(both, null));
+  assert.deepEqual(decodeLines(both, ['transportation']), decodeLines(TILE, ['transportation']));
+  assert.deepEqual(decodeTile(both, ['transportation']), []);
+  // A layer that says its name last is still found by it.
+  const late = [];
+  const feature = [];
+  field(3, 0, feature); varint(2, feature);
+  bytesOf(4, geometry([LANE]), feature);
+  bytesOf(2, feature, late);
+  field(5, 0, late); varint(4096, late);
+  bytesOf(1, str('rivers'), late);
+  const out = [];
+  bytesOf(3, late, out);
+  const named = new Uint8Array([...out, ...TILE]);
+  assert.deepEqual(decodeLines(named, ['rivers']).map((f) => f.lines), [[LANE]]);
+  assert.equal(decodeLines(named, ['transportation']).length, 4);
+});
+
+await check('a decoded tile comes back from the message as it went in, for both layers', () => {
+  for (const [kind, decode] of [['drape', decodeRoads], ['paint', strokesOf]]) {
+    const plain = decode(TILE);
+    const packed = packRoads(kind, plain);
+    // Three long arrays and the styles, not a small array per line.
+    assert.equal(packed.points instanceof Float32Array && packed.ends instanceof Uint32Array, true);
+    assert.equal(packed.ends.length, 3);
+    assert.deepEqual(unpackRoads(kind, structuredClone(packed)), plain, kind);
+  }
+  // And a tile with nothing in it.
+  assert.deepEqual(unpackRoads('drape', structuredClone(packRoads('drape', decodeRoads(tile([]))))), decodeRoads(tile([])));
+  assert.deepEqual(unpackRoads('paint', structuredClone(packRoads('paint', []))), []);
+});
+
+await check('read in a worker, a source gives the same roads, the same counts and the same sea', async () => {
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/planet')) return answer(200, PLANET);
+    if (url.includes('/14/1/')) return answer(404, new Uint8Array(0));
+    if (url.includes('/14/2/')) return answer(200, new Uint8Array(0));
+    return answer(200, TILE);
+  };
+  const reader = posted(createRoadReader({ fetchImpl }));
+  const here = createRoadSource({ fetchImpl });
+  const there = createRoadSource({ fetchImpl, read: readVia(() => reader, 'drape') });
+  for (const x of [5, 1, 2]) assert.deepEqual(await there.tile(14, x, 6), await here.tile(14, x, 6));
+  assert.deepEqual(there.stats, here.stats);
+  // What is drawn from it is the same picture.
+  const [a, b] = [recorder(), recorder()];
+  drawRoads(a, await here.tile(14, 5, 6), { level: 15, x: 10, y: 12, size: 512 });
+  drawRoads(b, await there.tile(14, 5, 6), { level: 15, x: 10, y: 12, size: 512 });
+  assert.equal(a.strokes.length > 0, true);
+  assert.deepEqual(b.strokes, a.strokes);
+
+  const paintHere = createStrokeSource({ fetchImpl });
+  const paintThere = createStrokeSource({ fetchImpl, read: readVia(() => reader, 'paint') });
+  for (const x of [5, 1, 2]) assert.deepEqual(await paintThere.strokes(14, x, 6), await paintHere.strokes(14, x, 6));
+  assert.deepEqual(paintThere.stats, paintHere.stats);
+});
+
+await check('read in a worker, a service that is down is still three requests and then quiet', async () => {
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/planet')) return answer(200, PLANET);
+    calls += 1;
+    return answer(503, new Uint8Array(0));
+  };
+  const reader = posted(createRoadReader({ fetchImpl }));
+  const source = createRoadSource({ fetchImpl, now: () => 0, read: readVia(() => reader, 'drape') });
+  for (let i = 0; i < 10; i += 1) assert.equal((await source.tile(14, i, 0)).lines, 0);
+  assert.equal(calls, 3);
+  const paint = createStrokeSource({ fetchImpl, read: readVia(() => reader, 'paint') });
+  await assert.rejects(paint.strokes(14, 3, 3));
+  assert.equal(paint.stats.errors, 1);
+});
+
+await check('a worker whose script did not load costs no tile: the question is asked once more here', async () => {
+  const fetchImpl = async () => answer(200, TILE);
+  const good = createRoadReader({ fetchImpl });
+  let asked = 0;
+  // What tileworker.js does: the requests in the air fail, the next are answered in this thread.
+  const loader = { load: (request) => ((asked += 1) === 1 ? Promise.reject(new Error('tile worker failed')) : good.load(request)) };
+  const source = createRoadSource({ template: 't/{z}/{x}/{y}', read: readVia(() => loader, 'drape') });
+  assert.equal((await source.tile(14, 5, 6)).lines, 3);
+  assert.equal(asked, 2);
+  assert.equal(source.stats.failures, 0);
+  // Any other failure is not asked twice.
+  const dead = { load: () => { asked += 1; return Promise.reject(new Error('offline')); } };
+  asked = 0;
+  const lost = createRoadSource({ template: 't/{z}/{x}/{y}', read: readVia(() => dead, 'drape') });
+  assert.equal((await lost.tile(14, 5, 6)).lines, 0);
+  assert.equal(asked, 1);
+});
+
 // ---- The real service, on request.
 if (process.argv.includes('--live')) {
   const PLACES = [
@@ -332,10 +439,18 @@ if (process.argv.includes('--live')) {
     for (let dx = 0; dx < cut; dx += 1) {
       for (let dy = 0; dy < cut; dy += 1) drawRoads(ctx, roads, { level: MAX_LEVEL, x: x * cut + dx, y: y * cut + dy, size: 512 });
     }
+    const paintMs = performance.now() - paint;
     const points = roads.groups.reduce((n, g) => n + g.lines.reduce((m, l) => m + l.xy.length / 2, 0), 0);
+    // What is left of the decode in the page's own thread now that a worker
+    // does it: taking the message apart and cutting it back into lines.
+    const message = serialize(packRoads('drape', roads));
+    const unpack = performance.now();
+    unpackRoads('drape', deserialize(message));
+    const unpackMs = performance.now() - unpack;
     console.log(`  ${name.padEnd(10)} ${z}/${x}/${y}  ${(data.length / 1024).toFixed(0).padStart(4)} kB unpacked`
       + `  ${String(roads.lines).padStart(4)} lines ${String(points).padStart(6)} points`
-      + `  decode ${decodeMs.toFixed(1)} ms, walk ${cut * cut} canvases ${(performance.now() - paint).toFixed(1)} ms`);
+      + `  decode ${decodeMs.toFixed(1)} ms (in the page after a worker has done it: ${unpackMs.toFixed(1)} ms),`
+      + ` walk ${cut * cut} canvases ${(paintMs).toFixed(1)} ms`);
     await new Promise((r) => setTimeout(r, 400));
   }
 }

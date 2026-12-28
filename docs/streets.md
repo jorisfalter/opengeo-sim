@@ -150,13 +150,77 @@ Not done, found on the way:
 - Both layers paint the same OpenStreetMap roads from the same service at
   two zooms (14 here, 11–13 in `roadtiles.js`), one on top of the other.
   Outside the photographed countries a tile therefore carries two road
-  textures, the vector tiles are fetched and decoded twice, and both are
-  painted on the main thread. Which of the two stays is a decision about
-  how the ground looks.
+  textures, the vector tiles are fetched and decoded twice (in a worker
+  since round 61, see below), and both are painted on the main thread. Which
+  of the two stays is a decision about how the ground looks.
 - 44 of the 63 ground shader programs of a start are compiled for a state
   the scene leaves within fifteen seconds (no water material yet, camera
   under the terrain, Cesium's own ground atmosphere before `air.js` takes
   the sky over): 2.6 of 3.3 s of compiling on the main thread.
+
+## Road tiles off the main thread
+
+Round 61 looked at speed again, at what a town coming into view costs the
+thread that draws the frames (2026-12-28). Both road layers fetched their
+vector tiles there and decoded them there: a view over a city is 20 to 40
+zoom-13 tiles for the drape and as many zoom-14 ones for the paint, and each
+is decoded in one piece between two frames.
+
+Two changes, neither of which alters a pixel:
+
+- `vectortile.js` read every layer of a tile — keys, values, a list of the
+  features — and only then asked whether the layer was wanted. A tile carries
+  the whole map, so most of the time for the roads of a dense zoom-14 tile
+  went on its buildings and its place names. The name is now read first and
+  an unwanted layer is stepped over. This is also the decoder the workers of
+  the buildings, lamps, cars, trees and skyline use, so they finish sooner.
+- The tiles of both road layers are fetched and decoded in one shared worker
+  (`roadread.js`, `roadloader.js`, `roadworker.js`), the way the lamps and
+  the cars already were. The decoded roads cross as three long arrays per
+  tile and are cut back into lines as views. Where a worker cannot be had,
+  or its script does not load, the same code runs in the page as before.
+
+Twelve real tiles, the zoom-13 and the zoom-14 one over the middle of six
+cities, 150 decodes each, processor time per tile in Node (the same V8 as
+Chrome; `process.cpuUsage`, because the machine is shared and wall time was
+noise). "In the page" is what is left there: taking the message apart and
+cutting the lines.
+
+| Tile | Size | Decode before | Decode now (worker) | In the page now |
+| --- | --- | --- | --- | --- |
+| Coimbatore z13 | 114 kB | 7.0 ms | 5.2 ms | 1.5 ms |
+| Coimbatore z14 | 183 kB | 2.3 ms | 1.9 ms | 1.1 ms |
+| Istanbul z13 | 125 kB | 5.1 ms | 5.0 ms | 1.9 ms |
+| Istanbul z14 | 697 kB | 13.3 ms | 1.4 ms | 0.7 ms |
+| Lagos z13 | 142 kB | 4.5 ms | 4.8 ms | 2.9 ms |
+| Lagos z14 | 170 kB | 1.3 ms | 0.9 ms | 0.8 ms |
+| Nairobi z13 | 136 kB | 5.6 ms | 6.2 ms | 4.0 ms |
+| Nairobi z14 | 280 kB | 4.7 ms | 2.0 ms | 1.3 ms |
+| São Paulo z13 | 235 kB | 9.2 ms | 9.8 ms | 4.3 ms |
+| São Paulo z14 | 608 kB | 7.5 ms | 3.4 ms | 1.6 ms |
+| Tokyo z13 | 292 kB | 11.5 ms | 9.8 ms | 4.9 ms |
+| Tokyo z14 | 747 kB | 13.9 ms | 2.9 ms | 1.0 ms |
+| all twelve | | **85.9 ms** | 53.3 ms | **26.1 ms** |
+
+So the page's own thread does 30 % of what it did for these tiles, and the
+work as a whole is 62 % of what it was. The figures are averages of a warm
+loop and include the garbage collector's threads, which flatters nobody: the
+first decode of a tile in a fresh page is several times the average (20 to
+90 ms measured for single cold runs, before), and that one is what a visitor
+got. The best of forty runs for the part left in the page is 0.3 to 0.9 ms
+per zoom-13 tile. On a tablet all of it is some three or four times slower.
+
+The decoder gives the same output as before for all twelve tiles and every
+layer the simulator reads (compared by hash, lines and polygons).
+
+Not measured: frames in a browser. The painting itself, one to three
+milliseconds a canvas, is still in the page (`__fly.roads.state.paintMs`).
+`npm run test:roads` checks that an unwanted layer is not read, that a tile
+comes back from the message as it went in, that a source read through the
+worker gives the same roads, counts and drawing as one read in the page, that
+a service that is down is still asked three times and then left alone, and
+that a worker whose script did not load costs no tile. `-- --live` prints
+both figures per tile.
 
 ## Known limits
 

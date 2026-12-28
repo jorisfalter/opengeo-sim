@@ -1,5 +1,12 @@
 # TODO
 
+## Snelheid: wegtegels in een worker (2026-12-28)
+
+- [x] **De twee wegenlagen haalden en decodeerden hun vectortegels op de hoofdthread** (2026-12-28)
+  Dat doet nu één gedeelde worker (`roadread.js`, `roadloader.js`, `roadworker.js`); zonder worker doet de pagina het zelf zoals voorheen. `vectortile.js` slaat een laag die niemand vroeg over zonder hem te lezen (ook sneller voor gebouwen, lantaarns, auto's, bomen, skyline). Twaalf echte stadstegels, processortijd in Node: hoofdthread 85,9 → 26,1 ms. Beeld ongewijzigd. `npm run test:roads`, `docs/streets.md`. Review 2026-12-28: rebase op #135 zonder conflict; oude en nieuwe decoder op 8 verse tegels (Lagos, Tokyo, Istanbul, Innsbruck) gelijk en sneller; build en node-tests groen, browsertests aan CI gelaten.
+- [ ] Beeldtijd boven een stad (`?start=DNMM`, `?start=VOCB`) niet gemeten, ook niet op een tablet.
+- [ ] Het schilderen van de canvassen (1–3 ms per stuk) staat nog op de hoofdthread; eerst kiezen welke wegenlaag blijft ("Twee lagen schilderen dezelfde wegen").
+
 ## Bomen waar niemand een bos tekende (2026-12-28)
 
 - [x] **Bomen stonden alleen in gemapte bossen: 24 % van de echte bomen rond 42 willekeurige velden** (2026-12-28)
@@ -325,7 +332,7 @@
 
 - [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
   Sentinel-2 is 10 m per pixel, een straat 6 m. De wegen worden nu uit OpenStreetMap (OpenFreeMap-vectortegels, zoom 13) op een doorzichtige imagery-laag geschilderd, direct boven Sentinel en onder elke nationale luchtfoto (`src/fly/roadtiles.js`, `roaddrape.js`). Echte breedtes, asfaltgrijs, onverhard in grondkleur. `?roads=0` zet het uit; `npm run test:roads`. Bij de review: de credit staat nu in `main.js` naast die van de lantaarns, niet in het gevendorde `providers.js` (dus geen drift voor randomlander). Gefotografeerd met en zonder wegen: Lagos, Nairobi dag/nacht, Kathmandu, HKJK op de baan, EHAM (geen wegen, onder de luchtfoto).
-- [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld, en het decoderen (tot 23 ms per tegel) gebeurt op de hoofdthread. Hapert het, dan naar een worker.
+- [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld. Het decoderen gebeurt sinds 2026-12-28 in een worker.
 - [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergeleken (2026-12-26): onder 8 km wordt het model nu als 8 km gelezen; hoe 8–10 km op 300 m eruitziet nog op de GPU bekijken.
 - [ ] `UNCOVERED` in `roadtiles.js` is met de hand gemaakt (buitenlandse hoeken van de luchtfotovakken). Ontbrekende grensstreek = geen wegen daar; aanvullen als het opvalt.
 - [ ] Wegen en lantaarns lezen dezelfde z13-tegel twee keer in (twee decoderingen); `lookahead.js` laat de wegenlaag ook vooruit schilderen, wat alleen de tegel-cache nut heeft. Eén gedeelde lader scheelt beide.
