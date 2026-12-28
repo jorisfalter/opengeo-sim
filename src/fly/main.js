@@ -57,6 +57,8 @@ import { SKYLINE_CREDIT } from './skylinetiles.js';
 import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
 import { createTreeStream } from './treestream.js';
+import { createPylons } from './pylons.js';
+import { PYLONS_CREDIT } from './pylontiles.js';
 import { clearways } from './treetiles.js';
 import { CANOPY_CREDIT } from './canopy.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
@@ -1437,6 +1439,12 @@ async function main() {
   });
   if (params.get('trees') === '0') trees.toggle(false);
 
+  // And the high-voltage lines, the wind turbines and the radio masts, which
+  // nothing else here draws (pylons.js). They wait for the boxes only so that
+  // the towns go first. `?pylons=0` leaves them out.
+  const pylons = createPylons(viewer, { ready: boxesReady });
+  if (params.get('pylons') === '0') pylons.toggle(false);
+
   // The roads everywhere the photograph is too coarse to show them
   // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
   // the Sentinel-2 base, so every national orthophoto still covers it.
@@ -1801,6 +1809,7 @@ async function main() {
       monuments.toggle(false);
       windsocks.toggle(false);
       skyline.toggle(false);
+      pylons.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -1847,6 +1856,7 @@ async function main() {
   });
   panel.attribute(PAINT_CREDIT);
   panel.attribute(SKYLINE_CREDIT);
+  panel.attribute(PYLONS_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -3531,6 +3541,13 @@ async function main() {
       monuments.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, sky.state?.ceilingFt ? 0.8 : 0);
       skyline.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0);
       trees.update(aircraft.lat, aircraft.lon, aircraft.agl ?? 0, sky.state?.night ?? 0);
+      pylons.update(aircraft, {
+        night: sky.state?.night ?? 0,
+        wind: reportAt(aircraft),
+        sky: sky.air?.enabled ? sky.air.light.sky : null,
+        visibility: sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
+        seconds: flightClock,
+      });
       cars.update(aircraft.lat, aircraft.lon, delta, {
         night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
@@ -4621,6 +4638,7 @@ async function main() {
     cars,
     film,
     trees,
+    pylons,
     nightglow,
     citylights,
     sky,

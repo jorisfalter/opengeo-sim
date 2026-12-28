@@ -95,6 +95,8 @@
     "test:skyline": "node scripts/test-skyline.mjs",
     "test:streets": "node scripts/test-streets.mjs",
     "test:trees": "node scripts/test-trees.mjs",
+    "test:pylons": "node scripts/test-pylons.mjs",
+    "test:pylons:sky": "node scripts/test-pylons-sky.mjs",
     "test:footing": "node scripts/test-footing.mjs",
     "test:citylights": "node scripts/test-citylights.mjs"
   },

@@ -1,5 +1,16 @@
 # TODO
 
+## Hoogspanningsmasten, windmolens en zendmasten (2026-12-28)
+
+- [x] **Hoogspanningslijnen, windmolens en zendmasten staan nu overal ter wereld** (2026-12-28)
+  Steekproef van 48 verharde velden: 39 hebben een hoogspanningslijn binnen ~6,5 km, geen enkele werd getekend. Uit Overture `base` (OSM, z13, in een worker), `pylontiles.js`/`pylonmesh.js`/`pylons.js`, `?pylons=0`, `docs/pylons.md`. `air.js`: dunne dingen kregen de nevel van de lucht erachter. Review 2026-12-28: rebase op #152/#153 zonder conflict; `test:pylons -- --live` gaf dezelfde tabel (UAFM 291 masten, EDHI 176 + 29 molens); build, `test:pylons`, `test:pylons:sky` (EKHO: 82 masten, 81 overspanningen, 55 molens, rotors draaien, geen fouten), `test:approach`, `test:lucht`, `test:airtint`, `test:eiffel`, `test:fdm` groen.
+- [ ] **Joris kijkt**: `?start=EKHO`, `?start=UAFM`, `?start=FARS`: draden dunne lijnen of streepjes? Beeldtijd op de tablet?
+- [ ] Draad boven de horizon voor een berg krijgt de kleur van de lucht (de shader kiest "lucht" op kijkrichting, niet op diepte): bij een bergveld nakijken.
+- [ ] Download in een grote stad 2-7 MB extra (de tegel bevat ook elk bankje).
+- [ ] Een mast is geen obstakel: je vliegt erdoorheen.
+- [ ] Zelfde tegels hebben ook kabelbanen, skiliften, bruggen en houten palen.
+- [ ] `test:pylons` in de `build`-job en `test:pylons:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] **randomlander: `air.js` is veranderd** (nevel naast dunne dingen). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 ## Ander verkeer: 250 kt onder 10.000 ft (2026-12-28)
 
 - [x] **Luchtverkeer vloog op elke hoogte de gemiddelde reissnelheid** (2026-12-28)
