@@ -1,5 +1,14 @@
 # TODO
 
+## Toren op een aanraakscherm (2026-12-28)
+
+- [x] **De knop van de toren was op een telefoon of tablet niet aan te tikken** (2026-12-28)
+  De radio (`.fly-radio`, z-index 4) lag onder de duimstick: een tik op "Request take-off", "Call … for landing" of "… · change" werd een sleep op de stick. Nu op `pointer: coarse` z-index 14 (boven de stick, onder kaart, sheets en menu's); knop 44 px hoog zonder "Y", torenknop 40 px. Het log laat de duim door. `npm run test:sky` controleert het (vier regels). Review 2026-12-28: rebase op #127–#128, build, `test:approach`, `test:coach` en `test:sky` groen. `fly.css`/`panel.js` worden niet door randomlander gekopieerd.
+- [ ] Op een echte telefoon en tablet proberen; 1180×820 niet gemeten (alleen 844×390 geëmuleerd). Een duim die precies op de knop rechtsboven landt, roept nu de toren in plaats van te sturen.
+- [ ] Op een telefoon ligt de plaatskaart (`.fly-where`) bij de start over de eerste coachregel en zijn ×.
+- [ ] Op een telefoon ligt de knop "i © IGN … · keys" grotendeels onder Brake/Gear/Flaps: alleen de eerste ~90 px is aan te tikken.
+- [ ] ATC-sheet (weer, baankeuze) heeft op touch nog geen knop; "Request taxi" werkt nu wel.
+
 ## Sneeuw op de grond (2026-12-27)
 
 - [x] **Sneeuw ligt waar hij vandaag ligt** (2026-12-27)
