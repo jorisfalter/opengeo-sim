@@ -113,7 +113,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   let scannedAt = null;
   let scanning = null; // a scan under way
   let tidiedAt = -Infinity;
-  let updatedAt = 0;
+  let updatedAt = Infinity; // no frame yet: the first scan gets the least, not a whole second's share
   let reach = RANGE_KM; // as far as the ones being flown go
   let trails = []; // the condensation trails behind the ones up there
   let census = null;
