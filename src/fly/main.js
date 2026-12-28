@@ -65,6 +65,7 @@ import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
 import { createAloft, createEase } from './aloft.js';
+import { createBumps } from './bumps.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
@@ -1061,6 +1062,9 @@ async function main() {
   // `windNow` is the wind the flight model was last given, for the glass.
   const aloft = createAloft();
   const ease = createEase();
+  // Thermals and the inside of a cloud: see bumps.js.
+  const bumps = createBumps();
+  let whiteGround = 0;
   let windNow = null;
   let windOn = windWanted;
   let baroStd = false;
@@ -1132,7 +1136,22 @@ async function main() {
     if (asking) aloft.refresh(aircraft.lat, aircraft.lon);
     const wind = weather.vector(aircraft.agl ?? 300, seconds, { dt, aloft: aloft.at(aircraft.alt - datum) });
     windNow = ease.apply(wind, dt, aircraft.onGround);
-    sim.setWind?.(windNow);
+    // The bumps go to the aeroplane and not to the glass, which shows the wind.
+    const rough = aircraft.onGround ? null : bumps.step({
+      dt,
+      aglM: aircraft.agl ?? 300,
+      groundM: aircraft.alt - (aircraft.agl ?? 300),
+      mslM: aircraft.alt - datum,
+      speedMs: aircraft.speed ?? 0,
+      report: reportSeen(),
+      sunDeg: sky.state?.sunDeg ?? 0,
+      // Only a cloud you can see: with the sky off there is none.
+      inCloud: sky.enabled && sky.state?.inCloud === true,
+      snow: whiteGround,
+    });
+    sim.setWind?.(rough
+      ? { north: windNow.north + rough.north, east: windNow.east + rough.east, down: windNow.down + rough.down }
+      : windNow);
   }
 
   /**
@@ -1646,6 +1665,10 @@ async function main() {
   // Before the water on the glass and the optics, so that the ground is lit
   // before the windscreen and the eye see it. `?landinglight=0` turns it off.
   const landingLight = createLandingLight(viewer, { enabled: params.get('landinglight') !== '0' });
+  /** The weather with the clouds that are drawn, which `?cloud=` may have set. */
+  const reportSeen = () => (cloudForced.length
+    ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
+    : weather.report);
   // Water on the windscreen, from the same observation. `?rain=4` puts four
   // millimetres an hour on the glass whatever the weather says, which is the
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
@@ -2377,6 +2400,8 @@ async function main() {
           Above about three thousand feet over the ground it is the forecast
           model's wind for that height — the jet stream included — and the
           figure beside the compass is the wind where the aeroplane is.
+          Under the sun the air is bumpy up to the base of the clouds, more so
+          inside them, and smooth above and over the sea.
           Where more than one aerodrome is reporting, <strong>Weather from</strong>
           lists them and the weather comes from whichever one you press — the
           title at the top of this panel is the field whose runways are listed
@@ -2457,6 +2482,9 @@ async function main() {
     const report = field?.ident === dest.field?.ident && dest.report ? dest.report : weather.report;
     return windRunways(field, windOn ? report : null, (type.minRunwayFt ?? 0) * FT);
   }
+
+  /** Up and down, from the wind over the ground and from bumps.js together. */
+  const roughKt = () => Math.hypot(weather.turbulenceKt * 0.65, aircraft.onGround ? 0 : bumps.kt);
 
   /**
    * The wind where the aeroplane is, under the station's own in the panel:
@@ -2586,8 +2614,8 @@ async function main() {
             : 'sky off',
           sky.state.inCloud ? 'in cloud' : sky.state.ceilingFt ? `ceiling ${sky.state.ceilingFt} ft` : null,
           rain.state.on ? 'water on the glass' : null,
-          windOn && weather.turbulenceKt > 0.6
-            ? `${weather.turbulenceKt > 4 ? 'moderate' : 'light'} turbulence`
+          windOn && roughKt() > 0.4
+            ? `${roughKt() > 2.6 ? 'moderate' : 'light'} turbulence`
             : null,
         ]
           .filter(Boolean)
@@ -3623,13 +3651,13 @@ async function main() {
     );
     // The snow under the aeroplane, before the sky writes this frame's
     // light to the photographs it lies on.
-    sky.snow(snow.update(aircraft.lat, aircraft.lon));
+    const white = snow.update(aircraft.lat, aircraft.lon);
+    whiteGround = white.cover;
+    sky.snow(white);
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
-    const reported = cloudForced.length
-      ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
-      : weather.report;
+    const reported = reportSeen();
     sky.update(
       !reported ? reported : {
         ...reported,

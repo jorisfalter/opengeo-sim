@@ -1322,3 +1322,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] De wind onderweg en een uitwijkhaven tellen niet mee in de brandstof; de helling van de baan niet in de startafstand.
 - [ ] `test:routeplan` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] De planner vanuit het startmenu openen (nu: eerst een vlucht beginnen, dan R).
+
+## Thermiek en ruwe lucht in wolken (2026-12-28)
+
+- [x] **De lucht was doodstil op een zonnige middag en midden in een wolk** (2026-12-28)
+  `bumps.js`: thermiek uit zonshoogte, bewolking, sneeuw en wolkenbasis (niet 's nachts, niet boven water, niet boven de basis) en turbulentie in de wolk die getekend is. PC-24 bij 8 kt wind: 0,011 g rms, nu 0,090 in thermiek en 0,132 in een cumulus. `npm run test:bumps` (PC-24 ook in `test:veld`, dus in CI), `docs/flight-view.md`.
+- [ ] **Joris kijkt**: `?start=LFLB&cloud=SCT045` overdag: voelbaar maar niet vervelend? In wolken te sterk of te zwak: `IN_CLOUD_KT` in `bumps.js`.
+- [ ] Nog niet: turbulentie bij de straalstroom, golven achter bergen, ijsafzetting.
