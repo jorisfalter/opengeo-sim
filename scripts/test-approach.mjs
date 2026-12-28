@@ -291,6 +291,46 @@ const lake = fromIndexRow(['LAKE', 'Alleen water', 47, -122, 10, 'US',
   [[47, -122, 47.01, -122, 3650, 200, 'water', '18W', '36W']]]);
 is('een veld met alleen water houdt zijn baan', lake.runways.length, 1);
 
+// A runway of the right length in the wrong place passes every check that
+// plays its ends off against its length; the aeroplane was started on it, up
+// to 5,010 km from the field the menu named (fromIndexRow, `placed`).
+console.log('\nVer van het veld');
+const metresFrom = (a, lat, lon) => Math.hypot((lat - a.lat) * 111320, (lon - a.lon) * 111320 * Math.cos(a.lat * DEG));
+const startOf = (ident) => {
+  const a = all.find((x) => x.ident === ident);
+  return { a, line: runwayLine(a), start: startFrom(a) };
+};
+// A lost minus sign, and a whole degree: undone, the surveyed line kept.
+for (const [ident, heading] of [['YKDD', 116], ['19NY', 163]]) {
+  const { a, line, start } = startOf(ident);
+  is(`${ident}: de baan ligt weer bij het veld, zoals ingemeten`, metresFrom(a, line.lat, line.lon) < 300 && !line.laidOut, true);
+  near(`${ident}: op haar ingemeten koers (°)`, line.heading, heading, 1);
+  is(`${ident}: de start staat bij het veld`, metresFrom(a, start.lat, start.lon) < 2000, true);
+}
+// The others: no ends, so laid out around the field point on the number.
+for (const ident of ['SASQ', '89VA', 'EGAH']) {
+  const { a, line, start } = startOf(ident);
+  is(`${ident}: uitgelegd rond het veldpunt`, line.laidOut && metresFrom(a, line.lat, line.lon) < 1, true);
+  is(`${ident}: de start staat bij het veld`, metresFrom(a, start.lat, start.lon) < 2000, true);
+  is(`${ident}: geen nadering op een baan elders`, approachEnds(a, 0).every((e) => metresFrom(a, e.lat, e.lon) < 10000), true);
+}
+// The whole index.
+const farStarts = all.filter((a) => {
+  const s = startFrom(a);
+  return s && metresFrom(a, s.lat, s.lon) > 10000;
+});
+is('velden waar de start meer dan 10 km van het veld staat', farStarts.map((a) => a.ident).join(' '), '');
+is('Schiphol, baan op 5,5 km van het veldpunt, blijft ingemeten', runwayLine(all.find((x) => x.ident === 'EHAM')).laidOut, false);
+// Nothing else moved: every other runway that is not taken from OSM or the
+// hand still has the index's own ends.
+const moved = all.filter((a, i) => a.runways.some((r, k) => {
+  const raw = rows[i][6].filter((x) => x[6] !== 'water' || rows[i][6].every((y) => y[6] === 'water'))[k];
+  return !r.measured && (r.leLat !== raw[0] || r.leLon !== raw[1] || r.heLat !== raw[2] || r.heLon !== raw[3]);
+}));
+// Amravati's one bad end already made rule 0 lay it out; now it has no ends
+// either, rather than a line 75 km long.
+is('velden met een verplaatste baan', moved.map((a) => a.ident).sort().join(' '), '19NY 89VA EGAH IN-0065 SASQ YKDD');
+
 // The grid under a field's platform (fieldGrid in field.js). It is worked out
 // from the pavement outwards; here is the way it used to be done, every cell
 // of the box against every segment, and the two have to agree: the same

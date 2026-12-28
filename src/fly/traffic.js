@@ -24,7 +24,7 @@ import {
 import { asset, fetchData } from '../base.js';
 import { offset, piston } from './aerodrome.js';
 import { FAR_KM, NEAR_KM, drawnAs, liveryOf, sharedLiveries } from './livery.js';
-import { along, distanceKm, flightState, flightsOn, hash, kindOf, routeSchedule } from './movements.js';
+import { along, distanceKm, flightState, flightsOn, hash, kindOf, progressAt, routeSchedule } from './movements.js';
 import { MIN_ROUTE_KM, TERMINAL_KM, createTerminal } from './terminal.js';
 
 const FT = 0.3048;
@@ -482,7 +482,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         if (flight.end) where = terminal ? terminalState(flight, seconds) : null;
         else {
           // The progress moves on between censuses; everything else is fixed.
-          flight.progress = (seconds - (flight.offset + flight.n * flight.period)) / flight.duration;
+          flight.progress = progressAt(flight, seconds - (flight.offset + flight.n * flight.period));
           where = state(flight);
         }
         // Off the runway since the last census: gone, and not on the map.
@@ -548,7 +548,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           phase: 'air',
           // As the model is drawn (take()), enlarged far off.
           radius: model.radius, pixels: slot.pixels, most: 120,
-          // Below ten thousand feet, which only the last 26 km of a flight is.
+          // Landing lights in the field's last 26 km, which is the only part
+          // that knows its height over the ground.
           landing: where.agl !== undefined && where.agl < 3000,
         });
         return {

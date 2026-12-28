@@ -1019,8 +1019,17 @@ body {
     gap: 10px;
   }
 
+  /* Bounded on the right as well, so the row shrinks to the screen instead
+     of running off it. Six buttons of 108 px and more ran from 96 to 794–822 px
+     whatever the width: on a phone of 667–780 px held sideways (an iPhone
+     SE, most Androids) Sound and Tilt were beyond the edge, where no thumb
+     can reach them. The row itself lets touches through; its buttons don't. */
   .fly-touch__keys {
+    right: max(8px, env(safe-area-inset-right));
     bottom: max(14px, env(safe-area-inset-bottom));
+    pointer-events: none;
+    /* The buttons size themselves against the row, notch insets and all. */
+    container-type: inline-size;
   }
 
   .fly-touch__tiltkeys {
@@ -1083,6 +1092,23 @@ body {
   .fly-touch__tiltkeys button.is-on {
     border-color: var(--fly-accent);
     color: var(--fly-accent);
+  }
+
+  .fly-touch__keys button {
+    flex: 0 1 auto;
+    pointer-events: auto;
+  }
+
+  /* 108 px where six of them fit, a sixth of the row where they do not; the
+     label wraps to two lines before anything is cut. A browser without
+     container queries keeps the 108 px it always had. */
+  @container (max-width: 740px) {
+    .fly-touch__keys button {
+      min-width: min(108px, calc((100cqw - 50px) / 6));
+      padding: 8px 6px;
+      font-size: 15px;
+      line-height: 1.2;
+    }
   }
 
   /* The desktop strip and the key legend are noise on a phone — there is no
@@ -2745,3 +2771,106 @@ body.is-film > :not(#scene):not(.fly-film):not(script) { display: none !importan
   white-space: nowrap;
 }
 .fly-film-offer [data-film="play"] { background: #1f8f63; border-color: #41c48f; font-weight: 600; }
+
+/* ---- the route planner (planmap.js) -------------------------------------- */
+.fly-plan__route {
+  display: block;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #2f7f5c;
+  border-radius: 10px;
+  background: #10261d;
+  color: #a9f5cd;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.fly-plan__route span { display: block; margin-top: 3px; color: var(--fly-muted); font-size: 12px; font-weight: 400; }
+.fly-plan__route:hover { background: #15332a; }
+
+.fly-route {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  display: none;
+  grid-template-columns: 1fr minmax(320px, 380px);
+  background: #0b1014;
+  color: var(--fly-text);
+}
+.fly-route.is-open { display: grid; }
+.fly-route__map { position: relative; min-width: 0; min-height: 0; }
+.fly-route__map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.fly-route__zoom { position: absolute; left: 14px; top: 14px; display: grid; gap: 6px; }
+.fly-route__credit { position: absolute; left: 14px; bottom: 8px; margin: 0; color: rgba(255, 255, 255, 0.65); font-size: 11px; }
+.fly-route button {
+  padding: 9px 13px;
+  border: 1px solid #2b3238;
+  border-radius: 9px;
+  background: #161b20;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.fly-route button:hover:not(:disabled) { border-color: var(--fly-accent); }
+.fly-route button:disabled { opacity: 0.45; cursor: default; }
+.fly-route__zoom button { width: 40px; height: 40px; padding: 0; font-size: 18px; }
+.fly-route__side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 18px;
+  overflow: auto;
+  border-left: 1px solid var(--fly-line);
+  background: #101215;
+  font-size: 13px;
+}
+.fly-route__side header { display: flex; align-items: center; justify-content: space-between; }
+.fly-route__side h2 { margin: 0; font-size: 18px; }
+.fly-route__side header button { padding: 4px 12px; font-size: 18px; }
+.fly-route__ends { display: grid; gap: 8px; }
+.fly-route__ends label { display: grid; grid-template-columns: 44px 1fr; align-items: center; color: var(--fly-muted); }
+.fly-route__ends input {
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--fly-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--fly-text);
+  font: inherit;
+  font-size: 14px;
+}
+.fly-route ul, .fly-route ol { margin: 0; padding: 0; list-style: none; }
+.fly-route__ends ul { display: grid; gap: 4px; }
+.fly-route__ends ul button { width: 100%; text-align: left; }
+.fly-route__hint { margin: 0; color: var(--fly-muted); line-height: 1.5; }
+.fly-route__verdict { padding: 12px 14px; border: 1px solid; border-radius: 10px; }
+.fly-route__verdict h3 { margin: 0 0 8px; font-size: 15px; }
+.fly-route__verdict ul { display: grid; gap: 7px; line-height: 1.4; }
+.fly-route__verdict li { padding-left: 20px; position: relative; color: var(--fly-text); }
+.fly-route__verdict li::before { position: absolute; left: 0; content: '✓'; color: #7af0b0; }
+.fly-route__verdict li.is-tight::before { content: '!'; left: 4px; font-weight: 700; color: #ffd166; }
+.fly-route__verdict li.is-no::before { content: '✕'; color: #ff9aa2; }
+.fly-route__verdict.is-yes { border-color: #2f7f5c; background: #10261d; }
+.fly-route__verdict.is-tight { border-color: #8a6d24; background: #2a2210; }
+.fly-route__verdict.is-no { border-color: #8f3f49; background: #2c1417; }
+.fly-route__sum { margin: 12px 0 0; color: var(--fly-muted); line-height: 1.6; }
+.fly-route__sum b { color: var(--fly-text); }
+.fly-route__dials { display: grid; gap: 12px; }
+.fly-route__dials[hidden] { display: none; }
+.fly-route__dials span { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--fly-muted); }
+.fly-route__dials b { color: var(--fly-text); font-weight: 500; }
+.fly-route__dials input { width: 100%; accent-color: #7af0b0; }
+.fly-route ol { display: grid; gap: 4px; }
+.fly-route ol li { display: grid; grid-template-columns: auto 1fr auto 30px; gap: 8px; align-items: center; min-height: 30px; border-bottom: 1px solid var(--fly-line); }
+.fly-route ol span { overflow: hidden; color: var(--fly-muted); text-overflow: ellipsis; white-space: nowrap; }
+.fly-route ol em { font-style: normal; font-variant-numeric: tabular-nums; }
+.fly-route ol button { grid-column: 4; padding: 2px 0; border: 0; background: transparent; font-size: 16px; }
+.fly-route footer { position: sticky; bottom: -16px; display: flex; flex-wrap: wrap; gap: 8px; margin: auto -18px -16px; padding: 12px 18px 16px; border-top: 1px solid var(--fly-line); background: #101215; }
+.fly-route .is-main { flex: 1 0 100%; border-color: #7af0b0; color: #7af0b0; font-weight: 600; }
+@media (max-width: 760px) {
+  .fly-route { grid-template-columns: 1fr; grid-template-rows: 42% 1fr; }
+  .fly-route__side { border-left: 0; border-top: 1px solid var(--fly-line); }
+}

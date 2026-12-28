@@ -218,6 +218,28 @@ export function decodeTile(bytes, wanted = null) {
   return out;
 }
 
+/**
+ * The point features of the named layers of one tile, one row per point.
+ *
+ * @returns {{layer: string, extent: number, props: object, x: number, y: number}[]}
+ */
+export function decodePoints(bytes, wanted = null) {
+  const out = [];
+  eachFeature(bytes, wanted, 1, (layer, extent, props, r) => {
+    let x = 0;
+    let y = 0;
+    while (r.pos < r.end) {
+      const count = r.varint() >>> 3; // a point has nothing but move-tos
+      for (let i = 0; i < count; i += 1) {
+        x += zigzag(r.varint());
+        y += zigzag(r.varint());
+        out.push({ layer, extent, props, x, y });
+      }
+    }
+  });
+  return out;
+}
+
 /** Line strings in tile units, from an MVT geometry command stream. */
 function readLines(r) {
   const lines = [];
