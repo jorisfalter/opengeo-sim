@@ -49,6 +49,7 @@
     "build:model": "node scripts/build-traffic-model.mjs",
     "check:vendor": "node scripts/vendor-sync.mjs",
     "shot": "node scripts/shot.mjs",
+    "test:firstpaint": "node scripts/test-firstpaint.mjs",
     "measure:load": "node scripts/measure-load.mjs",
     "test:optics": "node scripts/test-optics.mjs",
     "build:paving": "node scripts/build-paving.mjs",
