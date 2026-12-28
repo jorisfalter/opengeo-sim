@@ -8,7 +8,7 @@ import {
   GLIDE_DEG, TCH_FT,
 } from '../src/fly/approach.js';
 import { readFileSync } from 'node:fs';
-import { fromIndexRow, runwayLine } from '../src/fly/airports.js';
+import { fromIndexRow, runwayLine, startFrom } from '../src/fly/airports.js';
 import { misplaced, onAsphalt } from '../src/fly/field.js';
 
 const FT = 0.3048;
@@ -253,6 +253,43 @@ near('op de as gezet (m noord)', stays.north, 0, 0.01);
 near('en langs de as niet verschoven (m oost)', stays.east, 100, 0.01);
 near('met de gepubliceerde lengte (m)', stays.len, 2800, 0.01);
 near('te ver: tot hij op het asfalt past (m oost)', middle(onAsphalt(asphalt(400))).east, 270, 0.01);
+
+// A stretch of river is not a runway. OurAirports lists the lane a floatplane
+// uses as a runway of the field beside it, and at 43 fields it is the longest
+// one, so the start was put on it: Felts Field, by Spokane, began on "3W".
+console.log('\nWaterbanen');
+const rows = JSON.parse(readFileSync(new URL('../public/airports/index.json', import.meta.url), 'utf8')).airports;
+const wet = (row) => row[6].filter((r) => r[6] === 'water').length;
+const ksffRow = rows.find((row) => row[0] === 'KSFF');
+const ksff = fromIndexRow(ksffRow, fixes);
+is('KSFF heeft in de index een waterbaan, en die is de langste', ksffRow[6][0][6], 'water');
+is('KSFF: de eerste baan ligt op het land', ksff.runways[0].surface, 'hard');
+is('KSFF: er blijft er geen over', ksff.runways.filter((r) => r.surface === 'water').length, 0);
+is('KSFF: de andere banen zijn er nog', ksff.runways.length, ksffRow[6].length - wet(ksffRow));
+// The start: on 4L/22R, 1372 m of asphalt. Its line is the test of "on it".
+const ksffStart = startFrom(ksff);
+const ksffLine = runwayLine(ksff);
+const offLine = (p) => {
+  const n = (p.lat - ksffLine.lat) * 111320;
+  const e = (p.lon - ksffLine.lon) * 111320 * Math.cos(p.lat * DEG);
+  return { across: Math.abs(e * ksffLine.alongN - n * ksffLine.alongE), along: Math.abs(n * ksffLine.alongN + e * ksffLine.alongE) };
+};
+near('KSFF: de start staat op de as van die baan (m)', offLine(ksffStart).across, 0, 1);
+is('en tussen haar drempels', offLine(ksffStart).along < ksffLine.length / 2, true);
+is('KSFF: geen nadering op het water', approachEnds(ksff).filter((e) => e.surface === 'water').length, 0);
+is('KSFF: wel op het land', approachEnds(ksff).length > 0, true);
+// The whole index: no field offers a water lane any more, and none was lost.
+const all = rows.map((row) => fromIndexRow(row, fixes));
+const withWater = rows.filter((row) => wet(row) > 0);
+is('de index heeft velden met een waterbaan (anders test dit niets)', withWater.length > 40, true);
+is('velden die nog op het water beginnen', all.filter((a) => a.runways[0].surface === 'water').length, 0);
+is('naderingen op het water, wereldwijd', all.reduce((n, a) => n + approachEnds(a, 0).filter((e) => e.surface === 'water').length, 0), 0);
+is('velden zonder baan', all.filter((a) => !a.runways.length).length, 0);
+is('geen landbaan weggegooid', all.reduce((n, a) => n + a.runways.length, 0), rows.reduce((n, row) => n + row[6].length - wet(row), 0));
+// A field of nothing but water keeps it: better a lake than no field.
+const lake = fromIndexRow(['LAKE', 'Alleen water', 47, -122, 10, 'US',
+  [[47, -122, 47.01, -122, 3650, 200, 'water', '18W', '36W']]]);
+is('een veld met alleen water houdt zijn baan', lake.runways.length, 1);
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} fout(en).`);
 process.exit(bad === 0 ? 0 : 1);

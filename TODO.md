@@ -8,6 +8,24 @@
 - [ ] Op een telefoon ligt de plaatskaart (`.fly-where`) bij de start over de eerste coachregel en zijn ×.
 - [ ] Op een telefoon ligt de knop "i © IGN … · keys" grotendeels onder Brake/Gear/Flaps: alleen de eerste ~90 px is aan te tikken.
 - [ ] ATC-sheet (weer, baankeuze) heeft op touch nog geen knop; "Request taxi" werkt nu wel.
+## Hoe de landing was (2026-12-28)
+
+- [x] **Na een landing zegt een kaart hoe hard, hoe snel en waar op de baan** (2026-12-28)
+  `src/fly/landing.js`: daalsnelheid op het laatste beeld voor de wielen (plus de helling van de grond, mediaan over 0,25 s), snelheid tegen Vref, baan + meters voorbij de drempel + links/rechts van de hartlijn + baan over, stuiters; "touch-and-go" boven 15 m. Zacht < 120, goed < 300, stevig < 600, hard vanaf 600 ft/min. Kaart 12 s op de plek van de veldnaam (die gaat dan weg). Alleen met JSBSim. Review 2026-12-28: rebase op #128 (conflicten alleen in `package.json` en `TODO.md`), build, `test:landing` 82/82, `test:approach`, `test:crash`, `test:callouts` groen.
+- [ ] **Niemand heeft de kaart gezien**: Joris, `?start=final`, landen. Staat hij in de weg tijdens het uitrollen? (`SHOWN_MS` in `landing.js`.)
+- [ ] `test:landing` in de `build`-job en `test:landing:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] **De A380 springt 31 m terug de lucht in** na 1.000 ft/min op 155 kt met gas dicht: geen grondspoilers. Eerst meten hoe een gewone landing het doet.
+- [ ] Geen baan gevonden = de kaart noemt er geen (ook op een strip die de index niet kan plaatsen).
+- [ ] De kaart zegt niets over dwarswind/opgestuurde hoek of g; de harde landing heeft nog geen stem.
+## Lichten op het andere verkeer (2026-12-28)
+
+- [x] **Verkeer draagt zijn lichten** (2026-12-28): rood/groen/wit volgens de bogen (110°/140°), rood knipperlicht, witte flitsers van baan tot baan, landingslicht; voor het verkeer van de toren, van de velden hiernaast en in de lucht. `craftlamps.js` (rekenwerk), `craftlights.js` (punten), `?craftlights=0`. `npm run test:craftlights`, `npm run test:craftlights:sky`, `docs/craftlights.md`. Review 2026-12-28: rebase op #127 zonder conflict; build, `test:craftlights` (58 goed), `test:lights`, `test:approach`, `test-traffic`, `test-terminal`, `test-station` groen; geen download erbij.
+- [ ] **Niemand heeft het gezien** (geen GPU bij bouw en review): Joris, `?start=EHAM&time=22:00`, een paar minuten wachten; ook overdag kijken of de flitsers niet te fel zijn. Knoppen: `PIXELS` in `craftlights.js`, `REACH_M` en `burn()` in `craftlamps.js`.
+- [ ] Je eigen toestel heeft geen lichten (buitenaanzicht 's nachts donker). Zelfde module: een tiende craft met de maten uit `fleet.js`.
+- [x] Lichte toestellen (#95) hebben een eigen lampentabel op hun 11 m-vleugel (2026-12-28, tweede review).
+- [x] Tweede review 2026-12-28: na #95 was `craft.size` weg, dus de lamphoogte NaN (stopt de renderer); opgelost met `c.wheels`. Lampen schalen nu mee met `minimumPixelSize` van het model, anders zaten ze ver weg in de vergrote romp en zag je ze niet. Build, `test:craftlights`, `test:craftlights:sky` (software), `test:veld`, `test:lights`, `test:approach`, `test:traffic` groen.
+- [ ] `test:craftlights` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Beeldtijd met 70 toestellen op een tablet meten.
 
 ## Sneeuw op de grond (2026-12-27)
 
@@ -19,6 +37,7 @@
 - [ ] De sneeuwdiepte is die van het model; vergelijken met stations (SYNOP) is niet gedaan. `snow_depth` kan mee in het weerverzoek van `weather.js` (nu een eigen verzoek).
 - [ ] **randomlander: `sky.js` is veranderd** (nieuwe methode `snow()`, achterwaarts compatibel; `groundpaintlayer.js`/`roaddrape.js` zetten `layer.drawn`). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
 - [ ] `npm run test:snow` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Zoeken op je eigen stad (2026-12-27)
 
 - [x] **Het zoekveld vindt een stad en biedt de velden eromheen aan** (2026-12-27)
@@ -38,7 +57,11 @@
 - [ ] `test:fdmload` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Een host die voor een ontbrekend bestand zijn voorpagina met 200 stuurt eindigt nog op "JSBSim refused the aircraft model".
 - [ ] **Velden waar de start ver van het veld ligt**: YKDD (breedtegraad met verkeerd teken, 5.010 km), SASQ (1.350 km, rij in `runwayfixes.json` nakijken), 19NY (82 km), 89VA (34 km). Regel: baanmidden > ~10 km van het veldpunt = baan uitleggen rond het veldpunt (regel 0 in `runwayLine`).
-- [ ] 43 velden met water als eerste baan: het toestel start op een meer.
+- [x] **43 velden met water als eerste baan: het toestel start op een meer** (2026-12-28)
+  OurAirports telt de waterstrook van een watervliegtuig als baan (KSFF "3W", KAUW "12W", KSGJ "17W"). `fromIndexRow` laat waterbanen weg als het veld een landbaan heeft (alle 65 velden, 79 stroken); `index.json` ongewijzigd. Review: op `main` 43 starts en 158 naderingen op water, op de tak 0, geen landbaan kwijt (34.750). `npm run test:approach` (sectie "Waterbanen").
+- [ ] **Joris kijkt**: `?start=KSFF`, `?start=KAUW`: toestel op het asfalt, menu "hard · runway 4L"; ATC bij `?start=KSGJ` zonder 17W/18W/12W.
+- [ ] **randomlander: `airports.js` veranderd** (zelfde vorm, 65 velden minder banen). Bij de merge melden + `npm run check:vendor ../randomlander`.
+- [ ] Langste baan is gras terwijl er asfalt ligt: 111 velden (`soft` vóór `hard`), 15 met `other` vooraan (LCEN). Windstil start op het gras.
 ## Daken in de kleur van de plaats (2026-12-25)
 
 - [x] **Gestreamde gebouwen waren overal hetzelfde Alpengrijs** (2026-12-27)
@@ -117,6 +140,18 @@
 - [ ] **44 van de 63 grondshaders bij de start zijn voor een toestand die binnen 15 s weer weg is** (nog geen watermateriaal, camera onder het terrein, Cesiums grondatmosfeer tot `air.js` de lucht overneemt): 2,6 van 3,3 s compileren op de hoofddraad. In `sky.js`/`air.js`.
 - [ ] Wat een tablet wint van 3 in plaats van 5 texturen per grondpixel is niet gemeten (geen apparaat).
 
+## De autopiloot vliegt naar de baan (2026-12-27)
+
+- [x] **NAV vloog op kruishoogte en topsnelheid over het veld** (2026-12-27)
+  A320 over JOIN op 24.024 ft en 341 kt, plan "klaar" 12 km voor de baan. Nu `src/fly/descent.js`: daalpunt teruggerekend vanaf de baan, 250 kt laag, 10 km vlak voor JOIN, naderingssnelheid per flapstand, 3° op de hartlijn (ook met zijwind), eigen remkleppen, op 200 ft laat hij los ("Minimums"); te hoog = vlak houden en "go around". Flaps en wielen blijven van de vlieger. Review 2026-12-27, opnieuw 2026-12-28 na rebase op #131: `node scripts/test-descent.mjs` alles goed (alle vier de toestellen, op 200 ft binnen 2 m van pad en hartlijn), `--quick` loopt mee in `test:veld`; build, `test:approach`, `test:autopilot`, `test-arrival` goed.
+- [x] **Een snel toestel dat het eerste punt van een opnieuw getekende aanvliegroute miste vloog eeuwig weg** (2026-12-27): `plan.approach` begint de lijn nu waar de route getekend is.
+- [x] **Paginatest voor het eerst gedraaid** (2026-12-28, na rebase op #131): de test zelf kon nooit slagen (het toestel stond op het veld van bestemming, dan tekent de pagina geen aanvliegroute) en is hersteld; in de echte pagina daalt NAV, toont het glas hoogte en snelheid en laat hij op 200 ft los. Ook hersteld: wie de autopiloot laag en kilometers ver op final inschakelt hoort niet meer "Minimums … flare" maar "go around".
+- [ ] `npm run test:descent:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Joris: één keer `?start=EBBR&to=EBCI`, P twee keer: daalt hij op tijd, en is 200 ft een goed moment om over te nemen? Ook één bergveld (Sion, Innsbruck): daar eindigt het vaak in "go around".
+- [ ] Geen autoland: wie op 200 ft niets doet landt stevig (615–820 fpm) met naderingsvermogen. Afvangen en gas dicht is de volgende stap.
+- [ ] Concorde nadert op 255 kt (`apFloor` 250); echt is 160–190 kt.
+- [ ] Toren/radio weten niets van de daling ("descend to 3,000 ft", "cleared ILS approach").
+
 ## Vlucht Brussel - Charleroi van Joris (2026-12-26)
 
 - [x] **Schokkerig taxien**: natuurkundestappen niet meer afgerond, stadsnaam niet elke seconde herrekend, grond naast het asfalt geen trap meer.
@@ -124,7 +159,7 @@
 - [x] **Radiostemmen**: alleen de goede van het systeem, geen grapstemmen.
 - [x] **Lijn via JOIN en FINAL naar de baan** in plaats van recht naar het veld.
 - [ ] Beeldsnelheid op Joris' MacBook aflezen uit `/var/log/opengeo-flights.log` (`ms`, `ms95`, `hitches`, `air` in elke `mark`) na zijn volgende vlucht, en dan beslissen of de lucht op de grond lichter moet.
-- [ ] De autopiloot daalt niet uit zichzelf naar de hoogtes van JOIN en FINAL.
+- [x] **De autopiloot daalt niet uit zichzelf naar de hoogtes van JOIN en FINAL** (2026-12-27): zie "De autopiloot vliegt naar de baan".
 - [ ] Echte namen van aanvliegpunten: geen vrije wereldwijde lijst gevonden; niet diep gezocht.
 
 ## Gebakken steden na een haperende verbinding (2026-12-26)
@@ -143,7 +178,7 @@
 - [ ] Beëindigt de vlucht nog niet: van de baan af een helling in rollen, vleugeltip of motor op de grond, een gebouw, ander verkeer, water, en terrein raken vanaf minder dan 10 m hoogte.
 - [ ] Een gamepad kan de knoppen op de kaart niet indrukken.
 - [ ] Op een echte telefoon en op een GPU nakijken (schrijver en review: geen GPU vrij, alleen software).
-- [ ] Na een goede landing zeggen hoe hard die was ("Touched down at 240 ft/min"): zelfde meting.
+- [x] Na een landing zeggen hoe hard die was: zie "Hoe de landing was" (2026-12-28).
 - [ ] `fly.html`: titel, description en og-tekst zeggen nog "over the Alps".
 ## Zicht uit het weermodel (2026-12-26)
 
@@ -163,7 +198,7 @@
 - [ ] Kruisende banen worden niet samen gebruikt: Schiphol bij westenwind is één baan en vliegt ~2/3 van de dienstregeling.
 - [ ] De wind is die van waar jij bent, ook voor een veld 130 km verder.
 - [ ] Geen terreinbewustzijn: 3° naar de baan wat er ook onder ligt.
-- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze geen lichten. `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
+- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze nu lichten (2026-12-28, zie boven). `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
 ## Telefoon op zijn kant (2026-12-26)
 
 - [x] **Instrumenten pasten niet op een telefoon** (2026-12-26)
@@ -395,7 +430,12 @@
 - [ ] **"Traffic on N mile final"** rekent met de afstand over de route; een licht toestel op base heet dan al "on final".
 - [x] **Verkeer zo druk als de plek en het uur** (2026-12-24)
   Eén dienstregeling voor veld en lucht in `movements.js`: een route 1,76× per dag, binnenlands 2,65× zo vaak, gefit op 29 velden (2019, binnen 20 %). Schiphol 1069/dag (echt 1362), Denver 2055 (1729), Haneda 985 (1255), Lilongwe 32 (~25, was 233), grasveld 10 GA. Dagcurve per lokaal uur (zon), klok = scènetijd. Toren kiest maatschappijen naar frequentie (KLM 31 %), GA met landsregistratie (PH-…). Lucht: semicirkel (oneven oost, even west), klim/daling naar afstand, niets binnen 25 km van het eigen veld. Kassel 03:00 65 → 3 toestellen, verkeerde kant van de semicirkel 50 % → 0. `npm run test:traffic`.
-- [ ] **Grasvelden hebben de getallen maar geen verkeer**: de toren opent alleen bij een baan > 4600 ft. Hoe een veld zonder toren op de radio klinkt is een keuze voor Joris.
+- [x] **Kleine velden hebben verkeer, lichte toestellen vliegen als lichte toestellen** (2026-12-27)
+  Verkeer bij elke baan ≥ 450 m (27.590 velden, was 7.815). `handling()` per soort: Cessna los bij 56 kt na 280 m (was 144 kt na 1.190 m). Standplaatsen uit taxibaaneinden (`deadEnds`) of een verzonnen platform naast het vertrekeinde (`stripGround`). Steile banen bergop landen, bergaf weg. Eigen model `public/fly/light` (4 × 79 kB). Review 2026-12-27: gerebased op de frequenties/desks van #119; een strip laat de desks met rust (stil zoals voorheen), en de toestellen op een strip krijgen hun grondhoogte per punt in plaats van per 20 m-vak (Courchevel: Cessna ~0,7 m in de lucht). `npm run test:veld` slaagt. Nog open:
+  - ~~Genève seed 5: 55 s "in de lucht dichtbij"~~ opgelost (review 2026-12-28): het draaien op de plaats bij het taxiën gold op elk veld, en elke scherpe afrit kroop; nu alleen op een strip. Genève seeds 1–12: gem. 22,3 landingen en 2,7 doorstarts per twee uur (`main` 22,2 en 2,8, was 19,5 en 5,2), 0 keer te dichtbij (was 3 van 12). Schiphol en Eindhoven gelijk aan `main`. Bij de rebase: de stilstaande toestellen van #97 kregen `c.wheels` (anders NaN-hoogte).
+  - Review 2026-12-28 (2): gerebased op #128 (vrije opstelplaats); een aankomer op een strip krijgt ook alleen een vrije plaats die jouw gereserveerde plaats niet raakt (`open()`). Build, `test:veld`, `test:approach`, `test:fdm` slagen.
+  - Niet in beeld bekeken: Courchevel na de hoogtefix, Hoogeveen (sloot), taxiën en starten van lichte toestellen.
+- [ ] **Veld zonder toren is stil op de radio** (na de PR hierboven): toestellen vliegen en wijken, niemand praat. Hoe het moet klinken is een keuze voor Joris.
 - [ ] **Hubs getekend op max 44/uur** (één lander- en één vertrekbaan); echt ~100.
 - [x] **Vertrekkers wachten niet meer op het hele platform** (2026-12-25)
   Een push werd tegengehouden zolang er iemand binnen 1,1 km binnen taxiede (Schiphol: 627 van 710 pogingen). Nu alleen als iemand de komende ~90 s achter die stand langs komt, of een aankomer de eenrichtingszone direct achter de stand in gaat rijden. En de derde in de rij voor de baan reed na 90 s over de tweede heen; nu niet meer. Schiphol 36/u gevraagd, seeds 2/5/7: vertrek 25-28 → 33-34 per twee uur. Genève faalde op de nieuwe check `niemand rijdt over een stilstaande heen` (46-78 s), nu 0 s (nagelopen door review).

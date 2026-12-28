@@ -45,6 +45,7 @@ import {
 import { createLookahead } from './lookahead.js';
 import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
+import { createDescent } from './descent.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createArrival } from './arrival.js';
 import { createScenery } from './scenery.js';
@@ -62,6 +63,7 @@ import { components, coverText, createWeather, observationNear, windText } from 
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
+import { homeField } from './aerodrome.js';
 import { createSound, kitFor } from './sound.js';
 import { createCallouts } from './callouts.js';
 import {
@@ -70,6 +72,7 @@ import {
 } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
+import { createCraftLights } from './craftlights.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
@@ -89,6 +92,7 @@ import { createDetail } from './detail.js';
 import { GROUPS, PLACES, findPlace, groupsOf } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
+import { createLandingCard, createLandingWatch, describeLanding, whereOnRunway } from './landing.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
 import {
@@ -1384,8 +1388,7 @@ async function main() {
   const tower = createTower(viewer, {
     radio,
     traffic,
-    nearest: (me) => (airportsReady()
-      ? nearestAirports(me.lat, me.lon, 6, 26).find((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)) ?? null : null),
+    nearest: (me) => (airportsReady() ? homeField(nearestAirports(me.lat, me.lon, 12, 26), me) : null),
     // The towers in reach, nearest first, for the button that changes them.
     around: (me) => (airportsReady()
       ? nearestAirports(me.lat, me.lon, 40, 60).filter((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)).slice(0, 6) : []),
@@ -1465,6 +1468,11 @@ async function main() {
   // runway you are about to use is the one you asked ATC for — which is when
   // a lit runway is worth most, because in fog you cannot see where it is.
   const lights = createLights(viewer, terrain);
+  // And the lamps the other aeroplanes carry: red, green and white, a beacon
+  // and strobes. After dark they are all there is to see of one.
+  // `?craftlights=0` leaves them off.
+  const craftLights = createCraftLights(viewer);
+  if (params.get('craftlights') === '0') craftLights.toggle(false);
   // And the rest of the field after dark: blue taxiways, red stop bars, the
   // floodlit apron, the terminal. Nothing is fetched or built by day.
   // `?field=0` keeps the aerodrome dark.
@@ -1778,8 +1786,13 @@ async function main() {
 
   const gazetteer = createGazetteer({ base: `${import.meta.env.BASE_URL}places/` });
   const whereCard = createWhereCard(document.body.appendChild(document.createElement('div')), { gazetteer });
+  // How the landing was (landing.js), in the same place on the screen: a
+  // start or a jump takes it away, a touchdown puts it up.
+  const landingCard = createLandingCard(document.body.appendChild(document.createElement('div')));
+  const landing = createLandingWatch();
   // At a field the field's own name; anywhere else what the start is called.
   const sayWhere = async ({ lat, lon, onGround }, name) => {
+    landingCard.hide();
     await loadAirports().catch(() => null);
     const field = airportsReady() ? nearestAirports(lat, lon, 1, 5)[0] : null;
     whereCard.show({ lat, lon, name: field && onGround ? `${field.name} · ${field.ident}` : name });
@@ -1854,6 +1867,13 @@ async function main() {
           Altitudes are metres above sea level and you can type over them. The
           autopilot turns early, cuts back onto the line if you drift, and hands
           the aeroplane back to the height hold at the last waypoint.
+        </p>
+        <p>
+          When the plan ends at an airfield the autopilot also flies it
+          <em>down</em>: it starts the descent in time, slows to 250 knots and
+          then to the approach speed, and follows the three degrees to the
+          runway in use. Flaps and gear are yours on the way, and at 200 ft it
+          lets go: the landing is flown by hand.
         </p>
       </details>
       <div class="fly-plan__actions">
@@ -2689,6 +2709,7 @@ async function main() {
     // put down on a runway is not an arrival from the height you were at.
     lastPlace = place;
     impact.reset();
+    landing.reset();
     if (defaultTime) {
       // The default morning comes along: a jump from Chambéry to Telluride
       // is eight hours of sun, and it would arrive at two at night. The
@@ -2737,6 +2758,36 @@ async function main() {
       }).catch(() => {});
     },
   });
+  // The way down from the cruise to the runway the plan ends at.
+  const descent = createDescent(type, { onNotice: (message) => panel.notice(message) });
+  // Whether the speedbrake that is out is the autopilot's own, and putting
+  // it away again when the autopilot is no longer the one flying down.
+  let autoBrake = false;
+  function stowAutoBrake() {
+    if (!autoBrake) return;
+    autoBrake = false;
+    if (sim.speedbrake) sim.setSpeedbrake(false);
+  }
+  /**
+   * The highest ground under the aeroplane and for forty seconds ahead of
+   * it, as far as the terrain patch reaches: the descent keeps clear of it.
+   */
+  function groundAhead() {
+    const under = aircraft.alt - (aircraft.agl ?? NaN);
+    let most = Number.isFinite(under) ? under : null;
+    const speed = aircraft.groundSpeed ?? aircraft.speed ?? 0;
+    const heading = aircraft.heading ?? 0;
+    const east = METERS_PER_DEGREE * Math.max(0.2, Math.cos(aircraft.lat * DEG));
+    for (const seconds of [10, 20, 30, 40]) {
+      const height = terrainService.heightAt(
+        aircraft.lat + (Math.cos(heading) * speed * seconds) / METERS_PER_DEGREE,
+        aircraft.lon + (Math.sin(heading) * speed * seconds) / east,
+        true,
+      );
+      if (Number.isFinite(height) && (most === null || height > most)) most = height;
+    }
+    return most;
+  }
   // The glass has room for an identifier, not for "LFLJ Courchevel Altiport".
   const shortName = (name) =>
     /^[A-Z0-9]{3,4}\b/.test(name) ? name.split(' ')[0] : name.slice(0, 14);
@@ -2765,6 +2816,8 @@ async function main() {
   // last put down, which is where "try again" puts it back.
   const impact = createImpactWatch();
   let crashed = null;
+  // The last landing as it was reported, for scripts/.
+  let lastLanding = null;
   let lastPlace = startPlace;
   const crashCard = createCrashCard({
     onAgain: async () => {
@@ -2781,6 +2834,7 @@ async function main() {
       // Back on the runway is a new flight: parked on the brake as every
       // start is, and not a landing the tower should hand a taxi route for.
       impact.reset();
+      landing.reset();
       flown = false;
       landedAt = null;
       if (aircraft.onGround) {
@@ -3477,6 +3531,12 @@ async function main() {
       }
 
       let input;
+      if (autoMode !== 'nav') {
+        // Switched off on the way down: the next time starts from where the
+        // aeroplane is then, not from the height this one had got to.
+        stowAutoBrake();
+        descent.reset();
+      }
       if (autoMode === 'route') {
         input = sim.routeAutopilot(navState, delta);
         if (input.config) {
@@ -3486,8 +3546,51 @@ async function main() {
           if (input.config.flaps !== aircraft.flaps) sim.setFlaps(input.config.flaps);
         }
       } else if (autoMode === 'nav') {
-        const leg = plan.guide(aircraft);
-        if (leg) {
+        // The last leg of a plan that ends at a runway is flown down to it:
+        // descent.js. Anything else is flown at the plan's own heights.
+        const landing = arrivalOn && dest.end && plan.index === plan.points.length - 1 ? dest.end : null;
+        const final = Boolean(landing) && plan.final;
+        const leg = final ? null : plan.guide(aircraft);
+        const down = landing && (final || leg)
+          ? descent.step({
+              aircraft, end: landing, datum, final, dt: delta,
+              toGo: leg?.remaining ?? 0,
+              planAlt: leg?.alt ?? aircraft.alt,
+              fix: arrival.ahead[0] ?? null,
+              ground: groundAhead(),
+            })
+          : null;
+        if (!down) descent.reset();
+        // Its own speedbrake only: one the pilot pulled stays the pilot's.
+        if (down?.brake && !down.done && !autoBrake && !sim.speedbrake && type.speedbrake !== false) {
+          sim.setSpeedbrake(true);
+          autoBrake = true;
+        } else if (autoBrake && !(down?.brake && !down.done)) stowAutoBrake();
+        if (down?.done) {
+          // Two hundred feet: the landing is flown by hand. Or it is not
+          // going to be one from here, and then it is held level rather
+          // than let go of.
+          navLeg = null;
+          descent.reset();
+          const made = down.done === 'minimums';
+          autoMode = made ? 'off' : 'hold';
+          if (!made) seedAp(true);
+          apArm.hdg = !made;
+          apArm.alt = !made;
+          apArm.spd = !made;
+          showAp();
+          panel.notice(made
+            ? `Minimums — autopilot off. Runway ${landing.runway} is yours: close the throttle and flare`
+            : `Not on the approach to runway ${landing.runway} — autopilot holding ${apSel.alt} ft, go around`);
+          input = made
+            ? { law: axes.law, handDt: wall, pitch: axes.pitch, roll: axes.roll, yaw: pedals, trim: axes.trim, throttle: axes.throttle }
+            : sim.holdAutopilot(apTarget(), delta);
+        } else if (down) {
+          input = sim.holdAutopilot(
+            { heading: down.heading ?? leg.heading, alt: down.alt, vs: down.vs, sink: down.sink, speed: down.speed }, delta);
+          // The speed it is flying, which under the floor for this flap is the floor.
+          navLeg = { alt: down.alt, speed: input.minKias ?? down.speed };
+        } else if (leg) {
           navLeg = leg;
           input = sim.holdAutopilot({ heading: leg.heading, alt: leg.alt }, delta);
         } else {
@@ -3586,6 +3689,19 @@ async function main() {
           describeCrash(hit, deviceOf({ touch: smallScreen, source: axes.source }), vrefFor(type, hit.flaps)),
           lastPlace?.name,
         );
+      }
+      // And a landing that was one gets told how it was: how hard, how fast
+      // and where on which runway, once the aeroplane has stayed down.
+      const touch = useJsbsim && !crashed ? landing.step(aircraft, delta) : null;
+      if (touch) {
+        const ends = airportsReady()
+          ? nearestAirports(touch.lat, touch.lon, 4, 12).flatMap((field) => approachEnds(field, 0))
+          : [];
+        const vref = vrefFor(type, touch.flaps);
+        lastLanding = { ...touch, spot: whereOnRunway(ends, touch), vref };
+        // The two cards stand in one place; the field's name has had its turn.
+        whereCard.hide();
+        landingCard.show(describeLanding(touch, lastLanding.spot, vref));
       }
       // Say it out loud. The buckets take a second and a quarter to travel and
       // the deceleration arrives with them, so without a word on the glass the
@@ -3848,7 +3964,7 @@ async function main() {
     if (arrivalOn && target && dest.end && !landed) {
       // With other waypoints first, it is from the last of those.
       const early = plan.index < plan.points.length - 1;
-      plan.approach(arrival.update(dest.end, early ? { ...before, onGround: true } : aircraft), dest.end);
+      plan.approach(arrival.update(dest.end, early ? { ...before, onGround: true } : aircraft), dest.end, arrival.from);
     }
     else if (target) {
       arrival.clear();
@@ -3948,7 +4064,7 @@ async function main() {
         : null,
       ap:
         autoMode === 'nav' && navLeg
-          ? `NAV · ${Math.round((navLeg.alt - datum) / FT / 100) * 100} ft`
+          ? `NAV · ${Math.round((navLeg.alt - datum) / FT / 100) * 100} ft${navLeg.speed ? ` · ${Math.round(navLeg.speed)} kt` : ''}`
           : autoMode === 'route'
           ? `AUTOPILOT · ${route[navState.leg]?.name ?? ''}`
           : autoMode === 'hold'
@@ -3992,6 +4108,7 @@ async function main() {
       going: dest.field,
       atHold: taxi.parked && taxi.kind === 'runway',
     });
+    craftLights.update(tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit, sky.state ?? null);
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
     recorder.update(aircraft, {
@@ -4308,6 +4425,7 @@ async function main() {
     weather,
     taxi,
     tower,
+    craftLights,
     radio,
     recorder,
     papi,
@@ -4428,6 +4546,10 @@ async function main() {
     places: PLACES,
     pause: (value) => {
       paused = value;
+    },
+    // The last landing and the card that says how it was: for scripts/.
+    get landing() {
+      return lastLanding && { ...lastLanding, card: landingCard.shown };
     },
     // How the flight ended, if it ended in the ground: for scripts/.
     get crashed() {

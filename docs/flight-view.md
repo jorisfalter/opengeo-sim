@@ -1680,6 +1680,96 @@ an hour and eighteen minutes.
 And the autopilot does not engage itself. Tapping a field on a map is not a
 request to have the aeroplane flown for you; `P`, or `Fly it`, or `Direct` is.
 
+### And down to it
+
+"Fly it" used to take you to a field and over it. `arrival.js` draws the way
+in, with a height written against JOIN and FINAL, and the autopilot flew
+through both of them at whatever the cruise was and as fast as the aeroplane
+goes, then counted the plan as complete some kilometres short of the runway
+and held that. Measured (`node scripts/test-descent.mjs --before`, a runway at
+sea level, straight in):
+
+| | over the join | plan "complete" |
+|---|---|---|
+| PC-24 | 15,025 ft, 282 kt | 6.3 km out, 15,007 ft, 281 kt |
+| A320 | 24,024 ft, 341 kt | 11.9 km out, 24,021 ft, 340 kt |
+| A380 | 24,084 ft, 331 kt | 11.3 km out, 24,046 ft, 331 kt |
+| Concorde | 24,042 ft, 510 kt | 14.3 km out, 24,028 ft, 511 kt |
+
+Noted by Joris after Brussels to Charleroi (2026-12-26). `descent.js` is the
+rest of the flight, briefed the way a crew would brief it:
+
+- **A top of descent**, worked back from the runway: three degrees from the
+  join to the threshold, ten kilometres level before the join to get rid of
+  the speed, and above that a straight line at three degrees or at 70 % of
+  the type's own rate of descent at that ground speed, whichever is the
+  shallower. The gradient is fixed when the descent begins: a line does not
+  move when the speed does.
+- **The speed**: 250 kt from 14,000 ft down (asked for early, because an A380
+  at idle with the brakes out needs four thousand feet to get there), then
+  the reference speed for the flap that is set plus ten, plus five on final.
+  The autopilot never flies under its own floor for a configuration, so with
+  nothing out that is the clean speed: every notch of flap the pilot adds is
+  answered with a lower speed. Flaps and gear stay the pilot's; it says when.
+- **The speedbrake**, used as a hand would: out when the levers are closed
+  and the speed is still ten knots over, in again within three. Only the
+  autopilot's own — one the pilot pulled is left alone — and never on the
+  Concorde, which has none.
+- **Final** is the same three degrees to fifty feet over the threshold that
+  the needles and the PAPI show, and the runway's own centreline, flown on
+  the track over the ground: how fast the line comes closer is measured, so
+  twenty knots across is flown as the crab it needs without knowing the wind.
+- **At 200 ft the autopilot lets go** and says so. This is not an autoland;
+  the landing is the pilot's. More than 45 m above the path or 60 m beside
+  it at the bottom is not a landing either: then it holds level and says to
+  go around, which is what the end of a plan always did.
+
+Two things keep it honest away from the test's flat field. Until final the
+height asked for is never less than 300 m above the highest ground under the
+aeroplane and forty seconds ahead of it (less as the path itself comes down:
+45 % of its height over the runway), read from the terrain patch the wheels
+already use; and a fix that `arrival.js` lifted over a mountain is flown at
+that height until it is behind. And close in a descent is an approach: within
+the level stretch the rate is held to half as much again as three degrees
+takes at that speed and to 1,500 fpm, so switched on far too high it gives up
+rather than dives.
+
+Switched on close in it does not climb back to a cruise that is behind: up
+to the join's height at most, and inside the join level where it is until the
+three degrees come down to meet it.
+
+After (`node scripts/test-descent.mjs`, all four types, 125 checks; from the
+cruise with somebody working the flaps and gear):
+
+| | top of descent | at the join | let go at | on the path | centreline |
+|---|---|---|---|---|---|
+| PC-24, 15,000 ft | 122 km out | 2,911 ft, 119 kt | 200 ft, 117 kt, 619 fpm | 0 m | 0 m |
+| A320, FL240 | 253 km | 2,924 ft, 135 kt | 200 ft, 130 kt, 682 fpm | +1 m | 1 m |
+| A380, FL240 | 301 km | 2,916 ft, 158 kt | 200 ft, 154 kt, 818 fpm | +1 m | 1 m |
+| Concorde, FL240 | 292 km | 2,921 ft, 265 kt | 200 ft, 255 kt, 1,352 fpm | 0 m | 2 m |
+
+250 kt is held under 8,000 ft by all but the Concorde (273 kt; its clean
+minimum is 265). Round by base with 20 kt across: within 7 m of the
+centreline at 200 ft, every type, and on the path but for the Concorde,
+which comes out of a five-kilometre turn at 254 kt and is still 18 m high. With nobody touching anything the approach
+is flown clean and fast (PC-24 161 kt, A320 209 kt) and still ends on the
+path. And if nobody takes it at 200 ft either, the wheels meet the runway
+150 to 250 m past the threshold on the centreline at the approach's own rate
+of descent, 615 to 820 fpm (the Concorde 1,350): firm, and not the 2,000 fpm
+that ends a flight.
+
+Found on the way: a way in that was drawn again from somewhere else kept the
+line to its first fix starting where the plan was armed. A fast aeroplane
+that missed that fix was then past the end of the line, and a line has no end
+to turn back at: switched on 12 km out and pointing at the runway, the PC-24
+flew 530 km the other way in an hour. `plan.approach` now starts the line
+where the fixes were drawn from.
+
+What it does not do: land, lower anything, or know the wind at a field it has
+not reached. The Concorde is flown down final at 255 kt, because that is the
+autopilot's floor for it. `test-descent.mjs --quick` (a minute) runs in
+`test:veld`; `scripts/test-descent-page.mjs` checks the same in the page.
+
 ### The Courchevel trench
 
 The worst of the lot, and the cause was a shortcut taken much earlier. The
@@ -4115,6 +4205,61 @@ slots; nothing is fetched before sound is on and one request after. The last
 130 ft into Courchevel in the page's own loop, at 0.6 frames a second: "forty"
 at 38 ft and "twenty" at 15 ft, both sounding, the rest crossed between two
 frames. All five at a visitor's frame rate has only been measured in Node.
+
+## How the landing was
+
+Flying into the ground has a card. A landing had nothing: the wheels touched,
+the tower handed over a taxi route, and whether that had been 150 ft/min on
+the numbers or 900 on the grass beside them was something you had to have
+felt, in a simulator where nothing can be felt. A pilot knows a landing by
+three things — how hard, how fast, where on the runway — and all three are in
+the model on the frame the wheels touch. `src/fly/landing.js` reads them
+there and stands three lines at the top of the screen for twelve seconds, in
+the place and the clothes of the card that names the field after a start:
+
+    Firm landing · 490 ft/min
+    Runway 18 · 420 m past the threshold, 3 m left of the centreline
+    116 kt, 6 above approach speed · bounced once · 1,600 m of runway left
+
+- **The rate** is the aeroplane's rate of descent on the last frame before a
+  wheel touches, plus the rate at which the ground itself was rising under it
+  — the median of the last quarter second of that, so one frame in which a
+  finer terrain tile arrives is not a slope. On a level runway the second
+  part is zero and the card is JSBSim's own `h-dot`; flown level onto
+  Courchevel's 18.5 per cent it is 2,140 ft/min with the altimeter standing
+  still, which is what the gear met. Under 120 is *soft*, under 300 *good*,
+  under 600 *firm*, and from 600 — the 10 ft/s a transport undercarriage is
+  certified for — *hard*, and the card says where that number comes from.
+- **Where** is the nearest centreline among both ends of every runway of the
+  four fields within 12 km (`approachEnds`, the same thresholds the glide
+  path and the lamps use, displaced ones included): metres past the landing
+  threshold, metres left or right, and what is left to stop on. Past the
+  first 900 m, or the first third of a shorter runway, it says *long*. Up to
+  60 m beside the pavement or 500 m before it the card says *Beside runway
+  18* and how far off. Further than that it names no runway and says nothing
+  about one: the index cannot place every strip, and "not on a runway" over
+  asphalt you are rolling on would be the card that is wrong.
+- **A bounce** is wheels off the ground for a quarter of a second and back,
+  which is why the card waits for a second and a half on the wheels before it
+  appears. More than 15 m above where it touched is not a bounce but a
+  *touch-and-go*, said at once; what comes down afterwards is a landing of
+  its own.
+- **Not a landing**: less than three seconds in the air or less than 10 m
+  above the ground since the last contact (wheels skipping on the take-off
+  roll, an aeroplane dropped by a late terrain tile), a start or a jump, and
+  an arrival that ended the flight.
+
+`npm run test:landing` flies it in Node with the browser's own flight model,
+all four aeroplanes, onto a runway laid at a known place: the PC-24 asked for
+197, 492 and 787 ft/min arrives at 197, 492 and 786 and the card says 200,
+490 and 790; the position is within 8 m of 400 m past the threshold. It also
+measured something about the aeroplanes rather than the card: the hand that
+holds a rate in the PC-24 puts the A380 down at 1,000 ft/min and 155 kt, and
+with the attitude held and the lever closed it goes back up 31 m for sixteen
+seconds and returns at 1,700. Nothing dumps the lift at touchdown. That is
+the flight model's and is left as found. `npm run test:landing:page` is the
+same in the page: left to come down from 30 m over Chambéry's runway, the
+card has to appear, name the runway and fit a phone held sideways.
 
 ## The dice, rolled before you press them
 
@@ -6620,6 +6765,81 @@ with more traffic).
 Not done: still one landing and one departure runway. A hub's real peak is
 about 100 an hour on two or three of each. The cap of 44 is now about what a
 pair of separate runways delivers.
+
+## The small fields (25 December 2026)
+
+Of the 29,460 fields in the index, 27,590 have a runway of 450 m or more that
+is not water. Other aeroplanes existed at 7,815 of them: the tower opened
+only where a runway was longer than 1,400 m. At the rest, which is where
+most of the world's flying is done and where most of this simulator's
+showcase fields are, there was never anybody. And at the 5,368 long fields
+with no airline, the light aircraft that were there flew an airliner's
+numbers and wore an airliner's shape at 46 %.
+
+**What it does on this runway.** `handling()` in `aerodrome.js` gives each
+kind its own approach speed, touchdown point, rotation speed, acceleration
+and climb, and then fits them to the runway: on a short one the wheels go
+down a quarter of the way along, the approach is as slow as the roll-out
+needs, and the take-off run leaves 250 m. `npm run test:veld` prints it:
+
+| type, runway | over the fence | wheels down | lifts off | climbs at |
+| --- | --- | --- | --- | --- |
+| A320, 3,000 m (unchanged) | 132 kt | 330 m | 144 kt after 1,190 m | 243 kt |
+| ATR 72, 3,000 m | 114 kt (was 132) | 300 m | 113 kt after 841 m (was 144, 1,190) | 175 kt |
+| Cessna, 3,000 m | 66 kt (was 82) | 130 m (was 330) | 56 kt after 280 m (was 144, 1,190) | 80 kt (was 243) |
+| Twin Otter, 527 m | 64 kt | 132 m | 65 kt after 277 m | 99 kt |
+
+**Somewhere to stand.** A field's aeroplanes need stands, and OpenStreetMap
+has parking positions at airports and almost nowhere else. Three answers, in
+this order. Mapped stands, as before (Lukla has four, and its aeroplanes
+stand on them). Where there are taxiways and no stands, the ends of the
+taxiways away from the runway, and on a strip the grass beside the taxilanes
+furthest from it (`deadEnds`): Courchevel, Annemasse, Popham. Where the map
+has the runway and nothing a landing can leave it by, an apron laid out
+beside the departure end (`stripGround`): four places, a lane, a way on with
+a holding point and a way off, on the side where the map has anything, or
+else where the terrain is level with the runway. Whoever lands there turns
+round on the runway and rolls back, as on any strip without a taxiway.
+
+**One way.** A runway steeper than two per cent is landed on uphill and left
+downhill whatever the wind (`STEEP_PCT`, the rule the start position already
+used). Nobody lines up while anybody is coming in, and nobody is sent in
+while somebody is going out.
+
+**Nobody speaks.** A field without a runway over 1,400 m has no controller
+here. Its aeroplanes fly, keep off the runway you are on and go around if
+you are in the way; the radio is as silent as it was. What an uncontrolled
+field should sound like is Joris' to decide.
+
+**Which field.** `homeField()`: the airport with a tower whenever one is
+within 26 km, as before; a strip when there is none, or when you are within
+2.5 km of the strip. A strip is taken on from 9 km and below 2,500 m, not
+from 26 km: there are four times as many of them, and each is one question
+to OpenStreetMap's shared server.
+
+Measured on 42 real fields with their OpenStreetMap ground, four hours each
+at ten movements an hour: of 32 strips, 32 have aeroplanes standing and
+landing and leaving (15–21 landings, none stuck, none vanishing), where
+before none had anything; 9 of them on mapped taxiways or stands and 23 on
+a laid-out apron. Of 10 fields over 1,400 m, the ones where every arrival
+disappeared on the runway for want of a stand went from 6 to 2, and Baku,
+where the first arrival waited for ever behind the aeroplane at the holding
+point (3 landings, 18 go-arounds), now lands 20. Geneva, Eindhoven and
+Schiphol over three seeds each: the same landings and departures to within
+three, go-arounds at Geneva 11 → 7.
+
+Review, 28 December: with `scripts/test-aerodrome.mjs LSGG` over seeds 1–12
+it was the other way round, 22.2 → 19.5 landings and 2.8 → 5.2 go-arounds in
+two hours, with three seeds failing "nobody close in the air". The cause
+was the turn on the spot (slow to 1.2 m/s wherever the path is more than 75°
+off the nose), meant for turning round on a strip's runway but applied at
+every field, so every sharp exit crawled and held the runway. It is now
+strips only: Geneva 22.3 landings and 2.7 go-arounds, no seed failing;
+Schiphol and Eindhoven equal to `main`.
+
+The light aircraft is its own model, `public/fly/light/` from
+`node scripts/build-light.mjs`: 1,426 triangles, 79 kB in each of four
+paints.
 
 ## Pavement at any airport (24 December 2026)
 
