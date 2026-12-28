@@ -85,12 +85,77 @@ The longest single slice of planting was 12 to 86 ms: the first tree on a
 terrain tile nobody has asked about yet takes that long by itself, as
 trees.js says of the baked woods.
 
+## Trees where nobody mapped a wood (round 57, 2026-12-28)
+
+The map is not where the trees are. `node scripts/tree-survey.mjs` draws
+seven ordinary fields per continent at random (a hard runway of 1,000 m or
+more, no air bases, fixed seed), takes the zoom-13 tile each lies in and
+counts, on the stream's own lattice and through its own code, the trees
+planted against the lattice points ESA WorldCover 2021 calls tree cover:
+
+| seed 2026, 42 fields | planted from the map | real (WorldCover) | share |
+| --- | --- | --- | --- |
+| Africa | 448 | 2,654 | 17 % |
+| Asia | 5,561 | 30,297 | 18 % |
+| South America | 6,396 | 20,716 | 31 % |
+| North America | 25 | 12,946 | 0 % |
+| Europe | 6,649 | 11,400 | 58 % |
+| Oceania | 1,741 | 9,438 | 18 % |
+| all | 20,820 | 87,451 | 24 % |
+
+Of the 24 fields with a tenth of their tile under trees, 12 had under a
+tenth of those trees planted, most of them none: Naha (Indonesia) 0 of
+11,921, Fazenda Buriti (Brazil) 0 of 5,778, Booneville (Mississippi) 0 of
+3,678, San Antonio 18 of 3,666. It is not an African or Asian problem: the
+United States outside its national forests is as bare as anywhere.
+
+So the measured canopy is laid under the map (`src/fly/canopy.js`): Potapov
+et al. 2021, canopy height in 2020 from GEDI lidar and Landsat, 30 m, the
+whole earth, CC BY 4.0, served by Global Forest Watch as PNG tiles with open
+CORS and no key. One zoom-12 picture covers four cells of trees. A lattice
+point is a tree when the map says wood *or* the picture says canopy of 7 m
+or more; water, buildings, roads, runways and baked boxes are kept clear
+exactly as before, and a measured tree is drawn as tall as it was measured
+(7 m → the shortest sprite, 30 m → the tallest). The airport's own paving
+in the map tile (`aeroway`: aprons, taxiways, runways) is kept clear as
+well: round 60 random fields the picture's 30 m pixels stood 13 trees on
+taxiways and 2 on aprons, where the map alone had 1; now none.
+
+| | map → with canopy | of the real trees | wooded fields left bare | added trees WorldCover agrees with |
+| --- | --- | --- | --- | --- |
+| seed 2026 | 20,820 → 58,110 | 24 % → 66 % | 12 → 0 of 24 | 94 % |
+| seed 7 | 16,409 → 42,570 | 20 % → 53 % | 16 → 5 of 24 | 97 % |
+
+Why seven metres and not the five the tiles also come in: of the trees a
+5 m canopy adds, WorldCover sees trees under 59 % of those measured at 5 m,
+71 % at 6 m, 85 % at 8 m and 96–100 % from 14 m. The low readings are where
+lidar on a steep slope takes scrub for canopy — El Hierro (GCHI) came out
+144 → 2,108 trees with 10 % agreement at 5 m, and is 144 → 638 at 26 % now,
+still the worst field in the sample. The tiles' opaque pixels without a
+shade were no better (78 %, 11 % on El Hierro) and are not believed.
+
+Cost: one picture of 263 kB per zoom-12 tile (they are served unpacked),
+one to four round an aeroplane, kept by the browser for a year; scattering
+a tile with it took 300 ms at most in Node, in the worker. If the picture
+does not come, the mapped woods are planted as before; it never fails a
+tile. `?canopy=0` is the map alone; `__fly.trees.state().canopy` says which.
+
+In the page (software rendering, K8M1 Booneville on the runway, 40 s): 4
+cells, 12,181 trees in them (the map alone: 0), 1,152 standing, longest
+slice 30 ms, none on the runway.
+
 ## What it does not do
 
 - A tropical forest is a closed canopy at 30 m and this is a tree every
   42 m: it reads as trees standing in a forest photograph, which is what
   the baked woods read as too.
-- Only mapped woods. A leafy suburb (Nairobi's Karen is 38 % `garden` in the
-  tile) and a hedgerow country have trees nobody mapped as a wood.
+- A leafy suburb and a hedgerow country get the trees the canopy picture
+  has (30 m a pixel, 7 m and taller); a single street tree or a young
+  orchard is still nobody's.
+- The buildings kept clear are the map tile's (OpenStreetMap), and the
+  buildings that stand are Overture's, which has more of them: a measured
+  tree can stand in a house the map does not have.
+- The canopy is of 2020: a wood felled since stands, one grown since does
+  not. Savanna under 7 m gets nothing.
 - From 500 m and above the trees change little: they are for the last
   minutes of an approach and the first of a departure.

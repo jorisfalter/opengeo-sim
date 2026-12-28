@@ -7,12 +7,20 @@
 // stream standing in it — and the eye has nothing to judge the last hundred
 // feet by, because nothing but a wall is ever upright.
 //
-// The woods are mapped nearly everywhere, and they are already on the wire:
-// the zoom-13 tile of OpenFreeMap (the OpenMapTiles schema, OSM data, no
-// key, open CORS) that the street lamps and the painted roads read carries
-// `landcover` with class `wood` — natural=wood and landuse=forest — and a
-// town's parks as `grass`/`park`. So the same tile, usually out of the
-// browser's cache, says where the trees go.
+// The woods that are mapped are already on the wire: the zoom-13 tile of
+// OpenFreeMap (the OpenMapTiles schema, OSM data, no key, open CORS) that
+// the street lamps and the painted roads read carries `landcover` with
+// class `wood` — natural=wood and landuse=forest — and a town's parks as
+// `grass`/`park`. So the same tile, usually out of the browser's cache,
+// says where the trees go.
+//
+// Where the map has them. Outside Europe most woods were never drawn (a
+// quarter of the real trees round 42 random airfields, docs/trees.md), and
+// nowhere is a garden suburb, a hedgerow or an orchard a wood. So the
+// measured canopy (canopy.js: tree height in 2020, 30 m a pixel, the whole
+// earth) is laid under the map: a point is a tree when the map says wood or
+// the satellite says canopy, and what the map says is no place for a tree —
+// water, a building, a road, a runway, an apron — still is none.
 //
 // A tile is cut into CHUNKS × CHUNKS squares of about 600 m, and the trees
 // are handed back by square: the stream (treestream.js) plants only the
@@ -27,6 +35,7 @@
 // No Cesium in here, so scripts/test-trees.mjs runs it in node.
 import { decodeLines, decodeTile, tileBounds, tileToLonLat } from './vectortile.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
+import { CANOPY_MIN_M, canopyHeight, canopyReader } from './canopy.js';
 
 export const TREE_ZOOM = 13;
 export const CHUNKS = 8;
@@ -50,6 +59,11 @@ export const CLEAR_END_M = 300;
 // seen by everyone who follows the motorway in. Paths and forest tracks are
 // under the canopy and stay there.
 export const ROAD_CLEAR_M = { motorway: 20, trunk: 16, primary: 13, secondary: 12, tertiary: 11, minor: 10, service: 8, rail: 9 };
+
+// And round an airport's own paving as the map has it: a canopy pixel is
+// 30 m and spills over a taxiway's edge, and the index `clearways` reads can
+// have a runway beside the asphalt that is drawn (field.js' fixRunways).
+export const AEROWAY_CLEAR_M = { runway: CLEAR_HALF_MIN_M, taxiway: 25 };
 
 const EARTH = 40075016.686;
 const METERS_PER_DEGREE = 111320;
@@ -90,8 +104,8 @@ function edgesByRow(polygon, perSide) {
  */
 function roadsByRow(bytes, perSide, tileMetres) {
   const rows = new Array(perSide);
-  for (const road of decodeLines(bytes, ['transportation'])) {
-    const metres = ROAD_CLEAR_M[road.props.class];
+  for (const road of decodeLines(bytes, ['transportation', 'aeroway'])) {
+    const metres = (road.layer === 'aeroway' ? AEROWAY_CLEAR_M : ROAD_CLEAR_M)[road.props.class];
     if (!metres || road.props.brunnel === 'tunnel') continue;
     const clear = metres / tileMetres;
     for (const line of road.lines) {
@@ -197,6 +211,16 @@ export function inClearway(lat, lon, strips) {
   return false;
 }
 
+/**
+ * How tall a tree is drawn for a measured canopy, as the 0..31 of `pack`:
+ * the lowest canopy believed is the shortest sprite and thirty metres of
+ * rainforest the tallest, a few steps either way so a wood is not mown
+ * level.
+ */
+function tallStepOf(metres, dice) {
+  return Math.min(31, Math.max(0, Math.round(((metres - CANOPY_MIN_M) / (30 - CANOPY_MIN_M)) * 31 + (dice - 0.5) * 8)));
+}
+
 /** What one tree looks like, packed in a byte and unpacked again. */
 const pack = (spruce, which, tallStep) => (spruce ? 1 : 0) | (which << 1) | (tallStep << 3);
 export function unpack(look) {
@@ -217,14 +241,17 @@ export function unpack(look) {
  * and a tree on the line would stand twice) and a point becomes a tree when
  * it is in a wood, or — three times in ten — in a park. `skip(lat, lon)`
  * drops a tree where somebody else plants them (a baked box); `strips` are
- * `clearways`.
+ * `clearways`. `canopy` is canopy.js' picture of the measured tree cover
+ * over this tile ({pixels, size, z, x, y}, a tile at this zoom or
+ * shallower): where it has a tree the point is one, whatever the map says,
+ * as tall as it was measured.
  *
  * @returns {{chunks: {i: number, j: number, lat: number, lon: number,
  *   spots: Float64Array, looks: Uint8Array}[], count: number}}
  *   one entry per chunk that has trees: its middle, its trees as flat
  *   [lat, lon, lat, lon, ...] and a byte a tree for `unpack`
  */
-export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = null, strips = [] } = {}) {
+export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = null, strips = [], canopy = null } = {}) {
   const [south, , north] = tileBounds(z, x, y);
   const midLat = (south + north) / 2;
   const tileMetres = (EARTH * Math.cos((midLat * Math.PI) / 180)) / 2 ** z;
@@ -236,8 +263,32 @@ export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = nul
   // and then its ten thousand buildings need not be decoded at all.
   const land = decodeTile(bytes, ['landcover']).filter((f) => f.props.class === 'wood'
     || (f.props.class === 'grass' && f.props.subclass === 'park'));
-  if (!land.length) return { chunks: [], count: 0 };
-  for (const f of [...land, ...decodeTile(bytes, ['water', 'building'])]) {
+  // This tile's corner of the canopy picture: a pixel for a place in the
+  // tile (one tile = 1), and whether there is a tree in it at all.
+  let canopyAt = null;
+  if (canopy?.pixels && canopy.size > 0 && canopy.z <= z) {
+    const { pixels, size } = canopy;
+    const share = 2 ** (canopy.z - z); // of the picture, this tile's side
+    const left = (x * share - canopy.x) * size;
+    const top = (y * share - canopy.y) * size;
+    const span = share * size;
+    const read = (px, py) => {
+      if (px < 0 || py < 0 || px >= size || py >= size) return 0;
+      const i = (py * size + px) * 4;
+      return canopyHeight(pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]);
+    };
+    let any = false;
+    for (let py = Math.max(0, Math.floor(top)); !any && py < Math.min(size, top + span); py += 1) {
+      for (let px = Math.max(0, Math.floor(left)); px < Math.min(size, left + span); px += 1) {
+        if (read(px, py)) { any = true; break; }
+      }
+    }
+    if (any) canopyAt = (u, v) => read(Math.floor(left + u * span), Math.floor(top + v * span));
+  }
+  if (!land.length && !canopyAt) return { chunks: [], count: 0 };
+  for (const f of [...land, ...decodeTile(bytes, ['water', 'building', 'aeroway'])]) {
+    // The field's whole ground is not paving: there are trees on it.
+    if (f.layer === 'aeroway' && (f.props.class === 'aerodrome' || f.props.class === 'heliport')) continue;
     const wood = f.layer === 'landcover' && f.props.class === 'wood';
     const into = f.layer === 'landcover' ? shapes : bare;
     // Everything in units of this feature's extent, scaled to one tile = 1.
@@ -252,7 +303,7 @@ export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = nul
       into.push({ polygon: scaled, wood, minU, minV, maxU, maxV });
     }
   }
-  if (!shapes.length) return { chunks: [], count: 0 };
+  if (!shapes.length && !canopyAt) return { chunks: [], count: 0 };
   // Woods first, so a point in a wood is settled before any park is asked.
   shapes.sort((a, b) => Number(b.wood) - Number(a.wood));
 
@@ -290,10 +341,13 @@ export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = nul
       const u = (c + 0.5 + (hashed(x, y, r * 4096 + c) - 0.5) * 0.9) * step;
       const v = (r + 0.5 + (hashed(y, x, c * 4096 + r) - 0.5) * 0.9) * step;
       const land = within(woods[r], r, u, v);
-      if (!land) continue;
+      const measured = canopyAt ? canopyAt(u, v) : 0;
+      if (!land && !measured) continue;
       if (within(clear[r], r, u, v) || (roads[r] && onRoad(roads[r], u, v))) continue;
       const dice = hashed(x * 31 + r, y * 17 + c, 7);
-      if (!land.wood && dice > PARK_SHARE) continue;
+      // A park is lawn with a tree here and there, unless the trees in it
+      // were measured: then they stand where they stand.
+      if (!measured && !land.wood && dice > PARK_SHARE) continue;
       const [lon, lat] = tileToLonLat(z, x, y, u, v, 1);
       if (skip?.(lat, lon) || (strips.length && inClearway(lat, lon, strips))) continue;
       const i = Math.min(CHUNKS - 1, Math.floor(u * CHUNKS));
@@ -304,7 +358,8 @@ export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = nul
       const spruce = hashed(r, c, x + y) < coldAt(lat, lon);
       list.lat.push(lat);
       list.lon.push(lon);
-      list.look.push(pack(spruce, Math.floor(hashed(c, r, 3) * 4), Math.floor(hashed(c, r, 11) * 32)));
+      const tallStep = measured ? tallStepOf(measured, hashed(c, r, 11)) : Math.floor(hashed(c, r, 11) * 32);
+      list.look.push(pack(spruce, Math.floor(hashed(c, r, 3) * 4), tallStep));
       count += 1;
     }
   }
@@ -329,11 +384,15 @@ const EMPTY = () => ({ chunks: [], count: 0 });
  * once, a failure to read it is `fatal` so the caller stops asking for a
  * while, and a tile that is not there (the sea) is empty. `boxes` are the
  * baked boxes that plant their own woods, as [south, west, north, east].
+ *
+ * The measured canopy is read alongside (`canopy`, canopy.js' reader; none
+ * in Node) unless the request says `canopy: false`. It never fails a tile:
+ * without it the mapped woods are planted, as they were before it existed.
  */
-export function createTreeLoader({ fetchImpl = (...a) => fetch(...a), template = null } = {}) {
+export function createTreeLoader({ fetchImpl = (...a) => fetch(...a), template = null, canopy = canopyReader({ fetchImpl }) } = {}) {
   let found = template ? Promise.resolve(template) : null;
   return {
-    async load({ z, x, y, spacing = TREE_SPACING_M, boxes = [], strips = [] }, signal) {
+    async load({ z, x, y, spacing = TREE_SPACING_M, boxes = [], strips = [], canopy: measured = true }, signal) {
       if (!found) {
         found = findStreetTiles(fetchImpl);
         found.catch(() => { found = null; });
@@ -345,6 +404,9 @@ export function createTreeLoader({ fetchImpl = (...a) => fetch(...a), template =
         error.fatal = true;
         throw error;
       }
+      // Asked for together; the picture is waited for only once the map
+      // tile is in, and is nothing if it does not come.
+      const cover = measured && canopy ? Promise.resolve().then(() => canopy(z, x, y)).catch(() => null) : null;
       const res = await fetchImpl(tileUrl(url, z, x, y), { signal });
       if (res.status === 204 || res.status === 404) return EMPTY();
       if (!res.ok) throw new Error(`tree tile HTTP ${res.status}`);
@@ -353,7 +415,7 @@ export function createTreeLoader({ fetchImpl = (...a) => fetch(...a), template =
       const skip = boxes.length
         ? (lat, lon) => boxes.some(([s, w, n, e]) => lat >= s && lat <= n && lon >= w && lon <= e)
         : null;
-      return woodSpots(bytes, z, x, y, { spacing, skip, strips });
+      return woodSpots(bytes, z, x, y, { spacing, skip, strips, canopy: await cover });
     },
   };
 }

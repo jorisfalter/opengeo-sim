@@ -1,5 +1,14 @@
 # TODO
 
+## Bomen waar niemand een bos tekende (2026-12-28)
+
+- [x] **Bomen stonden alleen in gemapte bossen: 24 % van de echte bomen rond 42 willekeurige velden** (2026-12-28)
+  `src/fly/canopy.js` leest de gemeten kroonhoogte van 2020 (Potapov e.a. 2021, 30 m, CC BY 4.0, PNG-tegels van Global Forest Watch, zoom 12); `treetiles.js` zet een boom waar de kaart bos zegt óf de meting ≥ 7 m. Nagemeten met `node scripts/tree-survey.mjs` (tegen ESA WorldCover): 24 % → 66 % (seed 7: 20 % → 53 %), beboste velden zonder bomen 12 → 0 van 24. `?canopy=0` = alleen de kaart. `docs/trees.md`.
+  Tweede review (2026-12-28): er kwamen bomen op taxibanen en platforms (15 rond 60 velden); die, en de baan zoals de kaart hem heeft, blijven nu vrij (15 → 0).
+- [ ] **Joris kijkt**: `?start=K8M1`, `?start=WAMH`, `?start=SBRB`, `?start=NVVW`, met en zonder `&canopy=0`; staan er bomen door daken in een stad?
+- [ ] Een plaatje is 263 kB (onverpakt) en komt pas na 1 tot 5 s: op een tablet/mobiel meten.
+- [ ] Gebouwen worden vrijgehouden met de OSM-omtrekken, getekend worden die van Overture: een boom kan in een huis staan dat OSM niet heeft. Meten hoe vaak.
+- [ ] Steile struikhellingen (El Hierro, GCHI: 26 % bevestigd) krijgen bomen die er niet staan; savanne onder 7 m krijgt niets; bos dat na 2020 gekapt is staat er nog.
 ## Snelheid: het platform onder een groot veld (2026-12-28)
 
 - [x] **De pagina bevroor seconden tot ruim een minuut na een start op de grond op een groot veld** (2026-12-28)
@@ -265,7 +274,7 @@
 - [ ] Bomen op een echte tablet meten (plafond 1.600); langste plantplak op desktop 12–86 ms bij de eerste boom op een nieuwe terreintegel.
 - [ ] Gebakken bossen 's nachts nakijken: `scenery.js` geeft `plantTrees` geen kleur mee, de stroom dimt wel.
 - [ ] Sprites lichter dan donker regenwoud, 42 m is geen gesloten kronendak: kleur per klimaat en dichtheid dichtbij. Joris moet kijken (Manaus, `lat=-3.03&lon=-59.99&alt=250&hdg=90`).
-- [ ] Alleen gemapte bossen: tuinwijken en houtwallen krijgen niets.
+- [x] Alleen gemapte bossen: tuinwijken en houtwallen krijgen niets. (2026-12-28: gemeten kroonhoogte, zie bovenaan.)
 - [ ] `npm run test:trees` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] Op een echte GPU fotograferen (bij de review alleen software-rendering beschikbaar; Manaus en Innsbruck bij dag met en zonder `?trees=0`).
 - [ ] **Zwevende bomen bij Igls** (tweede review, 2026-12-26, software-rendering): `lat=47.235&lon=11.40&alt=1300&hdg=180` → 540 van 727 bomen geklemd op 1.480 m terwijl `globe.getHeight` daar ~900 m geeft; rechtsboven staan sparren in de lucht. Met `?trees=0` is dezelfde scène ook kapot (geen grond te zien, gebouwen zweven), dus de oorzaak zit waarschijnlijk in het terrein daar, maar de bomen maken het zichtbaar. Zwarte Woud (`lat=47.95&lon=8.0&alt=1500`): 470 op de grond, ~40 zo'n 50 m erboven; Manaus: op de grond. De stroom klemt met precies dezelfde `plantSpots`/`CLAMP_TO_GROUND` als de gebakken bossen die al live staan, en zonder bomen zweefde daar ook de rest: software-rendering. Joris kijkt na livegang op een echt toestel (Igls, Zwarte Woud); zweven ze daar wel, dan de stroom standaard uit.
