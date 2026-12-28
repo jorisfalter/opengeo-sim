@@ -16,16 +16,12 @@
 // a stand, anywhere else it takes you to the runway. Nothing has to be
 // remembered and no button has to be labelled twice.
 import { Cartesian3, Color } from 'cesium';
-import { along, dijkstra, graft, groundAt, metres } from './ground.js';
+import { along, dijkstra, graft, groundAt, metres, taxiStand } from './ground.js';
 
 // An aeroplane cannot reverse. Turning round on the spot is not free either,
 // so a route that starts by sending you back the way you came has to be
 // enormously better than one that does not.
 const BACKWARDS = 1200;
-// How far a stand may sit from the nearest taxiway and still be reached: the
-// last stretch across the apron is drawn straight, because OSM maps aprons as
-// areas and an area is not a route.
-const APRON_REACH = 160;
 const ARRIVED = 16; // metres from the stand
 const STRAYED = 70; // metres off the route before it is worth asking again
 // How close to a runway counts as being on one. Half a runway width plus the
@@ -43,6 +39,9 @@ export function createTaxi(viewer, { onNotice } = {}) {
   // handed in by the simulator because taxi.js has no idea which field it is
   // standing on and does not need one.
   let runway = null;
+  // What the aeroplane needs of a stand and who is on the apron already, as
+  // last handed in with a request: { pitch, span, occupied() }.
+  let apron = {};
 
   const draw = (points, target) => {
     erase();
@@ -159,29 +158,10 @@ export function createTaxi(viewer, { onNotice } = {}) {
     return best ? { ...best.stand, straight: true } : null;
   };
 
-  /** The stand that is cheapest to reach, counting the walk across the apron. */
-  const pickStand = (cost, id) => {
-    let best = null;
-    for (const stand of graph.stands) {
-      let total = cost.get(stand.id);
-      let via = stand.id;
-      if (total === undefined) {
-        // Not on the taxiway graph: find the nearest node that is, and add
-        // the straight line across the apron to it.
-        let nearest = null;
-        for (const [nodeId] of graph.adj) {
-          if (!cost.has(nodeId) || nodeId === id) continue;
-          const d = metres(stand, graph.nodes.get(nodeId));
-          if (!nearest || d < nearest.d) nearest = { d, nodeId };
-        }
-        if (!nearest || nearest.d > APRON_REACH) continue;
-        total = cost.get(nearest.nodeId) + nearest.d;
-        via = nearest.nodeId;
-      }
-      if (!best || total < best.total) best = { total, target: stand, via };
-    }
-    return best;
-  };
+  /** The stand to go to: free, the right size and near. taxiStand() in ground.js. */
+  const pickStand = (cost, id) => taxiStand(graph, cost, {
+    skip: id, pitch: apron.pitch ?? 0, span: apron.span ?? 0, occupied: apron.occupied?.() ?? [],
+  });
 
   /**
    * The holding point for the departure runway: of all the runway nodes this
@@ -317,8 +297,12 @@ export function createTaxi(viewer, { onNotice } = {}) {
      * Asks for a route, or clears the one you have. On the ground only: a
      * taxi route is of no use at two thousand feet and the question people
      * actually ask up there is a different one.
+     *
+     * `pitch` and `span` are the aeroplane's (fleet.js) and `occupied()` gives
+     * who is on the apron (tower.js), so the way in ends on a stand that is
+     * free and fits. Without them it is the nearest stand, as it always was.
      */
-    async request(aircraft, { tower = false } = {}) {
+    async request(aircraft, { tower = false, pitch, span, occupied } = {}) {
       // After a landing nobody pressed anything: the tower says it. Same
       // route, said the way a controller would, and never a route back to
       // the runway — that is not what a tower tells you after you land.
@@ -345,6 +329,7 @@ export function createTaxi(viewer, { onNotice } = {}) {
         return;
       }
       asking = true;
+      apron = { pitch, span, occupied };
       try {
         if (!tower) say('Asking OpenStreetMap for the taxiways…');
         graph = await groundAt(aircraft.lat, aircraft.lon, { onNotice });

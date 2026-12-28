@@ -12,7 +12,7 @@ import {
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
-import { createAerodrome, offset, place, standing } from './aerodrome.js';
+import { createAerodrome, offset, place, spanOf, standing } from './aerodrome.js';
 import { fieldKind, fieldTraffic, hash as unit, localHour, onStands, perHour, pickRoute, registration } from './movements.js';
 import { windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
@@ -66,6 +66,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let lastOffer = null;
   let tuned = null; // the field you chose yourself
   let goal = null; // where the plan ends, as last heard
+  let kept = null; // the stand that is being kept for you
 
   let table = null; // the frequencies, when they are in
   let asking = null;
@@ -251,9 +252,12 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // Nobody stands where you are: a start on a stand, or the stand your own
     // taxi in ends on. Rolling, only the one you are about to drive into —
     // a taxilane passes fifty metres and more from the stands along it.
+    // And never further out than your wings reach: a route in ends beside
+    // other aeroplanes now, and the neighbours are to stay where they are.
     if (me.onGround) {
       const [near, per] = me.speed > 2 ? [22, 0.5] : [30, 0.6];
-      for (let i = still.length - 1; i >= 0; i -= 1) if (metres(me, still[i]) < near + still[i].span * per) still.splice(i, 1);
+      const reach = (c) => Math.min(near + c.span * per, Number.isFinite(me.span) ? (c.span + me.span) / 2 : Infinity);
+      for (let i = still.length - 1; i >= 0; i -= 1) if (metres(me, still[i]) < reach(still[i])) still.splice(i, 1);
     }
     const near = new Set(still.map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, mostStanding).map(({ c }) => c));
     for (const c of near) {
@@ -285,7 +289,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   function close() {
     for (const entity of shown.values()) viewer.entities.remove(entity);
     shown.clear(); placed.clear();
-    sim = null; field = null; mine = null;
+    sim = null; field = null; mine = null; kept = null;
   }
 
   /** Knots of wind from behind on this runway. */
@@ -341,6 +345,23 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     get field() { return field; },
     get sim() { return sim; },
     get clearance() { return mine; },
+    /**
+     * Everybody on a stand or on the way to one, as { lat, lon, span }: what
+     * a taxi route in has to keep clear of. Nothing while no field is open.
+     */
+    occupied() {
+      if (!sim) return [];
+      return [
+        ...sim.crafts.filter((c) => c.stand).map((c) => ({ lat: c.stand.at.lat, lon: c.stand.at.lon, span: spanOf(c.type) })),
+        ...(sim.still ?? []).map((c) => ({ lat: c.lat, lon: c.lon, span: c.span })),
+      ];
+    },
+    /** The stand your route ends on, kept for you; `null` when you have none. */
+    reserve(spot, span) {
+      if (!sim || spot === kept) return;
+      kept = spot;
+      sim.reserve(spot, span);
+    },
     /** For the map. */
     get list() {
       return sim ? sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({

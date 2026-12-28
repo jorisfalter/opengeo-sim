@@ -997,6 +997,40 @@ because an apron is mapped as an area and an area is not a route — are
 reached by the straight line across the apron, up to 160 m. Beyond that they
 are not offered.
 
+Which stand (2026-12-27): one that is free, about the size of the aeroplane,
+and of those the nearest. It used to be the cheapest to reach and nothing
+else, which from a given runway exit is one stand for everybody — and since
+the aprons are as full as the hour makes them, usually somebody's. The tower
+knows who stands where and who has been given a stand (`occupied()` in
+`tower.js`); `taxiStand()` in `ground.js` leaves out every stand where your
+wingtip would come within a metre of theirs, and charges a stand of the wrong
+size in metres of taxiing: 60 m for every metre of pitch beyond 1.6 times what
+`fleet.js` asks for, 300 m for every metre short. So a PC-24 rolls most of a
+kilometre further to a light apron rather than park at a pier, and takes the
+pier when the light apron is six kilometres away. The stand is then kept: no
+arrival is given it, or a neighbour its own wing would reach from. Counted by
+`node scripts/test-taxistand.mjs <ICAO>`, twenty landings per field and hour,
+on or against an occupied stand before → after:
+
+| Field, local hour | Stands | Aeroplanes on them | Before | After (PC-24 / A320 / A380) | A320 taxis further | A320's stand |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| EHAM 12:00 | 453 | 90 | 14 | 0 / 0 / 0 | 445 m | 46 m |
+| EHAM 03:00 | 453 | 123 | 19 | 0 / 0 / 0 | 445 m | 46 m |
+| EGLL 12:00 | 524 | 109 | 8 | 0 / 0 / 0 | 67 m | 56 m |
+| EGLL 03:00 | 524 | 138 | 8 | 0 / 0 / 0 | 67 m | 56 m |
+| LSGG 12:00 | 212 | 28 | 7 | 0 / 0 / 0 | 18 m | 37 m |
+| LSGG 03:00 | 212 | 39 | 7 | 0 / 0 / 0 | 43 m | 37 m |
+| EHEH 12:00 | 39 | 9 | 10 | 0 / 0 / 0 | 112 m | 33 m |
+| EHEH 03:00 | 39 | 13 | 12 | 0 / 0 / 0 | 118 m | 33 m |
+| KDEN 12:00 | 440 | 188 | 12 | 0 / 0 / 0 | 740 m | 36 m |
+
+The before column is an A320's wing; the stand it was sent to measured 83 m
+at Schiphol and 20 m at Denver, whatever was flown. The A380 goes furthest
+for a stand it fits on: 2.3 km more at Heathrow, 1.7 km at Denver.
+
+Without a tower (`?tower=0`, or a field it has not opened) nobody is known to
+be anywhere and the choice is by size and distance alone.
+
 It re-routes if you wander more than 70 m off the line, and says `Parked`
 when you stop within 16 m of the stand.
 

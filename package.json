@@ -69,7 +69,7 @@
     "test:callouts": "node scripts/test-callouts.mjs",
     "test:callouts:sky": "node scripts/test-callouts-sky.mjs",
     "build:callouts": "node scripts/build-callouts.mjs",
-    "test:veld": "node scripts/test-station.mjs && node scripts/test-desks.mjs && node scripts/test-soepel.mjs && node scripts/test-arrival.mjs && node scripts/test-cars.mjs && node scripts/test-film.mjs && node scripts/test-where.mjs && node scripts/test-dice.mjs && node scripts/test-aerodrome.mjs && node scripts/test-traffic.mjs",
+    "test:veld": "node scripts/test-station.mjs && node scripts/test-desks.mjs && node scripts/test-soepel.mjs && node scripts/test-arrival.mjs && node scripts/test-cars.mjs && node scripts/test-film.mjs && node scripts/test-where.mjs && node scripts/test-dice.mjs && node scripts/test-aerodrome.mjs && node scripts/test-taxistand.mjs && node scripts/test-traffic.mjs",
     "test:traffic": "node scripts/test-traffic.mjs",
     "test:bakens": "node scripts/test-landmarks.mjs",
     "test:buildings": "node scripts/test-buildings.mjs",
