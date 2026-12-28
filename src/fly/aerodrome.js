@@ -246,22 +246,38 @@ export function standing(stands, { want, name, random = Math.random, clear = [] 
   const mid = { x: sites.reduce((sum, s) => sum + s.x, 0) / sites.length, y: sites.reduce((sum, s) => sum + s.y, 0) / sites.length };
   for (const s of sites) s.order = apart(s, mid) * (0.4 + random());
   sites.sort((a, b) => a.order - b.order);
-  const busy = clear.map((p) => ({ ...flat(p), span: SPAN_M }));
+  const busy = clear.map((p) => ({ ...flat(p), at: flat(p), span: SPAN_M, length: LINER_LENGTH_M, heading: p.heading }));
+  // Room at the stops, and room where the two really stand: set back from
+  // stops that face each other, two aeroplanes come closer, tail to tail.
+  // Side by side it is the wings that need the room; at an angle, or one
+  // behind the other, whichever way round is the longer.
+  const reach = (o, wings) => (wings ? o.span : Math.max(o.span, o.length));
+  const roomy = (o, s, one) => {
+    if (apart(o, s) < (o.span + one.span) / 2 + TIP_M) return false;
+    const at = flat(standSpot(s.stand, one.length));
+    const h = s.stand.heading * DEG;
+    const [dx, dy] = [o.at.x - at.x, o.at.y - at.y];
+    const beside = Math.abs(dx * Math.cos(h) - dy * Math.sin(h)) > Math.abs(dx * Math.sin(h) + dy * Math.cos(h));
+    const wings = beside && !(Math.abs(wrap(o.heading - s.stand.heading)) > 30);
+    return Math.hypot(dx, dy) >= (reach(o, wings) + reach(one, wings)) / 2 + TIP_M;
+  };
   const made = [];
   // A few more draws than aeroplanes wanted: a field's third 747 in a row
   // may find its two wide stands taken, and the next name is an A320.
   for (let tries = Math.ceil(want * 1.5) + 4; tries > 0 && made.length < want; tries -= 1) {
     const who = name();
     const span = spanOf(who.type);
+    const length = lengthOf(who.type);
     const kind = ROOM_M.findIndex((room) => room > span);
     const fits = (s, most) => !s.taken && s.room >= ROOM_M[kind] && s.room < most
-      && busy.every((o) => apart(o, s) >= (o.span + span) / 2 + TIP_M);
+      && busy.every((o) => roomy(o, s, { span, length }));
     const site = sites.find((s) => fits(s, ROOM_M[kind + 1] ?? Infinity)) ?? sites.find((s) => fits(s, Infinity));
     if (!site) continue;
     site.taken = true;
-    busy.push({ x: site.x, y: site.y, span });
+    const spot = standSpot(site.stand, length);
+    busy.push({ x: site.x, y: site.y, at: flat(spot), span, length, heading: site.stand.heading });
     made.push({
-      id: `s${made.length}`, phase: 'parked', ...who, span, ...standSpot(site.stand, lengthOf(who.type)),
+      id: `s${made.length}`, phase: 'parked', ...who, span, ...spot,
       // Nose in, as the ones that move are parked: against the way out.
       heading: wrap(site.stand.heading + 180), alt: 0, pitch: 0, bank: 0, gear: 1, speed: 0, stand: { ref: site.ref },
     });
@@ -688,7 +704,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       // Whoever uses this stand, of about the size its neighbours leave
       // room for; never so far back that it passes the taxiway it leaves by.
       const length = clamp(stand.pitch ?? LINER_LENGTH_M, LIGHT_LENGTH_M, LINER_LENGTH_M * 1.55);
-      const spot = standSpot(stand, length, via.d - 10);
+      let spot = standSpot(stand, length, via.d - 10);
+      // Set back towards another one's tail: then on the stop, as it is drawn.
+      if (stands.some((s) => metres(s.spot, spot) < pitch - 1)) spot = { lat: stand.lat, lon: stand.lon };
+      if (stands.some((s) => metres(s.spot, spot) < pitch - 1)) continue;
       if (via.d > 1) path.unshift(spot);
       if (path.length < 2) continue;
       const one = { at: stand, spot, ref: String(stand.ref ?? ''), via: via.id, taken: null, canArrive: false };

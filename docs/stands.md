@@ -16,11 +16,12 @@ on the point. That caused two errors:
 
 ## What is done now
 
-- `collectStands` keeps gates out of `stands` wherever the field has parking
-  positions, and keeps them in `gates` so that `?gate=` with the name on a
-  gate still finds something. That is now the stand nearest the door, within
-  120 m, instead of the door itself. A field with nothing but gates keeps
-  them as stands, as before.
+- `collectStands` keeps a gate out of `stands` where a parking position is
+  mapped within 120 m of it, and keeps it in `gates` so that `?gate=` with the
+  name on a gate still finds something: the stand nearest the door instead of
+  the door itself. A gate with no parking position near it stays a stand, as
+  before. That is judged per gate and not per field: at Delhi 46 of the 77
+  gates are in a terminal where nobody mapped a stand, and it would be empty.
 - A stand from a parking position carries `nose: true` and `lane`, the
   distance from the stop to the nearest taxiway or taxilane line.
 - `standSpot(stand, length)` in `aerodrome.js` moves the middle 0.36 of the
@@ -32,6 +33,11 @@ on the point. That caused two errors:
   length. The ones that move use the length their stand has room for
   (its pitch), because their way in and out is planned before anybody is
   given the stand.
+- Room is measured where the aeroplanes really stand as well as at the stops.
+  Set back from stops that face each other, or that lie in line, they came to
+  stand through each other (San Francisco 14 pairs in 5 draws of 120, Sydney
+  13, Dublin 5). Beside each other the wings need the room, otherwise the
+  longer of span and length. Now none, at fourteen fields.
 - Points made up for a field without mapped stands (taxiway ends, the grass
   apron) are not nose-wheel stops and are not moved.
 
@@ -39,7 +45,8 @@ on the point. That caused two errors:
 
 `standing()` on real Overpass data (stands, taxiways, every building and
 `aeroway=terminal` within 4 km). Five seeds of up to 120 aeroplanes, mixed
-A320/737/777/787/E190/ATR. The nose counts as inside when the drawn nose tip
+A320/737/777/787/E190/ATR, before the last two rules above were added; Schiphol
+measured again after them: 45 % → 2 %, with every building counted. The nose counts as inside when the drawn nose tip
 falls in a building outline (jet bridges and roofs left out).
 
 | field | stands | nose in a building, before → after | fuselage in buildings | on a gate node |

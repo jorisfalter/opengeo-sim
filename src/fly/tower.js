@@ -199,7 +199,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     }
     const made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M) });
     made.still = made.stands.length ? standing(ground?.stands, {
-      want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.map((s) => s.at),
+      want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.flatMap((s) => [s.at, { ...s.spot, heading: s.at.heading }]),
     }) : [];
     await level(made, small);
     // As it would be had you been here all along: somebody on final, somebody

@@ -173,7 +173,8 @@ const A380 = { pitch: FLEET.a380.standPitchM, span: FLEET.a380.spanM };
       { type: 'way', id: 13, nodes: [21, 24, 1], tags: { aeroway: 'taxiway' } },
       { type: 'way', id: 14, nodes: [22, 25, 3], tags: { aeroway: 'taxiway' } },
       { ...p(6, 70, 0), tags: { aeroway: 'gate', ref: 'G7' } },
-      ...(withStands ? [] : [{ ...p(7, 70, 60), tags: { aeroway: 'gate', ref: 'G8' } }]),
+      // A gate 180 m along the pier, where nobody mapped a stand.
+      ...(withStands ? [{ ...p(8, 70, 180), tags: { aeroway: 'gate', ref: 'G9' } }] : [{ ...p(7, 70, 60), tags: { aeroway: 'gate', ref: 'G8' } }]),
       { type: 'way', id: 10, nodes: [1, 2, 3], tags: { aeroway: 'taxilane' } },
       ...(withStands ? [{ type: 'way', id: 11, nodes: [4, 5], tags: { aeroway: 'parking_position', ref: 'A1' } }] : []),
     ],
@@ -189,11 +190,12 @@ const A380 = { pitch: FLEET.a380.standPitchM, span: FLEET.a380.spanM };
       continue;
     }
     const stop = offset(at, 60);
-    check('een gate is geen plaats waar er parkeerplaatsen zijn', graph.stands.length === 1 && graph.gates.length === 1, `${graph.stands.length} plaatsen, ${graph.gates.length} gates`);
+    check('een gate is geen plaats waar er parkeerplaatsen zijn', graph.stands.filter((s) => !s.gate).length === 1 && graph.gates.length === 1 && graph.gates[0].ref === 'G7', `${graph.stands.length} plaatsen, ${graph.gates.length} gates`);
+    check('maar een gate zonder parkeerplaats in de buurt blijft er een', graph.stands.some((s) => s.ref === 'G9') && chooseStand(graph, { ref: 'G9' })?.stand.ref === 'G9');
     check('?gate= met de naam van de gate geeft de plaats ervoor', chooseStand(graph, { ref: 'G7' })?.stand.ref === 'A1');
     check('?gate= met de naam van de plaats zelf', chooseStand(graph, { ref: 'A1' })?.stand.ref === 'A1');
     for (const type of ['320', 'E90', 'CNA']) {
-      const [c] = standing(graph.stands, { want: 1, name: () => ({ sign: 'X', type }) });
+      const [c] = standing(graph.stands.filter((s) => !s.gate), { want: 1, name: () => ({ sign: 'X', type }) });
       const L = lengthOf(type);
       const back = metres(c, stop);
       const nose = offset({ ...c, course: c.heading }, L / 2);
@@ -205,11 +207,25 @@ const A380 = { pitch: FLEET.a380.standPitchM, span: FLEET.a380.spanM };
       landing: { ...offset(at, -400, -1500), ident: 'TEST', runway: '09', pair: 0, course: 90, lengthM: 2800, widthM: 45, elevFt: 0 },
       graph, perHour: 0, parked: 1, random: seeded(1), name: () => ({ sign: 'X', type: '320' }),
     });
-    const spot = sim?.stands?.[0]?.spot;
+    const spot = sim?.stands?.find((s) => s.ref === 'A1')?.spot;
     check('ook wie rijdt staat met zijn midden achter het punt', spot && metres(spot, stop) > 10 && spot.lat < stop.lat, spot ? `${metres(spot, stop).toFixed(1)} m` : 'geen plaats');
-    const parkedOne = sim?.crafts.find((c) => c.phase === 'parked');
+    const parkedOne = sim?.crafts.find((c) => c.phase === 'parked' && c.stand.ref === 'A1');
     if (parkedOne) { sim.update(0.5); check('en wie er al staat ook', metres(parkedOne, spot) < 0.5); }
   }
+}
+
+// Two stands whose aeroplanes stand tail to tail: the stops are 60 m apart,
+// but set back from them two A320s would stand 29 m apart, through each other.
+{
+  const at = { lat: -1.5, lon: -30.5, course: 0 };
+  const pair = (gap) => [
+    { ...offset(at, 0), ref: 'N', heading: 0, pitch: 43, nose: true },
+    { ...offset(at, gap), ref: 'S', heading: 180, pitch: 43, nose: true },
+  ];
+  const put = (gap) => standing(pair(gap), { want: 2, random: seeded(3), name: () => ({ sign: 'X', type: '320' }) });
+  const far = put(90);
+  check('staart tegen staart: geen twee toestellen door elkaar', put(60).length === 1 && far.length === 2 && metres(far[0], far[1]) > lengthOf('320'),
+    `60 m: ${put(60).length}, 90 m: ${far.length}`);
 }
 
 // A real field, when one is named: the count before and after.
