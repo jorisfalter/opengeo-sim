@@ -16,6 +16,14 @@
 - [ ] **Joris kijkt**: `?start=LFPB&traffic=1`: Air France bij CDG in eigen kleuren? En op elk veld: wielen in en geen schaduw mee omhoog na de start?
 - [ ] `test-terminal-sky.mjs` (niet in CI) haalt in software op een volle machine de 600 s niet: korter maken.
 
+## Snelheid: niets tekenen achter het startmenu (2026-12-28)
+
+- [x] **Achter het startmenu en het laadscherm tekende de pagina de aarde vanuit de ruimte** (2026-12-28)
+  Cesium begint boven Amerika en bleef daar tot het eerste beeld van de vlucht. Nu kijkt de camera van de aarde weg tot de start bekend is en gaat dan naar de plek van de cockpit (`showWorldFrom` in `main.js`). Menu open, softwarematig getekend: 26 → 118 beelden in 20 s, geheugen 58 → 38 MB, terrein 1,20 → 0,60 MB. Een directe start (`?start=EHAM`) is niet lichter. `npm run measure:load -- fly.html --menu --wait 60`, `npm run test:sky`, `docs/loading.md`. Review 2026-12-28: rebase op #152, conflict in `sky-check.mjs` opgelost met beide kanten; de nieuwe controle in `test:sky` keurde terechte buurtegels van Chambéry af en kijkt nu alleen naar tegels meer dan 60 lengtegraden verderop; menu nagemeten (terrein 1,20 → 0,60 MB, geheugen 65 → 42 MB), `?start=lflb` even zwaar als eerst; build en tests zonder browser groen. `test:sky` haalde hier twee keer de tijdslimiet niet (drukke server): CI beslist.
+- [ ] **Joris, op de tablet**: `fly.html` zonder start: scrolt en typt het menu soepeler, en staat de grond er na de start minstens zo snel als eerst?
+- [ ] Het watermasker van het terrein is 64 kB onverpakt per tegel met land en water (Schiphol, niveau 0–14: 1,48 MB met, 0,49 MB zonder). De zee heeft het nodig: andere bron of een cache die inpakt.
+- [ ] Chambéry en Courchevel worden bij elke start opgemeten, ook vanaf Schiphol: 4 tegels, ~0,3 MB.
+
 ## Plaatskaart over de eerste startstap (2026-12-28)
 
 - [x] **De veldkaart lag bij een eerste start over de eerste coachregel** (2026-12-28)
