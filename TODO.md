@@ -9,6 +9,12 @@
 - [ ] `CLUBS` en `NO_CLUBS` (landen met weinig kleine luchtvaart) zijn een schatting, geen telling. Velden die licht verkeer weren (London City) krijgen er nu een paar.
 - [ ] Lange velden zonder lijndienst hebben alleen zakenjets, geen Cessna's.
 
+## Velden bij jou in de buurt (2026-12-28)
+
+- [x] **Knop "Near me" in het startmenu** (2026-12-28)
+  Naast het zoekveld; vraagt pas na de tik de plaats aan de browser en toont tot zes velden met afstand en richting (`fieldsNearYou` in `towns.js`, zelfde weging als bij een stad). 527 van 531 steden in de steekproef hebben een veld binnen 150 km, anders 600 en 2.500 km. De plaats wordt niet bewaard of verstuurd. `npm run test:search`, `npm run test:sky`. Review 2026-12-28: rebase op #164 (alleen `TODO.md`, beide kanten gehouden); een weigering wordt nu meteen gemeld, niet pas na het laden van de veldenlijst; build, `test:search` (142 goed) en alle node-tests uit CI groen; menu in de browser nagelopen, volledige `test:sky` aan CI gelaten.
+- [ ] **Joris kijkt**, op telefoon en tablet: `/fly.html`, tik "Near me". Komt de vraag om toestemming, en kloppen de velden?
+
 ## Schuine daken (2026-12-28)
 
 - [x] **Elk huis buiten Nederland had een plat dak** (2026-12-28)
