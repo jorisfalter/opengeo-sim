@@ -6823,7 +6823,8 @@ picked by how often each route is flown, so a field's airlines and types come
 in the proportions of its timetable (Schiphol: KLM 31 %, Transavia 18 %;
 Haneda: ANA 38 %, JAL 34 %). The apron starts with what lands in two and a
 half hours, at most 22: a hub's is full, Lilongwe's has one or two. A field
-with no airline gets light aircraft in daylight, 10 a day on grass, 24 on a
+with no airline (and since 28 December one with airlines too, see the end of
+this file) gets light aircraft in daylight, 10 a day on grass, 24 on a
 paved strip, 40 on a long one, registered in the country the field is in
 (PH- at Hoogeveen, D-E at a German field, N in the US). `npm run test:traffic`
 flies a day of each of the five test fields on a drawn field: Lilongwe 34
@@ -7572,3 +7573,57 @@ same speed to 0.1 m/s.
 The change from 250 kt to the cruise is a step, at the point the profile
 passes 10,000 ft, not an acceleration over a minute or two; at three miles it
 is a speck that goes faster. `npm run test:traffic` checks the numbers above.
+
+## Light aircraft at fields that have airlines (2026-12-28)
+
+A field had light aircraft only when the route table had nothing for it. One
+airline route took them all away, so of the 2,650 fields with a route 1,183
+had fewer movements a day than a paved strip with none (24), and Teterboro,
+one of the busiest business fields there is, had seven a day.
+
+The FAA's Terminal Area Forecast (taf.faa.gov, public domain) counts airline
+and light movements apart for every American airport. Its 2019 figures for
+the 324 that are in the route table, by what `movements.js` has for their
+airlines; light is itinerant plus local general aviation, the median:
+
+| airline movements a day here | airports | light aircraft a day (FAA) |
+|---|---|---|
+| none, runway of 6,000 ft or more | 466 | 58 |
+| 5–10 | 64 | 53 |
+| 10–20 | 55 | 57 |
+| 20–40 | 53 | 56 |
+| 40–80 | 42 | 83 |
+| 80–160 | 33 | 87 |
+| 160–320 | 22 | 57 |
+| 320–640 | 20 | 96 |
+| 640–1,280 | 14 | 31 |
+| more | 11 | 40 |
+
+So the airlines do not push them out until the field is a hub. `fieldTraffic`
+now gives a field with airlines the light aircraft it would have without
+(10, 24 or 40 a day), falling to 0.6 of that between 500 and 800 airline
+movements a day. Half of them have a propeller and half are business jets,
+because about half of the FAA's are local flights; towards a hub it is only
+the jets. Two things are a judgement and not a measurement: outside a list of
+countries with flying clubs (`CLUBS`) a field with airlines gets 0.15 of it,
+and the levels of 10, 24 and 40 are the ones that were there, about 0.7 of
+the American median for a long runway.
+
+`tower.js` run as it is, on the real taxiways and flat ground, from 14:00
+local for an hour, one draw of the dice:
+
+| | moved before | after |
+|---|---|---|
+| Teterboro | 0 | 3, all light |
+| Santa Barbara | 1 | 5, all light |
+| Groningen | 2 | 7: 2 airliners, 5 light |
+| Rotterdam | 9 | 12: 7 airliners, 5 light |
+| Parma | 2 | 7: 1 airliner, 6 light |
+| Lilongwe | 2 | 3, all light |
+
+Up to three stand outside, and they get a stand too small for an airliner
+where the map has one. They keep to daylight, so the night is as it was.
+`npm run test:traffic` checks the level against every 27th of the FAA's
+airports, and flies six hours of both kinds on one runway. Busy business
+fields are still far short: Teterboro really has about 480 a day and has 47
+here, because one figure per kind of field knows nothing about New York.

@@ -48,7 +48,7 @@ console.log('Movements a day, model against the airport');
 {
   const logs = [];
   for (const [ident, year] of Object.entries(REAL)) {
-    const got = M.fieldTraffic(table, { ident }).daily;
+    const got = M.fieldTraffic(table, field(ident)).daily;
     const real = year / 365;
     logs.push(Math.log(got / real));
     if (['EHAM', 'FWKI', 'KDEN', 'RJTT'].includes(ident) || Math.abs(Math.log(got / real)) > 0.4) {
@@ -76,7 +76,7 @@ for (const spec of FIELDS) {
   console.log(`\n${f.ident} ${f.name}`);
   const hours = Array.from({ length: 24 }, (_, h) => M.perHour(busy, h + 0.5));
   const peak = Math.max(...hours);
-  console.log(`       ${Math.round(busy.daily)} a day (${Math.round(busy.airline)} airline, ${busy.light} light), ${busy.routes.length} routes; `
+  console.log(`       ${Math.round(busy.daily)} a day (${Math.round(busy.airline)} airline, ${Math.round(busy.light)} light), ${busy.routes.length} routes; `
     + `an hour at 03 ${hours[3].toFixed(1)}, 09 ${hours[9].toFixed(1)}, 15 ${hours[15].toFixed(1)}, 23 ${hours[23].toFixed(1)}`);
   if (spec.real) check('a day within a factor 1.6 of the airport\'s own count', Math.abs(Math.log(busy.daily / spec.real)) < Math.log(1.6), `${Math.round(busy.daily)} against ${spec.real}`);
   else check('a grass field: no airline, a handful of light aircraft a day', busy.airline === 0 && busy.light > 0 && busy.light <= 20, `${busy.light}`);
@@ -87,8 +87,8 @@ for (const spec of FIELDS) {
   const noon = M.onStands(busy, 12); const small = M.onStands(busy, 3);
   console.log(`       on the stands at 03 ${Math.round(small)}, 07 ${Math.round(M.onStands(busy, 7))}, 12 ${Math.round(noon)}, 22 ${Math.round(M.onStands(busy, 22))}`);
   if (spec.real) {
-    check('the apron holds one to three hours of arrivals at noon', noon >= busy.airline / 2 * 0.055 && noon <= busy.airline / 2 * 0.2, `${Math.round(noon)} of ${Math.round(busy.airline / 2)} arrivals a day`);
-    check('and is fullest in the night', small >= noon && small <= busy.airline / 2 * 0.25, `${Math.round(small)} against ${Math.round(noon)}`);
+    check('the apron holds one to three hours of arrivals at noon', noon >= busy.airline / 2 * 0.055 && noon - M.lightOutside(busy) <= busy.airline / 2 * 0.2, `${Math.round(noon)} of ${Math.round(busy.airline / 2)} arrivals a day`);
+    check('and is fullest in the night', small >= noon && small - M.lightOutside(busy) <= busy.airline / 2 * 0.25, `${Math.round(small)} against ${Math.round(noon)}`);
     let jump = 0;
     for (let h = 0; h < 24; h += 0.25) jump = Math.max(jump, Math.abs(M.onStands(busy, h + 0.25) - M.onStands(busy, h)) / noon);
     check('without a jump from one quarter of an hour to the next', jump < 0.12, pct(jump));
@@ -151,6 +151,54 @@ for (const spec of FIELDS) {
   // Denver at midnight is not quiet in real life either; what matters is that
   // the night flown is the night asked for, and not the day.
   check('and the night flown is the night asked for', night <= askedNight * 1.5 + 3, `${night} flown, ${askedNight.toFixed(1)} asked`);
+}
+
+// --- Light aircraft beside the airlines -------------------------------------
+
+// One airline route used to take every light aircraft away from a field.
+// Against the FAA's own counts (Terminal Area Forecast, 2019, itinerant and
+// local general aviation a day): every 27th airport by code of those with
+// more than five airline movements a day here, so nobody chose them.
+console.log('\nLight aircraft at fields that have airlines');
+{
+  const FAA = { KABE: 175, KBHB: 49, KCLL: 90, KEKO: 41, KGNV: 150, KILG: 107, KLGA: 13, KMSO: 63, KPHL: 40, KRSW: 20, KSPI: 45, KWRL: 6 };
+  const model = Object.keys(FAA).map((ident) => M.fieldTraffic(table, field(ident)));
+  const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+  const [got, real] = [middle(model.map((b) => b.light)), middle(Object.values(FAA))];
+  check('as many as the FAA counts, within a factor two in the middle', got > real / 2 && got < real * 2, `${Math.round(got)} a day against ${real}`);
+
+  const teb = field('KTEB'); const busy = M.fieldTraffic(table, teb);
+  const alone = M.fieldTraffic(table, { ...teb, ident: 'none' });
+  check('a couple of airliners a day do not make a field quieter', busy.daily >= alone.daily, `Teterboro ${Math.round(busy.airline)} airline, ${Math.round(busy.light)} light; ${alone.daily} without a route`);
+  const ams = field('EHAM'); const hub = M.fieldTraffic(table, ams);
+  check('a hub stays the airlines\'', M.lightShare(hub, 14) > 0 && M.lightShare(hub, 14) < 0.08, pct(M.lightShare(hub, 14)));
+  check('nobody flies one at night', M.lightShare(busy, 2) === 0 && M.lightShare(hub, 2) === 0);
+  const props = (b, f) => Array.from({ length: 100 }, (_, i) => M.lightType(b, f, i / 100)).filter((t) => t === 'CNA').length;
+  check('with a propeller at a small field, business jets at a hub', props(busy, teb) > 40 && props(busy, teb) < 60 && props(hub, ams) === 0, `${props(busy, teb)} % and ${props(hub, ams)} %`);
+
+  // Flown together, on the drawn field with a light aircraft's apron: they
+  // stand on it, the runway stays one aeroplane's, and nobody is run down.
+  const made = drawn();
+  made.graph.stands.forEach((s, i) => { s.pitch = i < 5 ? 42 : 20; });
+  const types = ['320', 'CNA', 'E90', 'CNJ'];
+  const random = seeded(977); let n = 0; let two = 0; let close = 0; let wrong = 0; let down = 0; let up = 0;
+  const landed = new Set();
+  const sim = createAerodrome({
+    ...made, perHour: 16, parked: 5, random: seeded(71993713), name: () => ({ sign: `M${(n += 1)}`, type: types[Math.floor(random() * 4)] }),
+    say: (kind, c) => { if (kind === 'vacated') { down += 1; landed.add(c.type); } if (kind === 'airborne') up += 1; },
+  });
+  for (let t = 0; t < 6 * 3600; t += 1) {
+    sim.update(1);
+    if (sim.crafts.filter((c) => ['landing', 'takeoff', 'ready'].includes(c.phase) && c.alt < 3).length > 1) two += 1;
+    const air = sim.crafts.filter((c) => c.alt > 30);
+    for (let i = 0; i < air.length; i += 1) for (let j = i + 1; j < air.length; j += 1) if (metres(air[i], air[j]) < 2400 && Math.abs(air[i].alt - air[j].alt) < 150) close += 1;
+    const free = sim.stands.some((s) => !s.taken && s.at.pitch === 20);
+    for (const c of sim.crafts) if (t === 0 && free && c.phase === 'parked' && c.type.startsWith('CN') && c.stand.at.pitch !== 20) wrong += 1;
+  }
+  check('six hours of both on one runway: never two on it', two === 0, `${two} s, ${down} landings of ${[...landed].join(' ')}, ${up} take-offs`);
+  check('both kinds land and leave', landed.size === 4 && down > 30 && up > 30);
+  check('nobody close in the air', close < 90, `${close} s`);
+  check('light aircraft begin on the small stands', wrong === 0, `${wrong}`);
 }
 
 // --- The sky between fields --------------------------------------------------
