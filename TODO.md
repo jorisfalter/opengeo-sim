@@ -1,5 +1,14 @@
 # TODO
 
+## Luchtfoto van de VS meteen (2026-12-28)
+
+- [x] **De Amerikaanse grond was een halve minuut Sentinel-2 (10 m) voordat NAIP kwam** (2026-12-28)
+  NAIP deed 4 tot 51 s per tegel. Nu ligt USGS' eigen tegelcache (`usCachedLayers` in `providers.js`, 1,9 m, publiek domein) eronder op zoom 13–16, ook voor Hawaii en Puerto Rico (samen 12.265 velden); NAIP vraagt alleen nog zijn niveaus 16–17. Buiten de VS is de cache zwart (uitgekeyd) of 404. `npm run test:usimagery` (`-- --live` vraagt de dienst), `docs/scenery-sources.md`. Review 2026-12-28: rebase op #151 zonder conflict; nagemeten: NAIP 9,6 / 19,9 / 28,5 s per tegel, cache mediaan 11 ms; build, `test:usimagery --live`, `test:approach`, `test:fdm`, `test:veld`, `test:roads`, `test:groundpaint`, `test:emptytiles` groen.
+- [ ] **Joris kijkt** op de tablet: `?start=KAUS`, `?start=PHKO`, `?start=TJSJ`: meteen een luchtfoto? `?start=KBLI` en `?start=KELP`: geen zwarte vlakken over Canada, Mexico of zee? Stoort de kleurnaad tussen cache en NAIP dichtbij?
+- [ ] 31 Canadese en Mexicaanse velden in de VS-box missen in `UNCOVERED` (`roadtiles.js`): CYYJ, CYQT, CYAM, MMML, MMCS, MMNL, MMRX… Daar geen foto en geen geschilderde wegen.
+- [ ] Alaska: de cache is daar 10 m SPOT; geen open scherpe bron gevonden.
+- [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+- [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
 ## Ander verkeer in eigen kleuren (2026-12-28)
 
 - [x] **Ander verkeer dichtbij in de kleuren van zijn maatschappij; wielen in en schaduw weg na de start** (2026-12-28)
@@ -80,7 +89,10 @@
 - [ ] Op een steile strip (> ~4 %) zakt het neuswiel nog: het vliegmodel staat er waterpas.
 - [ ] Vlucht van Joris 28 dec 08:17 (GCRR-GCFV): steeds ~50 ms per beeld (20 fps), 6 tot 29 haperingen per meetpunt. De lucht stond al op de laagste stand (`air` 0), dus die is het niet. Eerst: Joris vliegt een keer met `&res=1`; sneller = te veel pixels, even traag = rekenwerk.
 - [ ] In de film zweven wolkenkrabbers uit de verte boven de heuvels.
-- [ ] De planlijn wijst op short final nog terug naar "DOWNWIND 01"; de plantekst ligt over de brandstoftijd.
+- [x] **De planlijn wees op short final nog terug naar "DOWNWIND 01"** (2026-12-28)
+  Wie met de hand een kort circuit vloog, hield alle punten (DOWNWIND, BASE, JOIN, FINAL) voor zich, en NAV liet daar los met "plan complete". Nu ben je op final binnen de JOIN, binnen 300 m + 8° van de hartlijn en koers binnen 30° (`established()` in `arrival.js`), en is de rest voorbij. Niet als de route op final zelf getekend werd: dan blijft de ronde via base. `node scripts/test-arrival.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-28: rebase op #154, conflict in `docs/flight-view.md` opgelost met beide kanten; de nieuwe test faalt op de oude `arrival.js` (4 punten vóór je); build, `test:approach`, `test:veld` en `test:descent` groen.
+- [ ] **Joris kijkt**: `?start=GCRR&to=GCFV`, met de hand een kort circuit: wijst de lijn op final naar de baan, zegt hij "On final", en houdt NAV de hartlijn?
+- [ ] De plantekst ligt over de brandstoftijd.
 - [ ] `test:own` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Op de baan blijven na de landing (2026-12-28)
@@ -344,7 +356,7 @@
 
 - [x] **Wallonië, Tsjechië, Polen, Estland, Japan en zuidelijk Quebec** (2026-12-26). De scherpe dobbelsteen kiest nu eerst een land (weegt als de wortel van het aantal velden), dan een veld.
 - [ ] Luxemburg: de fotodienst (`wmts1.geoportail.lu`) gaf op 26 december vanaf drie netwerken geen antwoord. Later opnieuw proberen.
-- [ ] VS op de scherpe dobbelsteen: NAIP deed 13 tot 45 s per tegel of gaf op. Pas toevoegen als dat blijvend sneller is, of met een eigen cache.
+- [ ] VS op de scherpe dobbelsteen: de grond is sinds 2026-12-28 meteen 1,9 m, de 60 cm wacht nog op NAIP (4 tot 51 s per tegel). Opnieuw afwegen.
 - [ ] Korrel ("grijs stippenraster") in de oude lucht (`?air=0`), net onder een wolkenbasis. Gemeld door randomlander.
 - [ ] `air` klimt alleen onder 22 ms per beeld, dus nooit op een scherm dat op 30 beelden/s vaststaat.
 
@@ -1025,7 +1037,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **Een baan die ATC heeft uitgegeven blijft de baan, ook als je andersom landt** (gezien 2026-11-30, opgelost 2026-12-25)
   `linedUp()` in `approach.js`: binnen 6° van de hartlijn, koers binnen 25°, 400 m–10 km uit, hooguit 2.500 ft boven de drempel. Draai je zo de finale in voor het andere einde, dan wordt dat de baan in gebruik (via `useRunway`, dus ook in de flare en op de grond), met een melding. De windbaan van de bestemming geeft meteen toe; een baan die je bij ATC vraagt terwijl je al op finale voor de andere zit, blijft staan (anders leek de knop niets te doen). Circuit, klim-uit, hoog overvliegen en flare tellen niet.
-- [ ] De toren (`tower.js`) houdt zijn eigen landingsbaan en klaart je nog voor 23 als je op 05 landt, tegen zijn verkeer in.
+- [x] De toren (`tower.js`) hield zijn eigen landingsbaan en zag je niet als je op 05 landde, tegen zijn verkeer in (opgelost 2026-12-28)
+  `aerodrome.js` kent nu alle baaneinden (`ends`): op finale voor het andere einde ben je `against`. Geen vertrekker lijnt op binnen 21 km, landers komen achter je; vanaf 9 km geeft de toren je de baan als `against()` niemand vindt, anders een doorstart met de reden. Getekend veld, 20 naderingen: de oude code zag je 0 van 20 keer; nu stil veld 14, druk veld 1 van 20 de baan, en dan niemand in de weg. `test-aerodrome.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-28: rebase op #151, conflict met #144 (druk veld bij aankomst) opgelost met beide kanten; hersteld: op finale voor een ongebruikte parallelle baan werd je voor de baan ernaast geklaard, en een klaring voor het ene einde gold ook nog voor het andere. `tower.js` los in Node gevlogen op LFLB, EHAM, EGKK, LFBO en LFMN: klaring en doorstart kloppen. Build, `test:veld`, `test:approach`, `test:fdm` groen; nieuwe test faalt op de oude `aerodrome.js`.
+- [ ] **Joris kijkt**: `?start=LFLB`, circuit, landen op de andere kant: "cleared to land" op een stil uur; op `?start=EHAM` een doorstart, en geen lijnvliegtuig dat je tegemoet komt.
+- [ ] Nog niet: een strip zonder toren houdt zijn landers niet voor je vast; finale voor een parallelle of kruisende baan die niet in gebruik is krijgt geen antwoord; "that is now the runway in use" verschijnt ook als de toren je daarna rondstuurt.
 - [ ] randomlander: `approach.js` heeft er een export bij (`linedUp`), achterwaarts compatibel. Melden + `npm run check:vendor ../randomlander`.
 
 ## Volgende ronde (2026-11-30, alle vier klaar)

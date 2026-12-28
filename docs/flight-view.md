@@ -7458,3 +7458,78 @@ The lamps also follow a real dusk now. They were redrawn when the night factor
 had moved 0.02 since the last frame, which a real dusk never does, so a field
 laid at the start of dusk stayed as faint as it was laid all night. It is
 compared with what was last drawn.
+
+## Landing the other way round (2026-12-28)
+
+Turn final for the far end of the runway the tower is using (05 when
+everybody lands on 23) and the approach in `main.js` already switched its
+lights and PAPI to the end you are lined up for. The tower did not: the field
+(`aerodrome.js`) only looked for you on final for *its* end, so it saw nobody.
+It lined departures up and took off towards you, landed its arrivals into
+you, and the tower said nothing at all — no clearance, no go-around — while
+the radio line still read "Join final, runway 23".
+
+Now the field knows the far ends of its runways (`ends`, from
+`approachEnds()`), and you on final for one of them are `against`:
+
+- no departure lines up towards you once you are within 21 km, and one
+  already lined up goes only while you are more than 16 km out;
+- from 9 km, on the tower's frequency, the tower asks `against()` whether
+  anybody is on the runway, climbing out towards you, or due over the fence
+  from 90 s before you to 120 s after. Nobody: "runway 05, cleared to land",
+  and the arrivals behind are held and slotted after you (one that still
+  arrives in time goes round with a right turn, not along the runway into
+  you). Somebody: "negative, runway 23 in use, traffic on 3 mile final runway
+  23, go around and join final runway 23", and the line reads "Go around:
+  runway 23 in use".
+
+Measured with `node scripts/test-aerodrome.mjs` on the drawn field, twenty
+approaches from 20 km on a 3° path, counted inside 9 km:
+
+| | 6 movements/h | 36 movements/h |
+|---|---|---|
+| before: runs with traffic within 2.4 km and 150 m of you | 3 of 20 | 5 of 20 |
+| before: runs with somebody on the runway as you come down | 4 of 20 | 14 of 20 |
+| before: what the tower said | nothing | nothing |
+| now: given the runway | 14 of 20 | 1 of 20 |
+| now, given it: traffic within 2.4 km / runway taken | 0 / 0 | 0 / 0 |
+
+Of parallel runways the one whose centreline you are nearest to counts: on
+final for one that is not in use you are not taken for the one beside it. A
+flight that begins on short final for the far end has the runway cleared for it
+(`makeRoom`), as on the normal end.
+
+A busy field nearly always sends you round, as a real one would. A strip
+without a tower (`quiet`) still says nothing; its departures do wait for you.
+
+## On final by your own way (2026-12-28)
+
+On Joris' flight from Lanzarote to Fuerteventura the line on the map still
+pointed back to "DOWNWIND 01" on short final. The way in (`arrival.js`) had
+been plotted from north of the field: downwind, base, join, final. Flown by
+hand in a tight circuit and turned in at three kilometres, none of those four
+fixes was ever reached, and none counted as passed — only a fix *on* the
+centreline could be passed by being beyond it, and the downwind came first.
+So the line went six kilometres to the side, and NAV, pressed there, either
+turned for the downwind or, with the leg drawn from where the plan was
+plotted, said "plan complete" and let go.
+
+Now an aeroplane that comes onto final inside the join — within 300 m plus
+eight degrees of the extended centreline, heading within 30° of the runway —
+has every fix behind it that is not on the centreline ahead of it, and the
+leg to what is left starts at the last of those (`plan.approach`). Plotted
+while already on final, as when NAV is switched on 12 km out at 3,000 ft, the
+way round by base is meant and is still flown: it only counts once the
+aeroplane has been out of that cone since the plot. Pointing elsewhere is not
+enough: NAV's own turn onto the way round can pass through the runway's
+heading, and in 544 of 3,564 simulated starts close in that cut it short; 24
+are left, which drift out of the cone and turn back through it. The same when
+the last waypoint before the field lies on final.
+
+`node scripts/test-arrival.mjs` (in `test:veld`), the GCFV circuit: before,
+four fixes still ahead on short final; now none, "On final, runway 01", and
+NAV steers within 5° of the runway. Turned in at 12 km only FINAL is left,
+and 400 m right of the line NAV steers back towards it. On the downwind, on
+a base leg across the centreline and three kilometres beside it nothing is
+skipped. `node scripts/test-descent.mjs`: every case still passes for all
+four aircraft, the "inside" go-round included.

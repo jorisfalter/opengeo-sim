@@ -511,8 +511,10 @@ export function homeField(near, me) {
  * @param {() => number} o.random
  * @param {(kind: string, craft: object, extra?: object) => void} o.say
  * @param {() => object} o.name  a callsign for the next aeroplane
+ * @param {object[]} o.ends     every end of the field, from approachEnds(), so
+ *   that somebody on final for the far end of a runway in use is seen
  */
-export function createAerodrome({ landing, departures = [landing], graph: mapped = null, apron = null, perHour = 24, parked = 22, random = Math.random, say = () => {}, name }) {
+export function createAerodrome({ landing, departures = [landing], graph: mapped = null, apron = null, perHour = 24, parked = 22, random = Math.random, say = () => {}, name, ends = [] }) {
   let graph = mapped;
   const crafts = [];
   let serial = 0;
@@ -540,8 +542,11 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   // within the first gap at a real one, which at Lilongwe can be an hour.
   let nextArrival = typeof perHour === 'function' ? gap(random()) : 25 + random() * 40;
   let nextDeparture = typeof perHour === 'function' ? gap(random()) : 20 + random() * 30;
-  let playerOn = null; // 'runway' | 'final' | null
+  let playerOn = null; // 'runway' | 'final' | 'against' | null
   let playerOut = Infinity; // metres to the threshold, if on final
+  // 'against': on final for the other end of a runway in use, towards the
+  // ones that land on it or take off from it. This is that end.
+  let playerAgainst = null;
   let playerCleared = false;
   const used = new Set(); // every point somebody may roll over
   let departing = departures[0] ?? landing;
@@ -572,6 +577,18 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   // Between two arrivals; and where the one in front has to roll back down the
   // runway to leave it, the time that takes as well.
   const apart = SPACING_S + (graph?.made && routes?.exit && !opposite ? (routes.exit.along - 60) / TAXI + 40 : 0);
+  // The far ends of the runways in use: landed on from there, you meet
+  // everybody else nose to nose. On a one-way strip that is the end they take
+  // off from.
+  const reverse = ends.filter((e) => (e.pair === landing.pair && e.low !== landing.low)
+    || (e.pair === departing.pair && e.pair !== landing.pair && e.low !== departing.low));
+  /** You, coming the other way down this runway, and this far from it. */
+  const meeting = (end, within = Infinity) => playerOn === 'against' && playerAgainst.pair === end.pair && playerOut < within;
+  // A departure leaves towards you, so none lines up with you closer than
+  // this, and one already lined up goes only while you are further out than
+  // that: it is then off the ground and turned away before you are close.
+  const HEAD_ON_LINE_UP_M = 21000;
+  const HEAD_ON_ROLL_M = 16000;
 
   /** Every way in and out, once: from the hold to each stand and back. */
   function plan() {
@@ -853,16 +870,19 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       c.pitch = c.alt < glide - 1 ? 1 : 2.5;
       fly(c, dt);
       if (c.out < 900 && !c.cleared && !c.around) {
-        const busy = using(landing) ?? (playerOn === 'runway' ? 'player' : null);
+        // You have been given the far end and are coming: round, and off to the side at once.
+        const head = playerCleared && meeting(landing, 8000);
+        const busy = using(landing) ?? (playerOn === 'runway' || head ? 'player' : null);
         if (busy) {
           say('goAround', c, { busy }); c.around = true; enter(c, 'climb'); c.climb = 0; c.from = -c.out; c.end = landing;
-          // Straight ahead on the runway's heading, and the stand is somebody else's.
-          c.away = null; c.turn = 0;
+          // Straight ahead on the runway's heading, or with you coming the
+          // other way a right turn at once; and the stand is somebody else's.
+          c.away = null; c.turn = head ? 90 : 0; c.early = head;
           if (c.stand) { c.stand.taken = null; c.stand = null; }
           return;
         }
       }
-      if (c.out < 5500 && !c.cleared && !using(landing) && playerOn !== 'runway' && nextIn() === c) {
+      if (c.out < 5500 && !c.cleared && !using(landing) && playerOn !== 'runway' && !(playerCleared && meeting(landing)) && nextIn() === c) {
         c.cleared = true;
         say('clearedLand', c);
       }
@@ -994,7 +1014,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const clear = !crafts.some((o) => o !== c && ((['landing', 'takeoff'].includes(o.phase) && (same || o.end.pair === departing.pair) && !(o.phase === 'takeoff' && o.alt > 60))
         // Nor under somebody who has just gone around.
         || (o.phase === 'climb' && o.around && o.climb < 5000)));
-      if (clear && playerOn !== 'runway' && (t > 4 || (other && other.out < 6000))) { say('clearedTakeoff', c); enter(c, 'takeoff'); }
+      if (clear && playerOn !== 'runway' && !meeting(departing, HEAD_ON_ROLL_M) && (t > 4 || (other && other.out < 6000))) { say('clearedTakeoff', c); enter(c, 'takeoff'); }
       return;
     }
     if (c.phase === 'takeoff') {
@@ -1037,7 +1057,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       // Out along the runway to a thousand feet, then round to wherever it is
       // going: the destination's bearing when the route table knows it.
       const high = c.alt >= 300;
-      const target = !high ? c.end.course : Number.isFinite(c.away) ? c.away : c.end.course + (c.turn ?? 0);
+      const target = !high && !c.early ? c.end.course : Number.isFinite(c.away) ? c.away : c.end.course + (c.turn ?? 0);
       const off = wrap(target - c.heading);
       c.bank = clamp(off * 1.2, -22, 22);
       c.heading += clamp(off, -2.2 * dt, 2.2 * dt);
@@ -1155,7 +1175,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const spacing = same && crafts.some((c) => c.phase === 'hold' || c.phase === 'taxiOut') ? Math.max(DEPARTURE_GAP_S, apart) : apart;
       let slot = when;
       for (const c of crafts) if (c.phase === 'final') slot = Math.max(slot, eta(c.out, c.scale) + spacing);
-      if (playerOn === 'final') slot = Math.max(slot, playerOut / 70 + apart);
+      if (playerOn === 'final' || meeting(landing)) slot = Math.max(slot, playerOut / 70 + apart);
       // Not a light aircraft: its circuit begins nine kilometres out, and
       // sent further out it would be under the airliners on their final.
       const room = slot - when <= (small ? 0 : MOST_STRETCH_S)
@@ -1207,14 +1227,14 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const inbound = Math.min(next ? eta(next.out, next.scale) : Infinity, same && playerOn === 'final' ? playerOut / 70 : Infinity);
       // And on a one-way runway not while anybody is coming in at all.
       const headOn = opposite && (playerOn === 'final' || crafts.some((c) => c.phase === 'final' || c.phase === 'landing'));
-      if (inbound > LINE_UP_S && !headOn) { first.s = 0; enter(first, 'lineup'); say('lineUp', first); }
+      if (inbound > LINE_UP_S && !headOn && !meeting(departing, HEAD_ON_LINE_UP_M)) { first.s = 0; enter(first, 'lineup'); say('lineUp', first); }
     }
   }
 
   /** Where you are, for everybody else: on a runway in use, on final, or neither. */
   function see(me) {
     player = me && me.onGround ? { lat: me.lat, lon: me.lon, alt: 0, heading: me.heading, speed: me.speed ?? 0, phase: 'player' } : null;
-    playerOn = null; playerOut = Infinity;
+    playerOn = null; playerOut = Infinity; playerAgainst = null;
     if (!me) return;
     for (const end of same ? [landing] : [landing, departing]) {
       const p = place(end, me);
@@ -1226,6 +1246,41 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       && Math.abs(wrap(me.heading - landing.course)) < 45 && me.aglM < 300 - p.along * 0.11) {
       playerOn = 'final'; playerOut = -p.along;
     }
+    if (playerOn || me.onGround || !reverse.length) return;
+    // Of parallel runways the one whose centreline you are nearest to is the
+    // one you are on final for; if that one is not in use, nobody meets you.
+    let best = null;
+    for (const end of ends) {
+      const q = place(end, me);
+      if (q.along < 0 && q.along > -30000 && Math.abs(q.right) < 400 - q.along * 0.22
+        && Math.abs(wrap(me.heading - end.course)) < 45 && me.aglM < 300 - q.along * 0.11
+        && (!best || Math.abs(q.right) < best.off)) best = { end, off: Math.abs(q.right), out: -q.along };
+    }
+    if (best && reverse.includes(best.end)) { playerOn = 'against'; playerOut = best.out; playerAgainst = best.end; }
+  }
+
+  /**
+   * What is in the way of you landing on the far end of a runway in use, or
+   * null: anybody on it, an arrival on final for it or a departure leaving
+   * towards you.
+   */
+  function against() {
+    if (playerOn !== 'against') return null;
+    const { pair } = playerAgainst;
+    const mine = (c) => same || c.end?.pair === pair;
+    const on = crafts.find((c) => mine(c) && (['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase)
+      || (c.phase === 'taxiIn' && pair === landing.pair && onStrip(c))));
+    if (on) return { kind: 'runway', craft: on };
+    // Climbing out towards you, or going round towards you, until it has turned away.
+    const leaving = crafts.find((c) => mine(c) && c.phase === 'climb' && !c.early && c.climb < 4000);
+    if (leaving) return { kind: 'departure', craft: leaving };
+    // An arrival is in the way if it would be on the runway when you are:
+    // down less than a minute and a half before you, or not two minutes
+    // after you have rolled out and left it.
+    if (pair !== landing.pair && !same) return null;
+    const mineAt = playerOut / 70;
+    const coming = crafts.find((c) => c.phase === 'final' && eta(c.out, c.scale) > mineAt - 90 && eta(c.out, c.scale) < mineAt + 120);
+    return coming ? { kind: 'final', craft: coming } : null;
   }
 
   function advance(seconds, most) {
@@ -1261,7 +1316,8 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
      * one so close that its wing would reach yours. `null` gives it back.
      */
     reserve(spot, span = SPAN_M) { yours = spot ? { spot, span } : null; },
-    get player() { return { on: playerOn, out: playerOut }; },
+    get player() { return { on: playerOn, out: playerOut, end: playerOn === 'against' ? playerAgainst : playerOn === 'final' ? landing : null }; },
+    against,
 
     /**
      * Runs the field before anybody sees it. A field starts with everybody
@@ -1300,6 +1356,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         // Not moved yet, it stands on its stand.
         const at = Number.isFinite(c.lat) ? c : { ...c, ...c.stand?.at, phase: c.phase, alt: 0 };
         if (near(at) || mine(c)) { gone(c); crafts.splice(i, 1); }
+      }
+      // On short final for the far end: whoever would meet you head on.
+      if (playerOn === 'against' && playerOut < 9000) {
+        for (let found = against(); found; found = against()) { gone(found.craft); crafts.splice(crafts.indexOf(found.craft), 1); }
       }
     },
 
