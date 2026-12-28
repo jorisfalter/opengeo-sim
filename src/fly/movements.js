@@ -341,6 +341,7 @@ export function routeSchedule(table, index) {
   const from = table.airports[route[1]];
   const to = table.airports[route[2]];
   const period = (86400 * ACCEPT) / routeDaily(table, index);
+  const duration = (km * 1000) / speed + 900; // plus a quarter hour of climb and descent
   return {
     index,
     route,
@@ -348,12 +349,68 @@ export function routeSchedule(table, index) {
     kind,
     speed,
     course: courseDeg(from[1], from[2], to[1], to[2]),
-    duration: (km * 1000) / speed + 900, // plus a quarter hour of climb and descent
+    duration,
+    pace: paceOf(km, duration, from[3], to[3]),
     period,
     offset: hash('o', index) * period,
     // The part of the route that is the sky's: away from both fields.
     window: [Math.max(0.02, FIELD_KM / km), Math.min(0.98, 1 - FIELD_KM / km)],
   };
+}
+
+// Below ten thousand feet an aeroplane flies 250 knots at most: the rule in
+// Europe and America, and what a controller asks for nearly everywhere else.
+// Every flight used to be one speed from end to end, its distance over its
+// duration, so a jet coming down through 6,000 ft fifty kilometres from its
+// runway passed at 360 knots, the average of a whole trip. Now the stretch
+// of the profile under 10,000 ft (the first 35 km of a climb from a field at
+// the sea, the last 58 km of a descent onto one) is flown at 250 and the
+// cruise makes up the time, so the duration, and with it how many are in the
+// air at once and when they land, is what it was.
+const LOW_FT = 10000;
+const LOW_SPEED = 250 * KT;
+
+/**
+ * Where the slow stretches end, as fractions of the route, and how fast each
+ * part is flown; null when the whole route is flown at or under 250 knots
+ * anyway (short hops, propellers), which is then one speed as it was.
+ */
+function paceOf(km, duration, fromFt = 0, toFt = 0) {
+  const D = km * 1000;
+  const up = Math.min(D, (Math.max(0, LOW_FT - fromFt) / CLIMB_LOW_FT_PER_KM) * 1000);
+  const down = Math.min(D, (Math.max(0, LOW_FT - toFt) / DESCENT_FT_PER_KM) * 1000);
+  const slowS = (up + down) / LOW_SPEED;
+  if (D / duration <= LOW_SPEED || up + down >= D || slowS >= duration) return null;
+  const cruise = (D - up - down) / (duration - slowS);
+  if (cruise <= LOW_SPEED) return null;
+  return { a: up / D, b: 1 - down / D, slow: LOW_SPEED, cruise, ta: up / LOW_SPEED, tb: up / LOW_SPEED + (D - up - down) / cruise };
+}
+
+/** How far along its route (0 to 1) a flight is this many seconds after it left. */
+export function progressAt(entry, seconds) {
+  const { pace } = entry;
+  if (!pace) return seconds / entry.duration;
+  const D = entry.km * 1000;
+  if (seconds <= pace.ta) return (seconds * pace.slow) / D;
+  if (seconds <= pace.tb) return pace.a + ((seconds - pace.ta) * pace.cruise) / D;
+  return pace.b + ((seconds - pace.tb) * pace.slow) / D;
+}
+
+/** The other way round: how many seconds after it left a flight is this far along. */
+export function secondsAt(entry, progress) {
+  const { pace } = entry;
+  if (!pace) return progress * entry.duration;
+  const D = entry.km * 1000;
+  if (progress <= pace.a) return (progress * D) / pace.slow;
+  if (progress <= pace.b) return pace.ta + ((progress - pace.a) * D) / pace.cruise;
+  return pace.tb + ((progress - pace.b) * D) / pace.slow;
+}
+
+/** Its speed over the ground there, in m/s. */
+export function speedAt(entry, progress) {
+  const { pace } = entry;
+  if (!pace) return (entry.km * 1000) / entry.duration;
+  return progress < pace.a || progress > pace.b ? pace.slow : pace.cruise;
 }
 
 /** Whether candidate n on this route is flown at all, by the hour it leaves. */
@@ -372,7 +429,7 @@ export function flightsOn(table, entry, now, window = entry.window) {
   const first = Math.floor((now - duration - offset) / period) + 1;
   const last = Math.floor((now - offset) / period);
   for (let n = first; n <= last; n += 1) {
-    const progress = (now - (offset + n * period)) / duration;
+    const progress = progressAt(entry, now - (offset + n * period));
     if (progress < window[0] || progress > window[1]) continue;
     if (!flown(table, entry, n)) continue;
     out.push({ ...entry, n, progress, top: cruiseLevel(entry.km, entry.course, entry.kind, hash('l', entry.index, n), floorFt) });
@@ -389,7 +446,8 @@ export function flightState(table, flight) {
   const ftAt = (p) => profileFt(p * km, (1 - p) * km, top, from[3], to[3]);
   const ft = ftAt(progress);
   // Feet a minute: the profile's slope times the distance covered in one.
-  const dp = 60 / flight.duration;
+  const speed = speedAt(flight, progress);
+  const dp = (60 * speed) / (km * 1000);
   const rate = ftAt(Math.min(1, progress + dp / 2)) - ftAt(Math.max(0, progress - dp / 2));
   const vsFt = Math.abs(rate) < 1 ? 0 : rate;
   const ahead = along(from[1], from[2], to[1], to[2], Math.min(1, progress + 0.002));
@@ -400,6 +458,6 @@ export function flightState(table, flight) {
     ft,
     vsFt,
     heading: courseDeg(lat, lon, ahead[0], ahead[1]) * DEG,
-    pitch: Math.atan2((vsFt * 0.3048) / 60, flight.speed),
+    pitch: Math.atan2((vsFt * 0.3048) / 60, speed),
   };
 }

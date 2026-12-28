@@ -17,7 +17,7 @@ import {
   WebMapTileServiceImageryProvider,
   WebMercatorTilingScheme,
 } from 'cesium';
-import { EXTRA_BOXES, inQuebec, OVERSEAS_BOXES } from './outlines.js';
+import { EXTRA_BOXES, inQuebec, OVERSEAS_BOXES, US_CACHE_BOXES } from './outlines.js';
 import { withoutSpikes } from './spikes.js';
 import { persist, retryTerrain } from './terrainretry.js';
 
@@ -99,6 +99,7 @@ export const ATTRIBUTION =
   'Ortofoto: Maa- ja Ruumiamet (Estonia) · 国土地理院 GSI Tiles (Japan) · ' +
   '© Geodetska uprava RS (GURS), DOF, via Zavod za gozdove Slovenije · ' +
   '© Gouvernement du Québec, Imagerie continue CC BY 4.0 · ' +
+  'USGS The National Map, USDA NAIP (public domain) · ' +
   'Place names © GeoNames CC BY 4.0 · ' +
   '© EOX Sentinel-2 cloudless CC BY 4.0 · © OpenStreetMap contributors ODbL · ' +
   '© OpenFlights routes and airlines ODbL';
@@ -935,15 +936,26 @@ export const quebecLayer = () => extraLayer({
  * The cached tile service stops at zoom 16, so this asks the image service
  * itself for each tile in Web Mercator. `jpgpng` answers JPEG where there is
  * imagery and a transparent PNG where there is not, which is the seam with
- * Canada, Mexico and the sea taken care of without a colour key. Below zoom
- * 11 the server would be mosaicking a whole state per tile, for detail the
- * Sentinel base already has.
+ * Canada, Mexico and the sea taken care of without a colour key.
+ *
+ * It is also slow: the image service mosaics every tile it is asked for, and
+ * on 28 December 2026 one tile took 4 to 51 s (twelve tiles over LAX, JFK,
+ * Denver and Asheville, zoom 15 to 17, median 16 s). So it only asks for
+ * what the cache below (`usCachedLayers`) cannot give: its levels 16 and 17,
+ * which at 512 px are the 1 m and 0.5 m of a 256 px zoom 17 and 18. Until
+ * 28 December it asked from level 11, and every one of those coarser tiles
+ * was the same photograph the cache answers in a tenth of a second, queued
+ * in front of the sharp tiles under the aeroplane.
  */
 const NAIP =
   'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage' +
   '?bbox={westProjected},{southProjected},{eastProjected},{northProjected}' +
   '&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&f=image';
 const LOWER_48 = Rectangle.fromDegrees(-125, 24.4, -66.9, 49.4);
+// The finest level the cache has, and the first one NAIP is asked for: NAIP's
+// 512 px tile at level 16 is the cache's 256 px tile at 17, one step sharper.
+const US_CACHE_MAX = 16;
+const NAIP_FLOOR = US_CACHE_MAX;
 
 export function usLayer() {
   const provider = blankBelow(
@@ -957,9 +969,42 @@ export function usLayer() {
       rectangle: LOWER_48,
       credit: 'USDA NAIP via USGS The National Map',
     }),
-    11,
+    NAIP_FLOOR,
   );
   provider.errorEvent.addEventListener(() => {});
-  return new ImageryLayer(provider, { minimumTerrainLevel: 11 });
+  return new ImageryLayer(provider, { minimumTerrainLevel: NAIP_FLOOR - 1 });
 }
 
+/**
+ * USGS's own tile cache of the same photograph, `USGSImageryOnly`: NAIP at
+ * 1 m over the lower forty-eight, and over Hawaii and Puerto Rico, which NAIP
+ * Plus does not cover at all. Public domain, CORS open, and a tile is a file
+ * rather than a mosaic made to order: 0.07 to 0.47 s over ten US airports on
+ * 28 December 2026, against 4 to 51 s for the same ground from NAIP above.
+ * It stops at zoom 16 (1.9 m a pixel at 37° N), and from zoom 17 it is NAIP
+ * on top that sharpens it.
+ *
+ * So the US ground is a photograph within a second instead of Sentinel's
+ * 10 m smear for the half minute NAIP took, at 12,265 American fields in the
+ * index (12,227 in the lower forty-eight, 22 in Hawaii, 16 in Puerto Rico).
+ *
+ * Outside the US its answers are of three kinds, measured at 28 points
+ * across Canada, Mexico, the Bahamas, the Gulf and the oceans round Hawaii
+ * and Puerto Rico: a sheet of pure white at zoom 11 and 12, pure black
+ * (0,0,0 in every pixel) from 13 on, or a 404. Hence the floor at 13 and the
+ * black key. Pure black is rare in a real photograph: of 78 land tiles at
+ * zoom 14 and 16, 0.003 % of pixels come within ±3 of it, and the black
+ * edge along the Detroit River had no grey fringe to leave behind.
+ *
+ * Alaska is left out: the cache has 10 m SPOT there, no better than the base.
+ */
+const USGS_CACHE =
+  'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}';
+const US_CACHE_FLOOR = 13;
+const US_NODATA = Color.BLACK;
+const US_NODATA_THRESHOLD = 0.012;
+export const usCachedLayers = () => Object.values(US_CACHE_BOXES).map((box) => extraLayer({
+  url: USGS_CACHE,
+  max: US_CACHE_MAX, floor: US_CACHE_FLOOR, box, credit: 'USGS The National Map: Orthoimagery',
+  key: [US_NODATA, US_NODATA_THRESHOLD],
+}));

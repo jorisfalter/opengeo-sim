@@ -1,11 +1,37 @@
 # TODO
 
+## Ander verkeer: 250 kt onder 10.000 ft (2026-12-28)
+
+- [x] **Luchtverkeer vloog op elke hoogte de gemiddelde reissnelheid** (2026-12-28)
+  Onder 10.000 ft (25–58 km van het veld) mediaan 362 kt, 87 % boven 260. Nu 250 kt op het stuk onder FL100 (`paceOf`/`progressAt` in `movements.js`), de kruis haalt de tijd in: duur, dienstregeling en aantal in de lucht gelijk. `test:traffic` meet het (0 van 197 boven 251 kt; kruis mediaan 430 kt). Review 2026-12-28: rebase op #156 (`docs/flight-view.md` en `TODO.md`, beide kanten gehouden); hele routetabel nagemeten: onder 10.000 ft niets boven 251 kt (was 59 % van de punten), snelste kruis 475 kt (was 472), aanvliegen en vertrek passen in de tijd van `terminal.js`; build en `test:veld` groen.
+- [ ] **Joris kijkt**: `?start=EHAM&traffic=1`, op 4.000–6.000 ft 30–60 km van het veld: drijven de toestellen in de buurt nu rustig voorbij?
+- [ ] De overgang 250 kt → kruis is een sprong waar het profiel 10.000 ft passeert, geen versnelling van een minuut.
+- [ ] Verkeer in de lucht voelt de wind niet (grondsnelheid = luchtsnelheid).
+
+## Luchtfoto van de VS meteen (2026-12-28)
+
+- [x] **De Amerikaanse grond was een halve minuut Sentinel-2 (10 m) voordat NAIP kwam** (2026-12-28)
+  NAIP deed 4 tot 51 s per tegel. Nu ligt USGS' eigen tegelcache (`usCachedLayers` in `providers.js`, 1,9 m, publiek domein) eronder op zoom 13–16, ook voor Hawaii en Puerto Rico (samen 12.265 velden); NAIP vraagt alleen nog zijn niveaus 16–17. Buiten de VS is de cache zwart (uitgekeyd) of 404. `npm run test:usimagery` (`-- --live` vraagt de dienst), `docs/scenery-sources.md`. Review 2026-12-28: rebase op #151 zonder conflict; nagemeten: NAIP 9,6 / 19,9 / 28,5 s per tegel, cache mediaan 11 ms; build, `test:usimagery --live`, `test:approach`, `test:fdm`, `test:veld`, `test:roads`, `test:groundpaint`, `test:emptytiles` groen.
+- [ ] **Joris kijkt** op de tablet: `?start=KAUS`, `?start=PHKO`, `?start=TJSJ`: meteen een luchtfoto? `?start=KBLI` en `?start=KELP`: geen zwarte vlakken over Canada, Mexico of zee? Stoort de kleurnaad tussen cache en NAIP dichtbij?
+- [ ] 31 Canadese en Mexicaanse velden in de VS-box missen in `UNCOVERED` (`roadtiles.js`): CYYJ, CYQT, CYAM, MMML, MMCS, MMNL, MMRX… Daar geen foto en geen geschilderde wegen.
+- [ ] Alaska: de cache is daar 10 m SPOT; geen open scherpe bron gevonden.
+- [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+- [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Ander verkeer in eigen kleuren (2026-12-28)
 
 - [x] **Ander verkeer dichtbij in de kleuren van zijn maatschappij; wielen in en schaduw weg na de start** (2026-12-28)
   `traffic.js`: binnen 10 km (gehouden tot 12) het model van het veld in de kleuren uit `livery.js`, verder weg `airliner.glb` in de rompkleur of wit, een Cessna altijd `light/`. 91 % van de tijd in de lucht in eigen kleuren (was 0). `tower.js`: Cesium kopieert de `TranslationRotationScale` van een model, dus elk vertrekkend toestel hield wielen en grondschaduw; nu via `entity.model.nodeTransformations`. Review 2026-12-28: rebase op #151; een toestel dat van model wisselde terwijl het vorige nog laadde kon een stilstaand spooktoestel achterlaten, nu krijgt elk model een eigen entity. `test-liveries.mjs` (in `test:veld`) vliegt `traffic.js` zelf langs CDG.
 - [ ] **Joris kijkt**: `?start=LFPB&traffic=1`: Air France bij CDG in eigen kleuren? En op elk veld: wielen in en geen schaduw mee omhoog na de start?
 - [ ] `test-terminal-sky.mjs` (niet in CI) haalt in software op een volle machine de 600 s niet: korter maken.
+
+## Snelheid: niets tekenen achter het startmenu (2026-12-28)
+
+- [x] **Achter het startmenu en het laadscherm tekende de pagina de aarde vanuit de ruimte** (2026-12-28)
+  Cesium begint boven Amerika en bleef daar tot het eerste beeld van de vlucht. Nu kijkt de camera van de aarde weg tot de start bekend is en gaat dan naar de plek van de cockpit (`showWorldFrom` in `main.js`). Menu open, softwarematig getekend: 26 → 118 beelden in 20 s, geheugen 58 → 38 MB, terrein 1,20 → 0,60 MB. Een directe start (`?start=EHAM`) is niet lichter. `npm run measure:load -- fly.html --menu --wait 60`, `npm run test:sky`, `docs/loading.md`. Review 2026-12-28: rebase op #152, conflict in `sky-check.mjs` opgelost met beide kanten; de nieuwe controle in `test:sky` keurde terechte buurtegels van Chambéry af en kijkt nu alleen naar tegels meer dan 60 lengtegraden verderop; menu nagemeten (terrein 1,20 → 0,60 MB, geheugen 65 → 42 MB), `?start=lflb` even zwaar als eerst; build en tests zonder browser groen. `test:sky` haalde hier twee keer de tijdslimiet niet (drukke server): CI beslist.
+- [ ] **Joris, op de tablet**: `fly.html` zonder start: scrolt en typt het menu soepeler, en staat de grond er na de start minstens zo snel als eerst?
+- [ ] Het watermasker van het terrein is 64 kB onverpakt per tegel met land en water (Schiphol, niveau 0–14: 1,48 MB met, 0,49 MB zonder). De zee heeft het nodig: andere bron of een cache die inpakt.
+- [ ] Chambéry en Courchevel worden bij elke start opgemeten, ook vanaf Schiphol: 4 tegels, ~0,3 MB.
 
 ## Plaatskaart over de eerste startstap (2026-12-28)
 
@@ -72,7 +98,10 @@
 - [ ] Op een steile strip (> ~4 %) zakt het neuswiel nog: het vliegmodel staat er waterpas.
 - [ ] Vlucht van Joris 28 dec 08:17 (GCRR-GCFV): steeds ~50 ms per beeld (20 fps), 6 tot 29 haperingen per meetpunt. De lucht stond al op de laagste stand (`air` 0), dus die is het niet. Eerst: Joris vliegt een keer met `&res=1`; sneller = te veel pixels, even traag = rekenwerk.
 - [ ] In de film zweven wolkenkrabbers uit de verte boven de heuvels.
-- [ ] De planlijn wijst op short final nog terug naar "DOWNWIND 01"; de plantekst ligt over de brandstoftijd.
+- [x] **De planlijn wees op short final nog terug naar "DOWNWIND 01"** (2026-12-28)
+  Wie met de hand een kort circuit vloog, hield alle punten (DOWNWIND, BASE, JOIN, FINAL) voor zich, en NAV liet daar los met "plan complete". Nu ben je op final binnen de JOIN, binnen 300 m + 8° van de hartlijn en koers binnen 30° (`established()` in `arrival.js`), en is de rest voorbij. Niet als de route op final zelf getekend werd: dan blijft de ronde via base. `node scripts/test-arrival.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-28: rebase op #154, conflict in `docs/flight-view.md` opgelost met beide kanten; de nieuwe test faalt op de oude `arrival.js` (4 punten vóór je); build, `test:approach`, `test:veld` en `test:descent` groen.
+- [ ] **Joris kijkt**: `?start=GCRR&to=GCFV`, met de hand een kort circuit: wijst de lijn op final naar de baan, zegt hij "On final", en houdt NAV de hartlijn?
+- [ ] De plantekst ligt over de brandstoftijd.
 - [ ] `test:own` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Op de baan blijven na de landing (2026-12-28)
@@ -336,7 +365,7 @@
 
 - [x] **Wallonië, Tsjechië, Polen, Estland, Japan en zuidelijk Quebec** (2026-12-26). De scherpe dobbelsteen kiest nu eerst een land (weegt als de wortel van het aantal velden), dan een veld.
 - [ ] Luxemburg: de fotodienst (`wmts1.geoportail.lu`) gaf op 26 december vanaf drie netwerken geen antwoord. Later opnieuw proberen.
-- [ ] VS op de scherpe dobbelsteen: NAIP deed 13 tot 45 s per tegel of gaf op. Pas toevoegen als dat blijvend sneller is, of met een eigen cache.
+- [ ] VS op de scherpe dobbelsteen: de grond is sinds 2026-12-28 meteen 1,9 m, de 60 cm wacht nog op NAIP (4 tot 51 s per tegel). Opnieuw afwegen.
 - [ ] Korrel ("grijs stippenraster") in de oude lucht (`?air=0`), net onder een wolkenbasis. Gemeld door randomlander.
 - [ ] `air` klimt alleen onder 22 ms per beeld, dus nooit op een scherm dat op 30 beelden/s vaststaat.
 
@@ -410,7 +439,7 @@
 - [ ] Geen limiet op het aantal overgeschilderde modellen (312 kB per schema, hoogstens 131).
 - [ ] Keuze voor Joris: verkeer in de lucht standaard aan? De reden om het uit te laten (1 MB routetabel) geldt niet meer, de toren haalt hem toch al op.
 - [x] Bij andere velden dan het dichtstbijzijnde vliegt niets binnen 25 km (Heathrow gezien vanaf London City is leeg). (2026-12-26, zie "Verkeer bij het veld hiernaast")
-- [ ] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt.
+- [x] Luchtverkeer vliegt 460 kt op elke hoogte; onder 10.000 ft hoort 250 kt. (2026-12-28, zie bovenaan)
 ## Gat in de grond onder een laag dek (2026-12-25)
 
 - [x] **Huizen zweefden in een gat vlak onder de wolken** (2026-12-25, vlucht van Joris vanaf LFPB, bij Villacoublay)
