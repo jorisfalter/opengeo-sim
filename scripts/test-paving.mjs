@@ -7,6 +7,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { runwaySurface } from './lib/runway-surface.mjs';
 import {
+  paintRibbons,
+  ringCrossesItself,
   AIMING_FROM_M,
   AIMING_MIN_RUNWAY_M,
   AIMING_LENGTH_M,
@@ -814,6 +816,19 @@ console.log('Baanoppervlak uit OurAirports');
   }
   // 1,000 of 3,379 before CON was read as concrete; 100 after.
   check(unknown <= long * 0.05, 'van de banen van 8.000 ft en langer is hooguit 5 % `other`', `${unknown} van ${long}`);
+}
+
+console.log('\nEen taxilijn die op zichzelf terugkomt (VTBS C6, gevonden door randomlander)');
+{
+  const c6 = [
+    [0, 0], [-0.8, -11.41], [0.66, -22.72], [3.27, -32], [8.2, -40.13], [13.13, -45.93], [18.93, -51.73],
+    [27.05, -56.37], [34.64, -60.26], [17.77, -60.15], [6.46, -62.76], [0.08, -66.24], [-8.63, -72.63],
+    [-14.72, -78.42], [-19.36, -85.96], [-24.36, -97.12],
+  ];
+  check(ringCrossesItself(ribbon(c6, 0.5)), 'als een omtrek kruist hij zichzelf');
+  const rings = paintRibbons(c6, 0.5);
+  check(rings.length === 29 && rings.every((ring) => !ringCrossesItself(ring)), 'in stukken niet meer', `${rings.length} stukken`);
+  check(paintRibbons([[0, 0], [20, 0], [40, 4]], 0.5).length === 1, 'een gewone lijn blijft een stuk');
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);

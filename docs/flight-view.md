@@ -109,6 +109,16 @@ managing sixty frames a second or six.
 Touching the controls disengages the autopilot, the way it would in the
 aeroplane.
 
+**A letter is the one printed on the key.** Until 2026-12-28 the keys were
+read by their position on an American keyboard (`event.code`). On a French or
+Belgian keyboard that left `W` and `M` dead, made `Q` roll instead of rudder
+and let the comma switch the control law, so the take-off coach's "hold W"
+could not be followed; on a German one `Y` did not call the tower. `controlOf`
+in `controls.js` now takes the printed letter, and the position only when the
+key prints nothing that is a control: Cyrillic, the unshifted digits of a
+French row, and the French `Z`, which sits where `W` is and still opens the
+throttle. `npm run test:keys` presses them all.
+
 **A focused text field owns the keyboard.** Every control here is a letter,
 and the axis keys have to swallow their own keypresses — a `W` that scrolls
 the page is not a throttle — so the window-level listener that reads them was
@@ -2524,6 +2534,37 @@ axes are x right, y forward, z up. `aircraft.js` has a comment about learning
 that the hard way. So does this now. On the moving map they are collision-warning diamonds with their
 height relative to yours in hundreds of feet, filled when they are within a
 thousand feet of your level.
+
+### A field that was already open
+
+A field began with everybody on a stand, a first push after a gap drawn from
+the timetable, and a first arrival twenty-six kilometres out. The traffic was
+right after a quarter of an hour, and hardly anybody stays that long: what a
+visitor saw, at every airport in the world, was an apron where nothing moved.
+
+So `tower.js` runs a field for 25 minutes before it shows it (`lead()` in
+`aerodrome.js`, `LEAD_IN_S`): a way in, a turnround and a way out. After that
+the number moving stays where it is, which says 25 minutes is enough. At ten
+in the morning, on the real taxiways and the real timetable, eight runs each
+(twenty before, sixty of each for Lilongwe):
+
+| | moving on arrival, before | now | first landing, before (median) | now |
+|---|---|---|---|---|
+| Schiphol | 0 | 13.0 | 639 s | 60 s |
+| Heathrow | 0 | 10.6 | 635 s | 38 s |
+| Denver | 0 | 13.6 | 611 s | 115 s |
+| Geneva | 0 | 7.1 | 657 s | 139 s |
+| Eindhoven | 0 | 2.9 | 515 s | 137 s |
+| Lilongwe | 0 | 0.3 | 739 s | 301 s |
+
+Lilongwe has two movements an hour and still looks like it.
+
+It is flown in steps of a second instead of a quarter, and costs 0.2 to 0.7 s
+of work, done five milliseconds a frame, or a fifth of the frame where frames
+are slow, with the radio silent. Then `makeRoom()` finds you in the middle of it. Whoever would
+be in your way is taken out: on the runway you are on, landing on it within
+four minutes, within 80 m of you on the ground or 4 km in the air. From there
+on you are one of them, as before. `npm run test:veld` checks all of it.
 
 ### The aeroplanes that are simply there
 
@@ -7325,3 +7366,23 @@ The nosewheel ran inside the runway for three reasons, all fixed:
 
 `npm run test:own`. Photographed in SwiftShader at Le Bourget and
 Fuerteventura; not seen on a real graphics card.
+
+## The ground is asked for again (2026-12-28)
+
+All terrain comes from one server that is not ours, and every request to it
+was made once. One dropped request for its list of tiles (`layer.json`) was a
+page that said "Could not load the flight" until it was reloaded. A dropped
+tile of the globe was written off for as long as that ground stayed loaded,
+and with a root tile that is half the world. The tile under the start is asked
+for twice; with both gone the aeroplane was put at another field's height.
+
+`terrainretry.js` asks again, after 0.4, 1.2, 3.6, 10, 20 and then every 30 s.
+The globe's own tiles for as long as they are in view; a height somebody waits
+for four times, some five seconds. A start waits for the server up to about
+four minutes and says so on the loading line. A jump in flight does not: it
+says there is no ground height there yet and leaves you where you were. A
+refusal (404, 403) is an answer and is not asked again, and a tile that fails
+five times while others arrive is let go, as before.
+
+`npm run test:terrein:opnieuw` is the arithmetic, in node. `npm run
+test:terrein:start` spoils the requests in a real browser, eight ways.

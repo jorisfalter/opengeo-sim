@@ -31,6 +31,7 @@ import { addAircraft, bodyFrame, createStance } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
 import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot, warmFdm } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
+import { persist } from './terrainretry.js';
 import { createControls, groundSteer } from './controls.js';
 import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
@@ -287,11 +288,18 @@ async function main() {
   const [lflb, lflj] = [loaded.lflb, loaded.lflj];
 
   status('Connecting terrain and aerial imagery…');
+  // Without the ground there is nothing to stand on, so a start waits for the
+  // terrain server, some four minutes, and says so. In flight nobody waits:
+  // one round, and whoever asked comes back later. See terrainretry.js.
+  const GROUND_TRIES = 12;
+  let starting = true;
+  const groundIsLate = () => status('The terrain server is not answering. Trying again…');
   let sceneTime = clockFrom(params.get('time'));
   // Whether the link left the time to us, which is when it follows the field.
   const defaultTime = sceneTime === SUN_TIME;
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
     time: sceneTime,
+    persistence: { tries: GROUND_TRIES, onWait: groundIsLate },
   });
   // The global photograph under everything is asked for again when a tile of
   // it does not arrive; Cesium on its own asks once and leaves the ground
@@ -302,6 +310,14 @@ async function main() {
   retryImagery(viewer.imageryLayers.get(0).imageryProvider, {
     cancelled: (request) => request?.state === RequestState.CANCELLED,
   });
+
+  /** Fills in the heights of `points`, or throws when not one of them came. */
+  const sampleGround = (points) => persist(async () => {
+    await sampleTerrainMostDetailed(terrain, points);
+    if (!points.some((point) => Number.isFinite(point.height))) {
+      throw new Error('the terrain server is not answering, try again in a few minutes');
+    }
+  }, { tries: starting ? GROUND_TRIES : 1, onWait: groundIsLate, silentMs: 0 });
 
   // IGN heights are above sea level, the terrain renders above the ellipsoid.
   // The difference is the geoid undulation, measured here rather than assumed:
@@ -334,7 +350,7 @@ async function main() {
     // Ask in the same tile batch as the datum, without biasing its median.
     const banks = airport.id === '2nc0' ? clipEdges(centre) : [];
     const edges = banks.flat().map(p => Cartographic.fromDegrees(p.lon, p.lat));
-    await sampleTerrainMostDetailed(terrain, [...probes, ...edges]);
+    await sampleGround([...probes, ...edges]);
     if (edges.length && edges.every(p => Number.isFinite(p.height))) {
       banks.flat().forEach((p, i) => { p.h = edges[i].height; });
       airport.runways[0].banks = banks;
@@ -668,8 +684,8 @@ async function main() {
    */
   async function resolveWorldPlace(place) {
     const probe = [Cartographic.fromDegrees(place.lon, place.lat)];
-    await sampleTerrainMostDetailed(terrain, probe);
-    const ground = Number.isFinite(probe[0].height) ? probe[0].height : datum;
+    await sampleGround(probe);
+    const ground = probe[0].height;
     return { ...place, alt: ground + type.parkedCg, groundHeight: ground };
   }
 
@@ -693,12 +709,19 @@ async function main() {
   async function placeOnFeed(place) {
     if (!place.onGround || !place.terrainStart) return place;
     status('Measuring the ground…');
-    await terrainService.prime(place.lat, place.lon, true);
+    const primed = await terrainService.prime(place.lat, place.lon, true);
     await wantStrip(place.lat, place.lon);
     // Read it the way the first frame will: low, conservatively, and through
     // the whole feed rather than the terrain patch alone — the field may have
     // a flat strip over it by now, and that is what the wheels will touch.
     lowFlying = true;
+    if (primed === null) {
+      // The patch did not come. The feed would answer with the last ground it
+      // knew, which is another field's; the height measured at the spot is
+      // this one's, and stands until the patch arrives.
+      lastGround = place.groundHeight;
+      return place;
+    }
     const feed = groundHeight(place.lat, place.lon);
     if (!Number.isFinite(feed)) return place;
     return { ...place, groundHeight: feed, alt: feed + type.parkedCg };
@@ -2749,9 +2772,17 @@ async function main() {
       const at = Number.isFinite(place.lat) ? place : place.airport ? middleOf(place.airport) : null;
       if (at) await surveyNear(at.lat, at.lon).catch((error) => console.warn('veld', error));
     }
-    const resolved = await placeOnFeed(
-      place.terrainStart ? await resolveWorldPlace(place) : resolvePlace(place),
-    );
+    let resolved;
+    try {
+      resolved = await placeOnFeed(
+        place.terrainStart ? await resolveWorldPlace(place) : resolvePlace(place),
+      );
+    } catch (error) {
+      // No ground there to be put on: stay in this flight.
+      console.warn('terrein', error);
+      panel.notice('No ground height there right now. Try again in a minute');
+      return;
+    }
     terrainService.update({ lat: resolved.lat, lon: resolved.lon, agl: resolved.onGround ? 0 : 1500 });
     resolved.groundHeight = resolved.groundHeight ?? groundHeight(resolved.lat, resolved.lon);
     if (resolved.elevationFt !== undefined && Number.isFinite(resolved.groundHeight)) {
@@ -4695,6 +4726,7 @@ async function main() {
       setTimeout(() => fetchWorld(Math.min(retryMs * 2, 120000)), retryMs);
     });
   fetchWorld(30000);
+  starting = false;
   requestAnimationFrame(frame);
 }
 

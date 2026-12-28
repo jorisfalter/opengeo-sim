@@ -781,11 +781,14 @@ export function createAir(viewer) {
 
   return {
     get enabled() { return enabled && Boolean(stage); },
-    get ready() { return Boolean(stage); },
+    // A PostProcessStage starts out unready while Cesium compiles it and
+    // allocates its textures. Merely having built the composite is not
+    // enough to replace the native sky yet.
+    get ready() { return Boolean(stage?.ready); },
     /** What is being drawn, for scripts/. */
     get state() {
       return {
-        on: enabled && Boolean(stage), layers: laid.map(({ band, cover, base, top }) => ({ band, cover, base, top })),
+        on: enabled && Boolean(stage?.ready), layers: laid.map(({ band, cover, base, top }) => ({ band, cover, base, top })),
         cirrus: u.cirrus.y, level: Math.round(level * 100) / 100, steps, scale: builtFor, software,
       };
     },

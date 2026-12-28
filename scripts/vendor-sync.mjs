@@ -27,12 +27,14 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, relative } from 'node:path';
 
 // source in this repository -> where it goes in a consumer.
 const PUBLISHED = [
   // The world: what is out of the window and how it is drawn.
   ['src/fly/providers.js', 'src/vendor/opengeo/providers.js'],
+  // Which country's photographs cover a place: providers.js imports it.
+  ['src/fly/outlines.js', 'src/vendor/opengeo/outlines.js'],
   ['src/fly/scene.js', 'src/vendor/opengeo/scene.js'],
   ['src/fly/terrain.js', 'src/vendor/opengeo/terrain.js'],
   // The aerodrome: where the runways are, which lights they have, the PAPI.
@@ -69,6 +71,8 @@ const PUBLISHED = [
   // imports the first and the first imports the second.
   ['src/fly/air.js', 'src/vendor/opengeo/air.js'],
   ['src/fly/spikes.js', 'src/vendor/opengeo/spikes.js'],
+  // And that asks for the ground again when a request drops: same importer.
+  ['src/fly/terrainretry.js', 'src/vendor/opengeo/terrainretry.js'],
   ['src/fly/cloudnoise.js', 'src/vendor/opengeo/cloudnoise.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
@@ -215,6 +219,24 @@ for (const [source, dest] of expand(PUBLISHED)) {
   rows.push({ source, dest, state, note, mine });
 }
 
+// A published module whose import is not published does not build over there.
+// The comments in the list say so five times; this looks. outlines.js was
+// missing until randomlander reported it on 2026-12-28.
+const listed = new Set(PUBLISHED.map(([source]) => source));
+const missing = [];
+for (const source of listed) {
+  if (!source.endsWith('.js')) continue;
+  const text = readFileSync(join(here, source), 'utf8');
+  for (const [, wanted] of text.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+\.js)['"]/g)) {
+    const path = relative(here, resolve(here, dirname(source), wanted));
+    if (!listed.has(path)) missing.push(`${source} importeert ${path}, en dat staat niet in PUBLISHED`);
+  }
+}
+if (missing.length) {
+  console.error(missing.join('\n'));
+  process.exit(2);
+}
+
 const width = Math.max(...rows.map((r) => r.dest.length));
 for (const row of rows) {
   console.log(`${row.dest.padEnd(width)}  ${row.state}${row.note ? ` (${row.note})` : ''}`);
@@ -226,6 +248,14 @@ console.log(
   `\n${rows.length - behind.length - edited.length} bij, ${behind.length} verouderd, ` +
     `${edited.length} lokaal gewijzigd · hier is ${head}`,
 );
+
+// The corrections in runwayfixes.json carry a fingerprint of the index they
+// were measured against, and one that does not match is dropped in silence:
+// new corrections over an old index lose about 12,000 runways.
+if (rows.some((r) => r.source === 'public/airports/runwayfixes.json' && r.state !== 'bij')) {
+  console.log('\nLet op: runwayfixes.json hoort bij public/airports/index.json van dezelfde commit. Neem die mee,');
+  console.log('of bouw opnieuw wat je eruit maakt (randomlander: scripts/build-fields.mjs).');
+}
 
 if (!write) {
   if (behind.length) console.log('`--write` kopieert de verouderde bestanden.');

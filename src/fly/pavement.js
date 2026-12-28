@@ -51,6 +51,7 @@ import {
   baysFor,
   frameAt,
   jointsFor,
+  paintRibbons,
   ribbon,
   paintLines,
   runwayPaint,
@@ -401,8 +402,7 @@ export function createPavement(viewer, { source = null } = {}) {
             if (ring.length < 3) continue;
             batch.push(instance(ringToPositions(ring, from), colour));
             if (kind === 'taxiway' || kind === 'taxilane') {
-              const line = ribbon(xy, TAXI_LINE_M);
-              if (line.length >= 3) {
+              for (const line of paintRibbons(xy, TAXI_LINE_M)) {
                 taxiPaint.push(instance(ringToPositions(line, from), TAXI_PAINT));
               }
             }
