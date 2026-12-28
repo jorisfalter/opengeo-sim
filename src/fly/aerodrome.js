@@ -806,6 +806,29 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     }
   }
 
+  /**
+   * One of these stands for an aeroplane of this type. A light aircraft goes
+   * where an airliner does not fit, when there is such a place: it is on the
+   * light aircraft's apron, and not between two airliners at the terminal.
+   */
+  const own = (s) => Number.isFinite(s.at.pitch) && s.at.pitch < ROOM_M[2];
+  const pickStand = (free, type) => {
+    const tight = light(type) ? free.filter(own) : [];
+    const from = tight.length ? tight : free;
+    return from[Math.floor(random() * from.length)];
+  };
+  // Whoever is there already was put on the first stand that came up.
+  if (routes) {
+    for (const c of crafts) {
+      if (!light(c.type) || own(c.stand)) continue;
+      const free = routes.stands.filter((s) => !s.taken && own(s));
+      if (!free.length) break;
+      c.stand.taken = null;
+      c.stand = pickStand(free, c.type);
+      c.stand.taken = c;
+    }
+  }
+
   // The stand the player has been sent to, if any: { spot, span }.
   let yours = null;
   /** A stand an arrival of this type may be given: free, and clear of yours by its own wing. */
@@ -950,7 +973,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         if (!c.stand?.canArrive) {
           const free = routes?.stands.filter((s) => open(s, c.type)) ?? [];
           if (!free.length) { gone(c); return; }
-          c.stand = free[Math.floor(random() * free.length)];
+          c.stand = pickStand(free, c.type);
           c.stand.taken = c;
         }
         c.path = c.stand.in; c.s = 0;
@@ -1232,7 +1255,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         const way = stretched(route, slot - when, scale);
         const c = make('final', { ...who, perf, out: way.length, route: way, end: landing, top: small ? 460 : 1220, bank: 0 });
         // The stand is known before it lands, so ground knows where it will taxi.
-        if (free.length) { c.stand = free[Math.floor(random() * free.length)]; c.stand.taken = c; }
+        if (free.length) { c.stand = pickStand(free, who.type); c.stand.taken = c; }
         c.alt = Math.min(c.top, (c.out + perf.touch - 30) * Math.tan(3 * DEG));
         fly(c, 0);
         queued = null;

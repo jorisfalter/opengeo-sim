@@ -13,7 +13,9 @@ import {
 } from 'cesium';
 import { asset } from '../base.js';
 import { LEAD_IN_S, STRIP_M, TOWER_M, createAerodrome, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
-import { fieldKind, fieldTraffic, hash as unit, localHour, onStands, perHour, pickRoute, registration } from './movements.js';
+import {
+  fieldTraffic, hash as unit, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
+} from './movements.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { sharedLiveries } from './livery.js';
@@ -149,12 +151,21 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // Who flies here and how often: movements.js, the same numbers the sky
     // between fields is flown with.
     const busy = fieldTraffic(table, place_);
+    // On the stands to begin with: as many as this field has on the ground
+    // at this hour, so a hub's apron is full, fuller at night, and Lilongwe's
+    // has one or two. The first of them are the ones that will move.
+    const there = Math.round(onStands(busy, localHour(place_.lon, when())));
+    let filling = true; // the stands, before anybody moves
     let n = Math.floor(Math.random() * 1000);
     const name = () => {
       n += 1;
+      // An airliner or somebody's own aeroplane: on the stands as many of
+      // those as stand outside, and after that as many as fly at this hour.
+      const small = filling ? lightOutside(busy) / Math.max(1, there) : lightShare(busy, localHour(place_.lon, when()));
+      const airliner = table && busy.routes.length && unit('light', place_.ident, n) >= small;
       // Each airline as often as it really flies here, so a field's types
       // and liveries come in the proportions its timetable has them.
-      const picked = table && busy.routes.length ? pickRoute(busy, unit('pick', place_.ident, n)) : null;
+      const picked = airliner ? pickRoute(busy, unit('pick', place_.ident, n)) : null;
       if (picked) {
         const { route } = picked;
         const airline = table.airlines[route[0]];
@@ -167,13 +178,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type, away };
       }
       // Nobody's airline: a light aircraft registered where the field is.
-      return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: fieldKind(place_) === 'long' ? 'CNJ' : 'CNA' };
+      return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: lightType(busy, place_, unit('jet', place_.ident, n)) };
     };
     const rate = (ahead = 0) => Math.min(MOST_PER_HOUR, perHour(busy, localHour(place_.lon, when() + ahead)));
-    // On the stands to begin with: as many as this field has on the ground
-    // at this hour, so a hub's apron is full, fuller at night, and Lilongwe's
-    // has one or two. The first of them are the ones that will move.
-    const there = Math.round(onStands(busy, localHour(place_.lon, when())));
     // Where the map has the runway and no way from it to a place to stand,
     // which is most strips, the aeroplanes stand on an apron laid out beside
     // it (aerodrome.js decides whether it is needed). On the side where the
@@ -201,6 +208,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     made.still = made.stands.length ? standing(ground?.stands, {
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.flatMap((s) => [s.at, { ...s.spot, heading: s.at.heading }]),
     }) : [];
+    filling = false;
     await level(made, small);
     // As it would be had you been here all along: somebody on final, somebody
     // taxiing, somebody at the hold.

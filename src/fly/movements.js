@@ -111,6 +111,30 @@ export function hourShare(hour, kind = 'airline') {
 // enough to be an airport that the route table simply does not list.
 const GA_DAILY = { grass: 10, paved: 24, long: 40 };
 
+// And a field with airlines is flown from by light aircraft as well. This used
+// to be none at all: one weekly airliner took the Cessnas away, and Teterboro,
+// with 480 movements a day, had seven. The FAA counts the two apart (Terminal
+// Area Forecast, 2019, 324 airports of the route table): beside 5 to 640
+// airline movements a day the light ones are what they are at a long runway
+// with none, a median of 53 to 96 a day against 58, and past 640 they are 31
+// to 40, about 0.6 of it.
+const CROWDED = { from: 500, full: 800, left: 0.6 };
+// That is the United States. Where hardly anybody flies for themselves an
+// airport has the airliners and little else: Lilongwe's whole day is about 25
+// movements. No open count says how much less, so the list and the share are
+// a judgement: the countries with flying clubs, and a seventh elsewhere.
+const CLUBS = new Set(('US PR VI CA AU NZ GB JE GG IM IE FR DE NL BE LU CH AT IT ES PT DK NO SE FI IS '
+  + 'PL CZ SK HU SI HR GR BR AR ZA').split(' '));
+const NO_CLUBS = 0.15;
+
+/** Light aircraft movements a day at a field with this many by airlines. */
+function lightDaily(field, airline) {
+  const alone = GA_DAILY[fieldKind(field)];
+  if (!airline) return alone;
+  const crowd = Math.min(1, Math.max(0, (airline - CROWDED.from) / (CROWDED.full - CROWDED.from)));
+  return alone * (1 - (1 - CROWDED.left) * crowd) * (CLUBS.has(field?.country) ? 1 : NO_CLUBS);
+}
+
 /** What kind of light-aircraft field this is, from its index entry. */
 export function fieldKind(field) {
   const runways = field?.runways ?? [];
@@ -137,13 +161,34 @@ export function fieldTraffic(table, field) {
     }
   }
   const airline = routes.reduce((sum, r) => sum + r.daily, 0);
-  const light = routes.length ? 0 : GA_DAILY[fieldKind(field)];
+  const light = lightDaily(field, airline);
   return { at, routes, airline, light, daily: airline + light };
 }
 
 /** Movements in the hour at this local time. */
 export function perHour(traffic, hour) {
   return traffic.airline * hourShare(hour, 'airline') + traffic.light * hourShare(hour, 'light');
+}
+
+/** Of the movements at this local hour, the part that is light aircraft. */
+export function lightShare(traffic, hour) {
+  const all = perHour(traffic, hour);
+  return all > 0 ? (traffic.light * hourShare(hour, 'light')) / all : 0;
+}
+
+/** Light aircraft standing outside; the rest of them are in the hangar. */
+export const lightOutside = (traffic) => (traffic.light >= 10 ? 3 : traffic.light > 0 ? 1 : 0);
+
+/**
+ * What a light aircraft at this field is, for u in [0, 1): a business jet or
+ * something with a propeller. Beside airliners half of them have one, as half
+ * of the FAA's are local flights, which is lessons; at a hub none, because
+ * nobody gives lessons there.
+ */
+export function lightType(traffic, field, u) {
+  if (fieldKind(field) !== 'long') return 'CNA';
+  if (!traffic.airline) return 'CNJ';
+  return u < 0.5 * Math.max(0, 1 - traffic.airline / CROWDED.full) ? 'CNA' : 'CNJ';
 }
 
 /**
@@ -164,7 +209,8 @@ export function perHour(traffic, hour) {
  * Nobody publishes this count, so it is not fitted to one: the two rates are
  * chosen to give what an apron photograph of each kind of field shows. On
  * this model's own movements Schiphol has 90 at noon and 123 in the night,
- * Geneva 28 and 39, Eindhoven 9 and 13, Lilongwe 1.
+ * Geneva 28 and 39, Eindhoven 9 and 13, Lilongwe 1. The few light
+ * aircraft that stand outside (`lightOutside`) come on top of that.
  */
 export function onStands(traffic, hour) {
   const arrivals = traffic.airline / 2;
@@ -174,8 +220,7 @@ export function onStands(traffic, hour) {
   const h = ((hour % 24) + 24) % 24;
   const night = h < 5 ? 1 : h < 8 ? (8 - h) / 3 : h < 20 ? 0 : h < 23 ? (h - 20) / 3 : 1;
   const sleeping = 0.08 + 0.15 * Math.min(1, traffic.airline / 1000);
-  // A field of light aircraft keeps most of them in the hangar: three outside.
-  return Math.max(traffic.light ? 3 : 1, arrivals * (turning * (1 - night) + sleeping * night));
+  return Math.max(1, arrivals * (turning * (1 - night) + sleeping * night) + lightOutside(traffic));
 }
 
 /** One of a field's routes, picked as often as it is flown. */

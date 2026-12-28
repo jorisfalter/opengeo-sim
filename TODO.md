@@ -1,5 +1,14 @@
 # TODO
 
+## Lichte toestellen op lijnvelden (2026-12-28)
+
+- [x] **Een veld met een lijndienst had geen enkel licht toestel** (2026-12-28)
+  Eén route haalde alle Cessna's en zakenjets weg: 1.183 van 2.650 velden stiller dan een strip zonder lijndienst. Nu houdt een veld ze (10/24/40 per dag, 0,6 daarvan bij een hub, alleen overdag), naar de FAA-tellingen van 2019 (324 velden). Groningen 14:00–15:00: 2 → 7 bewegingen. `movements.js`, `tower.js`, kleine opstelplaats in `aerodrome.js`; `test:traffic`, `docs/flight-view.md`. Review 2026-12-28: rebase op #163, conflicten in `flight-view.md` en `TODO.md` met beide kanten opgelost; nagemeten met 0–70 % lichte toestellen op één baan (10, 24 en 44 per uur, elk 48 uur): nooit twee op de baan, hooguit 2 doorstarts, hooguit 5 % minder landingen; build, `test:approach`, `test:fdm`, `test:traffic` en `test:veld` groen, browsertests aan CI.
+- [ ] **Joris kijkt**: `?start=EHGG` of `?start=EHRD` overdag: Cessna's en kleine jets tussen de lijntoestellen, op de kleine opstelplaatsen?
+- [ ] Drukke zakenvelden zijn nog veel te stil (Teterboro 47 per dag, echt ~480): niveau per veld of land nodig.
+- [ ] `CLUBS` en `NO_CLUBS` (landen met weinig kleine luchtvaart) zijn een schatting, geen telling. Velden die licht verkeer weren (London City) krijgen er nu een paar.
+- [ ] Lange velden zonder lijndienst hebben alleen zakenjets, geen Cessna's.
+
 ## Schuine daken (2026-12-28)
 
 - [x] **Elk huis buiten Nederland had een plat dak** (2026-12-28)
