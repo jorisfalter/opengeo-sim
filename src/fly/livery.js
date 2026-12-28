@@ -188,3 +188,43 @@ export function createLiveries(baseUrl, { fetcher = (u) => fetch(u) } = {}) {
     },
   };
 }
+
+const shared = new Map(); // base url -> liveries
+
+/**
+ * The one set of models for this base model on this page. The field's
+ * traffic (tower.js) and the sky's (traffic.js) both paint KLM, and two sets
+ * would be two blobs of the same bytes, which Cesium would load and keep on
+ * the graphics card twice. It lives as long as the page: `destroy` here
+ * forgets nothing, because the other one may still be drawing with it.
+ */
+export function sharedLiveries(baseUrl, options) {
+  let liveries = shared.get(baseUrl);
+  if (!liveries) {
+    const made = createLiveries(baseUrl, options);
+    liveries = { url: (icao) => made.url(icao), get count() { return made.count; }, destroy() {} };
+    shared.set(baseUrl, liveries);
+  }
+  return liveries;
+}
+
+// The sky's traffic (traffic.js) is drawn in these models only when it is
+// this near: within NEAR_KM, and kept until it is FAR_KM away, so that one
+// flying along the line does not change model every half second.
+export const NEAR_KM = 10;
+export const FAR_KM = 12;
+
+/**
+ * Which of the three it is drawn as: 'light', 'liner', 'sky', or null for
+ * "as it is", while its airline's paint is still being mixed (`paint` is then
+ * undefined, as `url` answers; null is an airline with no colours of its own). `now` is what it is drawn as already.
+ */
+export function drawnAs({ light, now = null, km, paint }) {
+  // No default for `paint`: undefined is an answer here ("not yet"), and a
+  // default would turn it into null ("none") and draw the wrong one first.
+  if (light) return 'light';
+  const near = now === 'liner' ? km < FAR_KM : km < NEAR_KM;
+  if (!near) return 'sky';
+  if (paint === undefined) return now ? null : 'sky';
+  return 'liner';
+}

@@ -9,12 +9,15 @@
 //    route is flown (movements.js), which is how tower.js picks who comes;
 //  - that a repainted model is the same model: same geometry byte for byte,
 //    only the four paint materials changed, a valid binary glTF;
+//  - that the sky's traffic (traffic.js) is drawn in the same colours when
+//    it is near, and a Cessna as a Cessna;
 //  - that the airlines the route file filed under a defunct namesake are
 //    under their own name: Barcelona's first airline is Vueling.
 import { readFileSync } from 'node:fs';
 
 const M = await import('../src/fly/movements.js');
-const { createLiveries, liveryOf, painted, repaint } = await import('../src/fly/livery.js');
+const { FAR_KM, NEAR_KM, createLiveries, drawnAs, liveryOf, painted, repaint, sharedLiveries } = await import('../src/fly/livery.js');
+const { piston } = await import('../src/fly/aerodrome.js');
 const { AIRLINE_FIXES, DEFUNCT, SUCCESSORS, AIRPORT_MOVES } = await import('./build-routes.mjs');
 
 let bad = 0;
@@ -136,6 +139,38 @@ console.log('\nThe same aeroplane in another paint');
   await new Promise((r) => setTimeout(r, 20));
   console.warn = warn;
   check('no base model: back to the eight that were there', broken.url('KLM') === null);
+}
+
+console.log('\nIn the sky between fields');
+{
+  // Weighted by time in the air, which is how often one is there to be met:
+  // flights a day times the length of the route.
+  let all = 0; let own = 0; let small = 0;
+  table.routes.forEach((route, i) => {
+    const w = M.routeDaily(table, i) * route[4];
+    all += w;
+    const type = table.equipment[route[3]];
+    if (piston(type)) small += w;
+    else if (liveryOf(table.airlines[route[0]][0])) own += w;
+  });
+  console.log(`       of the time aloft: ${pct(own / all)} in its airline's colours when near (was 0: one model, a colour from a hash), ${(100 * small / all).toFixed(2)} % a light aircraft in its own model (was a small airliner)`);
+  check('most of what is met in the sky wears its own colours up close', own / all > 0.6, pct(own / all));
+  check('a light aircraft is a light aircraft, near or far', ['liner', 'sky', null].every((now) => drawnAs({ light: true, now, km: 3 }) === 'light' && drawnAs({ light: true, now, km: 80 }) === 'light'));
+  check('far off an airliner is the speck', drawnAs({ km: 40, paint: 'blob:klm' }) === 'sky' && drawnAs({ now: 'liner', km: FAR_KM + 0.1, paint: 'blob:klm' }) === 'sky');
+  check('near, the field\'s airliner, painted or in one of the eight', drawnAs({ now: 'sky', km: NEAR_KM - 0.1, paint: 'blob:klm' }) === 'liner' && drawnAs({ km: 2, paint: null }) === 'liner');
+  check('between the two distances it stays what it was', drawnAs({ now: 'sky', km: (NEAR_KM + FAR_KM) / 2, paint: 'blob:klm' }) === 'sky'
+    && drawnAs({ now: 'liner', km: (NEAR_KM + FAR_KM) / 2, paint: 'blob:klm' }) === 'liner');
+  check('while its paint is mixed it stays as it is, and a new one is the speck meanwhile', drawnAs({ now: 'sky', km: 3, paint: undefined }) === null
+    && drawnAs({ km: 3, paint: undefined }) === 'sky');
+  // The field's and the sky's share one set of models: KLM is one blob, loaded once.
+  let fetched = 0;
+  const fetcher = async () => { fetched += 1; return { ok: false, status: 404 }; };
+  const a = sharedLiveries('shared.glb', { fetcher }); const b = sharedLiveries('shared.glb', { fetcher });
+  const warn = console.warn; console.warn = () => {};
+  a.url('KLM'); b.url('KLM'); b.destroy();
+  await new Promise((r) => setTimeout(r, 20));
+  console.warn = warn;
+  check('the tower and the sky ask one set of liveries, fetched once', a === b && fetched === 1, `${fetched} fetch`);
 }
 
 console.log('\nFiled under a namesake');

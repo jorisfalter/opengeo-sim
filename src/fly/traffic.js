@@ -18,10 +18,12 @@
 // every airport but the one you are at, and up off one. That one is the
 // tower's, and stays the tower's.
 import {
-  Cartesian3, Cartographic, Color, HeadingPitchRoll, Quaternion, Transforms, sampleTerrain, sampleTerrainMostDetailed,
+  Cartesian3, Cartographic, Color, HeadingPitchRoll, Quaternion, Transforms, TranslationRotationScale, sampleTerrain,
+  sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset, fetchData } from '../base.js';
-import { offset } from './aerodrome.js';
+import { offset, piston } from './aerodrome.js';
+import { FAR_KM, NEAR_KM, drawnAs, liveryOf, sharedLiveries } from './livery.js';
 import { along, distanceKm, flightState, flightsOn, hash, kindOf, routeSchedule } from './movements.js';
 import { MIN_ROUTE_KM, TERMINAL_KM, createTerminal } from './terminal.js';
 
@@ -39,12 +41,29 @@ const RESCAN_MS = 20000;
 const CENSUS_MS = 500;
 
 // How big to draw it, against the 37 m airframe the model actually is. There
-// is one model and it is a narrowbody, so the rest is scale: a Dash 8 is two
+// is one airliner and it is a narrowbody, so the rest is scale: a Dash 8 is two
 // thirds of it and a 747 half again.
 const SIZE = { light: 0.46, turboprop: 0.65, regional: 0.8, narrowbody: 1, widebody: 1.65 };
 const sizeOf = (type) => SIZE[kindOf(type)];
-// The model stands on its wheels this far below its own middle.
-const WHEELS = 3.85;
+// Three models, and which one is a question of how near it is. Far off it is
+// airliner.glb, a hundred and forty triangles, because at three miles an
+// aeroplane is a speck and there may be forty of them. Within NEAR_KM it is
+// the field's own airliner (tower.js), in its airline's colours where they are
+// known, with wheels that come down for the runway; back to the speck beyond
+// FAR_KM, the gap between the two so that one flying along the line does not
+// change model every census. A Cessna is a Cessna at every distance: its model
+// is small enough, and a Cessna drawn as a tiny airliner is what this was.
+// The two distances are livery.js's (`drawnAs`), where the test can reach them.
+const MODEL = {
+  // Where its wheels are under its middle, and its bounding sphere, at scale 1.
+  sky: { wheels: 3.85, radius: 26.3 },
+  liner: { wheels: 3.95, radius: 29.4, schemes: 8 },
+  light: { wheels: 1.25, radius: 8.1, schemes: 4 },
+};
+// Gear down this low over the runway's threshold on the way in, and up this
+// high on the way out.
+const GEAR_DOWN_M = 600;
+const GEAR_UP_M = 60;
 // High up an aeroplane is drawn at least this many pixels long, or it would
 // be nothing at all. Down an approach that would land a two-hundred-metre
 // airliner on somebody's runway, so near the ground it is let be small.
@@ -78,8 +97,10 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   let nearby = []; // routes worth asking about
   let scannedAt = null;
   let census = null;
-  const live = []; // { entity, flight }
-  const pool = [];
+  let live = []; // { id, body, flight }, one per aeroplane for as long as it is drawn
+  const pool = []; // bodies nobody is using: { entity, gear, shade, uri }
+  // The airline's paint, from the same models the field's traffic is drawn in.
+  const liveries = sharedLiveries(asset('fly/liners/0.glb'));
   let list = []; // what the map is shown
   let lit = []; // what craftlights.js hangs the lamps on
   let told = false; // "No traffic data" has been said
@@ -126,8 +147,27 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     return { code: `${airline[0]}${number}`, airline, spoken: `${airline[2]} ${number}` };
   }
 
-  /** A livery, after a fashion: a steady colour per airline. */
-  const tint = (icao) => Color.fromHsl(hash('c', icao), 0.55, 0.62, 1);
+  /** Far off, its fuselage colour, which is most of what three miles let through. */
+  const tint = (icao) => {
+    const skin = liveryOf(icao)?.skin;
+    return skin ? Color.fromCssColorString(skin) : Color.WHITE;
+  };
+
+  /**
+   * Which model it is drawn as, this far away: { model, uri, scale }, or null
+   * while its airline's paint is still being mixed (it stays as it was).
+   */
+  function modelFor(slot, away) {
+    const icao = slot.sign.airline[0];
+    // Only asked for when it is near: far off nobody needs the paint mixed.
+    const near = !slot.light && away < (slot.model === 'liner' ? FAR_KM : NEAR_KM);
+    const paint = near ? liveries.url(icao) : null;
+    const model = drawnAs({ light: slot.light, now: slot.model, km: away, paint });
+    if (model === 'light') return { model, uri: asset(`fly/light/${Math.min(MODEL.light.schemes - 1, Math.floor(hash('m', icao, slot.id) * MODEL.light.schemes))}.glb`), scale: 1 };
+    if (model === 'liner') return { model, uri: paint ?? asset(`fly/liners/${Math.min(MODEL.liner.schemes - 1, Math.floor(hash('m', icao) * MODEL.liner.schemes))}.glb`), scale: slot.size };
+    if (model === 'sky') return { model, uri: asset('fly/airliner.glb'), scale: slot.size };
+    return null;
+  }
 
   /**
    * The ground along a runway, above the ellipsoid, or null until it is known.
@@ -187,26 +227,39 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   }
 
   function take() {
-    const entity = pool.pop();
-    if (entity) {
-      entity.show = true;
-      return entity;
+    const body = pool.pop();
+    if (body) {
+      body.entity.show = true;
+      return body;
     }
-    return viewer.entities.add({
+    // The gear and the shadow are nodes of the field's models; airliner.glb
+    // has neither, and does not mind being told about them.
+    const gear = new TranslationRotationScale();
+    const shade = new TranslationRotationScale();
+    const uri = asset('fly/airliner.glb');
+    const entity = viewer.entities.add({
       model: {
-        uri: asset('fly/airliner.glb'),
+        uri,
         minimumPixelSize: 24,
         maximumScale: 120,
         color: Color.WHITE,
+        nodeTransformations: { gear, shade },
       },
       position: Cartesian3.ZERO,
       orientation: Quaternion.IDENTITY,
     });
+    return { entity, gear, shade, uri };
   }
 
-  function release(entity) {
-    entity.show = false;
-    pool.push(entity);
+  function release(body) {
+    body.entity.show = false;
+    pool.push(body);
+  }
+
+  /** A node shown or not, by its scale, and only told when that changes. */
+  function showNode(node, on) {
+    const k = on ? 1 : 0.001;
+    if (node.scale.x !== k) node.scale = new Cartesian3(k, k, k);
   }
 
   /**
@@ -287,6 +340,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
       return lit;
     },
 
+    /** Which model each is drawn in, and from which file: for the page test. */
+    get drawn() {
+      return live.map((slot) => ({ id: slot.id, model: slot.model, uri: slot.body?.uri ?? null, airline: slot.sign?.airline[0] ?? null }));
+    },
+
     /** The route table, once loaded: tower.js names its aeroplanes from it. */
     get table() {
       return table;
@@ -299,8 +357,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     toggle(on) {
       enabled = on ?? !enabled;
       if (!enabled) {
-        for (const item of live) release(item.entity);
-        live.length = 0;
+        for (const slot of live) release(slot.body);
+        live = [];
         list = [];
         lit = [];
       } else {
@@ -384,11 +442,25 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         // Nearest first, because the cut at forty should drop the specks.
         found.sort((a, b) => a.away - b.away);
         found.length = Math.min(found.length, MAX_LIVE);
-        while (live.length > found.length) release(live.pop().entity);
-        while (live.length < found.length) live.push({ entity: take(), key: null });
-        found.forEach(({ flight }, i) => {
-          live[i].flight = flight;
-        });
+        // Each aeroplane keeps the entity it had. These used to be handed out
+        // in order of distance, so two that changed places swapped bodies,
+        // which cost nothing while every body was the same model and costs a
+        // model each time now that they are not.
+        const had = new Map(live.map((slot) => [slot.id, slot]));
+        const next = [];
+        for (const { flight } of found) {
+          // The sky's and a field's are counted apart: for a moment at the
+          // join both can be there.
+          const id = `${flight.end ? 'f' : 's'}${flight.index}/${flight.n}`;
+          const slot = had.get(id) ?? (next.some((s) => s.id === id) ? null : { id, body: null, key: null });
+          if (!slot) continue;
+          had.delete(id);
+          slot.flight = flight;
+          next.push(slot);
+        }
+        for (const slot of had.values()) release(slot.body);
+        for (const slot of next) slot.body ??= take();
+        live = next;
       }
 
       lit = [];
@@ -401,8 +473,9 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           flight.progress = (seconds - (flight.offset + flight.n * flight.period)) / flight.duration;
           where = state(flight);
         }
+        const { entity } = slot.body;
         // Off the runway since the last census: gone, and not on the map.
-        slot.entity.show = Boolean(where);
+        entity.show = Boolean(where);
         if (!where) return null;
         const away = distanceKm(aircraft.lat, aircraft.lon, where.lat, where.lon);
         const key = `${flight.index}/${flight.n}`;
@@ -413,33 +486,57 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           // of what this cost.
           slot.key = key;
           slot.sign = callsign(flight);
-          slot.entity.model.color = tint(slot.sign.airline[0]);
-          slot.size = sizeOf(table.equipment[flight.route[3]]);
-          slot.entity.model.scale = slot.size;
+          const type = table.equipment[flight.route[3]];
+          slot.size = sizeOf(type);
+          slot.light = piston(type);
+          slot.model = null;
+          slot.pixels = null;
         }
         const sign = slot.sign;
+        const body = slot.body;
+        const drawn = modelFor(slot, away);
+        if (drawn && (drawn.model !== slot.model || body.uri !== drawn.uri)) {
+          slot.model = drawn.model;
+          if (body.uri !== drawn.uri) {
+            body.uri = drawn.uri;
+            entity.model.uri = drawn.uri;
+          }
+          entity.model.scale = drawn.scale;
+          // The field's models carry their own paint; the speck is tinted.
+          entity.model.color = drawn.model === 'sky' ? tint(sign.airline[0]) : Color.WHITE;
+        }
+        // A body handed over from the pool may still be wearing the last one's model.
+        const model = MODEL[slot.model ?? 'sky'];
+        const scale = slot.model === 'light' ? 1 : slot.size;
+        // Wheels down for the runway (a Cessna's never go up), and the shadow
+        // under them on it.
+        const agl = where.agl ?? Infinity;
+        showNode(body.gear, slot.model === 'light' || (flight.end && agl < (flight.arrival ? GEAR_DOWN_M : GEAR_UP_M)));
+        showNode(body.shade, Boolean(where.onGround) || (flight.end && agl < 1.5));
         // Small near the ground, where it is seen against a runway.
         const pixels = Math.round(LOW_PIXELS + (HIGH_PIXELS - LOW_PIXELS)
           * Math.min(1, Math.max(0, ((where.agl ?? HIGH_M) - LOW_M) / (HIGH_M - LOW_M))));
         if (slot.pixels !== pixels) {
           slot.pixels = pixels;
-          slot.entity.model.minimumPixelSize = pixels;
+          entity.model.minimumPixelSize = pixels;
         }
-        const position = Cartesian3.fromDegrees(where.lon, where.lat, where.alt + (flight.end ? WHEELS * slot.size : 0));
-        slot.entity.position = position;
+        const lift = flight.end ? model.wheels * scale : 0;
+        const position = Cartesian3.fromDegrees(where.lon, where.lat, where.alt + lift);
+        entity.position = position;
         // The model is authored nose along +Z and up along +Y, which Cesium
         // maps to forward and up in the entity's own frame; a heading, a
         // pitch and a roll is therefore all it takes to sit it in the sky.
-        slot.entity.orientation = Transforms.headingPitchRollQuaternion(
+        entity.orientation = Transforms.headingPitchRollQuaternion(
           position,
           new HeadingPitchRoll(where.heading, where.pitch, where.roll ?? 0),
         );
         lit.push({
-          id: key, lat: where.lat, lon: where.lon, alt: where.alt + (flight.end ? WHEELS * slot.size : 0),
-          heading: where.heading / DEG, pitch: where.pitch / DEG, bank: (where.roll ?? 0) / DEG, size: slot.size,
+          id: key, lat: where.lat, lon: where.lon, alt: where.alt + lift,
+          heading: where.heading / DEG, pitch: where.pitch / DEG, bank: (where.roll ?? 0) / DEG, size: scale,
+          light: slot.model === 'light',
           phase: 'air',
-          // As the model is drawn (take()): airliner.glb, enlarged far off.
-          radius: 26.3, pixels: slot.pixels, most: 120,
+          // As the model is drawn (take()), enlarged far off.
+          radius: model.radius, pixels: slot.pixels, most: 120,
           // Below ten thousand feet, which only the last 26 km of a flight is.
           landing: where.agl !== undefined && where.agl < 3000,
         });

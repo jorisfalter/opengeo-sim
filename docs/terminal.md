@@ -109,7 +109,20 @@ that one's height against the finest terrain tile under it.
   ground from OpenStreetMap, which is fetched for the field you are at only.
 - **Runways that cross** are not used together, so Schiphol in a westerly is
   one runway and flies two thirds of its timetable.
-- **Still one model with a hash for a colour**, and no lights at night.
+- **The model changes at 10 km.** Within 10 km (kept to 12 km) an airliner
+  is the field's own model (`liners/`, the tower's), in its airline's colours
+  where `livery.js` has them (91 % of the time aloft, weighted by flights a
+  day times route length), with its gear down below 600 m on the way in and
+  up above 60 m on the way out, and its shadow on the runway. Further off it
+  is `airliner.glb`, 144 triangles, tinted with the airline's fuselage colour
+  or white. A Cessna is `light/` at every distance (it used to be a small
+  airliner). Tower and sky share one set of repainted models
+  (`sharedLiveries`), so KLM is loaded once. Each aeroplane keeps its entity
+  for as long as it is drawn; until this they were handed out in order of
+  distance and swapped bodies whenever two changed places. The swap at 10 km
+  is a reload of the model, cached, so at most a frame or two without it.
+  `npm run test:traffic` (via `test-liveries.mjs`) checks the choice, and
+  `test-terminal-sky.mjs` that the page draws painted airliners near CDG.
 - **The sky's speed is still one number a route**, so a long-haul is handed
   over at 26 km doing 440 kt and slowed over the next 12 km; the 250 kt
   limit holds inside 12 km, not below ten thousand feet.
