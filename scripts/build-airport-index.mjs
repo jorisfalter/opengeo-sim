@@ -17,6 +17,7 @@ import { dirname, resolve } from 'node:path';
 // Fields everybody looks for under another name than OurAirports gives them.
 const KNOWN_AS = { TFFJ: 'Gustaf III Airport (St. Jean)' };
 import { runwaySurface } from './lib/runway-surface.mjs';
+import { bearingOfNumber } from '../src/fly/magvar.js';
 
 const BASE = 'https://davidmegginson.github.io/ourairports-data';
 const KINDS = new Set(['small_airport', 'medium_airport', 'large_airport']);
@@ -73,12 +74,19 @@ const SURFACE = runwaySurface;
  * putting it across the airport position on the heading its number gives.
  * Returns null when the name is not a heading ("H1", "ALL", "N/S"), because
  * then there is nothing to point it at.
+ *
+ * The number is a magnetic heading and the line is drawn on a true one, so
+ * the compass's error at that place is added (src/fly/magvar.js). Without it
+ * the line was more than fifteen degrees off the real strip on one runway in
+ * eight — every one in Brazil, New Zealand, South Africa and Alaska — which
+ * is also the limit past which OpenStreetMap's runway is no longer taken for
+ * the same one, so nothing put those back either. Arctic Canada numbers its
+ * runways on true north and is left as it is.
  */
-function layOut(strip, lat, lon) {
-  const digits = /^\s*(\d{1,2})/.exec(strip[7] ?? '');
-  const number = digits ? Number(digits[1]) : NaN;
-  if (!number || number < 1 || number > 36) return null;
-  const bearing = (number * 10 * Math.PI) / 180;
+function layOut(strip, lat, lon, country) {
+  const degrees = bearingOfNumber(strip[7], lat, lon, country);
+  if (degrees === null) return null;
+  const bearing = (degrees * Math.PI) / 180;
   const half = (strip[4] * 0.3048) / 2;
   const dLat = (half * Math.cos(bearing)) / 111320;
   const dLon = (half * Math.sin(bearing)) / (111320 * Math.cos((lat * Math.PI) / 180));
@@ -114,8 +122,8 @@ async function main() {
     // Plenty of small fields are surveyed only as "09/27, 1967 ft, grass" —
     // Hasselt-Kiewit is one. Dropping those loses the airfield entirely, so
     // the ends are left null here and laid out around the airport position
-    // below. The number is a magnetic heading and we draw it as a true one,
-    // which is a degree or two off in our region: invisible on a 600 m strip.
+    // below, on the heading the number gives once the compass's error at
+    // that place is taken out of it.
     const placed = le[0] !== null && he[0] !== null;
     const list = byIdent.get(r.airport_ident) ?? [];
     // A displaced threshold is the difference between where the pavement
@@ -165,7 +173,7 @@ async function main() {
     const lat = num(a.latitude_deg);
     const lon = num(a.longitude_deg);
     if (lat === null || lon === null) continue;
-    const laid = strips.map((s) => (s[0] === null ? layOut(s, lat, lon) : s)).filter(Boolean);
+    const laid = strips.map((s) => (s[0] === null ? layOut(s, lat, lon, a.iso_country) : s)).filter(Boolean);
     if (!laid.length) continue;
     // Longest first: that is the one you want to be put on.
     laid.sort((x, y) => y[4] - x[4]);

@@ -47,6 +47,16 @@ not be presented as field recordings of any particular type. They are shipped
 as part of this repository; the simulator only downloads them after the
 visitor switches sound on.
 
+The radio altimeter's voice, `public/sounds/callouts.mp3` ("five hundred",
+"fifty", "retard" and eight more words), is synthetic speech: **CMU Flite**
+with the `rms` voice from the **CMU ARCTIC** databases (Carnegie Mellon
+University, Language Technologies Institute; both under CMU's permissive
+BSD-style licences, free for any use with the copyright notice kept),
+rendered by ffmpeg's `flite` source and then band-limited and levelled by
+`scripts/build-callouts.mjs`. It is not a recording of any aircraft's
+warning system. Flite: Copyright (c) 1999-2016 Language Technologies
+Institute, Carnegie Mellon University.
+
 ## Geodata
 
 | Source | Used for | Licence | Requires |
@@ -61,6 +71,7 @@ visitor switches sound on.
 | **basemap.at** Orthofoto | Austrian imagery in the flight view | Open Government Data Austria / CC BY 4.0 | Attribution, wording fixed as "Data source: basemap.at" |
 | **GeoBasis-DE**, thirteen state surveying authorities (NW, NI, HE, RP, SL, BW, BY, TH, SN, ST, BB/BE, MV, SH) | German imagery in the flight view | Open data: CC BY 4.0 (NI, BY, TH, SH), dl-de/by-2-0 (RP, BW, BB/BE), no constraints (NW, HE, SL), Saxony's portal terms (SN) | Attribution |
 | **OurAirports** | The world airfield index and runway ends; the IATA codes, towns and other names the search finds a field by (`public/airports/names.json`) | Public domain (Unlicense) | Nothing |
+| **World Magnetic Model 2025** (NOAA NCEI and the British Geological Survey) | The compass's error at a field, to turn a runway number into a true bearing where the runway's ends were never surveyed (`src/fly/magvar.js`) | Public domain | Nothing |
 | **OpenFlights** routes and airlines | The robot traffic's airlines and city pairs | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
 | **EOX Sentinel-2 cloudless** | Global base imagery in the flight view | CC BY 4.0 | Attribution |
 | **OpenFreeMap** vector tiles (`tiles.openfreemap.org`, OpenMapTiles schema) — OpenStreetMap data | Streets and railways painted onto the satellite base around the aeroplane (`src/fly/groundpaint.js`) | ODbL 1.0 (OSM data); OpenMapTiles schema CC BY 4.0 | Attribution: "OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors"; read live, nothing is redistributed |

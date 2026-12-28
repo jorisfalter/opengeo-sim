@@ -9,6 +9,71 @@
 - [ ] Een host die voor een ontbrekend bestand zijn voorpagina met 200 stuurt eindigt nog op "JSBSim refused the aircraft model".
 - [ ] **Velden waar de start ver van het veld ligt**: YKDD (breedtegraad met verkeerd teken, 5.010 km), SASQ (1.350 km, rij in `runwayfixes.json` nakijken), 19NY (82 km), 89VA (34 km). Regel: baanmidden > ~10 km van het veldpunt = baan uitleggen rond het veldpunt (regel 0 in `runwayLine`).
 - [ ] 43 velden met water als eerste baan: het toestel start op een meer.
+## Daken in de kleur van de plaats (2026-12-25)
+
+- [x] **Gestreamde gebouwen waren overal hetzelfde Alpengrijs** (2026-12-27)
+  Elk gebouw buiten de gebakken vakken krijgt de kleur van de Sentinel-2-pixel eronder (`src/fly/roofcolour.js`, in de tegel-worker; `docs/buildings.md`). Groen wordt niet geloofd. Gebakken vakken ongewijzigd. `?roofs=0` geeft het oude palet (en haalt dan ook geen foto's). Kost één JPEG van 9–26 kB per gebouwentegel; ligt de fotoserver plat, dan na drie missers een minuut niet meer vragen. Tweede review (2026-12-27): op echte tegels nagemeten (Kumasi 146,127,94; Chiang Mai 143,132,109; Cusco 158,120,81; Reykjavík 99,91,78; vrijwel geen groene daken), build, alle node-tests van CI en `test:sky` goed.
+- [ ] **Joris kijkt op zijn eigen scherm**: Kumasi (DGSI), Chiang Mai (VTCC), Cusco (SPZO), Rockhampton (YBRK), met en zonder `&roofs=0`; LFLB moet gelijk blijven. Te flets of te fel: `LIFT` en `SATURATION` in `roofcolour.js`.
+- [ ] Torens uit `skyline.js` (tot 8 km) houden het grijze palet; binnen 1,5 km nemen de gestreamde gebouwen het over in de dakkleur: een toren kan dan van tint wisselen.
+- [ ] **Licentie EOX**: de basislaag is `s2cloudless-2020`, door EOX uitgegeven onder CC BY-NC-SA 4.0 (alleen 2016 en 2017 zijn CC BY 4.0). `ATTRIBUTION.md` en de credit op het scherm zeggen CC BY 4.0. Beslissing Joris. Verandert de basislaag, dan `photoUrl` in `roofcolour.js` mee (de test faalt tot dat gebeurd is).
+- [ ] **randomlander: `facade.js` verandert** (achterwaarts compatibel; `facade()` in GLSL heeft een parameter erbij). Bij de merge melden + `npm run check:vendor ../randomlander`.
+- [ ] Onder een nationale luchtfoto komt de dakkleur nog uit Sentinel-2, niet uit de foto die er ligt.
+## Grasbanen (2026-12-27)
+
+- [x] **Gras- en grindbanen waren een geschilderde plaat, of er stond niets** (2026-12-27)
+  OSM tagt een grasbaan als `aeroway=runway`, dus die kreeg een donkergroene plaat met drempelstrepen en nummers; de 14.373 velden met alleen gras of grind kregen niets. Nu: onverhard krijgt geen plaat en geen verf, een onverharde baan krijgt witte bakens (6 × 2 m, om de ≤ 60 m) langs beide randen en een L op elke hoek, uit OSM waar die de baan heeft en anders van de indexlijn (`drawnStrips` in `osmpaving.js`, `stripMarkers` in `paving.js`). 15.161 velden, gemiddeld 35 bakens, hoogstens 292 (EHTL); bij review nagerekend. Geen extra vragen aan Overpass: bij review het vooruit-opwarmen teruggezet op alleen velden met een verharde indexbaan (de eerste versie warmde ook lange grasvelden op). `npm run test:paving` ("Gras en grind"), build, `test:approach`/`night`/`lights`/`fdm`/`veld` goed.
+- [ ] **Joris kijkt**: `?start=LFAP` (alleen gras) en `?start=EDLE` (gras naast asfalt), ook 's nachts. Te klein of te groot: `STRIP_MARKER_*` in `paving.js`. Nooit op een GPU gefotografeerd.
+- [ ] Annex 14 5.5.3 en de 90 m van CAP 168 komen uit het geheugen: nalezen. `docs/flight-view.md` heeft de cijfers nog niet.
+- [ ] **randomlander: `paving.js`, `pavement.js` en `osmpaving.js` zijn veranderd** (`pavement.js` importeert `stripMarkers`, `stripWidthOf`, `unpaved`; samen meenemen). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
+- [ ] Een indexlijn die naast de echte grasbaan ligt zet de bakens ernaast; niet gemeten hoe vaak. Heeft OSM alleen de grasbaan met hetzelfde nummer als een verharde indexbaan, dan wordt die verharde niet meer getekend.
+## Banen op hun kompaskoers (2026-12-27)
+
+- [x] **De helft van de banen lag op het baannummer als ware koers** (2026-12-27)
+  17.655 van de 34.829 banen hebben geen ingemeten einden en worden om het veldpunt gelegd op nummer × 10. Dat nummer is magnetisch; nu `src/fly/magvar.js` (WMM2025, publiek domein) en `bearingOfNumber`, met `17T`, arctisch Canada en Antarctica op ware koers. Index: alleen baaneinden gedraaid, verder niets. `runwayfixes.json` opnieuw gebouwd (OSM van vandaag) en probeert een uitgelegde baan op beide lezingen. Volgens de auteur: uitgelegde velden met een OSM-baan eind > 60 m ernaast 3.475 → 1.649. Review 2026-12-27: Antarctica eruit gehaald (McMurdo draaide 140°, 8 baanrijen terug, 1 fixrij weg); `test:magvar` (94), build, `test:approach`, `test:fdm`, `test:data`, `test:search`, `test:military`, `test:paving`, `test:veld`, dobbelsteen goed.
+- [ ] Na live kijken: `?start=SBRF`, `?start=SBSL`, `?start=NZGB` staan op de echte baan; `?start=EBZH` is als voorheen.
+- [ ] **randomlander: `airports.js` importeert nu `magvar.js`** (staat in vendor-sync); `index.json` + `runwayfixes.json` horen samen mee. Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon de review niet).
+- [ ] `npm run test:magvar` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Driecijferige baannamen (`162`, `058`, militaire velden in VS en Noord-Korea) worden als `16`, `05` gelezen; als graden lezen.
+- [ ] 1.649 uitgelegde velden liggen nog > 60 m naast een OSM-baan: ruimer matchen voor uitgelegde banen.
+- [ ] De grens van arctisch Canada is getrokken tussen ingemeten velden, niet de officiële luchtruimgrens (~10 uitgelegde banen).
+- [ ] De index is nog de oude OurAirports-momentopname (vandaag 32 velden erbij, 8 weg, 55 gewijzigd). Bij herbouw ook `names.json` en `runwayfixes.json`.
+## Laadtijd: de veldenindex (2026-12-26)
+
+- [x] **`airports/index.json` was 1,5 MB gzip bij elke start en bevroor de pagina ~0,4 s** (2026-12-27)
+  Nu `airports/index.pack.json` (bij elke build en `npm run dev` gemaakt door `scripts/pack-airports.mjs`, zelfde rijen in kolommen): gzip 1,46 → 0,96 MB, gelezen in stukjes. `index.json` blijft de bron en de terugval (404, voorpagina, kapot bestand). Review na rebase op #87/#98/#99: alle 29.460 velden identiek aan de oude weg, langste stuk 35–40 ms in Node op een drukke machine (was één blok van ~465 ms); build, `test:data`, `test:search`, `test:approach`, `test:veld`, `test:military`, `test:paving` goed. `docs/loading.md`, `npm run measure:load`.
+- [ ] randomlander melden: hun kopie van `airports.js` vraagt na een sync eerst `index.pack.json` (404, dan `index.json` zoals nu).
+- [ ] Na de deploy: `npm run check:deploy` en nakijken dat de server `index.pack.json` gecomprimeerd uitlevert.
+- [ ] `test:data` staat nog niet in CI (wacht op Joris).
+- [ ] Op een echte tablet meten hoe lang de stukjes daar duren.
+## Stadslichten in de verte (2026-12-26)
+
+- [x] **Een stad is 's nachts lampen tot de horizon** (2026-12-27)
+  `citylights.js` leest NASA's Black Marble-tegels (niveau 8, dezelfde als `nightglow.js`) als getallen en zet lampen waar het licht vandaan kwam, tot 80 km (touch 45 km), max 36.000 (touch 9.000), grond op een rooster van 2,4 km. Binnen het bereik van de straatlantaarns niet getekend (`streets.cover()`). De gloed gaat onder de lampen naar 0,45. `?citylights=0`, `npm run test:citylights`, `docs/citylights.md`.
+  Review 2026-12-27 (na rebase op #123): zweven in bergdalen nagemeten tegen een hoogtemodel van 30 m: geïnterpoleerd stond 12-30 % van de lampen > 75 m boven de grond (Innsbruck, Chambéry, Lugano). Nu staan lampen in een cel met > 60 m verschil op het laagste knooppunt: 0,4-1,9 % > 75 m; de rest zit in de helling en wordt niet getekend. Build, alle node-tests uit CI en `test:citylights` groen; beeld niet bekeken (Joris kijkt). Tweede review 2026-12-27 (na rebase op #114/#119): grote velden zijn in Black Marble wit van hek tot hek (EHAM, EGLL, SAEZ gemeten), dus lampen lagen willekeurig óp de banen, 25 m hoog, midden in het landingsbeeld. Nu geen lamp binnen 150 m van een baanas of 300 m voorbij de baaneinden (`RUNWAY_CLEAR_M`, `clearways` uit `treetiles.js`, alle velden binnen bereik, 2-4 ms per plan); test erbij. Build, alle node-tests uit CI, `test:fdm`, `test:streets`, `test:trees`, `test:citylights` groen.
+- [ ] Na live, 's nachts: Innsbruck/Chambéry vanaf ~1.500 m (zweven er lampen boven het dal?), Buenos Aires, en een nachtnadering op Schiphol (banen donker, platforms wel lampen?); beeldsnelheid op een tablet (`__fly.citylights.state()`: `layMs`, `groundMs`).
+- [ ] NASA stuurt de tegels `no-store`: bij elke nachtelijke start tot negen tegels (20–80 kB) opnieuw.
+- [ ] Met `?glow=0` verdwijnt de NASA-vermelding terwijl de lampen NASA's tegels nog gebruiken.
+- [ ] `test:citylights` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] **Start met `?lat=&lon=` eindigt soms op een willekeurig vliegveld** (bij review: 47,26 N 11,25 O → SBMT, overdag), ook gezien door de auteur. Oorzaak niet gevonden.
+
+## Hoogtes hardop (2026-12-26)
+
+- [x] **De radiohoogtemeter telt de laatste voeten af** (2026-12-26)
+  `src/fly/callouts.js` + `public/sounds/callouts.mp3` (81 kB, CMU Flite `rms`, `npm run build:callouts`, pas na de tik op Sound opgehaald): 1000, 500, minimums (200), 100, 50–10; A320/A380 zeggen "minimum" en vanaf 20 ft "retard" zolang het gas niet dicht is. Alleen met wielen uit. `npm run test:callouts` (24/24), `npm run test:callouts:sky` in de pagina. Review: diff nagelopen, woorden zitten elk binnen hun vak van 1,25 s (ffmpeg silencedetect). Review 2026-12-27 (na rebase op #99): `gear` onbepaald (`?fdm=simple`) telt nu als uit; build, `test:callouts` 24/24, alle node-tests uit CI en `test:fdm` goed; `test:callouts:sky` in zijn eindvorm gedraaid (software, 0,2 beelden/s): alle 11 woorden en de landing goed. `test:sky` niet gedraaid (CI).
+- [ ] **Niemand heeft de stem gehoord** (ook de review niet, geen luidspreker): Joris, geluid aan, `?start=final`, luisteren naar niveau (`CALLOUT_LEVEL` in `sound.js`) en of "retard"/"minimums" goed klinken. Klinkt het slecht: `callouts.mp3` weghalen zet het netjes uit.
+- [ ] `test:callouts` in de `build`-job en `test:callouts:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Geen stem voor SINK RATE / GEAR / PULL UP; die staan alleen op het glas. Zelfde bestand en `sound.say()` kunnen ze dragen.
+- [ ] "Minimums" staat vast op 200 ft; geen instelbare beslissingshoogte.
+## Platform vol (2026-12-25)
+
+- [x] **Een hub had 22 toestellen op 400 plaatsen** (2026-12-25)
+  `onStands` in `movements.js`: wat geland is en nog niet weg (1–3 uur aankomsten, 's nachts 8–23 % van de dag). Schiphol 90 om 12:00, 123 om 03:00 (was 22). De rest boven de 22 rijdende staat stil op de plaatsen die het verkeer niet gebruikt (`standing` in `aerodrome.js`): passend bij de plaats, nooit vleugel in vleugel, pieren eerst. `tower.js` tekent de dichtstbijzijnde 60 (telefoon 12). `npm run test:veld`. Bij de review: na rebase op de kleuren-PR gaf `entityFor` `null` zolang de lak nog laadt; `stand()` sloeg daar op stuk, nu overgeslagen tot de volgende ronde. Review 2026-12-27: rebase op #108–#122 (toren opent nu ook velden in de lucht; `around` en `standing` samen in `createTower`), build, alle node-tests uit CI en `test:fdm` groen. Plannen van een platform van 450 plaatsen kost 40–75 ms, één keer per veld (meeste tijd in de afstanden tussen alle plaatsen). `aerodrome.js`, `movements.js` en `tower.js` worden niet door randomlander gekopieerd.
+- [ ] **Niet gezien en niet gemeten**: geen GPU tijdens bouw én review (software gaf alleen het laadscherm). Foto's maken (EHAM 12:00 en 03:00, EGLL nacht, een heuvelveld) en de beeldtijd meten met 60 extra modellen (10 draw calls per toestel).
+- [ ] Stilstaande toestellen staan met hun midden op het OSM-punt (neuswielstop): een halve romp terugzetten, en `gate`-nodes overslaan (`ground.js` moet de tag bewaren).
+- [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
+- [ ] Jouw taxiroute kan op een bezette plaats eindigen (het toestel verdwijnt op ~40 m). `taxi.js` bezette plaatsen laten overslaan.
+- [ ] Zakenjets op het GA-platform van een lijnveld; widebody van het rijdende verkeer kan nog op een smalle plaats komen.
+- [ ] De bezettingsgetallen zijn geschat, niet gefit: vergelijken met een telling (bv. luchtfoto's of ADS-B op de grond).
 
 ## Snelheid: lege wegtegels (2026-12-25)
 
@@ -159,6 +224,16 @@
 - [x] **Pauze kon het beeld stoppen** (2026-12-25): veldverkeer zonder eerste stap had geen positie (NaN).
 - [x] Zonder `air` (`?air=0`, of een toestel zonder WebGL2) verdween de grond in de wolk ook (2026-12-26).
 
+## Sturen op de grond met de duim (2026-12-25)
+
+- [x] **Op een telefoon of tablet stuurde niets op de grond** (2026-12-25)
+  Het neuswiel luisterde alleen naar Q/E, een gamepad en de roerknoppen in de strip, en die strip is op touch verborgen. Nu is de zijwaartse uitslag van de duimstick op de grond een stuurwiel (`groundSteer` in `src/fly/controls.js`): vol tot 25 kt grondsnelheid, uitdovend tot 0 bij 50 kt, dode zone een tiende van de stick (~48 px), en alleen als de sleep meer zijwaarts dan omlaag is, zodat de start binnen 0,3 m van de baanas blijft. Tilt stuurt bewust niet. De standregel noemt op touch geen X-toets meer. `npm run test:stuur` (vier toestellen, in Node). Review 2026-12-27, na rebase op main (gras, wielen): `test:stuur` in het model opnieuw goed (PC-24 491°, A380 97° in 12 s vol duim; start binnen 0,2 m van zonder duim); in een echte browser niet nagemeten.
+- [ ] Op een echte telefoon en tablet proberen: dode zone en de grens 25/50 kt zijn alleen in het model en met touch-emulatie afgesteld.
+- [ ] `test:stuur` in CI (`.github/`, wacht op Joris), en een controle van de bedrading in `sky-check.mjs` (duim opzij op de grond → koers verandert).
+- [ ] Geen Taxi- of ATC-knop op touch: nu de duim stuurt, is de taxiroute daar de volgende stap.
+- [ ] Startmenu: de laadregel blijft op "Surveying the airfields against the terrain…" staan zolang het menu open is, terwijl alles geladen is.
+- [ ] Bovenbalk op touch: knoppen van 30 px hoog (Cockpit, Chase, Map, Plan, Start…), onder de 44 px.
+
 ## Wegen op de grond (2026-12-25)
 
 - [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
@@ -218,6 +293,15 @@
 - [ ] randomlander: `scene.js`, `sky.js` en `sun.js` veranderd voor de sterrenhemel (`scene.js` importeert nu `holdStars` uit `sky.js`): melden + `npm run check:vendor ../randomlander`.
 - [ ] **Volgende kandidaten voor snelheid**: `airports/index.json` (1,5 MB gzip, ~145 ms parsen) in tegels; een kleinere Cesium-build is een keuze voor Joris.
 - [ ] De opstart op Joris' tablet meten (Network, filter `.terrain`, `?start=EHAM`).
+## Laatste twee minuten (2026-12-25)
+
+- [x] **Gebakken steden zweefden** (2026-12-27)
+  Gebakken vakken kregen één hoogte-offset voor de hele wereld (die van het startveld): start bij Chambéry en heel Los Angeles hing 85 m in de lucht. Elk vak meet nu zijn eigen offset (mediaan over 9 gebouwen, na 8 s zonder antwoord de oude), muren 4 m de grond in. Gebakken bossen 's nachts donker, ook de bomen die na het laden nog geplant worden. Zwakke sterren verdwijnen in een nog lichte schemerlucht. `npm run test:footing` (bij de review: LA 0 % zwevend, was 100 %). Bij de review eruit: het fijnere rooster en de eigen exacte hoogtes voor gestreamde huizen (main deed dat al in #121), en `shot:final`. Tweede review (2026-12-27): op main met #98/#99 gezet; gebakken bomen worden 's nachts even donker als de gestreamde bomen van #98 (1 − 0,88 × nacht). `test:footing` opnieuw: LA, Chambéry, Courchevel geslaagd.
+- [ ] **randomlander: `scenery.js` is veranderd** (eigen offset per vak, bomen 's nachts donker); `npm run check:vendor ../randomlander` draaien en melden met `bot-msg`, nog niet gedaan.
+- [ ] `test:footing` staat in `package.json`, nog niet in CI (`.github/`, wacht op Joris).
+- [ ] **Schemering: de lucht is niet lichter dan de grond** (zon −4°, 2 nm: lucht 50–56/255, grond 35–68; bij KJAC en LOWI is de grond lichter).
+- [ ] **Taxibaanlampen als een tapijt blauwe schijven** in de schemering (LFLB, LFMN, EHAM op 0,5 nm).
+- [ ] **Zee met een herhaald ruitpatroon** op 2 nm (Calvi, Nice): `water.js`.
 
 ## Licht 's nachts, overal (2026-12-25)
 
@@ -496,7 +580,7 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] **Verharding op aanvraag op een tablet meten**: grote OSM-velden (YPDN: 260 taxibanen) tekenen nu net zoveel als een gebakken showcaseveld; niet op echte hardware gemeten.
 - [x] **Indexoppervlak: CON, GRS, GRE, GRVL, WAT goed gesorteerd** (2026-12-25)
   `scripts/lib/runway-surface.mjs` kent de FAA-codes; CON (o.a. EDDM, EDDL, KLAX, LSZH) was `other`, GRS/GRE/GRVL ook. Alleen de oppervlakkolom van `index.json` opnieuw gesorteerd uit runways.csv van 2026-12-25 (6.584 banen anders, verder niets). Dobbelsteen PC-24 8.425 → 9.485 velden, A380 899 → 1.186. 409 lange grind- en grasbanen (04V Saguache) kregen een grijze betonplaat, nu niet meer. Banen ≥ 8.000 ft in `other`: 1.000 → 100. Getest in `test:paving`; bij review nagerekend tegen de csv (34.805 van 34.809 gelijk, 4 sinds de bouw in OurAirports bewerkt).
-- [ ] **Grind- en grasbanen die OSM als grijze baan met verf tekent** (gezien bij review 2026-12-25)
+- [x] **Grind- en grasbanen die OSM als grijze baan met verf tekent** (gezien bij review 2026-12-25; 2026-12-27: met `surface`, of zonder als de index die baan `soft` noemt, nu een strook met bakens, zie Grasbanen; niet tegen het echte Overpass-antwoord van 04V/KU81 nagekeken, een antwoord dat al in de browser staat houdt zijn plaat tot het verloopt)
   Bij 04V Saguache en KU81 Cold Meadows (beide nu `soft` in de index) ligt er nog steeds een grijze baan met strepen, nu uit OpenStreetMap (`verharding 04V: 2 vlakken, 92 strepen`, voor en na deze wijziging hetzelfde beeld). Nagaan welk `surface` OSM daar heeft en of een OSM-baan zonder of met onverhard oppervlak nog verf moet krijgen.
 - [x] **Verf die over de rand van een smalle baan hangt** (gedaan 2026-12-24)
   Alle verf blijft nu `PAINT_EDGE_M` = 1 m binnen de rand, net als de touchdownzone al deed. De drempel houdt zijn aantal strepen (de breedtecode) en schuift ze dichter op: 3,55 m hart op hart op 18 m, 2,8 m op 15 m, 3,43 m in plaats van 3,6 m op 45 m. Het richtpunt schuift naar binnen en wordt pas smaller als het dichter dan 1,5 m bij de hartlijn zou komen; vanaf 30 m staat het nog op elf meter. Verste verf op 2.000 m, voor/na: 15 m 14,0/6,5; 18 m 14,0/8,0; 23 m 14,0/10,5; 30 m 15,3/14,0; 45 m 22,5/21,5. Getest in `test:paving`; bij review nagerekend en gefotografeerd bij Casper 17/35 (dag en nacht: het richtpunt lag in het gras, nu op het asfalt) en Tingwall.
@@ -839,7 +923,7 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Bij een indexveld wordt niets getekend: je ziet de luchtfoto over het terreinmodel, en dat model heeft bulten waar een baan vlak is (EDGS: drie meter over 1,6 km). De wielen volgen nu het model, dus je zakt er niet meer in, maar de baan die je ziet golft wel. Het echte antwoord is de bol opensnijden en er een platform in leggen zoals bij de negen gebouwde velden — alleen is er voor 29.460 velden geen foto om erop te leggen en liggen duizenden OurAirports-lijnen tientallen meters naast het asfalt, dus een grijze plaat zou er vaker naast liggen dan erop. Pas zinvol voor velden waarvan de lijn is ingemeten.
 - [ ] **42 Franse velden zijn bij OurAirports verschoven** (2026-11-27)
   De herbouw van de index (6 nov → 27 nov) verplaatst de eerste baan van 3323 velden meer dan 20 m, waarvan 42 Franse. Grote: LFCZ Mimizan 771 m, LFIG Cassagnes 581, LFFL Bailleau 411, LFYS Ste Léocadie 378, LFJL Metz-Nancy 347. Veel ervan zijn velden die vroeger alleen een baannummer hadden en nu echte coördinaten — dus waarschijnlijk beter — maar de controleronde van 24 november keek naar de oude lijnen. Opnieuw door de meetmachine halen; LFFI Ancenis (153 m) en LFQC Lunéville (41 m) staan toch al op de lijst.
-- [ ] **OurAirports publiceert een ware koers en wij gebruiken het baannummer** (2026-11-27)
+- [x] **OurAirports publiceert een ware koers en wij gebruiken het baannummer** (2026-11-27) — opgelost via de kompasafwijking (2026-12-27, "Banen op hun kompaskoers"); `le_heading_degT` staat maar bij 743 banen zonder einden.
   `le_heading_degT` staat op 14.399 van de 39.791 banen. De velden zonder eindcoördinaten worden nu om het veldpunt gelegd op het baannummer maal tien — een magnetische koers, afgerond op tien graden, getekend als een ware. Met die kolom erbij is dat voor een derde van de banen niet meer nodig.
 - [ ] **Geen baan- of naderingsverlichting** (2026-11-26)
   De PAPI is er; de middenlijn, de drempelbalk en de randlichten zijn er niet. In de schemering is dat het verschil tussen een baan en een grijze streep. Zelfde machinerie als de PAPI (punt-primitieven uit de ingemeten lijn), meer lampen.
