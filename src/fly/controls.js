@@ -274,7 +274,11 @@ export function createControls(element, { onAction, onNotice, mouseFlies = () =>
     state.mouse.x = clamp(state.mouse.x + event.movementX * scale, -1, 1);
     state.mouse.y = clamp(state.mouse.y + event.movementY * scale, -1, 1);
   };
+  // The browser hands the pointer over a frame or more after the click. A key
+  // that takes the stick back in between, even a tap, has to be remembered.
+  let wanted = false;
   const releaseYoke = (notice = 'The mouse no longer steers') => {
+    wanted = false;
     if (!state.yoke) return;
     state.yoke = false;
     state.mouse.x = 0;
@@ -285,6 +289,7 @@ export function createControls(element, { onAction, onNotice, mouseFlies = () =>
   };
   const grabYoke = () => {
     if (state.yoke) return;
+    wanted = true;
     // Refused for a second or so after Escape: the browser's rule, no error.
     element.requestPointerLock?.()?.catch?.(() => {});
   };
@@ -292,9 +297,8 @@ export function createControls(element, { onAction, onNotice, mouseFlies = () =>
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === element) {
       state.yoke = true;
-      // An arrow pressed while the browser was still handing the pointer over.
-      if (onArrows()) {
-        releaseYoke('The arrow keys steer again');
+      if (!wanted) {
+        releaseYoke();
         return;
       }
       state.source = 'mouse';
