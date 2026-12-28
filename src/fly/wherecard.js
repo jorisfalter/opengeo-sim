@@ -68,8 +68,9 @@ export function createWhereCard(root, { gazetteer }) {
     });
     if (clear !== top) root.style.top = `${Math.round(clear)}px`;
   };
-  // While it is up the coach can grow a line, be closed or go: the card
-  // follows. Its own size changes too, when the town and the country arrive.
+  // While it is up the coach can grow a line, and the card itself grows when
+  // the town and the country arrive: it is placed again. A coach that is
+  // closed may leave the card where it is; it is gone a few seconds later.
   const on = () => root.classList.contains('is-on');
   const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => on() && place()) : null;
   const put = () => {

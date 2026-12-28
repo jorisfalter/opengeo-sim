@@ -1,5 +1,11 @@
 # TODO
 
+## Plaatskaart over de eerste startstap (2026-12-28)
+
+- [x] **De veldkaart lag bij een eerste start over de eerste coachregel** (2026-12-28)
+  Op de laptop over de ×, op een telefoon op zijn kant over de regel zelf. Nu zakt de kaart er 8 px onder en volgt hij de coach (`topClearOf` in `wherecard.js`), nooit lager dan het midden van het scherm. `test-where.mjs` (in `test:veld`), één controle in `test:sky`. Review 2026-12-28: rebase op #146 zonder conflict; kaart, coach en `fly.css` los van de 3D-motor in Chrome gemeten op zeven schermen: overal 0 px² over elkaar, ook als de regel langer wordt; build, `test:veld`, `test:coach`, `test:approach`, `test:stuur`, `test:fdm` groen; `test:sky` aan CI gelaten.
+- [ ] **Joris kijkt**: `?start=lflb&coach=1` op laptop en telefoon op zijn kant: staat de kaart onder de gele regel, is de × meteen aan te tikken?
+
 ## Terrein na een haperende verbinding (2026-12-28)
 
 - [x] **Eén gemist verzoek aan de terreinserver kostte de vlucht of de grond** (2026-12-28)
@@ -83,7 +89,6 @@
 - [x] **De knop van de toren was op een telefoon of tablet niet aan te tikken** (2026-12-28)
   De radio (`.fly-radio`, z-index 4) lag onder de duimstick: een tik op "Request take-off", "Call … for landing" of "… · change" werd een sleep op de stick. Nu op `pointer: coarse` z-index 14 (boven de stick, onder kaart, sheets en menu's); knop 44 px hoog zonder "Y", torenknop 40 px. Het log laat de duim door. `npm run test:sky` controleert het (vier regels). Review 2026-12-28: rebase op #127–#128, build, `test:approach`, `test:coach` en `test:sky` groen. `fly.css`/`panel.js` worden niet door randomlander gekopieerd.
 - [ ] Op een echte telefoon en tablet proberen; 1180×820 niet gemeten (alleen 844×390 geëmuleerd). Een duim die precies op de knop rechtsboven landt, roept nu de toren in plaats van te sturen.
-- [ ] Op een telefoon ligt de plaatskaart (`.fly-where`) bij de start over de eerste coachregel en zijn ×.
 - [ ] Op een telefoon ligt de knop "i © IGN … · keys" grotendeels onder Brake/Gear/Flaps: alleen de eerste ~90 px is aan te tikken.
 - [ ] ATC-sheet (weer, baankeuze) heeft op touch nog geen knop; "Request taxi" werkt nu wel.
 ## Hoe de landing was (2026-12-28)
