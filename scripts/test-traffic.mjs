@@ -251,6 +251,46 @@ for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 
   check('a turboprop stays under FL250', [90, 270].every((c) => M.cruiseLevel(900, c, 'turboprop', 1) < 25000), `${M.cruiseLevel(900, 90, 'turboprop', 1)} / ${M.cruiseLevel(900, 270, 'turboprop', 1)}`);
 }
 
+// How fast. 250 knots below ten thousand feet, the cruise above it, and the
+// trip as long as it was, so the timetable lands when it did. Every third
+// route at two hours of the day, each jet's speed measured from where it is
+// now and ten seconds later, the way somebody watching it would.
+{
+  const KT = 0.514444;
+  const DAY = Date.parse('2026-09-30T00:00:00Z') / 1000;
+  const low = []; const high = []; let joins = 0; let worstJoin = 0; let worstTrip = 0;
+  for (let i = 0; i < table.routes.length; i += 3) {
+    const entry = M.routeSchedule(table, i);
+    worstTrip = Math.max(worstTrip, Math.abs(M.progressAt(entry, entry.duration) - 1),
+      Math.abs(M.progressAt(entry, M.secondsAt(entry, 0.37)) - 0.37));
+    if (entry.pace) {
+      // No jump where the speed changes: the two sides meet.
+      for (const f of [entry.pace.a, entry.pace.b]) {
+        joins += 1;
+        worstJoin = Math.max(worstJoin, Math.abs(M.progressAt(entry, M.secondsAt(entry, f) - 1e-6) - M.progressAt(entry, M.secondsAt(entry, f) + 1e-6)) * entry.km * 1000);
+      }
+    }
+    if (entry.kind === 'light' || entry.kind === 'turboprop') continue;
+    for (const h of [9, 15]) {
+      const now = DAY + h * 3600;
+      for (const flight of M.flightsOn(table, entry, now)) {
+        const at = (t) => M.flightState(table, { ...flight, progress: M.progressAt(entry, t - (entry.offset + flight.n * entry.period)) });
+        const a = at(now); const b = at(now + 10);
+        const kt = (M.distanceKm(a.lat, a.lon, b.lat, b.lon) * 100) / KT;
+        (Math.max(a.ft, b.ft) < 9900 ? low : high).push(kt);
+      }
+    }
+  }
+  const median = (x) => x.slice().sort((p, q) => p - q)[x.length >> 1] ?? 0;
+  const over = low.filter((kt) => kt > 251).length;
+  check('a jet below 10,000 ft flies 250 kt at most', low.length > 50 && over === 0,
+    `${over} of ${low.length} faster, median ${median(low).toFixed(0)} kt (it was 362, 87% over 260)`);
+  check('and above it the cruise, between 300 and 500 kt', high.length > 1000 && median(high) > 300 && Math.max(...high) < 500,
+    `median ${median(high).toFixed(0)} kt, fastest ${Math.max(...high).toFixed(0)}`);
+  check('the trip is as long as it was, and the clock and the distance agree', worstTrip < 1e-9, `${worstTrip}`);
+  check('the speed changes without a jump in where it is', joins > 1000 && worstJoin < 0.01, `${joins} changes, at most ${worstJoin.toFixed(4)} m`);
+}
+
 // Into the ground. Two ways, measured separately.
 //
 // The first is Cesium's: minimumPixelSize enlarges a distant model around its
