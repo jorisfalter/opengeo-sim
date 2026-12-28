@@ -1,5 +1,15 @@
 # TODO
 
+## Luchtfoto van de VS meteen (2026-12-28)
+
+- [x] **De Amerikaanse grond was een halve minuut Sentinel-2 (10 m) voordat NAIP kwam** (2026-12-28)
+  NAIP deed 4 tot 51 s per tegel. Nu ligt USGS' eigen tegelcache (`usCachedLayers` in `providers.js`, 1,9 m, publiek domein) eronder op zoom 13–16, ook voor Hawaii en Puerto Rico (samen 12.265 velden); NAIP vraagt alleen nog zijn niveaus 16–17. Buiten de VS is de cache zwart (uitgekeyd) of 404. `npm run test:usimagery` (`-- --live` vraagt de dienst), `docs/scenery-sources.md`. Review 2026-12-28: rebase op #151 zonder conflict; nagemeten: NAIP 9,6 / 19,9 / 28,5 s per tegel, cache mediaan 11 ms; build, `test:usimagery --live`, `test:approach`, `test:fdm`, `test:veld`, `test:roads`, `test:groundpaint`, `test:emptytiles` groen.
+- [ ] **Joris kijkt** op de tablet: `?start=KAUS`, `?start=PHKO`, `?start=TJSJ`: meteen een luchtfoto? `?start=KBLI` en `?start=KELP`: geen zwarte vlakken over Canada, Mexico of zee? Stoort de kleurnaad tussen cache en NAIP dichtbij?
+- [ ] 31 Canadese en Mexicaanse velden in de VS-box missen in `UNCOVERED` (`roadtiles.js`): CYYJ, CYQT, CYAM, MMML, MMCS, MMNL, MMRX… Daar geen foto en geen geschilderde wegen.
+- [ ] Alaska: de cache is daar 10 m SPOT; geen open scherpe bron gevonden.
+- [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+- [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Plaatskaart over de eerste startstap (2026-12-28)
 
 - [x] **De veldkaart lag bij een eerste start over de eerste coachregel** (2026-12-28)
@@ -329,7 +339,7 @@
 
 - [x] **Wallonië, Tsjechië, Polen, Estland, Japan en zuidelijk Quebec** (2026-12-26). De scherpe dobbelsteen kiest nu eerst een land (weegt als de wortel van het aantal velden), dan een veld.
 - [ ] Luxemburg: de fotodienst (`wmts1.geoportail.lu`) gaf op 26 december vanaf drie netwerken geen antwoord. Later opnieuw proberen.
-- [ ] VS op de scherpe dobbelsteen: NAIP deed 13 tot 45 s per tegel of gaf op. Pas toevoegen als dat blijvend sneller is, of met een eigen cache.
+- [ ] VS op de scherpe dobbelsteen: de grond is sinds 2026-12-28 meteen 1,9 m, de 60 cm wacht nog op NAIP (4 tot 51 s per tegel). Opnieuw afwegen.
 - [ ] Korrel ("grijs stippenraster") in de oude lucht (`?air=0`), net onder een wolkenbasis. Gemeld door randomlander.
 - [ ] `air` klimt alleen onder 22 ms per beeld, dus nooit op een scherm dat op 30 beelden/s vaststaat.
 
