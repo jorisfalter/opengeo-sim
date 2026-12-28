@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { bearingFrom, cellsAround, createGazetteer } from '../src/fly/gazetteer.js';
 import { placeNames } from '../src/fly/minimap.js';
+import { topClearOf } from '../src/fly/wherecard.js';
 
 const asked = [];
 const fetchImpl = async (url) => {
@@ -45,4 +46,19 @@ const fresh = createGazetteer({ fetchImpl });
 fresh.around(49.9, 2.4);
 await fresh.around(49.9, 2.4);
 assert.ok(fresh.describe(49.9, 2.4), 'whoever asks second waits as well');
+// The card that names the field keeps clear of the take-off steps. Boxes as
+// measured at LFLB on a 1280 × 800 laptop before the change: the card at
+// 150–233 px from x 426 to 854, the coach at 155–205 from x 16 to 493, so
+// the card lay over the coach's ×.
+const card = { top: 150, height: 83, left: 426, right: 854 };
+const coachBox = { top: 155, bottom: 205, left: 16, right: 493 };
+assert.equal(topClearOf(card, [coachBox]), 213, 'below the coach, with a gap');
+assert.equal(topClearOf(card, []), 150, 'nothing in the way: where fly.css puts it');
+assert.equal(topClearOf(card, [{ ...coachBox, right: 400 }]), 150, 'beside it is not over it');
+assert.equal(topClearOf(card, [{ top: 300, bottom: 340, left: 0, right: 900 }]), 150, 'below it is not over it');
+assert.equal(topClearOf(card, [{ top: 100, bottom: 143, left: 0, right: 900 }]), 151, 'touching the strip above');
+assert.equal(topClearOf(card, [{ top: 213, bottom: 260, left: 600, right: 700 }, coachBox]), 268,
+  'pushed below one, then below the next');
+assert.equal(topClearOf(card, [{ ...coachBox, bottom: 600 }], { lowest: 358 }), 358, 'never into the bottom half');
+assert.equal(topClearOf({ ...card, top: 400 }, [], { lowest: 358 }), 400, 'and never above its own place');
 console.log('Alles goed.');
