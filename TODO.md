@@ -135,9 +135,9 @@
 ## De autopiloot vliegt naar de baan (2026-12-27)
 
 - [x] **NAV vloog op kruishoogte en topsnelheid over het veld** (2026-12-27)
-  A320 over JOIN op 24.024 ft en 341 kt, plan "klaar" 12 km voor de baan. Nu `src/fly/descent.js`: daalpunt teruggerekend vanaf de baan, 250 kt laag, 10 km vlak voor JOIN, naderingssnelheid per flapstand, 3° op de hartlijn (ook met zijwind), eigen remkleppen, op 200 ft laat hij los ("Minimums"); te hoog = vlak houden en "go around". Flaps en wielen blijven van de vlieger. Review 2026-12-27: `node scripts/test-descent.mjs` 125 ok / 0 fout (alle vier de toestellen, op 200 ft binnen 2 m van pad en hartlijn), `--quick` loopt mee in `test:veld`; build, `test:approach`, `test:autopilot`, `test-arrival` goed.
+  A320 over JOIN op 24.024 ft en 341 kt, plan "klaar" 12 km voor de baan. Nu `src/fly/descent.js`: daalpunt teruggerekend vanaf de baan, 250 kt laag, 10 km vlak voor JOIN, naderingssnelheid per flapstand, 3° op de hartlijn (ook met zijwind), eigen remkleppen, op 200 ft laat hij los ("Minimums"); te hoog = vlak houden en "go around". Flaps en wielen blijven van de vlieger. Review 2026-12-27, opnieuw 2026-12-28 na rebase op #126: `node scripts/test-descent.mjs` 125 ok / 0 fout (alle vier de toestellen, op 200 ft binnen 2 m van pad en hartlijn), `--quick` loopt mee in `test:veld`; build, `test:approach`, `test:autopilot`, `test-arrival` goed.
 - [x] **Een snel toestel dat het eerste punt van een opnieuw getekende aanvliegroute miste vloog eeuwig weg** (2026-12-27): `plan.approach` begint de lijn nu waar de route getekend is.
-- [ ] `npm run test:descent:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] `npm run test:descent:page` in de `sky`-job van CI (`.github/`, wacht op Joris). Nog nooit gedraaid: bij de review van 2026-12-28 kwam de poortlock twee keer in 10 min niet vrij. De bedrading in `main.js` is dus alleen op papier en via `test-descent.mjs` (zelfde modules) gecontroleerd.
 - [ ] Joris: één keer `?start=EBBR&to=EBCI`, P twee keer: daalt hij op tijd, en is 200 ft een goed moment om over te nemen? Ook één bergveld (Sion, Innsbruck): daar eindigt het vaak in "go around".
 - [ ] Geen autoland: wie op 200 ft niets doet landt stevig (615–820 fpm) met naderingsvermogen. Afvangen en gas dicht is de volgende stap.
 - [ ] Concorde nadert op 255 kt (`apFloor` 250); echt is 160–190 kt.
