@@ -23,6 +23,7 @@ import { sharedLiveries } from './livery.js';
 import { phrase, windWords } from './radio.js';
 import { landsHere, letsGo, nextStation, wantedField } from './station.js';
 import { createDesks } from './desks.js';
+import { byCompass } from './compass.js';
 
 const FT = 0.3048;
 const DEG = Math.PI / 180;
@@ -110,8 +111,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   });
   const transmit = (kind, from, extra = {}, options = {}) =>
     radio.transmit(phrase(kind, { sign: sign(), ...extra }), { station: from.name, sign: sign(), mine: true, ...options });
+  const windSaid = () => windWords(field ? byCompass(report(field), field.lat, field.lon) : report(field));
   const facts = (extra = {}) => ({
-    sign: sign(), runway: sim?.departing.runway, wind: windWords(report(field)), qnh: qnh(), ...extra,
+    sign: sign(), runway: sim?.departing.runway, wind: windSaid(), qnh: qnh(), ...extra,
   });
   // Answering is being on that frequency.
   const tell = (kind, extra = {}, { unit = 'tower', ...options } = {}) => transmit(kind, desks.on(field, unit), facts(extra), options);
@@ -262,7 +264,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     if (!desks.is(field, works.unit)) return;
     const words = {
       sign: craft.sign, runway: ['inbound', 'clearedLand'].includes(kind) ? sim.landing.runway : sim.departing.runway,
-      wind: windWords(report(field)), qnh: qnh(), stand: craft.stand?.ref, tower: works.name,
+      wind: windSaid(), qnh: qnh(), stand: craft.stand?.ref, tower: works.name,
     };
     const lines = phrase(kind, words);
     if (lines.length) {

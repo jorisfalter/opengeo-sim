@@ -7893,3 +7893,46 @@ One shape for all of them: a Saab 340 or a Beech 1900 really has its wing low,
 and a Dash 7 four engines. `test-traffic.mjs` checks the list, the spans and
 the wheels; `test-liveries.mjs` flies beside a turboprop and runs `tower.js`
 at Bodo for half an hour, looking at the blades every ten seconds.
+
+## Headings by the compass (2026-12-28)
+
+The heading tape, the autopilot's HDG box, the course in the ATC list, the
+bearing to the destination, the legs of the route planner and the wind (on
+the glass, in the ATC panel and from the tower) were all degrees true. No
+cockpit reads that way: a runway's number is its magnetic heading, and so is
+what the compass says when you stand on it. In Europe the two are within a
+few degrees and nobody could see it. Elsewhere:
+
+```
+on the runway     glass before   glass now
+KSFO 28R          298            285
+KSEA 16L          180            165
+KBOS 04R          020            034
+FACT 19           165            192
+SBGR 10L          074            096
+NZQN 05           077            052
+EHAM 18R          183            181
+```
+
+Over the 30,708 ends of runways in the index with surveyed ends, the number
+on the glass was more than 10 degrees from the number on the runway at 8,730
+(28.4 %), and is now at 1,131 (3.7 %). What is left is rounding, and numbers
+painted when magnetic north was elsewhere. (The laid-out runways are not
+counted: they were put on the bearing their number gives.)
+
+True inside, magnetic where a pilot reads, hears or types it. `compass.js`
+turns the figure at the last moment; the flight model, the plan, the
+approach, the choice of runway and `?hdg=` in a link are true as they were.
+The variation is `magvar.js`, the World Magnetic Model that already laid the
+runways out, asked again every kilometre or so (4 µs). A METAR's wind is in
+degrees true and is read out magnetic, as a controller does, so it can be
+held against the runway.
+
+Next to the number stands MAG, or TRU where directions are given on true
+north: Arctic Canada (the same line the runways are numbered by), Antarctica
+and north of 82 degrees. Flying over that line changes the figure by up to
+some tens of degrees at once; an autopilot on HDG keeps the way it was flying
+and the number in its box follows. The map still has true north up.
+
+`npm run test:compass` prints the table and the count; `npm run test:paneel`
+reads the glass in the page.

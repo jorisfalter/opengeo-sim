@@ -202,3 +202,19 @@ export function bearingOfNumber(name, lat, lon, country = '') {
   if (read[2] || country === 'AQ' || (country === 'CA' && northOfTheCompass(lat, lon))) return magnetic;
   return magnetic + (declination(lat, lon) ?? 0);
 }
+
+/**
+ * Whether directions are given on true north here, for somebody who has a
+ * position and no country: Arctic Canada as above, Antarctica, and north of
+ * 82 degrees, where airliners switch over as well. Greenland is inside the
+ * box Canada's line is drawn in and numbers its runways by the compass, so
+ * the strait between the two is a line of its own.
+ */
+export function trueNorthAt(lat, lon) {
+  if (lat < -60 || lat > 82 || declination(lat, lon) === null) return true;
+  const strait = lat > 75 ? -74 : -61;
+  return lon < strait && northOfTheCompass(lat, lon);
+}
+
+/** What to take off a true heading to get the one a pilot reads. */
+export const variation = (lat, lon) => (trueNorthAt(lat, lon) ? 0 : declination(lat, lon));
