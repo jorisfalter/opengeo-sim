@@ -7687,6 +7687,8 @@ Towards you is nose up; it was written the other way round, which nobody could
 notice. A pitch or roll key takes the stick back at once and frees the pointer
 (shift and an arrow is still a glance), and so do Escape, a menu, the crash
 card, the film, the autopilot (P) and Free look, where a drag moves the camera.
+While the autopilot holds the heading or the height a click does nothing, or a
+stray one in the cruise would switch it out.
 Within 4 % of the middle the mouse counts as centred: it has no spring, and a
 stick a hair off centre would keep turning the aeroplane. The take-off steps and the
 crash card speak of the mouse while it is flying. `npm run test:keys`, and

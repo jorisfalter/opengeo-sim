@@ -3143,8 +3143,12 @@ async function main() {
   const controls = createControls(viewer.canvas, {
     onNotice: (message) => panel.notice(message),
     // In Free look a drag moves the camera, and a sheet, the crash card or the
-    // film has buttons that want a pointer.
-    mouseFlies: () => view !== 'free' && !document.querySelector('.fly-picker.is-open, body.is-film'),
+    // film has buttons that want a pointer. Nor while the autopilot has the
+    // stick: a stray click in the cruise would hide the pointer, and the next
+    // move of the mouse would switch it out.
+    mouseFlies: () => view !== 'free'
+      && (autoMode === 'off' || (autoMode === 'hold' && !apArm.hdg && !apArm.alt))
+      && !document.querySelector('.fly-picker.is-open, body.is-film'),
     onAction: (code) => {
       switch (code) {
         case 'KeyG':

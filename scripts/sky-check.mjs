@@ -869,8 +869,16 @@ if (spot) {
   };
   await send('Page.bringToFront');
   const click = { ...spot, button: 'left', clickCount: 1 };
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...click });
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...click });
+  const press = async () => {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...click });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...click });
+  };
+  await evaluate("window.__fly.setAutopilot('nav')");
+  await press();
+  await new Promise((r) => setTimeout(r, 2000));
+  check('met de autopiloot aan pakt een klik de aanwijzer niet', await locked(false));
+  await evaluate("window.__fly.setAutopilot('off')");
+  await press();
   check('een klik op het beeld geeft de muis het stuur', await locked(true));
   const arrow = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 };
   await send('Input.dispatchKeyEvent', { type: 'keyDown', ...arrow });
