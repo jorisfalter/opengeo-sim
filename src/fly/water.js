@@ -80,12 +80,18 @@ czm_material czm_getMaterial(czm_materialInput surface) {
       + (snowNoise(where / 128.0, ${PERIOD_M / 128}.0) - 0.5) * 0.35 * (1.0 - smoothstep(40.0, 120.0, grain));
     above += facing.y * snowNorth * ${SNOW_SHADE_M}.0 + ragged * ${SNOW_RAGGED_M}.0;
     float lying = smoothstep(-${SNOW_BAND_M}.0, ${SNOW_BAND_M}.0, above);
-    // Rock too steep to hold it shows through: 60 degrees keeps a quarter.
-    float held = mix(0.25, 1.0, smoothstep(0.5, 0.78, facing.z));
+    // Rock too steep to hold it shows through, and with it the relief the
+    // photograph has: level ground is covered, 45 degrees keeps two thirds,
+    // 60 a quarter.
+    float held = mix(0.25, 1.0, smoothstep(0.45, 0.9, facing.z));
     float beam = pow(max(dot(facing, sun), 0.0), 0.6) * smoothstep(-0.06, 0.12, sun.z) * (1.0 - cloudShade);
-    vec3 white = mix(vec3(0.56, 0.62, 0.72), vec3(0.66, 0.67, 0.69), cloudShade) + vec3(0.48, 0.43, 0.36) * beam;
+    // In shadow it is lit by the sky, and a slope sees less sky than a
+    // field. Under a deck the sky is the deck: grey, and already dimmed by
+    // snowLight, as the photographs are.
+    vec3 white = mix(vec3(0.56, 0.62, 0.72), vec3(0.86, 0.88, 0.92), cloudShade) * (0.72 + 0.28 * facing.z)
+      + vec3(0.48, 0.43, 0.36) * beam;
     white = min(white * snowLight, vec3(1.0));
-    float laid = lying * held * snowDraw * 0.94;
+    float laid = lying * held * snowDraw * 0.9;
     float both = laid + m.alpha * (1.0 - laid);
     m.diffuse = (white * laid + m.diffuse * m.alpha * (1.0 - laid)) / max(both, 0.0001);
     m.alpha = both;
