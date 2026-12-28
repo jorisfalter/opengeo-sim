@@ -7386,3 +7386,32 @@ five times while others arrive is let go, as before.
 
 `npm run test:terrein:opnieuw` is the arithmetic, in node. `npm run
 test:terrein:start` spoils the requests in a real browser, eight ways.
+
+## Approach lights only where a runway has them (2026-12-28)
+
+Every lit runway in the index (10,253 of 34,829) was given the full system in
+front of its threshold: 900 m of centreline, a crossbar and the sequenced
+flashers. A 1,100 m club strip at night had a strobe running in across the
+fields, as at Frankfurt. Checked against the FAA's NASR runway file (cycle of
+26 November 2026, public domain), which records the approach lighting at every
+US runway end: of 11,804 ends of lit runways, 13 % have any approach lights,
+so drawing them everywhere was wrong at 87 % of them.
+
+| lit runway end      | ends  | with approach lights |
+|---------------------|------:|---------------------:|
+| paved, < 1,200 m    | 3,116 | 0.2 % |
+| paved, 1,200–1,500  | 2,064 | 1.6 % |
+| paved, 1,500–1,800  | 2,342 | 9 %   |
+| paved, 1,800–2,400  | 1,622 | 30 %  |
+| paved, ≥ 2,400      | 1,292 | 61 %  |
+| unpaved             | 1,368 | 0.9 % |
+
+Now the system (and its flashers) is drawn only on a paved runway of 1,800 m
+or more, ICAO's code 4 (`hasApproachLights` in `runwaylamps.js`). Right at 84 %
+of the US ends instead of 13 %. Over the whole index 4,478 lit runways keep a
+system and 5,775 keep only their edge lights and the green and red bars.
+Schiphol, Brussels, Chambéry and Fuerteventura are as before; Le Mans (LFQM,
+1,400 m) and Essen/Mülheim (EDLE, 1,553 m) lose theirs. What it still gets
+wrong: long runways with a system at one end only (most of them in the US),
+and the shorter runway that does have one (in the US one end in eleven of 1,500–1,800 m).
+The index has no ILS data; nothing open and worldwide does. `npm run test:lights`.

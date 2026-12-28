@@ -25,7 +25,10 @@ import {
   DAY_APPROACH_ALPHA,
   LAMP_RANGE_M,
   STEADY,
+  APPROACH_MIN_LENGTH,
+  hasApproachLights,
 } from '../src/fly/runwaylamps.js';
+import { readFileSync } from 'node:fs';
 
 let bad = 0;
 const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
@@ -230,6 +233,64 @@ console.log('Hoe ver een lamp draagt');
     'dikkere lucht snijdt altijd dieper');
   check(murkRange(MAST, 100) >= 900, 'en in de dikste mist blijft het dichtbij zichtbaar',
     `${murkRange(MAST, 100)} m`);
+}
+
+console.log('Welke banen iets voor de drempel hebben');
+{
+  // Every lit runway used to get 900 m of approach lights and the rabbit,
+  // so a club strip shone like Frankfurt. The figures in runwaylamps.js are
+  // the FAA's record of what is installed; here only that the rule holds.
+  const front = (runway) => runwayLamps(runway).filter((l) => l.approach);
+  check(front(SMALL).length === 0, 'een korte baan krijgt geen naderingslichten',
+    `${SMALL.lengthM} m`);
+  check(runwayLamps(SMALL).every((l) => l.flash === undefined), 'en geen konijn');
+  check(front(BIG).length > 0 && hasApproachLights(BIG), 'een lange baan wel',
+    `${front(BIG).length} lampen`);
+  check(hasApproachLights({ lengthM: APPROACH_MIN_LENGTH, widthM: 45 })
+    && !hasApproachLights({ lengthM: APPROACH_MIN_LENGTH - 1, widthM: 45 }),
+    `de grens ligt op ${APPROACH_MIN_LENGTH} m`);
+  check(front({ ...BIG, surface: 'soft' }).length === 0,
+    'een lange grasbaan krijgt ze niet', '3600 m, soft');
+  check(front({ ...BIG, surface: 'hard' }).length === front(BIG).length
+    && front({ ...BIG, surface: 'other' }).length === front(BIG).length,
+    'verhard of onbekend is als zonder oppervlak');
+  // What stays on a short runway is what `lighted` promises: the edges and
+  // both bars.
+  const small = runwayLamps(SMALL);
+  check(small.filter((l) => l.colour === 'green').length === 7
+    && small.filter((l) => l.colour === 'red').length === 7
+    && small.filter((l) => l.colour === 'white').length >= 2 * Math.floor(SMALL.lengthM / EDGE_STEP),
+    'de randen en de twee balken blijven', `${small.length} lampen`);
+  // A short runway with its threshold moved in keeps its edge lights in
+  // front of the threshold, and they are runway lamps, not approach lamps.
+  const moved = runwayLamps({ ...SMALL, displacedM: 200 });
+  check(moved.some((l) => l.along < 0) && moved.every((l) => !l.approach),
+    'een verplaatste drempel op een korte baan houdt zijn randlichten ervoor');
+
+  // And over the real index: how many lit runways keep a system.
+  const index = JSON.parse(readFileSync(new URL('../public/airports/index.json', import.meta.url)));
+  let lit = 0;
+  let kept = 0;
+  const of = (ident) => index.airports.find((row) => row[0] === ident)?.[6][0];
+  const asApproach = (row) => ({ lengthM: row[4] * 0.3048, widthM: row[5] * 0.3048, surface: row[6] });
+  for (const field of index.airports) {
+    for (const row of field[6]) {
+      if (row[13] !== 1) continue;
+      lit += 1;
+      if (hasApproachLights(asApproach(row))) kept += 1;
+    }
+  }
+  check(kept > 3000 && kept < lit * 0.6,
+    'van de verlichte banen houdt minder dan de helft naderingslichten',
+    `${kept} van ${lit}`);
+  for (const ident of ['EHAM', 'EBBR', 'LFLB', 'GCFV']) {
+    check(hasApproachLights(asApproach(of(ident))), `${ident} houdt ze`,
+      `${Math.round(of(ident)[4] * 0.3048)} m`);
+  }
+  for (const ident of ['LFQM', 'EDLE', 'KPHT']) {
+    check(!hasApproachLights(asApproach(of(ident))), `${ident} niet meer`,
+      `${Math.round(of(ident)[4] * 0.3048)} m`);
+  }
 }
 
 console.log('Verplaatste drempel');
