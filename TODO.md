@@ -132,6 +132,18 @@
 - [ ] **44 van de 63 grondshaders bij de start zijn voor een toestand die binnen 15 s weer weg is** (nog geen watermateriaal, camera onder het terrein, Cesiums grondatmosfeer tot `air.js` de lucht overneemt): 2,6 van 3,3 s compileren op de hoofddraad. In `sky.js`/`air.js`.
 - [ ] Wat een tablet wint van 3 in plaats van 5 texturen per grondpixel is niet gemeten (geen apparaat).
 
+## De autopiloot vliegt naar de baan (2026-12-27)
+
+- [x] **NAV vloog op kruishoogte en topsnelheid over het veld** (2026-12-27)
+  A320 over JOIN op 24.024 ft en 341 kt, plan "klaar" 12 km voor de baan. Nu `src/fly/descent.js`: daalpunt teruggerekend vanaf de baan, 250 kt laag, 10 km vlak voor JOIN, naderingssnelheid per flapstand, 3° op de hartlijn (ook met zijwind), eigen remkleppen, op 200 ft laat hij los ("Minimums"); te hoog = vlak houden en "go around". Flaps en wielen blijven van de vlieger. Review 2026-12-27, opnieuw 2026-12-28 na rebase op #131: `node scripts/test-descent.mjs` alles goed (alle vier de toestellen, op 200 ft binnen 2 m van pad en hartlijn), `--quick` loopt mee in `test:veld`; build, `test:approach`, `test:autopilot`, `test-arrival` goed.
+- [x] **Een snel toestel dat het eerste punt van een opnieuw getekende aanvliegroute miste vloog eeuwig weg** (2026-12-27): `plan.approach` begint de lijn nu waar de route getekend is.
+- [x] **Paginatest voor het eerst gedraaid** (2026-12-28, na rebase op #131): de test zelf kon nooit slagen (het toestel stond op het veld van bestemming, dan tekent de pagina geen aanvliegroute) en is hersteld; in de echte pagina daalt NAV, toont het glas hoogte en snelheid en laat hij op 200 ft los. Ook hersteld: wie de autopiloot laag en kilometers ver op final inschakelt hoort niet meer "Minimums … flare" maar "go around".
+- [ ] `npm run test:descent:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Joris: één keer `?start=EBBR&to=EBCI`, P twee keer: daalt hij op tijd, en is 200 ft een goed moment om over te nemen? Ook één bergveld (Sion, Innsbruck): daar eindigt het vaak in "go around".
+- [ ] Geen autoland: wie op 200 ft niets doet landt stevig (615–820 fpm) met naderingsvermogen. Afvangen en gas dicht is de volgende stap.
+- [ ] Concorde nadert op 255 kt (`apFloor` 250); echt is 160–190 kt.
+- [ ] Toren/radio weten niets van de daling ("descend to 3,000 ft", "cleared ILS approach").
+
 ## Vlucht Brussel - Charleroi van Joris (2026-12-26)
 
 - [x] **Schokkerig taxien**: natuurkundestappen niet meer afgerond, stadsnaam niet elke seconde herrekend, grond naast het asfalt geen trap meer.
@@ -139,7 +151,7 @@
 - [x] **Radiostemmen**: alleen de goede van het systeem, geen grapstemmen.
 - [x] **Lijn via JOIN en FINAL naar de baan** in plaats van recht naar het veld.
 - [ ] Beeldsnelheid op Joris' MacBook aflezen uit `/var/log/opengeo-flights.log` (`ms`, `ms95`, `hitches`, `air` in elke `mark`) na zijn volgende vlucht, en dan beslissen of de lucht op de grond lichter moet.
-- [ ] De autopiloot daalt niet uit zichzelf naar de hoogtes van JOIN en FINAL.
+- [x] **De autopiloot daalt niet uit zichzelf naar de hoogtes van JOIN en FINAL** (2026-12-27): zie "De autopiloot vliegt naar de baan".
 - [ ] Echte namen van aanvliegpunten: geen vrije wereldwijde lijst gevonden; niet diep gezocht.
 
 ## Gebakken steden na een haperende verbinding (2026-12-26)

@@ -45,6 +45,7 @@ import {
 import { createLookahead } from './lookahead.js';
 import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
+import { createDescent } from './descent.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { createArrival } from './arrival.js';
 import { createScenery } from './scenery.js';
@@ -1867,6 +1868,13 @@ async function main() {
           autopilot turns early, cuts back onto the line if you drift, and hands
           the aeroplane back to the height hold at the last waypoint.
         </p>
+        <p>
+          When the plan ends at an airfield the autopilot also flies it
+          <em>down</em>: it starts the descent in time, slows to 250 knots and
+          then to the approach speed, and follows the three degrees to the
+          runway in use. Flaps and gear are yours on the way, and at 200 ft it
+          lets go: the landing is flown by hand.
+        </p>
       </details>
       <div class="fly-plan__actions">
         <button type="button" data-action="plan-here">Add where I am</button>
@@ -2750,6 +2758,36 @@ async function main() {
       }).catch(() => {});
     },
   });
+  // The way down from the cruise to the runway the plan ends at.
+  const descent = createDescent(type, { onNotice: (message) => panel.notice(message) });
+  // Whether the speedbrake that is out is the autopilot's own, and putting
+  // it away again when the autopilot is no longer the one flying down.
+  let autoBrake = false;
+  function stowAutoBrake() {
+    if (!autoBrake) return;
+    autoBrake = false;
+    if (sim.speedbrake) sim.setSpeedbrake(false);
+  }
+  /**
+   * The highest ground under the aeroplane and for forty seconds ahead of
+   * it, as far as the terrain patch reaches: the descent keeps clear of it.
+   */
+  function groundAhead() {
+    const under = aircraft.alt - (aircraft.agl ?? NaN);
+    let most = Number.isFinite(under) ? under : null;
+    const speed = aircraft.groundSpeed ?? aircraft.speed ?? 0;
+    const heading = aircraft.heading ?? 0;
+    const east = METERS_PER_DEGREE * Math.max(0.2, Math.cos(aircraft.lat * DEG));
+    for (const seconds of [10, 20, 30, 40]) {
+      const height = terrainService.heightAt(
+        aircraft.lat + (Math.cos(heading) * speed * seconds) / METERS_PER_DEGREE,
+        aircraft.lon + (Math.sin(heading) * speed * seconds) / east,
+        true,
+      );
+      if (Number.isFinite(height) && (most === null || height > most)) most = height;
+    }
+    return most;
+  }
   // The glass has room for an identifier, not for "LFLJ Courchevel Altiport".
   const shortName = (name) =>
     /^[A-Z0-9]{3,4}\b/.test(name) ? name.split(' ')[0] : name.slice(0, 14);
@@ -3493,6 +3531,12 @@ async function main() {
       }
 
       let input;
+      if (autoMode !== 'nav') {
+        // Switched off on the way down: the next time starts from where the
+        // aeroplane is then, not from the height this one had got to.
+        stowAutoBrake();
+        descent.reset();
+      }
       if (autoMode === 'route') {
         input = sim.routeAutopilot(navState, delta);
         if (input.config) {
@@ -3502,8 +3546,51 @@ async function main() {
           if (input.config.flaps !== aircraft.flaps) sim.setFlaps(input.config.flaps);
         }
       } else if (autoMode === 'nav') {
-        const leg = plan.guide(aircraft);
-        if (leg) {
+        // The last leg of a plan that ends at a runway is flown down to it:
+        // descent.js. Anything else is flown at the plan's own heights.
+        const landing = arrivalOn && dest.end && plan.index === plan.points.length - 1 ? dest.end : null;
+        const final = Boolean(landing) && plan.final;
+        const leg = final ? null : plan.guide(aircraft);
+        const down = landing && (final || leg)
+          ? descent.step({
+              aircraft, end: landing, datum, final, dt: delta,
+              toGo: leg?.remaining ?? 0,
+              planAlt: leg?.alt ?? aircraft.alt,
+              fix: arrival.ahead[0] ?? null,
+              ground: groundAhead(),
+            })
+          : null;
+        if (!down) descent.reset();
+        // Its own speedbrake only: one the pilot pulled stays the pilot's.
+        if (down?.brake && !down.done && !autoBrake && !sim.speedbrake && type.speedbrake !== false) {
+          sim.setSpeedbrake(true);
+          autoBrake = true;
+        } else if (autoBrake && !(down?.brake && !down.done)) stowAutoBrake();
+        if (down?.done) {
+          // Two hundred feet: the landing is flown by hand. Or it is not
+          // going to be one from here, and then it is held level rather
+          // than let go of.
+          navLeg = null;
+          descent.reset();
+          const made = down.done === 'minimums';
+          autoMode = made ? 'off' : 'hold';
+          if (!made) seedAp(true);
+          apArm.hdg = !made;
+          apArm.alt = !made;
+          apArm.spd = !made;
+          showAp();
+          panel.notice(made
+            ? `Minimums — autopilot off. Runway ${landing.runway} is yours: close the throttle and flare`
+            : `Not on the approach to runway ${landing.runway} — autopilot holding ${apSel.alt} ft, go around`);
+          input = made
+            ? { law: axes.law, handDt: wall, pitch: axes.pitch, roll: axes.roll, yaw: pedals, trim: axes.trim, throttle: axes.throttle }
+            : sim.holdAutopilot(apTarget(), delta);
+        } else if (down) {
+          input = sim.holdAutopilot(
+            { heading: down.heading ?? leg.heading, alt: down.alt, vs: down.vs, sink: down.sink, speed: down.speed }, delta);
+          // The speed it is flying, which under the floor for this flap is the floor.
+          navLeg = { alt: down.alt, speed: input.minKias ?? down.speed };
+        } else if (leg) {
           navLeg = leg;
           input = sim.holdAutopilot({ heading: leg.heading, alt: leg.alt }, delta);
         } else {
@@ -3877,7 +3964,7 @@ async function main() {
     if (arrivalOn && target && dest.end && !landed) {
       // With other waypoints first, it is from the last of those.
       const early = plan.index < plan.points.length - 1;
-      plan.approach(arrival.update(dest.end, early ? { ...before, onGround: true } : aircraft), dest.end);
+      plan.approach(arrival.update(dest.end, early ? { ...before, onGround: true } : aircraft), dest.end, arrival.from);
     }
     else if (target) {
       arrival.clear();
@@ -3977,7 +4064,7 @@ async function main() {
         : null,
       ap:
         autoMode === 'nav' && navLeg
-          ? `NAV · ${Math.round((navLeg.alt - datum) / FT / 100) * 100} ft`
+          ? `NAV · ${Math.round((navLeg.alt - datum) / FT / 100) * 100} ft${navLeg.speed ? ` · ${Math.round(navLeg.speed)} kt` : ''}`
           : autoMode === 'route'
           ? `AUTOPILOT · ${route[navState.leg]?.name ?? ''}`
           : autoMode === 'hold'

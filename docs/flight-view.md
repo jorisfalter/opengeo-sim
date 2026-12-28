@@ -1680,6 +1680,96 @@ an hour and eighteen minutes.
 And the autopilot does not engage itself. Tapping a field on a map is not a
 request to have the aeroplane flown for you; `P`, or `Fly it`, or `Direct` is.
 
+### And down to it
+
+"Fly it" used to take you to a field and over it. `arrival.js` draws the way
+in, with a height written against JOIN and FINAL, and the autopilot flew
+through both of them at whatever the cruise was and as fast as the aeroplane
+goes, then counted the plan as complete some kilometres short of the runway
+and held that. Measured (`node scripts/test-descent.mjs --before`, a runway at
+sea level, straight in):
+
+| | over the join | plan "complete" |
+|---|---|---|
+| PC-24 | 15,025 ft, 282 kt | 6.3 km out, 15,007 ft, 281 kt |
+| A320 | 24,024 ft, 341 kt | 11.9 km out, 24,021 ft, 340 kt |
+| A380 | 24,084 ft, 331 kt | 11.3 km out, 24,046 ft, 331 kt |
+| Concorde | 24,042 ft, 510 kt | 14.3 km out, 24,028 ft, 511 kt |
+
+Noted by Joris after Brussels to Charleroi (2026-12-26). `descent.js` is the
+rest of the flight, briefed the way a crew would brief it:
+
+- **A top of descent**, worked back from the runway: three degrees from the
+  join to the threshold, ten kilometres level before the join to get rid of
+  the speed, and above that a straight line at three degrees or at 70 % of
+  the type's own rate of descent at that ground speed, whichever is the
+  shallower. The gradient is fixed when the descent begins: a line does not
+  move when the speed does.
+- **The speed**: 250 kt from 14,000 ft down (asked for early, because an A380
+  at idle with the brakes out needs four thousand feet to get there), then
+  the reference speed for the flap that is set plus ten, plus five on final.
+  The autopilot never flies under its own floor for a configuration, so with
+  nothing out that is the clean speed: every notch of flap the pilot adds is
+  answered with a lower speed. Flaps and gear stay the pilot's; it says when.
+- **The speedbrake**, used as a hand would: out when the levers are closed
+  and the speed is still ten knots over, in again within three. Only the
+  autopilot's own — one the pilot pulled is left alone — and never on the
+  Concorde, which has none.
+- **Final** is the same three degrees to fifty feet over the threshold that
+  the needles and the PAPI show, and the runway's own centreline, flown on
+  the track over the ground: how fast the line comes closer is measured, so
+  twenty knots across is flown as the crab it needs without knowing the wind.
+- **At 200 ft the autopilot lets go** and says so. This is not an autoland;
+  the landing is the pilot's. More than 45 m above the path or 60 m beside
+  it at the bottom is not a landing either: then it holds level and says to
+  go around, which is what the end of a plan always did.
+
+Two things keep it honest away from the test's flat field. Until final the
+height asked for is never less than 300 m above the highest ground under the
+aeroplane and forty seconds ahead of it (less as the path itself comes down:
+45 % of its height over the runway), read from the terrain patch the wheels
+already use; and a fix that `arrival.js` lifted over a mountain is flown at
+that height until it is behind. And close in a descent is an approach: within
+the level stretch the rate is held to half as much again as three degrees
+takes at that speed and to 1,500 fpm, so switched on far too high it gives up
+rather than dives.
+
+Switched on close in it does not climb back to a cruise that is behind: up
+to the join's height at most, and inside the join level where it is until the
+three degrees come down to meet it.
+
+After (`node scripts/test-descent.mjs`, all four types, 125 checks; from the
+cruise with somebody working the flaps and gear):
+
+| | top of descent | at the join | let go at | on the path | centreline |
+|---|---|---|---|---|---|
+| PC-24, 15,000 ft | 122 km out | 2,911 ft, 119 kt | 200 ft, 117 kt, 619 fpm | 0 m | 0 m |
+| A320, FL240 | 253 km | 2,924 ft, 135 kt | 200 ft, 130 kt, 682 fpm | +1 m | 1 m |
+| A380, FL240 | 301 km | 2,916 ft, 158 kt | 200 ft, 154 kt, 818 fpm | +1 m | 1 m |
+| Concorde, FL240 | 292 km | 2,921 ft, 265 kt | 200 ft, 255 kt, 1,352 fpm | 0 m | 2 m |
+
+250 kt is held under 8,000 ft by all but the Concorde (273 kt; its clean
+minimum is 265). Round by base with 20 kt across: within 7 m of the
+centreline at 200 ft, every type, and on the path but for the Concorde,
+which comes out of a five-kilometre turn at 254 kt and is still 18 m high. With nobody touching anything the approach
+is flown clean and fast (PC-24 161 kt, A320 209 kt) and still ends on the
+path. And if nobody takes it at 200 ft either, the wheels meet the runway
+150 to 250 m past the threshold on the centreline at the approach's own rate
+of descent, 615 to 820 fpm (the Concorde 1,350): firm, and not the 2,000 fpm
+that ends a flight.
+
+Found on the way: a way in that was drawn again from somewhere else kept the
+line to its first fix starting where the plan was armed. A fast aeroplane
+that missed that fix was then past the end of the line, and a line has no end
+to turn back at: switched on 12 km out and pointing at the runway, the PC-24
+flew 530 km the other way in an hour. `plan.approach` now starts the line
+where the fixes were drawn from.
+
+What it does not do: land, lower anything, or know the wind at a field it has
+not reached. The Concorde is flown down final at 255 kt, because that is the
+autopilot's floor for it. `test-descent.mjs --quick` (a minute) runs in
+`test:veld`; `scripts/test-descent-page.mjs` checks the same in the page.
+
 ### The Courchevel trench
 
 The worst of the lot, and the cause was a shortcut taken much earlier. The
