@@ -1138,3 +1138,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] De 20° draaiing met de hoogte draait op het zuidelijk halfrond de verkeerde kant op; ander verkeer voelt de wind niet.
 - [ ] randomlander melden dat `weather.js` veranderd is (`vector()` heeft een optie `aloft`; zonder die optie blijft alles gelijk) en `npm run check:vendor ../randomlander` draaien.
 - [ ] `npm run test:aloft` in de `build`-job van CI zetten.
+
+## Overgenomen van randomlander (2026-12-28)
+
+- [x] **Hun reparaties staan nu ook hier, en `check:vendor` controleert zichzelf** (2026-12-28)
+  Gele taxilijn die zichzelf kruist (`paintRibbons`, VTBS), Cesiums eigen lucht blijft tot de onze echt klaar is (`airCanOwnSky`). `vendor-sync.mjs`: `outlines.js` ontbrak; een gepubliceerd bestand waarvan een import niet gepubliceerd is, stopt het script nu, en bij een verouderde `runwayfixes.json` waarschuwt het over de index.
