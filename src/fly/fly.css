@@ -1019,8 +1019,17 @@ body {
     gap: 10px;
   }
 
+  /* Bounded on the right as well, so the row shrinks to the screen instead
+     of running off it. Six buttons of 108 px and more ran from 96 to 794–822 px
+     whatever the width: on a phone of 667–780 px held sideways (an iPhone
+     SE, most Androids) Sound and Tilt were beyond the edge, where no thumb
+     can reach them. The row itself lets touches through; its buttons don't. */
   .fly-touch__keys {
+    right: max(8px, env(safe-area-inset-right));
     bottom: max(14px, env(safe-area-inset-bottom));
+    pointer-events: none;
+    /* The buttons size themselves against the row, notch insets and all. */
+    container-type: inline-size;
   }
 
   .fly-touch__tiltkeys {
@@ -1083,6 +1092,23 @@ body {
   .fly-touch__tiltkeys button.is-on {
     border-color: var(--fly-accent);
     color: var(--fly-accent);
+  }
+
+  .fly-touch__keys button {
+    flex: 0 1 auto;
+    pointer-events: auto;
+  }
+
+  /* 108 px where six of them fit, a sixth of the row where they do not; the
+     label wraps to two lines before anything is cut. A browser without
+     container queries keeps the 108 px it always had. */
+  @container (max-width: 740px) {
+    .fly-touch__keys button {
+      min-width: min(108px, calc((100cqw - 50px) / 6));
+      padding: 8px 6px;
+      font-size: 15px;
+      line-height: 1.2;
+    }
   }
 
   /* The desktop strip and the key legend are noise on a phone — there is no
