@@ -371,6 +371,28 @@ for (let i = 0; i < 120 && phoneGlass && !phoneRadio; i += 1) {
   })()`);
   if (!phoneRadio) await new Promise((r) => setTimeout(r, 500));
 }
+// And the row of buttons along the bottom, on the narrowest phones people
+// hold sideways. It was six buttons of 108 px or more from x = 96 whatever
+// the screen: 96 to 794 px or more, so on an iPhone SE (667 px) Tilt and Sound were
+// past the edge and on 740–780 px Sound was. Same page, smaller screen, with
+// the widest labels the buttons ever carry.
+const phoneKeys = [];
+for (const [width, height] of phoneGlass ? [[667, 375], [568, 320]] : []) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+  await new Promise((r) => setTimeout(r, 400));
+  phoneKeys.push({ width, ...await evaluate(`(() => {
+    const keys = [...document.querySelectorAll('.fly-touch__keys button')];
+    const labels = { touchBrake: 'Brake off', touchGear: 'Gear DOWN', touchFlaps: 'Flaps 15', touchAp: 'AP off', tiltButton: 'Tilt ✗', touchSound: 'Sound off' };
+    for (const key of keys) if (labels[key.dataset.el]) key.textContent = labels[key.dataset.el];
+    const lost = keys.filter((key) => {
+      const box = key.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return box.left < 0 || box.right > innerWidth || box.height < 44 || key.scrollWidth > key.clientWidth + 1 ||
+        !(top === key || key.contains(top));
+    }).map((key) => key.textContent.trim());
+    return { count: keys.length, lost };
+  })()`) });
+}
 await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 await send('Emulation.clearDeviceMetricsOverride');
 await send('Network.setBlockedURLs', { urls: [] });
@@ -657,6 +679,10 @@ if (!phoneGlass) {
     check('een andere toren kiezen kan daar ook', r.tune.hit && r.tune.height >= 40,
       r.tune.hit ? `${r.tune.height} px hoog` : `eronder: ${r.tune.under}`);
     check('het radiolog zelf vangt geen duim: daaronder ligt nog de stick', r.log.includes('fly-touch__stick'), r.log);
+  }
+  for (const k of phoneKeys) {
+    check(`op een telefoon van ${k.width} px op zijn kant zijn alle zes knoppen onderin te tikken`,
+      k.count === 6 && !k.lost.length, k.lost.length ? `niet: ${k.lost.join(', ')}` : `${k.count} knoppen`);
   }
 }
 
