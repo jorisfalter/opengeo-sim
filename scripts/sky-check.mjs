@@ -319,6 +319,49 @@ for (let i = 0; i < 240 && !phoneGlass; i += 1) {
     };
   })()`);
 }
+// And the tower's button, on that same phone. The right half of a touch
+// screen is the thumb stick, and the radio lay under it: a tap on "Request
+// take-off" began a drag on the stick instead, and a phone has no Y key, so
+// nobody holding one ever spoke to the tower. Asked of the page the way a
+// finger asks: what is on top where the button is drawn? The tower is off in
+// this run, so the radio is switched on and handed the offer by hand.
+let phoneRadio = null;
+for (let i = 0; i < 120 && phoneGlass && !phoneRadio; i += 1) {
+  phoneRadio = await evaluate(`(() => {
+    const radio = window.__fly?.radio;
+    if (!radio) return null;
+    radio.toggle(true);
+    radio.offer('Request take-off');
+    radio.station('Chambery Tower');
+    const seen = (node) => {
+      const box = node.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return {
+        hit: top === node || node.contains(top),
+        under: top ? String(top.className?.baseVal ?? top.className) || top.tagName : 'nothing',
+        height: Math.round(box.height),
+        onScreen: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      };
+    };
+    const call = document.querySelector('.fly-radio__call');
+    const answer = {
+      call: seen(call),
+      tune: seen(document.querySelector('.fly-radio__tune')),
+      key: [...call.querySelectorAll('kbd')].some((key) => key.getClientRects().length),
+      // The log is not a button: a thumb put down on it must still fly.
+      log: (() => {
+        const box = document.querySelector('.fly-radio').getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + 6, box.top + 2);
+        return top ? String(top.className?.baseVal ?? top.className) : 'nothing';
+      })(),
+    };
+    radio.offer(null);
+    radio.station(null);
+    radio.toggle(false);
+    return answer;
+  })()`);
+  if (!phoneRadio) await new Promise((r) => setTimeout(r, 500));
+}
 await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 await send('Emulation.clearDeviceMetricsOverride');
 await send('Network.setBlockedURLs', { urls: [] });
@@ -521,6 +564,17 @@ if (!phoneGlass) {
     `snelheid onder [${g.ias.join(', ')}], hoogte onder [${g.alt.join(', ')}]`);
   check('de koers staat daar op het scherm', g.hdgBottom <= g.screen, `tot ${g.hdgBottom} px`);
   check('de cijfers zijn daar nog te lezen', g.digits >= 11, `${g.digits} px hoog`);
+  const r = phoneRadio;
+  if (!r) check('de knop van de toren verschijnt op een telefoon', false, 'geen radio in __fly');
+  else {
+    check('de toren is op een telefoon aan te tikken: de knop ligt boven de duimstick',
+      r.call.hit && r.call.onScreen, r.call.hit ? `${r.call.height} px hoog` : `eronder: ${r.call.under}`);
+    check('die knop is groot genoeg voor een vinger en noemt geen toets', r.call.height >= 44 && !r.key,
+      `${r.call.height} px hoog${r.key ? ', met de toets Y erop' : ''}`);
+    check('een andere toren kiezen kan daar ook', r.tune.hit && r.tune.height >= 40,
+      r.tune.hit ? `${r.tune.height} px hoog` : `eronder: ${r.tune.under}`);
+    check('het radiolog zelf vangt geen duim: daaronder ligt nog de stick', r.log.includes('fly-touch__stick'), r.log);
+  }
 }
 
 const d = run.threeDecks;

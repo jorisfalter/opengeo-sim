@@ -378,7 +378,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             The right half of the screen is the stick: put a thumb down anywhere and drag —
             down lifts the nose, sideways rolls. On the ground the same thumb steers the
             nosewheel, up to taxi speed; faster than that the aeroplane keeps itself straight.
-            The strip on the left is the throttle.
+            The strip on the left is the throttle. The green button at the top right is the
+            radio: tap it to ask the tower for take-off, or for a landing when you are inbound.
           </p>
           <h3>Where you are going</h3>
           <p class="fly-hud__keys">
