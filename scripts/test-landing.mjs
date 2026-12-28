@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // How the landing was, measured in the real flight model.
 //
-//   node scripts/test-landing.mjs            seconds, no network, no browser
+//   node scripts/test-landing.mjs            a minute or two, no network, no browser
 //   node scripts/test-landing.mjs --trace    with every card's three lines
 //
 // `src/fly/landing.js` tells a visitor how hard, how fast and where on the
@@ -65,10 +65,11 @@ async function boot(type) {
  * itself: the rate of descent on the last frame before each contact, and how
  * far down the track the first one was.
  */
-async function arrive(type, start, hands, { ground = () => 0, frameDt = DT, seconds = 200 } = {}) {
+async function arrive(type, start, hands, { ground = () => 0, frameDt = DT, seconds = 200, dump = true, brakes = false } = {}) {
   const sdk = await boot(type);
   const fdm = wrapFdm(sdk, type, { lat: LAT, lon: LON, groundHeight: 0, heading: 90, gear: true, ...start });
   if (start.onGround) fdm.setBrakes(false);
+  if (!dump) fdm.dumpLift = () => {}; // as it was before the ground spoilers
   const a = fdm.aircraft;
   const watch = createLandingWatch();
   const reports = [];
@@ -80,6 +81,11 @@ async function arrive(type, start, hands, { ground = () => 0, frameDt = DT, seco
   let lastVs = 0;
   let lastDrop = 0;
   let lastAgl = a.agl;
+  // After the first contact: how high it went back up, how long, how hard;
+  // and when the ground spoilers were out.
+  let touchAgl = null;
+  const after = { up: 0, off: 0, g: 0 };
+  const spoilers = [];
   for (let t = 0; t < seconds; t += frameDt) {
     const input = hands(a, t, contacts);
     if (!input) break;
@@ -96,8 +102,16 @@ async function arrive(type, start, hands, { ground = () => 0, frameDt = DT, seco
       firstAt ??= { along: (a.lon - LON) * M * SCALE, lat: a.lat };
     }
     touching = a.onGround;
+    if (contacts) {
+      touchAgl ??= a.agl;
+      after.up = Math.max(after.up, a.agl - touchAgl);
+      if (!a.onGround) after.off += frameDt;
+      after.g = Math.max(after.g, a.gLoad);
+      if (brakes) fdm.setBrakes(true);
+    }
+    if (Boolean(a.groundSpoilers) !== Boolean(spoilers.at(-1)?.out)) spoilers.push({ out: Boolean(a.groundSpoilers), t, kt: a.groundSpeed / 0.514444, onGround: a.onGround });
   }
-  return { reports, contacts, arrivals, firstAt, a };
+  return { reports, contacts, arrivals, firstAt, a, after, spoilers, pos: fdm.get('fcs/ground-spoiler-pos-norm') };
 }
 
 const toPitch = (a, deg) => Math.max(-1, Math.min(1, (deg - a.pitch / DEG) * 0.3));
@@ -131,10 +145,7 @@ for (const type of Object.values(FLEET)) {
   // Flown onto the runway at three rates, with a threshold laid 400 m before
   // wherever the wheels touched. The hand is tuned for the PC-24 and the
   // heavier three arrive harder than asked; what is checked is that the card
-  // says what arrived, whatever that was. The A380 put down at 155 kt and
-  // 1,000 ft/min with the attitude held goes back up thirty metres for a
-  // quarter of a minute: that is flying again, and what comes down after it
-  // is a second landing with a card of its own.
+  // says what arrived, whatever that was.
   for (const sink of [1, 2.5, 4]) {
     const run = await arrive(type, onFinal(100), descendAt(sink, vapp));
     const report = run.reports[0];
@@ -166,8 +177,44 @@ for (const type of Object.values(FLEET)) {
       `${text.title} | ${text.where} | ${text.how}`);
   }
 
+  // It stays down. With the flaps out the wing still carries the aeroplane at
+  // touchdown, and until the ground spoilers it flew off again.
+  let run;
+  if (type.speedbrake !== false) {
+    const was = await arrive(type, onFinal(100), descendAt(2.5, vapp, { wait: 18 }), { dump: false });
+    run = await arrive(type, onFinal(100), descendAt(2.5, vapp, { wait: 28 }), { brakes: true });
+    const said = ({ after }) => `up ${after.up.toFixed(1)} m, ${after.off.toFixed(1)} s off the ground, ${after.g.toFixed(2)} g`;
+    yes('the ground spoilers keep it on the runway', run.after.up < Math.max(0.5, was.after.up / 10) && run.after.off < Math.max(0.5, was.after.off / 4),
+      `${said(run)}; without them ${said(was)}`);
+    yes('and do not make it a harder one', run.after.g < was.after.g + 0.15);
+    yes('out at the first touch, away again at thirty knots',
+      run.spoilers.length === 2 && run.spoilers[0].out && run.spoilers[0].onGround && Math.abs(run.spoilers[1].kt - 30) < 1,
+      run.spoilers.map((x) => `${x.out ? 'out' : 'in'} at ${x.kt.toFixed(0)} kt`).join(', '));
+
+    // Three seconds on the runway with them out, then the levers: they shut,
+    // and it climbs away. The one thing that must never go wrong with them.
+    run = await arrive(type, onFinal(100), descendAt(2.5, vapp, {
+      wait: 30,
+      then: (a, t) => (t < 3 ? { pitch: 0, throttle: 0 }
+        : { pitch: a.kias > type.rotateKias ? toPitch(a, 10) : 0, throttle: 1 }),
+    }));
+    yes('a touch-and-go: shut with the lever, and it climbs away',
+      run.spoilers.length === 2 && !run.spoilers[1].out && run.pos === 0 && !run.a.onGround && run.a.agl > 15,
+      `${run.spoilers.map((x) => (x.out ? 'out' : 'in')).join(', ')}, ${run.a.agl.toFixed(0)} m up`);
+
+    let closed = false;
+    run = await arrive(type, parked, (a, t) => {
+      closed ||= a.kias > 95;
+      return t > 60 || (closed && a.kias < 70) ? null : { pitch: 0, throttle: closed ? 0 : 1 };
+    });
+    yes('a take-off given up at speed: out as the levers close', run.spoilers[0]?.out && run.spoilers[0].kt > 85,
+      run.spoilers.map((x) => `${x.out ? 'out' : 'in'} at ${x.kt.toFixed(0)} kt`).join(', ') || 'never');
+    run = await arrive(type, { ...onFinal(100), flaps: 0, speed: vref + 60 }, (a, t) => (a.agl < 30 || t > 15 ? null : { pitch: 0, throttle: 0 }));
+    yes('never in the air, lever closed or not', run.spoilers.length === 0 && !run.a.onGround);
+  }
+
   // A take-off is not a landing, and neither is giving one up.
-  let run = await arrive(type, parked, (a, t) => (t > 25 ? null : { pitch: 0, throttle: a.kias > 60 ? 0 : 1 }));
+  run = await arrive(type, parked, (a, t) => (t > 25 ? null : { pitch: 0, throttle: a.kias > 60 ? 0 : 1 }));
   yes('a take-off roll, abandoned: no report', run.reports.length === 0, `${run.reports.length}`);
   run = await arrive(type, parked,
     (a, t) => (t > 60 ? null : { pitch: a.kias > type.rotateKias ? (a.pitch / DEG < 12 ? 0.9 : 0) : 0, throttle: 1 }));
