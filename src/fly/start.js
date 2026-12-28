@@ -362,9 +362,8 @@ export function askWhereToStart(params) {
         { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 },
       );
     });
-    const list = await index;
-    await names;
     if (mine !== nearAsk) return;
+    // A refusal is said at once; only a list has to wait for the files.
     if (found.lat === undefined) {
       say(
         `${found.refused ? 'Your browser did not share your location.' : 'Your location could not be found.'} ` +
@@ -372,6 +371,9 @@ export function askWhereToStart(params) {
       );
       return;
     }
+    const list = await index;
+    await names;
+    if (mine !== nearAsk) return;
     if (!list) {
       say('The list of airfields would not load. The regions above work without it.');
       return;
