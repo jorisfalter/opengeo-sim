@@ -36,6 +36,10 @@ const EARTH = 40075016.686;
 // it gets thresholds in its middle; for a taxiway it makes no difference.
 const JOIN_M = { runway: 40, taxiway: 5 };
 const M_PER_DEG = 111320;
+// A tile takes a tenth of a second. A connection that is taken and then never
+// answered must not keep the field, and its lamps, waiting for ever.
+const PATIENCE_MS = 20000;
+const patiently = (url) => fetch(url, { signal: AbortSignal.timeout?.(PATIENCE_MS) });
 
 /** The parts of a line inside the tile square, cut exactly at its edge. */
 export function clipLine(line, extent) {
@@ -192,7 +196,7 @@ export function aerowaysFromTiles(tiles, box = null) {
 }
 
 /** Asks the tiles for a box; answers like Overpass, or rejects. */
-export function createPavingTiles({ fetchImpl = (...a) => fetch(...a) } = {}) {
+export function createPavingTiles({ fetchImpl = patiently } = {}) {
   let found = null;
   return async ([south, west, north, east]) => {
     if (!found) {

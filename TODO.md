@@ -53,11 +53,10 @@
 - [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 - [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
 
-
 ## Taxibanen als Overpass niet antwoordt (2026-12-28)
 
 - [x] **Een vliegveld had alleen een baan als Overpass traag of plat was** (2026-12-28)
-  Taxibanen en platforms kwamen buiten de gebakken velden alleen van Overpass: 3 van 7 willekeurige velden kregen niets (na 11 tot 50 s; kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 3 s of bij een fout (`pavingtiles.js`, `follow` in `osmpaving.js`); een laat antwoord van Overpass vervangt ze, de tegels gaan niet op de plank. `npm run test:paving`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #156; bij 62 velden met echte tegels bleek een gras- of grindbaan soms asfalt te worden (SSXD, SJOU), dus een veld zonder verharde baan krijgt nu niets uit de tegels, en een onbekende baannaam op een veld met ook gras evenmin.
+  Taxibanen en platforms kwamen buiten de gebakken velden alleen van Overpass: 3 van 7 willekeurige velden kregen niets (na 11 tot 50 s; kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 3 s of bij een fout (`pavingtiles.js`, `follow` in `osmpaving.js`); een laat antwoord van Overpass vervangt ze, de tegels gaan niet op de plank. `npm run test:paving`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #156; bij 62 velden met echte tegels bleek een gras- of grindbaan soms asfalt te worden (SSXD, SJOU), dus een veld zonder verharde baan krijgt nu niets uit de tegels, en een onbekende baannaam op een veld met ook gras evenmin. Tweede review 2026-12-28: rebase op #164; 32 velden met echte tegels en zonder Overpass: 31 krijgen verharding in 0,05 tot 0,85 s, banen op SCLD en KHDO gelijk aan die van Overpass; een tegel die nooit antwoordt wordt na 20 s losgelaten.
 - [ ] **Joris kijkt**: `?start=FALE`, `?start=SBRF` in een privévenster: liggen er binnen een paar tellen taxibanen en een platform naast de baan?
 - [ ] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hangen nog alleen aan Overpass.
 - [ ] Een grastaxibaan op een veld met een verharde baan wordt asfalt tot Overpass antwoordt (tegels hebben geen `surface`).
