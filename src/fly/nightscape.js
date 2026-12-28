@@ -41,7 +41,7 @@
 // any field are streetlights.js'.
 import { asset } from '../base.js';
 import { fieldFromPaving } from './nightfield.js';
-import { murkRange } from './runwaylamps.js';
+import { murkRange, DAY_SIZE, DUSK_BEND } from './runwaylamps.js';
 import { planGround } from './nightground.js';
 import {
   Cartesian3,
@@ -107,6 +107,61 @@ const EDGE_RANGE_M = 7000;
 const STOP_RANGE_M = 9000;
 const MAST_RANGE_M = 26000;
 const POOL_RANGE_M = 30000;
+
+// How a lamp in the taxiway is drawn, against one on the runway.
+//
+// A taxiway edge lamp is two candelas or so behind a blue filter, a green
+// centreline lamp a few tens; a runway edge lamp on the approach is several
+// thousand. They were drawn the same size all the same — four pixels that
+// doubled inside two hundred metres, against the runway's six that grow by a
+// fifth — so on final at half a mile a blue taxiway lamp a kilometre away
+// was 7.2 pixels and the runway's own edge lamp next to it 7.0, and the
+// taxiways together put up to seventeen times as much light on the screen
+// as the runway you were landing on: the carpet of blue discs seen at
+// Chambery, Nice and Schiphol. Now they are drawn as what they are: full
+// size where you taxi past them, 2.4 pixels beyond 1.2 km, and fading from
+// 800 m out, because a lamp that dim is at the edge of what an eye picks
+// out by the time it is five kilometres off. Through dusk they shrink with
+// the runway's lamps (DAY_SIZE in runwaylamps.js): a lamp in the ground is
+// no match for a sky that is still light. The numbers, before and after:
+// scripts/measure-taxilamps.mjs.
+export const TAXI_EDGE_PIXELS = 4;
+export const TAXI_CENTRE_PIXELS = 3;
+export const TAXI_NEAR_M = 100;
+export const TAXI_NEAR_SCALE = 2;
+export const TAXI_FAR_M = 1200;
+export const TAXI_FAR_SCALE = 0.6;
+// Where the fade with distance begins; it ends at the lamp's range.
+export const TAXI_DIM_FROM_M = 800;
+
+const lerpOn = (d, near, nearValue, far, farValue) => {
+  if (d <= near) return nearValue;
+  if (d >= far) return farValue;
+  return nearValue + ((farValue - nearValue) * (d - near)) / (far - near);
+};
+
+/** How much smaller every lamp in the ground is drawn at this night factor. */
+export const duskSize = (night) =>
+  DAY_SIZE + (1 - DAY_SIZE) * Math.min(1, Math.max(0, night)) ** DUSK_BEND;
+
+/**
+ * A taxiway lamp as the screen gets it, from this far away: its diameter in
+ * pixels and its opacity before the hour of the day is applied. What the
+ * NearFarScalars below hand Cesium, written out for the checks in scripts/.
+ *
+ * @param {'edge'|'centre'} kind
+ * @param {number} distanceM  from the eye
+ * @param {number} [night]    0 by day, 1 after civil twilight
+ * @param {number} [reachM]   the range the weather leaves it (murkRange)
+ */
+export function taxiLamp(kind, distanceM, night = 1, reachM = EDGE_RANGE_M) {
+  const base = kind === 'centre' ? TAXI_CENTRE_PIXELS : TAXI_EDGE_PIXELS;
+  const pixels = base * lerpOn(distanceM, TAXI_NEAR_M, TAXI_NEAR_SCALE, TAXI_FAR_M, TAXI_FAR_SCALE)
+    * duskSize(night);
+  const alpha = distanceM > reachM ? 0 : lerpOn(distanceM, Math.min(TAXI_DIM_FROM_M, reachM * 0.66), 1, reachM, 0);
+  return { pixels, alpha };
+}
+const TAXI_SCALE = new NearFarScalar(TAXI_NEAR_M, TAXI_NEAR_SCALE, TAXI_FAR_M, TAXI_FAR_SCALE);
 
 const BLUE = Color.fromCssColorString('#3f7bff');
 const GREEN = Color.fromCssColorString('#2bff7a');
@@ -229,7 +284,8 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
   let loading = null;
   let ground = null;
   let enabled = true;
-  let lit = 0; // the night factor these lamps were last drawn for
+  let lit = 0; // the night factor of this frame
+  let drawn = -1; // and the one these lamps were last drawn for; -1 is hidden
   let murked = -1; // the visibility these ranges were last cut to
   let centre = null; // where the field is, for the one distance test below
   let from = null; // 'baked' or 'paving': where the lamps came from
@@ -237,6 +293,8 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
   const unbaked = new Set(); // fields known to have no file, so a retry does not ask again
   const shades = []; // each lamp's colour at full night, parallel to `points`
   const reaches = []; // and how far each one carries in clear air
+  const inTaxiway = []; // and whether it is a lamp in the taxiway (taxiLamp)
+  const sizes = []; // and, if it is, its size at full night
   const noCounts = () => ({
     edge: 0, centre: 0, stop: 0, flood: 0, terminal: 0,
     lamp: 0, car: 0, obstacle: 0, beacon: 0,
@@ -259,6 +317,8 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     beams = [];
     shades.length = 0;
     reaches.length = 0;
+    inTaxiway.length = 0;
+    sizes.length = 0;
     murked = -1;
     centre = null;
     from = null;
@@ -298,22 +358,27 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     // ellipsoid; the town's things carry their own (see nightground.js).
     const lat0 = data.lat;
     const add = (lat, lon, colour, size, height = LAMP_HEIGHT_M, range = EDGE_RANGE_M,
-      foot = base(lat, lon)) => {
+      foot = base(lat, lon), taxi = false) => {
       shades.push(colour);
       reaches.push(range);
+      inTaxiway.push(taxi);
+      sizes.push(taxi ? size : 0);
       points.add({
         position: Cartesian3.fromDegrees(lon, lat, foot + height),
         color: colour,
-        pixelSize: size,
+        pixelSize: taxi ? size * duskSize(lit) : size,
         outlineWidth: 0,
         distanceDisplayCondition: new DistanceDisplayCondition(0, range),
         // A lamp is a lamp at any range: it does not grow as you approach it,
         // it only gets closer to the next one. But very close up a four-pixel
         // dot on the ground beside you is too small to be a light fitting, so
-        // it is allowed to double inside two hundred metres.
-        scaleByDistance: new NearFarScalar(200, 2, 4000, 1),
+        // it is allowed to double inside two hundred metres. A taxiway lamp
+        // has its own rule: see TAXI_EDGE_PIXELS.
+        scaleByDistance: taxi ? TAXI_SCALE : new NearFarScalar(200, 2, 4000, 1),
       });
     };
+    const taxiLampAt = (lat, lon, colour, size) =>
+      add(lat, lon, colour, size, LAMP_HEIGHT_M, EDGE_RANGE_M, base(lat, lon), true);
 
     const big = data.taxiways.length >= BIG_FIELD_TAXIWAYS;
     for (const line of data.taxiways) {
@@ -326,13 +391,13 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
         // -sin and east +cos of it.
         const offLat = (-Math.sin(bearing) * EDGE_OFFSET_M) / M_PER_DEG;
         const offLon = (Math.cos(bearing) * EDGE_OFFSET_M) / metresPerLon(lat0);
-        add(lat + offLat, lon + offLon, BLUE, 4);
-        add(lat - offLat, lon - offLon, BLUE, 4);
+        taxiLampAt(lat + offLat, lon + offLon, BLUE, TAXI_EDGE_PIXELS);
+        taxiLampAt(lat - offLat, lon - offLon, BLUE, TAXI_EDGE_PIXELS);
         counts.edge += 2;
       });
       if (big) {
         along(line, CENTRE_STEP_M, lat0, (lat, lon) => {
-          add(lat, lon, GREEN, 3);
+          taxiLampAt(lat, lon, GREEN, TAXI_CENTRE_PIXELS);
           counts.centre += 1;
         });
       }
@@ -374,6 +439,8 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     (data.obstructions ?? []).forEach(([lat, lon, height], i) => {
       shades.push(OBSTACLE);
       reaches.push(OBSTACLE_RANGE_M);
+      inTaxiway.push(false);
+      sizes.push(0);
       const index = points.length;
       points.add({
         position: Cartesian3.fromDegrees(lon, lat, base.obstructions[i] + height),
@@ -540,6 +607,8 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     beams = [];
     shades.length = 0;
     reaches.length = 0;
+    inTaxiway.length = 0;
+    sizes.length = 0;
     dropPools();
     centre = { lat: data.lat ?? lat, lon: data.lon ?? lon };
     from = data.from === 'paving' ? 'paving' : 'baked';
@@ -634,10 +703,14 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     points.show = on;
     movers.show = on;
     if (pools) pools.show = on;
+    drawn = on ? lit : -1;
     if (!on) return;
     const alpha = Math.min(1, lit * 1.3);
+    const dusk = duskSize(lit);
     for (let i = 0; i < points.length && i < shades.length; i += 1) {
-      points.get(i).color = shades[i].withAlpha(alpha);
+      const point = points.get(i);
+      point.color = shades[i].withAlpha(alpha);
+      if (inTaxiway[i]) point.pixelSize = sizes[i] * dusk;
     }
     for (const beam of beams) beam.show = on;
   }
@@ -677,24 +750,26 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
     if (murked >= 0 && Math.abs(visibilityM - murked) < 400) return;
     murked = visibilityM;
     const cache = new Map();
-    const cut = (design) => {
-      let made = cache.get(design);
+    const cut = (design, dim = false) => {
+      const key = dim ? `${design} dim` : design;
+      let made = cache.get(key);
       if (!made) {
         const far = murkRange(design, visibilityM);
         made = {
           see: new DistanceDisplayCondition(0, far),
           // Fading over the last third rather than vanishing at a line, for
           // the reason lights.js does it: a hard edge tells the eye exactly
-          // where the simulation stops.
-          fade: new NearFarScalar(far * 0.66, 1, far, 0),
+          // where the simulation stops. A taxiway lamp starts fading much
+          // sooner, because it is that much dimmer (taxiLamp).
+          fade: new NearFarScalar(dim ? Math.min(TAXI_DIM_FROM_M, far * 0.66) : far * 0.66, 1, far, 0),
         };
-        cache.set(design, made);
+        cache.set(key, made);
       }
       return made;
     };
     for (let i = 0; i < points.length && i < reaches.length; i += 1) {
       const point = points.get(i);
-      const made = cut(reaches[i]);
+      const made = cut(reaches[i], inTaxiway[i]);
       point.distanceDisplayCondition = made.see;
       point.translucencyByDistance = made.fade;
     }
@@ -774,7 +849,10 @@ export function createNightscape(viewer, terrain, { fallback = null } = {}) {
      *                 fallback; without it only baked files are lit.
      */
     update(wanted, lat, lon, night, visibilityM = 60000, airport = null) {
-      const changed = Math.abs(night - lit) > 0.02;
+      // Against what was drawn, not against the last frame: a real dusk moves
+      // a hundred-thousandth a frame, and lamps laid at its start stayed as
+      // faint and small as they were laid for the rest of the night.
+      const changed = Math.abs(night - drawn) > 0.02;
       lit = night;
       // Measured, not assumed: a frame is 16 ms on a desktop and 50 on a
       // phone, and traffic that moves per frame rather than per second drives
