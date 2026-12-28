@@ -16,6 +16,7 @@
     "predev": "node scripts/sync-wasm.mjs && node scripts/pack-airports.mjs",
     "prebuild": "node scripts/sync-wasm.mjs && node scripts/pack-airports.mjs",
     "test:fdm": "node scripts/test-fdm.mjs",
+    "test:fdmload": "node scripts/test-fdm-load.mjs",
     "test:autopilot": "node scripts/test-autopilot.mjs",
     "test:vlucht": "node scripts/test-vlucht.mjs",
     "test:approach": "node scripts/test-approach.mjs",
