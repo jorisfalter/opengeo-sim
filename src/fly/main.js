@@ -1332,8 +1332,8 @@ async function main() {
   // And the woods everywhere the baked boxes do not plant their own
   // (treestream.js): trees from OpenStreetMap's forests and parks, and
   // wherever the canopy was measured from orbit (canopy.js; `?canopy=0` is
-  // the map alone), standing
-  // on the ground within reach of the aeroplane (1.6 km on a desktop). A box keeps its
+  // the map alone), standing on the ground within reach of the aeroplane
+  // (1.6 km on a desktop). A box keeps its
   // own wood; the two rings round Los Angeles and Delhi are towers only and
   // forty kilometres across, so they are not boxes for this purpose — under
   // a third of a degree is a box that was baked with its woods. `?trees=0`

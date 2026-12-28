@@ -1,11 +1,11 @@
 // Where trees actually stand, anywhere on earth: canopy height at 30 m.
 //
 // The tree stream (treetiles.js) plants the woods OpenStreetMap has mapped,
-// and outside Europe and North America most woods have never been mapped:
-// at 40 ordinary airfields drawn at random (scripts/tree-survey.mjs,
-// docs/trees.md) the map gave Africa, Asia and South America a fraction of
-// the trees that stand there, and a third of the fields none at all — the
-// forest on the photograph stayed a flat green smear.
+// and outside Europe most woods have never been mapped: at 42 ordinary
+// airfields drawn at random (scripts/tree-survey.mjs, docs/trees.md) the
+// map had a quarter of the trees that stand there, and half the wooded
+// fields had next to none — the forest on the photograph stayed a flat
+// green smear.
 //
 // The trees themselves have been measured: Potapov et al. 2021, "Mapping
 // global forest canopy height through integration of GEDI and Landsat

@@ -14,9 +14,9 @@
 // `grass`/`park`. So the same tile, usually out of the browser's cache,
 // says where the trees go.
 //
-// Where the map has them. Outside Europe and North America most woods were
-// never drawn, and nowhere is a garden suburb, a hedgerow or an orchard a
-// wood. So the measured canopy (canopy.js: tree height in 2020, 30 m a
+// Where the map has them. Outside Europe most woods were never drawn (a
+// quarter of the real trees round 42 random airfields, docs/trees.md), and
+// nowhere is a garden suburb, a hedgerow or an orchard a wood. So the measured canopy (canopy.js: tree height in 2020, 30 m a
 // pixel, the whole earth) is laid under the map: a point is a tree when the
 // map says wood or the satellite says canopy, and what the map says is no
 // place for a tree — water, a building, a road, a runway — still is none.
