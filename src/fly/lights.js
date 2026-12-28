@@ -18,14 +18,17 @@
 //     anything else on it.
 //   - **An end bar**, red, across the far end.
 //   - **Approach lights** on the extended centreline, white, every 30 m for
-//     900 m before the threshold, with a crossbar at 300 m.
-//   - **Sequenced flashers** over the outer 600 m of that: a strobe at every
-//     station from 300 m out to 900 m, firing in turn from the far end
-//     inwards, twice a second. Pilots call it the rabbit. On a dark approach
-//     it is the first thing you see — a white ball running in towards the
-//     field, kilometres before the runway itself is anything at all — and it
-//     is the one part of an aerodrome that cannot be drawn as a still
-//     picture, which is why it was missing until now.
+//     900 m before the threshold, with a crossbar at 300 m — on a paved
+//     runway of 1,800 m or more only, because that is where they are in life
+//     (`hasApproachLights` in runwaylamps.js, measured there). A club strip
+//     has its edge lights and its bars and nothing out in the fields.
+//   - **Sequenced flashers** over the outer 600 m of that, where there is
+//     one: a strobe at every station from 300 m out to 900 m, firing in turn
+//     from the far end inwards, twice a second. Pilots call it the rabbit.
+//     On a dark approach it is the first thing you see — a white ball running
+//     in towards the field, kilometres before the runway itself is anything
+//     at all — and it is the one part of an aerodrome that cannot be drawn
+//     as a still picture, which is why it was missing until now.
 //   - **Halos**, in murk. A lamp seen through two kilometres of mist is not
 //     a point but a point inside a glow, and the size of that glow is how a
 //     pilot judges, without thinking about it, how thick the air is. The

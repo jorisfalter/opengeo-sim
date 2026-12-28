@@ -26,6 +26,44 @@ export const CROSSBAR_HALF = 15;
 export const CAUTION_ZONE = 600;
 export const CAUTION_MIN_LENGTH = 1800;
 
+// Which runways have anything in front of the threshold at all.
+//
+// Every lit runway used to get the whole system above — 900 m of centreline,
+// a crossbar and the rabbit — so a 900 m strip at a flying club was lit like
+// the main runway at Frankfurt, and at night the first thing you saw of it
+// was a strobe running in across the fields. That is not what such a field
+// has. An approach lighting system belongs to an instrument runway, and the
+// one fact the index has that tells an instrument runway from a club strip
+// is its length: ICAO's code 4 starts at 1,800 m.
+//
+// Measured against the only open, runway-by-runway record of what is
+// installed, the FAA's NASR file (cycle of 26 November 2026, public domain),
+// over the 11,804 ends of lit runways in the United States:
+//
+//                       ends   any approach lights
+//   paved, < 1,200 m    3,116     0.2 %
+//   paved, 1,200-1,500  2,064     1.6 %
+//   paved, 1,500-1,800  2,342     9 %
+//   paved, 1,800-2,400  1,622    30 %
+//   paved, >= 2,400     1,292    61 %
+//   unpaved, any        1,368     0.9 %
+//
+// Drawing them at every end was right at 13 % of those ends; this rule is
+// right at 84 %.
+//
+// Below 1,800 m nine ends in ten have nothing, and off the pavement almost
+// none do; from 1,800 m up is where they start to be the rule at airports
+// with scheduled service, which is most of what the index has at that length
+// outside America (2,485 of 2,811 lit runways over 2,400 m have an IATA
+// code). The edge lights and the two bars stay on every lit runway: those
+// are what `lighted` says is there. What the rule still gets wrong is the
+// long runway that has its system at one end only, which in America is most
+// of them: the index cannot say which end, so both get one.
+export const APPROACH_MIN_LENGTH = 1800;
+// The index's surfaces that are not pavement. 'other' is left in, because
+// it is "not said" rather than "grass".
+const UNPAVED_SURFACES = new Set(['soft', 'snow', 'water']);
+
 // The rabbit occupies the outer part of the system, between the crossbar and
 // the far end, which is where ALSF-II puts it.
 export const FLASH_FROM = CROSSBAR_AT;
@@ -84,6 +122,19 @@ export const RANGE_M = 45000;
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 
 /**
+ * Whether a runway has approach lights — the centreline, the crossbar and
+ * the rabbit — in front of its threshold. A runway given without a surface
+ * is taken as paved, which is what every caller before this one assumed.
+ *
+ * @param {{lengthM: number, surface?: string}} approach
+ */
+export function hasApproachLights(approach) {
+  // To the whole metre: the index is in feet, and a runway of 1,800 m is
+  // 5,905 ft there, which comes back as 1,799.8.
+  return Math.round(approach.lengthM) >= APPROACH_MIN_LENGTH && !UNPAVED_SURFACES.has(approach.surface);
+}
+
+/**
  * Every lamp for one runway, as `{ along, across, colour, approach?, flash? }`.
  *
  * `colour` is a name and not a colour, so that this file need not know what
@@ -91,7 +142,7 @@ const clamp01 = (value) => Math.min(1, Math.max(0, value));
  * which they fire: 0 is the lamp furthest from the field, because the sweep
  * runs inwards.
  *
- * @param {{lengthM: number, widthM: number, displacedM?: number}} approach
+ * @param {{lengthM: number, widthM: number, displacedM?: number, surface?: string}} approach
  */
 export function runwayLamps(approach) {
   const out = [];
@@ -119,6 +170,7 @@ export function runwayLamps(approach) {
   // when the threshold is displaced: on a runway with four hundred metres of
   // displacement that test called fourteen edge lights approach lights, and
   // they would have kept an approach light's day setting in bright sunshine.
+  if (!hasApproachLights(approach)) return out;
   for (let along = -APPROACH_STEP; along >= -APPROACH_RUN; along -= APPROACH_STEP) {
     out.push({ along, across: 0, colour: 'white', approach: true });
   }
