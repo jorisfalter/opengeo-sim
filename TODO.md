@@ -29,7 +29,11 @@
 - [ ] `test:fdmload` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Een host die voor een ontbrekend bestand zijn voorpagina met 200 stuurt eindigt nog op "JSBSim refused the aircraft model".
 - [ ] **Velden waar de start ver van het veld ligt**: YKDD (breedtegraad met verkeerd teken, 5.010 km), SASQ (1.350 km, rij in `runwayfixes.json` nakijken), 19NY (82 km), 89VA (34 km). Regel: baanmidden > ~10 km van het veldpunt = baan uitleggen rond het veldpunt (regel 0 in `runwayLine`).
-- [ ] 43 velden met water als eerste baan: het toestel start op een meer.
+- [x] **43 velden met water als eerste baan: het toestel start op een meer** (2026-12-28)
+  OurAirports telt de waterstrook van een watervliegtuig als baan (KSFF "3W", KAUW "12W", KSGJ "17W"). `fromIndexRow` laat waterbanen weg als het veld een landbaan heeft (alle 65 velden, 79 stroken); `index.json` ongewijzigd. Review: op `main` 43 starts en 158 naderingen op water, op de tak 0, geen landbaan kwijt (34.750). `npm run test:approach` (sectie "Waterbanen").
+- [ ] **Joris kijkt**: `?start=KSFF`, `?start=KAUW`: toestel op het asfalt, menu "hard · runway 4L"; ATC bij `?start=KSGJ` zonder 17W/18W/12W.
+- [ ] **randomlander: `airports.js` veranderd** (zelfde vorm, 65 velden minder banen). Bij de merge melden + `npm run check:vendor ../randomlander`.
+- [ ] Langste baan is gras terwijl er asfalt ligt: 111 velden (`soft` vóór `hard`), 15 met `other` vooraan (LCEN). Windstil start op het gras.
 ## Daken in de kleur van de plaats (2026-12-25)
 
 - [x] **Gestreamde gebouwen waren overal hetzelfde Alpengrijs** (2026-12-27)
