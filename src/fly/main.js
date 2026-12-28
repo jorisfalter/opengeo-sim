@@ -48,6 +48,7 @@ import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
 import { createDescent } from './descent.js';
 import { createPlan, distanceBetween } from './plan.js';
+import { createPlanMap } from './planmap.js';
 import { createArrival } from './arrival.js';
 import { createScenery } from './scenery.js';
 import { createBuildingStream } from './buildingstream.js';
@@ -962,6 +963,7 @@ async function main() {
         return fdm.speedbrake;
       },
       teleport: (place) => fdm.reset(place),
+      loadFuel: (kg) => fdm.loadFuel(kg),
       get: (prop) => fdm.get(prop),
       // Writing a property by hand is for the measuring scripts in scripts/
       // and for the console; nothing in the page uses it.
@@ -1001,6 +1003,7 @@ async function main() {
       setSpeedbrake: () => {},
       speedbrake: false,
       teleport: (place) => Object.assign(aircraft, createAircraft(place)),
+      loadFuel: () => null, // it has no tanks
       get: () => NaN,
     };
   }
@@ -1945,6 +1948,8 @@ async function main() {
   planSheet.innerHTML = `
     <div class="fly-picker__sheet">
       <h2>Flight plan</h2>
+      <button type="button" class="fly-plan__route" data-action="plan-map">Plan a route on the map
+        <span>Beacons, runway length and fuel, worked out for the ${type.name}</span></button>
       <ul class="fly-plan__legs" data-el="legs"></ul>
       <form data-el="planfind">
         <label>Add an airfield:
@@ -2074,6 +2079,33 @@ async function main() {
     renderPlan();
   }
 
+  // The route planner. What it hands back becomes the plan above, and the
+  // fuel goes in the tanks: only of an aeroplane that stands still, because
+  // that is where the tanker is.
+  const planMap = createPlanMap({
+    type,
+    here: () => aircraft,
+    weather: () => windOn,
+    onNotice: (message) => panel.notice(message),
+    onUse: async ({ from, to, points, altM, fuelKg, move, go }) => {
+      if (move) {
+        await goTo({ icao: from.ident });
+        if (!aircraft.onGround || distanceBetween(aircraft, from) > 10000) return; // goTo said why
+      }
+      plan.clear();
+      const alt = Math.round((altM + datum) / 10) * 10;
+      for (const p of points) plan.add({ name: p.ident, lat: p.lat, lon: p.lon, alt });
+      plan.add({ name: `${to.ident} ${to.name}`.trim(), lat: to.lat, lon: to.lon, alt });
+      const still = aircraft.onGround && (aircraft.groundSpeed ?? 0) < 1;
+      const loaded = fuelKg !== null && still ? sim.loadFuel(fuelKg) : null;
+      renderPlan();
+      minimap.refreshFields();
+      panel.notice(`To ${to.ident}${points.length ? ` by ${points.map((p) => p.ident).join(', ')}` : ''}`
+        + (loaded === null ? '' : ` · ${Math.round(loaded)} kg of fuel`)
+        + (go === 'no' ? ' · against the advice' : '') + ' · P to fly it');
+    },
+  });
+
   const showPlan = (open) => {
     planSheet.classList.toggle('is-open', open);
     if (!open) return;
@@ -2094,6 +2126,10 @@ async function main() {
     switch (action.action) {
       case 'plan-close':
         showPlan(false);
+        break;
+      case 'plan-map':
+        showPlan(false);
+        planMap.show(true);
         break;
       case 'plan-clear':
         plan.clear();
@@ -4676,6 +4712,7 @@ async function main() {
     approach: () => appState,
     lookahead,
     plan,
+    planMap,
     armPlan,
     scene,
     sim,

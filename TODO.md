@@ -1239,3 +1239,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **Hun reparaties staan nu ook hier, en `check:vendor` controleert zichzelf** (2026-12-28)
   Gele taxilijn die zichzelf kruist (`paintRibbons`, VTBS), Cesiums eigen lucht blijft tot de onze echt klaar is (`airCanOwnSky`). `vendor-sync.mjs`: `outlines.js` ontbrak; een gepubliceerd bestand waarvan een import niet gepubliceerd is, stopt het script nu, en bij een verouderde `runwayfixes.json` waarschuwt het over de index.
+
+## Routekaart en brandstof (2026-12-28)
+
+- [x] **Plankaart: route langs bakens, en of je mag vertrekken met hoeveel brandstof** (2026-12-28)
+  `routeplan.js`, `planmap.js`, `performance.json` (gemeten), `navaids.json`. `docs/route-planner.md`. `npm run test:routeplan`, `test:routeplan:page`.
+- [ ] **Stap 2: luchtruim op de kaart** (Luik, Charleroi, Parijs, militair), de route eromheen en de radio die toestemming vraagt. openAIP mag (CC BY-NC 4.0, bronvermelding, gratis simulator; nagekeken 2026-12-28), zonder account: `https://www.openaip.net/data/exports`, `{cc}_asp.geojson` per land. Wordt de simulator ooit betaald: opnieuw bekijken.
+- [ ] De wind onderweg en een uitwijkhaven tellen niet mee in de brandstof; de helling van de baan niet in de startafstand.
+- [ ] `test:routeplan` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] De planner vanuit het startmenu openen (nu: eerst een vlucht beginnen, dan R).

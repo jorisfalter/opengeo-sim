@@ -324,9 +324,22 @@ class Fdm {
       const contents = this.get(this.tank(i, 'contents-lbs'));
       const pct = this.get(this.tank(i, 'pct-full'));
       if (pct <= 0) continue;
-      this.tanks.push({ index: i, load: contents });
-      this.fuelCapacityLb += (contents / pct) * 100;
+      const capacity = (contents / pct) * 100;
+      this.tanks.push({ index: i, load: contents, capacity });
+      this.fuelCapacityLb += capacity;
     }
+  }
+
+  /**
+   * Fills the tanks to `kg` altogether, each to the same share, and returns
+   * what went in. It is a tanker's job: ask only of an aeroplane that stands.
+   */
+  loadFuel(kg) {
+    if (!this.tanks.length) this.readTanks();
+    const share = clamp(kg / LB / this.fuelCapacityLb, 0, 1);
+    for (const tank of this.tanks) this.set(this.tank(tank.index, 'contents-lbs'), tank.capacity * share);
+    this.sample();
+    return share * this.fuelCapacityLb * LB;
   }
 
   /** Puts the aeroplane somewhere, on the ground or in the air, and trims it. */
