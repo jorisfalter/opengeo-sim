@@ -7693,3 +7693,55 @@ Within 4 % of the middle the mouse counts as centred: it has no spring, and a
 stick a hair off centre would keep turning the aeroplane. The take-off steps and the
 crash card speak of the mouse while it is flying. `npm run test:keys`, and
 `npm run test:sky` clicks in a real browser.
+
+## Your own landing light on the runway (2026-12-28)
+
+After dark the runway in front of you was black right down to the wheels:
+two rows of lamps and nothing between them. Every night-landing video from a
+flight deck shows something else. In the last hundred feet the landing
+lights throw a pool of white onto the touchdown zone, the paint and the rubber
+come up out of the dark, and that pool growing is how the flare is judged. On
+the take-off roll the lit patch runs ahead of the nose; taxiing, the taxi
+light makes a smaller, dimmer one.
+
+`landinglight.js` is a post-processing pass that does what `detail.js` does
+to find the ground: it reads the globe's depth, turns each pixel back into a
+vector from the lamp, and multiplies the colour there. It multiplies rather
+than adds, so the photograph's own paint and cracks come up instead of a
+white smudge being laid over them. The arithmetic is in `landingbeam.js`:
+
+- aimed 6° below the aeroplane's axis; full within 7° of that axis, gone at 24°;
+- falling off as 1 / (1 + (d / 70 m)²), fading out from 600 m to 900 m;
+- at the heart of the beam the photograph comes back to half its daylight
+  value, scaled by the night factor, so it is nothing by day or under a noon
+  overcast, and weaker at dusk;
+- on with the gear down below 1,000 m above the ground (higher up the beam
+  reaches nothing and the pass would cost for nothing), and on the ground as
+  the taxi light (0.45) below 10 kt, rising to full at 30 kt;
+- no pixel is lifted above what white ground is at the heart of the beam
+  (56 % at night), and what is brighter already is left alone, so a blue
+  taxiway edge or a red stop bar in the beam keeps its colour instead of
+  running to white, and its soft edge never outshines its middle;
+- from the cockpit only. Your own aeroplane, seen from outside, would take
+  the light of the ground behind it, because the pass only knows the
+  globe's depth.
+
+`node scripts/test-landinglight.mjs` (part of `npm run test:detail`) works out
+how much the colour is multiplied along the centreline at night (A320, centre
+of gravity 3.5 m over the wheels, nose 2.5° up, 50 ft):
+
+| ahead | 50 m | 100 m | 150 m | 200 m | 250 m | 300 m | 400 m | 500 m | 700 m | 900 m |
+|-------|------|-------|-------|-------|-------|-------|-------|-------|-------|-------|
+| ×     | 2.64 | 3.68  | 2.47  | 1.90  | 1.60  | 1.43  | 1.25  | 1.16  | 1.06  | 1.00  |
+
+The runway edge (22.5 m to the side) at 100 m gets ×2.60, and the grass
+150 m to the side gets ×1.00. At 500 ft the most anywhere is ×1.10: the
+ground has not come up yet. Taxiing at night, 30 m ahead: ×4.16. By day it is
+×1 everywhere, and the pass is switched off, so it costs nothing.
+`npm run test:landinglight:sky` checks the page: the shader compiles, the
+pass is on in the cockpit at night, the ground ahead reads lighter with it on
+than off in the same second, the sky does not, and the chase camera has none.
+Measured that way at Schiphol at 22:00 in software rendering, standing on
+the runway (taxi light): the lower middle of the picture averaged 10.0 of 255
+with the light off and 25.7 with it on; the sky above 15.6 and 15.2.
+`?landinglight=0` turns it off.

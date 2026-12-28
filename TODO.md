@@ -24,6 +24,16 @@
 - [ ] **Joris kijkt**: telefoon op zijn kant, `?start=lflb`: alle zes knoppen onderin in beeld en leesbaar?
 - [ ] Het bronnenpilletje linksonder ("ⓘ © IGN, …") ligt op aanraakschermen grotendeels onder de knoppenrij (gemeld door de schrijver). Licentievoorwaarde: pilletje of rij verplaatsen, keuze Joris.
 - [ ] Open kaart op een smalle telefoon ligt over de bovenkant van de rechterknoppen, en op 568 px over Map/Traffic in de bovenbalk.
+
+## Eigen landingslicht op de baan (2026-12-28)
+
+- [x] **'s Nachts was de baan voor de cockpit zwart tot aan de wielen** (2026-12-28)
+  `landinglight.js` (nabewerking op de diepte van de globe, zoals `detail.js`) + `landingbeam.js` (rekenwerk): bundel 6° onder de neus, aan met de wielen uit, taxilicht 0,45 op de grond, alleen in de cockpit, overdag en boven 1.000 m boven de grond uit. Op 50 ft: hartlijn ×3,7 op 100 m, gras 150 m opzij ×1,0. `?landinglight=0`. `test-landinglight.mjs` (in `test:detail`), `npm run test:landinglight:sky`, `docs/flight-view.md`. Review 2026-12-28: rebase op #154; de zachte rand van een lamp in de bundel werd feller dan zijn midden (donkere ring), nu een plafond in plaats van een drempel. Tweede review: rebase op #160. Derde review 2026-12-29: rebase op #166, conflicten in `TODO.md` en `flight-view.md` met beide kanten opgelost.
+- [ ] **Joris kijkt**: `?start=final&time=22:00` en `?start=EHAM&time=22:00` in de cockpit, met en zonder `&landinglight=0`: lichtvlek op de baan, niet te fel, blauwe en rode lampen niet wit? Knoppen: `LIT`, `FALLOFF_M`, `TAXI` in `landingbeam.js`.
+- [ ] Beeldtijd 's nachts op een tablet meten (één extra schermvullende pas).
+- [ ] Buitenaanzicht heeft geen lichtvlek (vraagt de diepte van de hele scène).
+- [ ] `test:landinglight:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+
 ## Hoogspanningsmasten, windmolens en zendmasten (2026-12-28)
 
 - [x] **Hoogspanningslijnen, windmolens en zendmasten staan nu overal ter wereld** (2026-12-28)
@@ -590,8 +600,7 @@
 - [ ] **randomlander: `nightfield.js` en `windowspots.js` meenemen** — de gepubliceerde `nightscape.js` en `scenery.js` importeren ze nu; ze staan in vendor-sync. `npm run check:vendor ../randomlander` draaien en randomlander melden (`bot-msg`), nog niet gedaan.
 - [x] **Auto's op de gestreamde wegen** (2026-12-26, `cars.js`, `cartiles.js`, `?cars=0`). Niet gemeten op een echte videokaart.
 - [ ] **Straatlantaarns en ramen op een tablet meten** — tot ~35k extra punten 's nachts op desktop, niet op echte hardware gemeten.
-- [ ] **Landingslicht op de baan** (overgenomen 2026-12-27 uit PR #79, die gesloten is omdat #73 de rest al deed; geen haast)
-  De baan is 's nachts overal even donker. Idee: een lichtvlek voor de neus, aan als het gestel uit is, vol binnen 9° en weg buiten 36°, afnemend met 1/(1+(d/70 m)²). Bouwen bovenop `pavement.light(sky.gloom)` en `field.light()`, niet ernaast. Eerst op een tablet meten wat het kost.
+- [x] **Landingslicht op de baan** (2026-12-28): zie "Eigen landingslicht op de baan" bovenaan.
 
 ## Startmenu (2026-12-25)
 

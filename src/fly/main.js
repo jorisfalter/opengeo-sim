@@ -97,6 +97,8 @@ import { createLandmarks } from './landmarks.js';
 import { createMonuments } from './monuments.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
+import { createLandingLight } from './landinglight.js';
+import { switchedOn as landingLamp } from './landingbeam.js';
 import { GROUPS, PLACES, findPlace, groupsOf, placeFor } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
@@ -1640,6 +1642,10 @@ async function main() {
   // above the field: three digits as a METAR writes them (`OVC013` is 1,300
   // ft), four or more as plain feet (`SCT2500`).
   const cloudForced = cloudsFromParam(params.get('cloud'));
+  // Your own landing light on the ground after dark, from the cockpit.
+  // Before the water on the glass and the optics, so that the ground is lit
+  // before the windscreen and the eye see it. `?landinglight=0` turns it off.
+  const landingLight = createLandingLight(viewer, { enabled: params.get('landinglight') !== '0' });
   // Water on the windscreen, from the same observation. `?rain=4` puts four
   // millimetres an hour on the glass whatever the weather says, which is the
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
@@ -4073,6 +4079,17 @@ async function main() {
     } else if (view === 'top') {
       topCamera(position, aircraft);
     }
+    // Your landing light on the ground ahead, after dark. From the cockpit
+    // only: see landinglight.js for why not from outside.
+    landingLight.update({
+      position,
+      heading: aircraft.heading,
+      pitch: aircraft.pitch,
+      bank: aircraft.bank,
+      lamp: view === 'cockpit' ? landingLamp(aircraft) : 0,
+      night: sky.state?.night ?? 0,
+      gloom: sky.gloom,
+    });
 
     const ground = groundHeight(aircraft.lat, aircraft.lon);
     // Where you are going, whether or not anything is flying you there. The
@@ -4644,6 +4661,7 @@ async function main() {
     taxi,
     tower,
     craftLights,
+    landingLight,
     windsocks,
     radio,
     recorder,
