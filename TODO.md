@@ -9,6 +9,13 @@
 - [ ] Een plaatje is 263 kB (onverpakt) en komt pas na 1 tot 5 s: op een tablet/mobiel meten.
 - [ ] Gebouwen worden vrijgehouden met de OSM-omtrekken, getekend worden die van Overture: een boom kan in een huis staan dat OSM niet heeft. Meten hoe vaak.
 - [ ] Steile struikhellingen (El Hierro, GCHI: 26 % bevestigd) krijgen bomen die er niet staan; savanne onder 7 m krijgt niets; bos dat na 2020 gekapt is staat er nog.
+## Snelheid: het platform onder een groot veld (2026-12-28)
+
+- [x] **De pagina bevroor seconden tot ruim een minuut na een start op de grond op een groot veld** (2026-12-28)
+  `field.js` vroeg elke cel van het vak van het veld naar elk taxibaansegment, en dat tot zes keer als het veld niet in 1.600 monsters past: Schiphol ~800 miljoen afstanden in één stuk. Nu `fieldGrid`: vanaf de verharding naar buiten, zelfde cellen en afstanden, in stukjes van 6 ms (`MessageChannel`). `test:approach` houdt de oude manier ernaast. Review 2026-12-28: rebase op #133 (conflicten alleen in `TODO.md` en `test-approach.mjs`), build en `test:approach` groen (verzonnen veld van 1.041 segmenten: oud 3,3 s, nu 0,11 s; zelfde rooster, cellen en afstanden); heel `buildField` oud en nieuw op 13 echte OSM-velden (`data/fly`): hoogte en gewicht overal gelijk, Genève 3,8 s → 0,08 s, langste stuk 9 ms. `field.js` zit niet in de kopie van randomlander. Browsertests aan CI gelaten.
+- [ ] Na live op een tablet: `?start=EHAM` en `?start=EDDF`, blijft het beeld lopen in de eerste tien seconden op de baan?
+- [ ] Hing `test:beton` ("Runtime.evaluate zweeg") hierdoor? Opnieuw draaien nu dit erin zit.
+- [ ] Volgende kandidaten: `routes.json` per regio (0,33 MB gzip voor één veld), `runwayfixes.json` (0,20 MB gzip bij elke start).
 
 ## Toren op een aanraakscherm (2026-12-28)
 

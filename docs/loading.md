@@ -106,6 +106,50 @@ packed file, with a front page in its place, or with half of it, still gets
 all 29,460 fields from `index.json` — while a server that cannot be reached
 is not then asked for the larger file as well.
 
+## The ground under a large field (28 December 2026)
+
+Any flight that begins on the ground asks OpenStreetMap for the field's
+taxiways a second or two after the aeroplane is standing there, and
+`field.js` lays a smoothed platform under them: a grid of heights, and beside
+it a grid of distances to the nearest pavement. That second grid was worked
+out by asking every cell of the field's bounding box for its distance to
+every segment of taxiway — and then, because a large airport does not fit the
+budget of 1,600 terrain samples at 25 m cells, asking again at 36, 53, 76 and
+110 m.
+
+At a strip that is nothing. At an airport it is the largest single piece of
+work the page ever did. Counted on cached OpenStreetMap layouts, timed in Node
+(the same V8 as a Chrome tab) on a busy server:
+
+| field | segments | before, one piece | now, in all | now, longest piece |
+|---|---|---|---|---|
+| Frankfurt | 8,369 | 133 s | 75 ms | 6 ms |
+| Schiphol | 4,602 | 64–98 s | 39–47 ms | 6 ms |
+| Heathrow | 4,212 | 47 s | 31 ms | 6 ms |
+| Zürich | 6,221 | 31 s | 37 ms | 6 ms |
+| Geneva | 1,382 | 3.8 s | 7 ms | 6 ms |
+| Aachen-Merzbrück | 287 | 0.10–0.17 s | 1 ms | 1 ms |
+
+Schiphol is 94,000 cells of 25 m against 4,602 segments, and then four more
+rounds: about 800 million distances. That server had a dozen other jobs
+running, so a visitor's laptop will have been several times quicker than the
+column says and a tablet not much; the ratio is what the table is for.
+
+For that long the page drew
+nothing and answered nothing, with the aeroplane on the runway and the
+engines running. `npm run measure:load -- "fly.html?start=EHAM"` could not be
+finished against it: the page did not answer the question the script asks
+after forty seconds.
+
+A segment of taxiway only matters to the cells within its own half-width
+plus the 55 m skirt. So the grid is now filled from the pavement outwards:
+each segment visits the hundred-odd cells around it and leaves its distance
+where it is the smallest so far (`fieldGrid` in `field.js`). The cells, their
+order and their distances are the same as before — `npm run test:approach`
+keeps the old way beside the new one and compares them on three invented
+aerodromes — and what is left is done six milliseconds at a time, with the
+page given a turn in between, the way the airfield index is.
+
 ## Still on the list
 
 - **The engine**: `Cesium.js` is 1.79 MB compressed and nothing draws before
@@ -116,10 +160,6 @@ is not then asked for the larger file as well.
   you are at; per-field or per-region files would make it tens of kilobytes.
 - **`approximateTerrainHeights.json`** (0.10 MB compressed) is Cesium's own,
   fetched for anything clamped to the ground.
-- **The ground under a large field** (`field.js`): every point of the grid is
-  measured against every taxiway segment in one piece. In the profile of a
-  start at Schiphol it was the largest thing of ours after the shaders, some
-  0.4 s in the software renderer; not yet measured on a real device.
 - **The index itself** is still every field on earth for a flight that will
   see forty of them. Tiles by position would make a start a few tens of
   kilobytes, but every reader of the index (`nearestAirports`,
