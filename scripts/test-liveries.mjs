@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 
 const M = await import('../src/fly/movements.js');
 const { createLiveries, liveryOf, painted, repaint } = await import('../src/fly/livery.js');
-const { AIRLINE_FIXES } = await import('./build-routes.mjs');
+const { AIRLINE_FIXES, DEFUNCT, SUCCESSORS, AIRPORT_MOVES } = await import('./build-routes.mjs');
 
 let bad = 0;
 const check = (what, ok, detail = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${detail ? ` — ${detail}` : ''}`); };
@@ -142,8 +142,8 @@ console.log('\nFiled under a namesake');
 {
   const left = Object.keys(AIRLINE_FIXES).filter((icao) => codes.has(icao));
   check('none of the wrong rows is left in the table', left.length === 0, left.join(' '));
-  const absent = Object.values(AIRLINE_FIXES).filter(([icao]) => !codes.has(icao)).map(([icao]) => icao);
-  check('and every right one is in it', absent.length === 0, absent.join(' ') || `${Object.keys(AIRLINE_FIXES).length} airlines`);
+  const absent = Object.values(AIRLINE_FIXES).filter(([icao]) => !codes.has(icao) && !(icao in DEFUNCT)).map(([icao]) => icao);
+  check('and every right one is in it, unless it has stopped flying since', absent.length === 0, absent.join(' ') || `${Object.keys(AIRLINE_FIXES).length} airlines`);
   const fixed = new Set(Object.values(AIRLINE_FIXES).map(([icao]) => icao));
   let all = 0; let moved = 0;
   table.routes.forEach((route, i) => {
@@ -164,6 +164,36 @@ console.log('\nFiled under a namesake');
   check('São Paulo Congonhas has Gol in the lead or TAM', ['GLO', 'TAM'].includes(cgh.row[0]), `${cgh.row[3]}, ${pct(cgh.share)}`);
   const signs = table.airlines.filter(([, , callsign]) => !callsign);
   check('every airline has a word for the radio', signs.length === 0);
+}
+
+console.log('\nThe airlines of today');
+{
+  // The route file is from 2014; build-routes.mjs flies a merged airline's
+  // routes under its successor and drops an airline that stopped.
+  const gone = Object.keys(DEFUNCT).filter((icao) => codes.has(icao));
+  check('no airline that has stopped flying is left in the table', gone.length === 0, gone.join(' ') || `${Object.keys(DEFUNCT).length} airlines`);
+  const heirs = [...new Set(Object.values(DEFUNCT).filter(Boolean))];
+  const orphans = heirs.filter((icao) => !codes.has(icao));
+  check('every successor flies', orphans.length === 0, orphans.join(' ') || heirs.join(' '));
+  const ita = table.airlines.find(([icao]) => icao === SUCCESSORS.ITY[0]);
+  check('ITA Airways is called what it is called on the radio', ita?.[2] === 'ITARROW' && ita?.[1] === 'AZ', ita?.join(' '));
+  check('a successor of its own is not also a stopped airline', Object.keys(SUCCESSORS).every((icao) => !(icao in DEFUNCT)));
+  check('every airport move goes to a code, not to itself', Object.entries(AIRPORT_MOVES).every(([a, b]) => /^[A-Z]{3}$/.test(b) && a !== b));
+
+  const top = (ident) => {
+    const busy = M.fieldTraffic(table, { ident });
+    const by = new Map();
+    for (const r of busy.routes) by.set(table.airlines[r.route[0]][0], (by.get(table.airlines[r.route[0]][0]) ?? 0) + r.daily);
+    const [first] = [...by].sort((a, b) => b[1] - a[1]);
+    return { daily: busy.airline, icao: first?.[0], share: first ? first[1] / busy.airline : 0 };
+  };
+  const clt = top('KCLT'); const fco = top('LIRF'); const dus = top('EDDL'); const ber = top('EDDB');
+  check('Charlotte is American\'s hub, not US Airways\'', clt.icao === 'AAL' && clt.share > 0.8, `AAL ${pct(clt.share)}`);
+  check('Rome Fiumicino\'s first airline is ITA Airways', fco.icao === 'ITY', `${fco.icao} ${pct(fco.share)}`);
+  check('Düsseldorf\'s is Eurowings', dus.icao === 'EWG', `${dus.icao} ${pct(dus.share)}`);
+  check('Berlin Brandenburg has airliners (Tegel and Schönefeld moved there)', ber.daily > 300, `${Math.round(ber.daily)} a day`);
+  const moved = ['LUKK', 'UACC', 'KPBI'].map((ident) => [ident, M.fieldTraffic(table, { ident }).airline]);
+  check('airports with a new code keep their flights (Chişinău, Astana, Palm Beach)', moved.every(([, n]) => n > 50), moved.map(([i, n]) => `${i} ${Math.round(n)}`).join(', '));
 }
 
 console.log(bad ? `\n${bad} wrong` : '\nall good');

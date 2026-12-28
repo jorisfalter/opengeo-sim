@@ -6,6 +6,32 @@
   Op de laptop over de ×, op een telefoon op zijn kant over de regel zelf. Nu zakt de kaart er 8 px onder en volgt hij de coach (`topClearOf` in `wherecard.js`), nooit lager dan het midden van het scherm. `test-where.mjs` (in `test:veld`), één controle in `test:sky`. Review 2026-12-28: rebase op #146 zonder conflict; kaart, coach en `fly.css` los van de 3D-motor in Chrome gemeten op zeven schermen: overal 0 px² over elkaar, ook als de regel langer wordt; build, `test:veld`, `test:coach`, `test:approach`, `test:stuur`, `test:fdm` groen; `test:sky` aan CI gelaten.
 - [ ] **Joris kijkt**: `?start=lflb&coach=1` op laptop en telefoon op zijn kant: staat de kaart onder de gele regel, is de × meteen aan te tikken?
 
+## Verkeer van nu, niet van 2014 (2026-12-28)
+
+- [x] **Een op de elf vluchten was van een maatschappij die niet meer bestaat; Berlijn had geen enkel lijntoestel** (2026-12-28)
+  `build-routes.mjs`: `DEFUNCT` (15 opgegaan/overgenomen → opvolger, o.a. US Airways→American, Alitalia→ITA, Germanwings en Air Berlin→Eurowings, Niki→Ryanair; 65 gestopt → weg), oude vliegveldcodes uit de OurAirports-keywords en `AIRPORT_MOVES` (TXL/SXF→BER, Siem Reap, Murcia, Tripoli). EDDB 0 → 930 per dag, KCLT American 47 → 93 %, LIRF eerst ITA. `routes.json` 332 → 318 kB gzip. Test in `test-liveries.mjs` (loopt mee in `test:traffic`), `docs/terminal.md`. Review 2026-12-28: rebase op #143/#144 zonder conflict; `routes.json` opnieuw gebouwd uit de bronnen = byte-gelijk; build en `test:veld` groen.
+- [ ] **Joris kijkt**: `?start=EDDB&traffic=1` (er staan en landen nu toestellen), `?start=LIRF&traffic=1` (ITA i.p.v. Alitalia).
+- [ ] Berlijn te druk (930 tegen ~600) en Eurowings eerst waar easyJet eerst is: Air Berlin→Eurowings is gekozen omdat Wenen anders half leeg is (Austrian staat in OpenFlights alleen als codeshare).
+- [ ] Spirit (Wikidata: opgeheven mei 2026) nakijken; Air Malta → KM Malta; Alaska's roepnaam is "Inc." (kapotte rij in OpenFlights).
+- [ ] Oekraïne en Rusland–EU vliegen nog in de dienstregeling: keuze Joris.
+- [ ] Nieuwe maatschappijen en routes na 2014 ontbreken nog: geen vrije actuele routedatabase gevonden.
+
+## Naderingslichten alleen waar ze echt staan (2026-12-28)
+
+- [x] **Naderingslichten en konijn alleen op verharde banen van 1.800 m of meer** (2026-12-28)
+  Elke verlichte baan (10.253) kreeg 900 m naderingslichten met flitsers, ook een clubstrip. Tegen de FAA NASR (11.804 Amerikaanse baaneinden): was 13 % goed, nu 84 %. 4.509 banen houden ze, 5.744 alleen rand- en balklichten. `hasApproachLights` in `runwaylamps.js`, `npm run test:lights`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #147; een baan van 1.800 m staat als 5.905 voet in de index (1.799,8 m) en verloor ze onterecht (Samedan e.a.), nu op hele meters afgerond; NASR zelf nagerekend, zelfde 13 % en 84 %; build, `test:lights`, `test:approach`, `test:fdm`, `test:veld` groen; KHZD/KPHT houden 70/66 lampen (`test:vlucht` wacht op > 50, niet gedraaid).
+- [ ] **Joris kijkt**: `?start=LFQM&time=22:00` (geen flitsers meer in het veld), `?start=EHAM&time=22:00` (zoals voorheen).
+- [ ] Lange banen hebben in werkelijkheid vaak maar aan één kant een systeem; de index weet niet welke kant. Voor de VS kan de NASR (publiek domein) per baaneinde gebakken worden.
+- [ ] **randomlander: `runwaylamps.js` is veranderd** (nieuwe export `hasApproachLights`, achterwaarts compatibel; korte banen verliezen hun naderingslichten). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+
+## Start vanaf een veld zonder ICAO-code (2026-12-28)
+
+- [x] **Een veld zonder ICAO-code begon in Chambéry** (2026-12-28)
+  Het zoekveld en de dobbelstenen geven een code door; de start kende alleen codes van 3–4 tekens. 4.417 van de 29.460 velden (`DE-0062`, nummers van OurAirports) vielen zonder melding terug op Chambéry. Nu één regel, `placeFor` in `places.js`; `test:startbaan` loopt de hele index na. Review 2026-12-28: rebase op #141 zonder conflict; alle 4.417 genummerde velden (ook in kleine letters uit een link) vinden zichzelf en krijgen een startpositie; build, `test:approach`, `test:search`, `test:coach`, `test-dice` en `test:startbaan` groen (de EHAM-windstart in die browsertest faalde één keer op timing, daarna twee keer groen, net als op `main`).
+- [ ] **Joris kijkt**: `fly.html?start=de-0062`: sta je op de graspiste bij Antersberg (ten zuidoosten van München), niet in Chambéry?
+- [ ] Onbekende code in een link (`?start=zzzz`) opent stil Chambéry; zeg het.
+- [ ] Startmenu: "vlieg vanaf het veld bij jou in de buurt" (locatie van de browser, `fieldsNear` in `towns.js`). Vraagt een locatietoestemming: Joris beslist.
+- [ ] Knoppenrij op touch is ~728 px breed: op smalle telefoons of met een notch valt Sound mogelijk buiten beeld (berekend, niet gezien).
 ## Terrein na een haperende verbinding (2026-12-28)
 
 - [x] **Eén gemist verzoek aan de terreinserver kostte de vlucht of de grond** (2026-12-28)
@@ -73,7 +99,7 @@
 - [ ] **Joris kijkt**: `?start=LFQM`, `?start=YBDV`: staat hij goed, is hij te klein?
 - [ ] Beeldtijd op een tablet meten; het lezen van de kaarttegel kost in Node tot ~35 ms, één keer per veld zonder gekarteerde windzak.
 - [ ] Witte ring op de grond eromheen (Annex 14), Amerikaanse segmented circle.
-- [ ] **Naderingslichten op elke verlichte baan**: 900 m met flitsers, terwijl OSM ze op 3 van 72 velden heeft. Vraagt een bron of een regel (lengte, soort veld).
+- [x] **Naderingslichten op elke verlichte baan** (2026-12-28): nu alleen op verharde banen van 1.800 m of meer, zie "Naderingslichten alleen waar ze echt staan".
 - [ ] `test:windsocks` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Snelheid: het platform onder een groot veld (2026-12-28)
@@ -453,7 +479,10 @@
 - [ ] **randomlander: `scenery.js` is veranderd** (eigen offset per vak, bomen 's nachts donker); `npm run check:vendor ../randomlander` draaien en melden met `bot-msg`, nog niet gedaan.
 - [ ] `test:footing` staat in `package.json`, nog niet in CI (`.github/`, wacht op Joris).
 - [ ] **Schemering: de lucht is niet lichter dan de grond** (zon −4°, 2 nm: lucht 50–56/255, grond 35–68; bij KJAC en LOWI is de grond lichter).
-- [ ] **Taxibaanlampen als een tapijt blauwe schijven** in de schemering (LFLB, LFMN, EHAM op 0,5 nm).
+- [x] **Taxibaanlampen als een tapijt blauwe schijven** (2026-12-28)
+  Een blauwe randlamp was op 1 km 7,2 px, even groot als de baanrandlamp (7,0 px), tot 4,6 km ondoorzichtig en in de schemering op volle maat. Nu `taxiLamp()` in `nightscape.js`: binnen 100 m als voorheen, tot 1,2 km naar 0,6 van de maat, vervagen vanaf 800 m, in de schemering kleiner met `DAY_SIZE` zoals de baanlampen; mist snijdt als voorheen. Taxibanen gedeeld door baan op het scherm: EHAM 0,5 NM 14,8 → 2,4; LFMN 9,1 → 1,3; LFLB 1,9 → 0,24 (`node scripts/measure-taxilamps.mjs`, `docs/flight-view.md`). Review 2026-12-28: de lampen bleven in een echte, langzame schemering zo zwak en klein als ze gelegd waren (vergeleken met het vorige beeld in plaats van met het laatst getekende); opgelost, `test:night` speelt zo'n schemering af. Browsertests aan CI gelaten.
+- [ ] **Joris kijkt**: `?start=EHAM&time=22:30`, `?start=LFMN&time=22:30`: baan helder, taxibanen dunne blauwe lijnen, naast je bij het taxiën even groot als voorheen? Te zwak: `TAXI_FAR_SCALE` / `TAXI_DIM_FROM_M` in `nightscape.js`.
+- [ ] **randomlander: `nightscape.js` is veranderd** (importeert nu ook `DAY_SIZE`, `DUSK_BEND` uit `runwaylamps.js`; hun kopie heeft die al). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
 - [ ] **Zee met een herhaald ruitpatroon** op 2 nm (Calvi, Nice): `water.js`.
 
 ## Licht 's nachts, overal (2026-12-25)
