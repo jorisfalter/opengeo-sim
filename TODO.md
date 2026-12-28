@@ -1,5 +1,15 @@
 # TODO
 
+## Hoe de landing was (2026-12-28)
+
+- [x] **Na een landing zegt een kaart hoe hard, hoe snel en waar op de baan** (2026-12-28)
+  `src/fly/landing.js`: daalsnelheid op het laatste beeld voor de wielen (plus de helling van de grond, mediaan over 0,25 s), snelheid tegen Vref, baan + meters voorbij de drempel + links/rechts van de hartlijn + baan over, stuiters; "touch-and-go" boven 15 m. Zacht < 120, goed < 300, stevig < 600, hard vanaf 600 ft/min. Kaart 12 s op de plek van de veldnaam (die gaat dan weg). Alleen met JSBSim. Review 2026-12-28: rebase op #128 (conflicten alleen in `package.json` en `TODO.md`), build, `test:landing` 82/82, `test:approach`, `test:crash`, `test:callouts` groen.
+- [ ] **Niemand heeft de kaart gezien**: Joris, `?start=final`, landen. Staat hij in de weg tijdens het uitrollen? (`SHOWN_MS` in `landing.js`.)
+- [ ] `test:landing` in de `build`-job en `test:landing:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] **De A380 springt 31 m terug de lucht in** na 1.000 ft/min op 155 kt met gas dicht: geen grondspoilers. Eerst meten hoe een gewone landing het doet.
+- [ ] Geen baan gevonden = de kaart noemt er geen (ook op een strip die de index niet kan plaatsen).
+- [ ] De kaart zegt niets over dwarswind/opgestuurde hoek of g; de harde landing heeft nog geen stem.
+
 ## Sneeuw op de grond (2026-12-27)
 
 - [x] **Sneeuw ligt waar hij vandaag ligt** (2026-12-27)
@@ -10,6 +20,7 @@
 - [ ] De sneeuwdiepte is die van het model; vergelijken met stations (SYNOP) is niet gedaan. `snow_depth` kan mee in het weerverzoek van `weather.js` (nu een eigen verzoek).
 - [ ] **randomlander: `sky.js` is veranderd** (nieuwe methode `snow()`, achterwaarts compatibel; `groundpaintlayer.js`/`roaddrape.js` zetten `layer.drawn`). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
 - [ ] `npm run test:snow` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Zoeken op je eigen stad (2026-12-27)
 
 - [x] **Het zoekveld vindt een stad en biedt de velden eromheen aan** (2026-12-27)
@@ -134,7 +145,7 @@
 - [ ] Beëindigt de vlucht nog niet: van de baan af een helling in rollen, vleugeltip of motor op de grond, een gebouw, ander verkeer, water, en terrein raken vanaf minder dan 10 m hoogte.
 - [ ] Een gamepad kan de knoppen op de kaart niet indrukken.
 - [ ] Op een echte telefoon en op een GPU nakijken (schrijver en review: geen GPU vrij, alleen software).
-- [ ] Na een goede landing zeggen hoe hard die was ("Touched down at 240 ft/min"): zelfde meting.
+- [x] Na een landing zeggen hoe hard die was: zie "Hoe de landing was" (2026-12-28).
 - [ ] `fly.html`: titel, description en og-tekst zeggen nog "over the Alps".
 ## Zicht uit het weermodel (2026-12-26)
 

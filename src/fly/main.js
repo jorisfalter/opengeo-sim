@@ -3606,6 +3606,8 @@ async function main() {
           : [];
         const vref = vrefFor(type, touch.flaps);
         lastLanding = { ...touch, spot: whereOnRunway(ends, touch), vref };
+        // The two cards stand in one place; the field's name has had its turn.
+        whereCard.hide();
         landingCard.show(describeLanding(touch, lastLanding.spot, vref));
       }
       // Say it out loud. The buckets take a second and a quarter to travel and
