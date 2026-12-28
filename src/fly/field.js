@@ -55,6 +55,26 @@ const MAX_CELLS = 1600;
 // trade strip.js makes along a runway, in two dimensions.
 const PASSES = 6;
 
+// How long the grid may hold the page before it gives it a turn.
+const SLICE_MS = 6;
+
+/**
+ * Gives the page a turn, so a frame is drawn and a touch answered. A message
+ * and not a timer: a timer in a tab that is not in front fires once a second.
+ */
+const breathe = () => new Promise((resolve) => {
+  if (typeof MessageChannel === 'undefined') {
+    setTimeout(resolve, 0);
+    return;
+  }
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    channel.port1.close();
+    resolve();
+  };
+  channel.port2.postMessage(0);
+});
+
 const lonScaleAt = (lat) => M * Math.cos((lat * Math.PI) / 180);
 
 /** Distance in metres from p to the segment a→b, and where along it that is. */
@@ -67,7 +87,11 @@ function toSegment(p, a, b, lonScale) {
   const dy = by - ay;
   const len2 = dx * dx + dy * dy;
   const t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-  return Math.hypot(ax + dx * t, ay + dy * t);
+  // Not Math.hypot: it is several times slower than the square root it guards
+  // against overflowing, and these are metres across an aerodrome.
+  const x = ax + dx * t;
+  const y = ay + dy * t;
+  return Math.sqrt(x * x + y * y);
 }
 
 /**
@@ -93,14 +117,29 @@ function pavement(ground) {
 }
 
 /**
- * Builds the platform for one field. Costs one round of terrain samples.
+ * The grid a field's platform lives on: which cells are worth a terrain
+ * sample, and how far each of them is from the pavement.
  *
- * Returns `{ probe, cells, cell, residual }` or null when there is no
- * pavement to stand on. `probe(lat, lon)` answers `{ h, weight }` in exactly
- * the shape the built airports' surveys answer in, so main.js can put it in
- * the same list and nothing downstream has to know the difference.
+ * Returns `{ south, west, lonScale, cell, nx, ny, wanted, away }` or null
+ * when there is no pavement. `wanted` is the cells within the skirt, row by
+ * row; `away[j * nx + i]` is the distance in metres from that cell to the
+ * nearest pavement edge, zero on it, and only meaningful for wanted cells.
+ *
+ * The distances are worked out from the pavement outwards. They used to be
+ * asked from the grid inwards — every cell of the box against every segment
+ * of the field — and at an airport that is a very large number: Schiphol is
+ * 4,602 segments in a box of 94,000 cells, counted again four times while
+ * the cells grow to fit the budget, 800 million distances in all and tens of
+ * seconds in which the page neither drew nor answered, two seconds after the
+ * aeroplane was put on the runway. A segment only matters to the cells
+ * within its own half-width and the skirt, so each segment now visits just
+ * those: a hundred-odd cells instead of all of them, and the same numbers
+ * out (scripts/test-approach.mjs holds the old way beside it). What is left
+ * is tens of milliseconds at the largest airports, and it is done a few
+ * milliseconds at a time: `pause` gives the page a turn in between, `now` is
+ * the clock, and `tally`, when given, is told the longest piece and the sum.
  */
-export async function buildField(terrain, ground) {
+export async function fieldGrid(ground, { pause = breathe, now = () => performance.now(), tally = null } = {}) {
   const parts = pavement(ground);
   if (parts.length < 2) return null;
 
@@ -135,31 +174,85 @@ export async function buildField(terrain, ground) {
   // that is a small fraction of the box — so the budget is checked against a
   // count rather than against the box, by counting once at this cell size and
   // growing if it is too many.
-  const near = (lat, lon) => {
-    let best = Infinity;
-    for (const part of parts) {
-      const d = toSegment({ lat, lon }, part.a, part.b, lonScale) - part.half;
-      if (d < best) best = d;
-      if (best <= 0) return 0;
-    }
-    return Math.max(0, best);
+  const spot = { lat: 0, lon: 0 };
+  let since = now();
+  const note = (spent) => {
+    if (!tally) return;
+    tally.longest = Math.max(tally.longest ?? 0, spent);
+    tally.spent = (tally.spent ?? 0) + spent;
+    tally.slices = (tally.slices ?? 0) + 1;
   };
-  let wanted = [];
-  for (let guard = 0; guard < 6; guard += 1) {
-    wanted = [];
-    for (let j = 0; j < ny; j += 1) {
-      for (let i = 0; i < nx; i += 1) {
-        const lat = south + (j * cell) / M;
-        const lon = west + (i * cell) / lonScale;
-        if (near(lat, lon) <= FADE) wanted.push({ i, j, lat, lon });
+  const rest = async () => {
+    const spent = now() - since;
+    if (spent < SLICE_MS) return;
+    note(spent);
+    await pause();
+    since = now();
+  };
+  const measure = async () => {
+    const away = new Float64Array(nx * ny).fill(Infinity);
+    for (let k = 0; k < parts.length; k += 1) {
+      const part = parts[k];
+      if (k % 64 === 63) await rest();
+      // The cells this segment can reach, and one more all round so that a
+      // rounding at the edge of the box never leaves a cell out. A cell it
+      // cannot reach is further than the skirt from it and is not asked.
+      const far = part.half + FADE;
+      const x0 = (Math.min(part.a.lon, part.b.lon) - west) * lonScale - far;
+      const x1 = (Math.max(part.a.lon, part.b.lon) - west) * lonScale + far;
+      const y0 = (Math.min(part.a.lat, part.b.lat) - south) * M - far;
+      const y1 = (Math.max(part.a.lat, part.b.lat) - south) * M + far;
+      const i0 = Math.max(0, Math.floor(x0 / cell) - 1);
+      const i1 = Math.min(nx - 1, Math.ceil(x1 / cell) + 1);
+      const j0 = Math.max(0, Math.floor(y0 / cell) - 1);
+      const j1 = Math.min(ny - 1, Math.ceil(y1 / cell) + 1);
+      for (let j = j0; j <= j1; j += 1) {
+        spot.lat = south + (j * cell) / M;
+        for (let i = i0; i <= i1; i += 1) {
+          spot.lon = west + (i * cell) / lonScale;
+          const d = toSegment(spot, part.a, part.b, lonScale) - part.half;
+          const at = j * nx + i;
+          if (d < away[at]) away[at] = d;
+        }
       }
     }
-    if (wanted.length <= MAX_CELLS) break;
+    await rest();
+    const wanted = [];
+    for (let j = 0; j < ny; j += 1) {
+      for (let i = 0; i < nx; i += 1) {
+        const at = j * nx + i;
+        if (away[at] < 0) away[at] = 0;
+        if (away[at] <= FADE) {
+          wanted.push({ i, j, lat: south + (j * cell) / M, lon: west + (i * cell) / lonScale });
+        }
+      }
+    }
+    return { away, wanted };
+  };
+  let grid = await measure();
+  for (let guard = 1; guard < 6 && grid.wanted.length > MAX_CELLS; guard += 1) {
     cell *= 1.45;
     nx = Math.ceil(widthM / cell) + 1;
     ny = Math.ceil(heightM / cell) + 1;
+    grid = await measure();
   }
-  if (!wanted.length) return null;
+  note(now() - since);
+  if (!grid.wanted.length) return null;
+  return { south, west, lonScale, cell, nx, ny, wanted: grid.wanted, away: grid.away };
+}
+
+/**
+ * Builds the platform for one field. Costs one round of terrain samples.
+ *
+ * Returns `{ probe, cells, cell, residual }` or null when there is no
+ * pavement to stand on. `probe(lat, lon)` answers `{ h, weight }` in exactly
+ * the shape the built airports' surveys answer in, so main.js can put it in
+ * the same list and nothing downstream has to know the difference.
+ */
+export async function buildField(terrain, ground) {
+  const grid = await fieldGrid(ground);
+  if (!grid) return null;
+  const { south, west, lonScale, cell, nx, ny, wanted, away } = grid;
 
   const probes = wanted.map((spot) => Cartographic.fromDegrees(spot.lon, spot.lat));
   await sampleTerrainMostDetailed(terrain, probes);
@@ -173,12 +266,12 @@ export async function buildField(terrain, ground) {
   const dist = new Float32Array(size).fill(NaN);
   const known = new Uint8Array(size);
   for (let k = 0; k < wanted.length; k += 1) {
-    const { i, j, lat, lon } = wanted[k];
+    const { i, j } = wanted[k];
     const h = probes[k].height;
     if (!Number.isFinite(h) || h < -500 || h > 9000) continue;
     const at = j * nx + i;
     raw[at] = h;
-    dist[at] = near(lat, lon);
+    dist[at] = away[at];
     known[at] = 1;
   }
 
