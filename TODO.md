@@ -1,5 +1,14 @@
 # TODO
 
+## Snelheid: eerste beeld (2026-12-28)
+
+- [x] **Voorpagina en laadscherm bleven leeg tot de 3D-motor binnen was** (2026-12-28)
+  `vite-plugin-cesium` zette `Cesium.js` (1,78 MB gzip) blokkerend in de head van elke pagina, ook van de voorpagina die hem niet gebruikt. Nu `scripts/lib/engine-tag.mjs`: `defer` op fly en ride (vóór het programma), op de voorpagina alleen alvast in de cache; bezoekersteller `async`. `npm run test:firstpaint` (`-- --measure` voor tijden), `docs/loading.md`. Review 2026-12-28: rebase op #141 zonder conflict; build, `test:approach`, `test:data`, `test:fdm`, `test:firstpaint` (14/14) groen, overige browsertests aan CI gelaten.
+- [ ] Joris, op de tablet in een privévenster: staat de voorpagina er meteen, en na de tik op Flight meteen "Loading flight…"?
+- [ ] `/cesium/` heeft op de server geen eigen `Cache-Control` (alleen `/assets/`); het voorladen leunt op ETag/heuristiek. Overwegen: `expires` voor `/cesium/` in nginx.
+- [ ] `test:firstpaint` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Volgende stap: het startmenu vóór de motor (`start.js` gebruikt geen Cesium), als eigen ingang.
+
 ## Fuerteventura: drempel, stuur, gebouwen, PC-24 (2026-12-28)
 
 - [x] **Verschoven drempel getekend, stuur veert niet terug, geen gebouwen op de taxibaan, nieuwe PC-24 met verende poten en schaduw** (2026-12-28)
