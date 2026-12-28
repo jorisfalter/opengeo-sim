@@ -11,6 +11,8 @@
 import { asset, fetchData, retryDelayMs } from '../base.js';
 import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
+import { LAP_M, roofOf } from './roofs.js';
+import { ROOFS_AT_ONCE, SLOPED, roofPrimitive } from './roofmesh.js';
 import { plantTrees } from './trees.js';
 import { NETHERLANDS, dutchBuildings } from './providers.js';
 import {
@@ -144,9 +146,23 @@ export async function groundOffset(terrain, buildings, fallback) {
   return { offset, probes: deltas.length };
 }
 
+/**
+ * Work out which of a box's buildings have a sloping roof (`b.cap`, see
+ * roofs.js), a few milliseconds at a time: a box has up to six thousand.
+ */
+async function capAll(buildings) {
+  let since = performance.now();
+  for (const b of buildings) {
+    b.cap = roofOf(b.p.flatMap(([lat, lon]) => [lon, lat]), b);
+    if (performance.now() - since < 5) continue;
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    since = performance.now();
+  }
+}
+
 /** Where the lit windows of one baked building are. */
 function windowsOf(building, datum, out) {
-  windowSpots(building.p, building.h, building.g + datum, (lat, lon, height, tone) => {
+  windowSpots(building.p, building.cap?.eave ?? building.h, building.g + datum, (lat, lon, height, tone) => {
     out.push({ lat, lon, height, colour: WINDOW_COLOURS[tone] });
   });
 }
@@ -293,19 +309,48 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         geometry: new PolygonGeometry({
           polygonHierarchy: new PolygonHierarchy(positions),
           height: base,
-          extrudedHeight: b.g + offset + b.h,
+          extrudedHeight: b.g + offset + (b.cap ? b.cap.eave + LAP_M : b.h),
+          closeTop: !b.cap,
+          closeBottom: false,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
         }),
         attributes: { color: ColorGeometryInstanceAttribute.fromColor(pick(b.p[0][0], b.p[0][1])) },
       });
     });
     area.feet = feet;
+    area.appearance = wallAppearance(walls);
+    area.toRoof = data.buildings.filter((b) => b.cap)
+      .map((b) => ({ cap: b.cap, ground: b.g + offset, colour: pick(b.p[0][0], b.p[0][1]) }));
+    area.roofs = [];
     return new Primitive({
       geometryInstances: instances,
-      appearance: wallAppearance(walls),
+      appearance: area.appearance,
       asynchronous: true,
       releaseGeometryInstances: true,
+      show: !area.toRoof.length,
     });
+  }
+
+  /**
+   * A box's sloping roofs, a few hundred a frame, and shown together with
+   * the walls: those come off a worker some time later.
+   */
+  function roofOver(area) {
+    if (area.toRoof?.length) {
+      const roof = roofPrimitive(area.toRoof.splice(0, ROOFS_AT_ONCE), area.appearance, false);
+      area.roofs.push(viewer.scene.primitives.add(roof));
+    } else if (area.primitive.ready && area.roofs.every((roof) => roof.ready)) {
+      for (const roof of area.roofs) roof.show = true;
+      area.primitive.show = true;
+      area.toRoof = null;
+    }
+  }
+
+  /** Take a box's roofs away again. */
+  function unroof(area) {
+    for (const roof of area.roofs ?? []) viewer.scene.primitives.remove(roof);
+    area.roofs = null;
+    area.toRoof = null;
   }
 
   /**
@@ -439,6 +484,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       for (const area of areas.values()) {
         if (scene) {
           if (area.primitive) scene.primitives.remove(area.primitive);
+          unroof(area);
           if (area.windows) scene.primitives.remove(area.windows.points);
           if (area.trees) scene.primitives.remove(area.trees);
         }
@@ -551,6 +597,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
       updateDutch(lat, lon);
       for (const area of areas.values()) {
         if (area.trees && area.trees.length > (area.shaded ?? 0)) shade(area, area.shaded ?? 0);
+        if (area.toRoof && area.primitive) roofOver(area);
         const distance = distanceTo(area.bbox, lat, lon);
         if (distance < area.near && !area.primitive && !area.loading && !area.failed
           && performance.now() >= area.retryAt) {
@@ -560,6 +607,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
             .then(async (data) => {
               area.failures = 0;
               if (gone || viewer.isDestroyed?.()) return;
+              if (SLOPED) await capAll(data.buildings ?? []);
               const { offset, probes } = await groundOffset(viewer.terrainProvider, data.buildings ?? [], datum);
               // A box is fetched because it was near. Two megabytes later the
               // aeroplane may be somewhere else entirely, and until this
@@ -613,6 +661,7 @@ export function createScenery(viewer, { datum, onStatus, trees = true } = {}) {
         } else if (distance > area.far && area.primitive) {
           viewer.scene.primitives.remove(area.primitive);
           area.primitive = null;
+          unroof(area);
           area.feet = null;
           if (area.windows) {
             viewer.scene.primitives.remove(area.windows.points);

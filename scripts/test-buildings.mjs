@@ -284,6 +284,7 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
 {
   const { EllipsoidTerrainProvider } = await import('cesium');
   const { createBuildingStream } = await import('../src/fly/buildingstream.js');
+  const { roofOf } = await import('../src/fly/roofs.js');
   let clock = 0;
   performance.now = () => clock;
   const standing = new Set();
@@ -388,6 +389,40 @@ check('plan: near inside far, nothing beyond reach, bounded, one level per cell'
   });
   stream.destroy();
   check('stream: destroy leaves nothing standing', () => assert.equal(standing.size, 0));
+
+  // Sloping roofs are a primitive of their own beside the walls: shown and
+  // hidden with them, and off a building that turns out to stand on a taxiway.
+  {
+    const sloped = {
+      async load(ask) {
+        const all = await loader.load(ask);
+        // The loader's boxes are 22 m across, too wide for a house.
+        const house = ({ lat, lon }) => [lon, lat, lon + 1e-4, lat, lon + 1e-4, lat + 7e-5, lon, lat + 7e-5];
+        return all.map((b) => ({ ...b, traced: true, cap: ask.z === 14 ? roofOf(house(b), { h: 7, shape: 'gabled' }) : null }));
+      },
+    };
+    const roofed = createBuildingStream(viewer, { loader: sloped });
+    const go = async (rounds) => {
+      for (let i = 0; i < rounds; i += 1) {
+        clock += 150;
+        roofed.update(6.45, 3.30, 0, 300);
+        await settle();
+        await settle();
+      }
+      return roofed.state();
+    };
+    const up = await go(60);
+    check(`stream: every near building has its sloping roof (${up.slopes})`, () => {
+      assert.ok(up.near > 0 && up.slopes === up.near * 40, JSON.stringify(up));
+    });
+    const [lat, lon] = roofed.centroids().find(([la, lo]) => Math.abs(la - 6.45) < 0.01 && Math.abs(lo - 3.3) < 0.01);
+    roofed.pave('TEST', [{ kind: 'taxiway', width: 23, points: [[lat, lon - 0.0002], [lat, lon + 0.0002]] }]);
+    for (const p of standing) p.getGeometryInstanceAttributes = () => ({ show: null });
+    const less = await go(3);
+    check('stream: a building taken off a taxiway takes its roof along', () => assert.equal(less.slopes, up.slopes - 1));
+    roofed.destroy();
+    check('stream: destroy takes the roofs too', () => assert.equal(standing.size, 0));
+  }
 
   // Over Schiphol, with PDOK standing, nothing is downloaded: every tile in
   // reach is the Netherlands', and fetching it only to drop every building
