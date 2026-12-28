@@ -847,6 +847,37 @@ if (deck) {
   }
 }
 
+// A click on the picture makes the mouse the stick, an arrow key takes it
+// back. With a real click, because the way this broke only exists in a
+// browser: Cesium cancels the pointerdown and no mousedown ever follows.
+const spot = await evaluate(`(() => {
+  for (let y = 80; y < innerHeight; y += 20) {
+    for (let x = 80; x < innerWidth; x += 20) {
+      if (document.elementFromPoint(x, y) === window.__fly?.scene.canvas) return { x, y };
+    }
+  }
+  return null;
+})()`);
+check('er is beeld om op te klikken', spot !== null);
+if (spot) {
+  const locked = async (want) => {
+    for (let i = 0; i < 20; i += 1) {
+      if ((await evaluate('document.pointerLockElement === window.__fly.scene.canvas')) === want) return true;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return false;
+  };
+  await send('Page.bringToFront');
+  const click = { ...spot, button: 'left', clickCount: 1 };
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...click });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...click });
+  check('een klik op het beeld geeft de muis het stuur', await locked(true));
+  const arrow = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...arrow });
+  check('een pijltje neemt het terug', await locked(false));
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...arrow });
+}
+
 if (run.live) {
   console.log(
     `live: ${run.live.source}${run.live.station ? ` ${run.live.station}` : ''} — ` +

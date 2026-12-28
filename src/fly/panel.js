@@ -371,7 +371,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>K</kbd> ATC · <kbd>Y</kbd> call the tower (<kbd>shift</kbd>+<kbd>Y</kbd> another tower) · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
             <kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> glance out of the window, springs back (or drag with the right mouse button); the two LOOK buttons turn the head 45° a click and leave it there ·
             <kbd>space</kbd> pause · <kbd>1</kbd><kbd>2</kbd> time up to 8× ·
-            <kbd>click</kbd> mouse yoke, <kbd>Esc</kbd> releases
+            <kbd>click</kbd> the picture to steer with the mouse (towards you lifts the nose), <kbd>Esc</kbd> or an arrow key stops that
           </p>
           <h3>On a touch screen</h3>
           <p class="fly-hud__keys">

@@ -49,6 +49,8 @@ console.log('In de woorden van wat je vasthoudt');
 is('toetsenbord', deviceOf({ touch: false, source: 'keyboard' }), 'keys');
 is('duim op een telefoon', deviceOf({ touch: true, source: 'thumb' }), 'touch');
 is('kantelen op een telefoon', deviceOf({ touch: true, source: 'tilt' }), 'touch');
+is('muis als stuur', deviceOf({ touch: false, source: 'mouse' }), 'mouse');
+is('een tik op een telefoon is geen muis', deviceOf({ touch: true, source: 'mouse' }), 'touch');
 is('gamepad wint', deviceOf({ touch: true, source: 'gamepad' }), 'gamepad');
 
 const KEY = /\b(press|hold) [A-Z↓]\b|\b[QEWSGBP] (and|or|is)\b/;
@@ -56,7 +58,7 @@ for (const type of Object.values(FLEET)) {
   for (const stage of STAGES) {
     const touch = lineFor(stage, 'touch', type).text;
     yes(`${type.label} ${stage}: geen toets op een aanraakscherm`, !KEY.test(touch), KEY.test(touch) ? touch : '');
-    for (const device of ['keys', 'touch', 'gamepad']) {
+    for (const device of ['keys', 'mouse', 'touch', 'gamepad']) {
       const { text, target } = lineFor(stage, device, type);
       if (text.length > 96) yes(`${type.label} ${stage} ${device}: past op twee regels`, false, `${text.length} tekens`);
       if (!['brakes', 'thr-up', 'gear', null].includes(target)) yes(`${stage}: bekend doel`, false, String(target));

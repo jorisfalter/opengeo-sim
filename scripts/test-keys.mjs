@@ -74,6 +74,84 @@ window.dispatchEvent(new Event('blur'));
 assert.equal(controls.isHeld('KeyW'), false, 'leaving the window lets go of everything');
 console.log('  ok  nothing stays held');
 
+// A click on the picture makes the mouse the stick, and an arrow key takes it
+// back. In pointer events: Cesium cancels them on the same canvas, and then a
+// browser sends no mouse events at all (scripts/sky-check.mjs clicks for real).
+{
+  const canvas = new Node();
+  const lock = (node) => {
+    document.pointerLockElement = node;
+    document.dispatchEvent(new Event('pointerlockchange'));
+  };
+  canvas.requestPointerLock = () => lock(canvas);
+  document.exitPointerLock = () => lock(null);
+  window.innerWidth = 1280;
+  window.innerHeight = 800;
+  const said = [];
+  let mouseFlies = true;
+  const yoke = createControls(canvas, { onNotice: (text) => said.push(text), mouseFlies: () => mouseFlies });
+  const click = (pointerType = 'mouse') => canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType, button: 0 }));
+  const move = (movementX, movementY, buttons = 0) =>
+    window.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse', buttons, movementX, movementY }));
+
+  click();
+  move(0, 200);
+  assert.equal(yoke.sample(0).pitch, 0.5, 'the mouse pulled back lifts the nose, as ↓ does');
+  move(200, 0);
+  assert.equal(yoke.sample(0).roll, 0.5, 'and to the right rolls right');
+  move(-190, -190);
+  assert.deepEqual([yoke.sample(0).pitch, yoke.sample(0).roll], [0, 0], 'near the middle is the middle');
+  send('keydown', 'w', 'KeyW');
+  send('keyup', 'w', 'KeyW');
+  assert.deepEqual([yoke.state.yoke, yoke.state.source], [true, 'mouse'], 'the throttle leaves the mouse flying');
+  send('keydown', 'Shift', 'ShiftLeft', { shiftKey: true });
+  send('keydown', 'ArrowLeft', 'ArrowLeft', { shiftKey: true });
+  send('keyup', 'ArrowLeft', 'ArrowLeft', { shiftKey: true });
+  send('keyup', 'Shift', 'ShiftLeft');
+  assert.equal(yoke.state.yoke, true, 'a glance leaves the mouse flying');
+
+  for (const [key, axis, want] of [['ArrowDown', 'pitch', 1], ['ArrowUp', 'pitch', -1], ['ArrowLeft', 'roll', -1], ['ArrowRight', 'roll', 1]]) {
+    if (!yoke.state.yoke) click();
+    move(90, 90);
+    send('keydown', key, key);
+    assert.equal(yoke.sample(0)[axis], want, `${key} steers after a click on the picture`);
+    assert.deepEqual([document.pointerLockElement, yoke.state.source], [null, 'keyboard'], `${key} frees the pointer`);
+    click();
+    assert.equal(yoke.state.yoke, false, 'a click while an arrow is held does not take the stick');
+    send('keyup', key, key);
+  }
+  assert.match(said.at(-1), /arrow keys/, 'and it is said');
+
+  click();
+  move(200, 200);
+  lock(null); // Escape: the browser's own, no key event
+  click();
+  const { pitch, roll } = yoke.sample(0);
+  assert.deepEqual([pitch, roll], [0, 0], 'the next click starts from the middle');
+  // The browser hands the pointer over a frame later; an arrow can be first.
+  yoke.releaseYoke();
+  canvas.requestPointerLock = () => {};
+  click();
+  send('keydown', 'ArrowDown', 'ArrowDown');
+  lock(canvas);
+  assert.deepEqual([yoke.sample(0).pitch, document.pointerLockElement], [1, null], 'an arrow before the hand-over wins');
+  send('keyup', 'ArrowDown', 'ArrowDown');
+  canvas.requestPointerLock = () => lock(canvas);
+  click();
+  assert.equal(yoke.state.yoke, true, 'and the next click works again');
+  mouseFlies = false;
+  yoke.sample(0);
+  assert.equal(document.pointerLockElement, null, 'a menu or Free look gets the pointer back');
+  click();
+  assert.equal(yoke.state.yoke, false, 'and a click there does not take it');
+  mouseFlies = true;
+  click('touch');
+  assert.equal(yoke.state.yoke, false, 'a finger is not a mouse');
+  move(100, 0, 2);
+  assert.ok(yoke.sample(0).look.yaw > 0.3, 'a drag with the right button turns the head');
+  console.log('  ok  the arrow keys fly, also after a click on the picture');
+}
+
 // A letter the page gives a job must not be on the list that falls back to
 // its position: on some keyboard it would then do another key's work.
 const main = await readFile(new URL('../src/fly/main.js', import.meta.url), 'utf8');

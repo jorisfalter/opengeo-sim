@@ -10,7 +10,7 @@
 //
 // A gamepad is picked up automatically when one is used; nothing has to be
 // configured. The mouse becomes a yoke on click, with pointer lock, and lets
-// go on Escape.
+// go on Escape or as soon as an arrow key is pressed.
 
 // The right hand flies on the arrows, the left hand works the throttle on
 // W and S. Page Up and Page Down are kept because other simulators use them,
@@ -58,12 +58,19 @@ const LOOK_STEP = (45 * Math.PI) / 180; // one click of a LOOK button
 const LOOK_PARK_MAX = (135 * Math.PI) / 180; // three clicks, and no further
 const LOOK_PITCH_MAX = (70 * Math.PI) / 180;
 const LOOK_RETURN = 11; // how fast the head comes back, per second
+// A mouse has no spring and no feel for the middle, and in the assisted law a
+// stick a hair off centre keeps turning the aeroplane. 16 px on an 800 px screen.
+const MOUSE_DEAD = 0.04;
 const MOUSE_LOOK = 0.0032; // radians a pixel on a right-button drag
 
 // Pitch is inverted on purpose: pulling back, which is stick-down on a mouse
 // and arrow-down on a keyboard, raises the nose. That is how an aeroplane works
 // and it is worth not quietly "fixing".
 const HELD = new Set(Object.values(KEY_AXES).flat());
+// The keys that are the stick itself: pitch and roll.
+const STICK_KEYS = new Set(
+  [KEY_AXES.pitchUp, KEY_AXES.pitchDown, KEY_AXES.rollLeft, KEY_AXES.rollRight].flat(),
+);
 
 // Which key was pressed: the letter printed on it, not the place it sits.
 //
@@ -149,7 +156,7 @@ export function groundSteer(roll, pitch, knots) {
   return Math.sign(roll) * Math.min(1, (size - TILLER_DEAD) / (1 - TILLER_DEAD)) * fade;
 }
 
-export function createControls(element, { onAction, onNotice } = {}) {
+export function createControls(element, { onAction, onNotice, mouseFlies = () => true } = {}) {
   const keys = new Set();
   // What each key that is down was taken for, by position. Its keyup can
   // carry another character than its keydown — shift let go in between — and
@@ -234,7 +241,13 @@ export function createControls(element, { onAction, onNotice } = {}) {
   };
 
   // ---- mouse as a yoke ----------------------------------------------------
+  //
+  // Pointer events and not mouse events. Cesium listens on the same canvas and
+  // cancels every pointerdown, and a browser then sends no mousedown and no
+  // mousemove until the button is up: a click on the picture never became the
+  // yoke, and a drag with the right button never turned the head.
   const onMouseMove = (event) => {
+    if (event.pointerType !== 'mouse') return;
     syncModifiers(event);
     // The right button is the head, whether or not the yoke has the pointer:
     // drag with it and you look around, let go and you are facing forward
@@ -261,35 +274,59 @@ export function createControls(element, { onAction, onNotice } = {}) {
     state.mouse.x = clamp(state.mouse.x + event.movementX * scale, -1, 1);
     state.mouse.y = clamp(state.mouse.y + event.movementY * scale, -1, 1);
   };
-  const releaseYoke = () => {
+  const releaseYoke = (notice = 'The mouse no longer steers') => {
     if (!state.yoke) return;
     state.yoke = false;
     state.mouse.x = 0;
     state.mouse.y = 0;
+    if (state.source === 'mouse') state.source = 'keyboard';
     if (document.pointerLockElement) document.exitPointerLock();
-    onNotice?.('Mouse yoke off');
+    onNotice?.(notice);
   };
   const grabYoke = () => {
     if (state.yoke) return;
-    element.requestPointerLock?.();
+    // Refused for a second or so after Escape: the browser's rule, no error.
+    element.requestPointerLock?.()?.catch?.(() => {});
   };
+  const onArrows = () => [...STICK_KEYS].some((code) => keys.has(code));
   document.addEventListener('pointerlockchange', () => {
-    state.yoke = document.pointerLockElement === element;
-    if (state.yoke) {
+    if (document.pointerLockElement === element) {
+      state.yoke = true;
+      // An arrow pressed while the browser was still handing the pointer over.
+      if (onArrows()) {
+        releaseYoke('The arrow keys steer again');
+        return;
+      }
       state.source = 'mouse';
-      onNotice?.('Mouse yoke on — Esc releases');
+      onNotice?.('The mouse steers now — Esc or an arrow key stops that');
+    } else {
+      // Escape under pointer lock is the browser's own and never arrives as a
+      // key, so this is where the yoke is let go of. Centred, or the next
+      // click would start from wherever the last one left it.
+      releaseYoke();
     }
   });
-  element.addEventListener('mousedown', (event) => {
-    if (event.button === 0) grabYoke();
-  });
+  element.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event.pointerType !== 'mouse') return;
+      // Not in a view where a drag moves the camera, and not out of a hand
+      // that is already flying on the arrows.
+      if (!state.yoke && (event.button !== 0 || !mouseFlies() || onArrows())) return;
+      // Cesium would try to capture the pointer, which is an error once it is
+      // locked. Capture phase, so that this comes before it.
+      event.stopImmediatePropagation();
+      grabYoke();
+    },
+    true,
+  );
   // Without this the right-button drag opens the browser's own menu over the
   // windscreen on the way past.
   element.addEventListener('contextmenu', (event) => event.preventDefault());
-  window.addEventListener('mouseup', (event) => {
-    if (event.button === 2) mouseLooking = false;
+  window.addEventListener('pointerup', (event) => {
+    if (event.pointerType === 'mouse') mouseLooking = false;
   });
-  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('pointermove', onMouseMove);
 
   // ---- keyboard -----------------------------------------------------------
   //
@@ -334,7 +371,11 @@ export function createControls(element, { onAction, onNotice } = {}) {
     keys.add(control);
     if (HELD.has(control) || control === 'Space') {
       event.preventDefault();
-      state.source = 'keyboard';
+      // An arrow means "I fly on the keys": whoever clicked the picture
+      // without meaning to is one key away from flying as before. With shift
+      // it is a glance and the mouse keeps the stick.
+      if (STICK_KEYS.has(control) && !shiftDown()) releaseYoke('The arrow keys steer again');
+      state.source = state.yoke ? 'mouse' : 'keyboard';
     }
     switch (control) {
       case 'Escape':
@@ -728,6 +769,7 @@ export function createControls(element, { onAction, onNotice } = {}) {
 
     /** Reads every input and returns the axes for this frame. */
     sample(dt) {
+      if (state.yoke && !mouseFlies()) releaseYoke();
       headLook(dt);
       const onGamepad = readGamepad(dt);
       if (stick.active) {
@@ -749,8 +791,9 @@ export function createControls(element, { onAction, onNotice } = {}) {
       }
       if (!onGamepad) {
         if (state.yoke) {
-          state.pitch = -state.mouse.y;
-          state.roll = state.mouse.x;
+          // Down on the desk is pulling back: nose up, as with a thumb.
+          state.pitch = Math.abs(state.mouse.y) < MOUSE_DEAD ? 0 : state.mouse.y;
+          state.roll = Math.abs(state.mouse.x) < MOUSE_DEAD ? 0 : state.mouse.x;
           state.yaw = axis(KEY_AXES.yawLeft, KEY_AXES.yawRight);
         } else {
           // Shift has taken the arrows for the head this frame, so they are
@@ -848,7 +891,7 @@ export function createControls(element, { onAction, onNotice } = {}) {
     destroy() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('pointermove', onMouseMove);
     },
   };
 }

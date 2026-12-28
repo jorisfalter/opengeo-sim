@@ -270,13 +270,14 @@ for (const type of Object.values(FLEET)) {
 
   // ---- the words
   if (dive) {
-    for (const device of ['keys', 'touch', 'gamepad']) {
+    for (const device of ['keys', 'mouse', 'touch', 'gamepad']) {
       const text = describeCrash(dive, device, vrefFor(type, dive.flaps));
       const all = `${text.title} ${text.what} ${text.advice}`;
       if (device === 'keys' && trace) console.log(`        "${text.title}. ${text.what} ${text.advice}"`);
       yes(`${device}: says the rate and the speed`,
         /[\d,]+ ft\/min/.test(text.what) && text.what.includes(`${Math.round(dive.kias)} kt`));
-      if (device !== 'keys') yes(`${device}: names no key`, !/\b(hold|press) [A-Z↓↑]\b/.test(all), all);
+      if (device === 'mouse') yes('mouse: no arrow key, nothing missing', !/↓|undefined/.test(all), all);
+      else if (device !== 'keys') yes(`${device}: names no key`, !/\b(hold|press) [A-Z↓↑]\b/.test(all), all);
     }
   }
   if (wall) {
