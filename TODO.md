@@ -1,5 +1,13 @@
 # TODO
 
+## Knoppenrij onderin op een smalle telefoon (2026-12-28)
+
+- [x] **Tilt en Sound vielen op een telefoon op zijn kant buiten beeld** (2026-12-28)
+  Zes knoppen van ≥ 108 px zonder rechtergrens: de rij liep altijd tot 794–822 px. Op 568–667 px waren Tilt en Sound niet aan te tikken, op 740 px Sound. Nu een rechtergrens (met notch) en een container query in `fly.css`: is de rij smaller dan 740 px, dan delen de knoppen de breedte (69–108 px, 62 px hoog, 15 px letters). Tablets gelijk. Controle in `test:sky` (667 en 568 px). Review 2026-12-28: rebase op #155 zonder conflict; het echte paneel met `fly.css` in Chrome, zonder 3D: de nieuwe controle faalt op `main` en slaagt hier, ook met notch-marges alles in beeld; build, `test:approach`, `test:fdm`, `test:veld` groen; `test:sky` aan CI gelaten.
+- [ ] **Joris kijkt**: telefoon op zijn kant, `?start=lflb`: alle zes knoppen onderin in beeld en leesbaar?
+- [ ] Het bronnenpilletje linksonder ("ⓘ © IGN, …") ligt op aanraakschermen grotendeels onder de knoppenrij (gemeld door de schrijver). Licentievoorwaarde: pilletje of rij verplaatsen, keuze Joris.
+- [ ] Open kaart op een smalle telefoon ligt over de bovenkant van de rechterknoppen, en op 568 px over Map/Traffic in de bovenbalk.
+
 ## Luchtfoto van de VS meteen (2026-12-28)
 
 - [x] **De Amerikaanse grond was een halve minuut Sentinel-2 (10 m) voordat NAIP kwam** (2026-12-28)
@@ -47,7 +55,6 @@
 - [ ] **Joris kijkt**: `fly.html?start=de-0062`: sta je op de graspiste bij Antersberg (ten zuidoosten van München), niet in Chambéry?
 - [ ] Onbekende code in een link (`?start=zzzz`) opent stil Chambéry; zeg het.
 - [ ] Startmenu: "vlieg vanaf het veld bij jou in de buurt" (locatie van de browser, `fieldsNear` in `towns.js`). Vraagt een locatietoestemming: Joris beslist.
-- [ ] Knoppenrij op touch is ~728 px breed: op smalle telefoons of met een notch valt Sound mogelijk buiten beeld (berekend, niet gezien).
 ## Terrein na een haperende verbinding (2026-12-28)
 
 - [x] **Eén gemist verzoek aan de terreinserver kostte de vlucht of de grond** (2026-12-28)
