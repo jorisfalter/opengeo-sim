@@ -16,6 +16,7 @@ import {
   sampleTerrain,
   sampleTerrainMostDetailed,
 } from 'cesium';
+import { createPixels } from './pixels.js';
 import { createScene } from './scene.js';
 import { retryImagery } from './imageryretry.js';
 import {
@@ -3775,6 +3776,8 @@ async function main() {
     sound.update(aircraft, {});
   }
 
+  const pixels = createPixels(viewer);
+
   // ---- the loop -----------------------------------------------------------
   function frame(now) {
     // Two clocks. The simulation step is clamped, so one slow frame cannot
@@ -4436,6 +4439,9 @@ async function main() {
       seconds: flightClock,
     });
     if (called) sound.say(called);
+    // The clouds give way first (air.js); the pixels only when that is spent.
+    const airNow = sky.air?.state;
+    pixels?.update(wall, !airNow?.on || airNow.level <= 0);
     trafficClock += delta;
     traffic.update(aircraft, trafficClock, trailLivesNow());
     sky.air?.trails(traffic.trails);
@@ -4453,7 +4459,8 @@ async function main() {
       throttle: axes.throttle,
       paused,
       frameMs: wall * 1000,
-      air: sky.air?.state?.level ?? null,
+      air: airNow?.level ?? null,
+      pixels: pixels?.share ?? null,
     });
     minimap.update(aircraft, {
       traffic: tower.enabled ? [...tower.list, ...traffic.list] : traffic.list,

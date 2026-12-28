@@ -128,7 +128,7 @@ export function createRecorder({ build = '', aircraft = '', where = '' } = {}) {
      * @param {object} a       the aeroplane
      * @param {object} context altFt/aglFt as the glass reads them, plus ground
      */
-    update(a, { altFt = 0, aglFt = 0, groundM = null, throttle = 0, paused = false, frameMs = 0, air = null } = {}) {
+    update(a, { altFt = 0, aglFt = 0, groundM = null, throttle = 0, paused = false, frameMs = 0, air = null, pixels = null } = {}) {
       if (!armed || paused) return;
       // How smooth it was, for the heartbeat: "it judders" is a question
       // about the machine it happened on, and no server here has that one.
@@ -204,6 +204,7 @@ export function createRecorder({ build = '', aircraft = '', where = '' } = {}) {
           altFt: round(altFt),
           kias: round(a.kias),
           ...smoothness(frames, air),
+          pixels: round(pixels, 2),
         });
         frames.length = 0;
       }

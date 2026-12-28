@@ -30,7 +30,7 @@ npm run dev   # then open /fly.html
 | `start` | a place from `src/fly/places.js` — the six airfields `lflb` `lflj` `lsgg` `lfli` `lflp` `lfhm`, or `final`, `tarentaise`, `montblanc`, `matterhorn`, `amsterdam`, `grandcanyon`, `fuji` — **or the code of any field in the world index**, such as `eham`, `lszs` or, for a field without an ICAO code, OurAirports' own number (`de-0062`). Giving it at all skips the start menu, which is what makes a shared link land where it says |
 | `lat`, `lon`, `alt`, `hdg`, `speed` | start anywhere instead; `alt` is metres above sea level |
 | `view` | `cockpit`, `chase` or `free` |
-| `res` | how many pixels the world is drawn with per CSS pixel. The default is the screen's own, capped at 2 (phones excepted); `res=1` is Cesium's own default and what this used to do |
+| `res` | how many pixels the world is drawn with per CSS pixel. The default is the screen's own, capped at 2 (phones excepted); `res=1` is Cesium's own default and what this used to do. A number here also stops a slow machine from giving up pixels by itself; `res=auto` lets it do so in software rendering too |
 | `sharpen` | a contrast-limited sharpening pass over the scene, off by default. `sharpen=0.6` is a good place to start |
 | `fdm` | `jsbsim` (the default) or `simple` for the point-mass model, which has no atmosphere and so reports true airspeed as indicated |
 
@@ -2314,6 +2314,21 @@ fragments has to be paid for, and it is paid twice:
 A phone keeps what it had: its ratio is three, its fill rate is a tenth of a
 laptop's, and nine times the fragments is a slideshow. `?res=1` forces the old
 behaviour and `?res=2` the new one, which is how the two were compared.
+
+**A machine that cannot keep up gives some back** (`pixels.js`, 28 December
+2026). On a slow machine only the clouds gave way. A recorded flight that day
+stayed at 50 ms a frame with the clouds at their lightest, and nothing was
+left to give. Now, when the middle frame of three seconds is over 40 ms and
+the clouds have nothing left, the world is drawn at half the width (never
+under 0.75 of a pixel per CSS pixel, so three quarters on a phone). If the
+frames do not come at least 15 % faster, script is what holds the machine up
+and the sharpness is put back; that is tried three times a flight at most. If
+they do, it stays, and goes up a step after twenty seconds under 22 ms. The
+head-up display is text and stays as sharp as it was. The width it ends on is
+remembered and the next flight starts one step above it.
+`npm run test:pixels` flies it on 648 invented machines. What it wins on a
+real tablet or laptop has not been measured; the flight log's `pixels` beside
+`ms` will say.
 
 **What it still cannot do.** At 15 m ahead the full buffer is magnifying the
 photograph 2.3×, and no number of pixels puts back detail that was never
