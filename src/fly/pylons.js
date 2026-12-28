@@ -396,7 +396,7 @@ export function createPylons(viewer, { ready = Promise.resolve(), loader = null 
       Cartesian2.fromElements(light, night > 0.3 ? 1 : 0, uniforms.u_light);
       // The haze low down is paler than the sky overhead.
       const grey = sky ? 0.3 * sky.x + 0.5 * sky.y + 0.2 * sky.z : 0;
-      const tone = (v) => Math.min(0.9, (1.15 * (v * 0.45 + grey * 0.55)) ** (1 / 2.2));
+      const tone = (v) => Math.min(0.9, (1.6 * (v * 0.45 + grey * 0.55)) ** (1 / 2.2));
       Cartesian4.fromElements(
         sky ? tone(sky.x) : 0.62 * light, sky ? tone(sky.y) : 0.71 * light, sky ? tone(sky.z) : 0.80 * light,
         Math.min(budget.reach, Math.max(1500, visibility)), uniforms.u_sky,

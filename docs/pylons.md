@@ -60,6 +60,14 @@ faint outline rather than a flicker. It is drawn as something solid all the
 same, because the haze (`air.js`) goes by depth: against the sky a pale beam
 takes the sky's tone, over the ground it lets the ground through.
 
+The first picture of a line against the sky showed its wires as dark dashes
+with gaps, while the test that counts changed pixels was content. The haze is
+worked out at a lower resolution and fetched back by distance. A pixel none of
+whose four samples had looked at the same thing got their mean: sky over the
+wire, and black along it. `air.js` now looks a cell or two further for such a
+pixel, and otherwise takes the clear air there is up to something so near.
+Pixels with a matching sample are untouched.
+
 The rotors face the wind the weather reports, turn from five knots, and stand
 still while the flight is paused. After dark there is a red lamp on whatever is
 60 m or higher.

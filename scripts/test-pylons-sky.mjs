@@ -21,7 +21,7 @@ const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory',
 const chrome = startChrome([
   '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
   '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
-  '--window-size=960,600', 'about:blank',
+  '--window-size=800,520', 'about:blank',
 ], { stdio: 'ignore' });
 const stop = () => { http.kill(); chrome.kill(); };
 process.on('exit', stop);
@@ -70,7 +70,7 @@ const check = (what, got, good) => {
 // Lindtorp in Denmark: high-voltage lines, and wind farms on every side.
 await send('Runtime.enable');
 await send('Page.enable');
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EKHO&coach=0&traffic=0&time=12:00&cloud=FEW200&vis=40000&trees=0` });
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EKHO&coach=0&traffic=0&time=12:00&cloud=FEW200&vis=40000&trees=0&buildings=0&roads=0` });
 for (let i = 0; i < 180 && !(await evaluate('!!window.__fly')); i += 1) await sleep(1);
 if (!(await evaluate('!!window.__fly'))) { console.error('niet geladen'); process.exit(1); }
 note('page loaded');
@@ -95,7 +95,7 @@ const see = (lat, lon, up, hdg, pitch, seconds = null) => `(async () => {
     camera.setView({ destination: scene.globe.ellipsoid.cartographicToCartesian(at), orientation: { heading: ${hdg} * rad, pitch: ${pitch} * rad, roll: 0 } });
   };
   const off = scene.preRender.addEventListener(pin);
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     await new Promise((r) => setTimeout(r, 250));
     if (i > 8 && scene.globe.tilesLoaded) break;
   }
