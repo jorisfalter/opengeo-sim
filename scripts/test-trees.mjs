@@ -384,6 +384,28 @@ await check('canopy: a measured tree is no more allowed in water, a building, a 
   }
 });
 
+await check('canopy: no tree on an apron, a taxiway or a runway the index does not have; the rest of the field keeps its trees', () => {
+  const unitM = tileM / 4096;
+  const apron = [500, 500, 1100, 900];
+  const field = tile({
+    aeroway: [
+      { type: 3, props: { class: 'aerodrome' }, parts: [square(0, 0, 4096, 4096)] },
+      { type: 3, props: { class: 'apron' }, parts: [square(...apron)] },
+      { type: 2, props: { class: 'taxiway' }, parts: [[[0, 1500], [4096, 1500]]] },
+      { type: 2, props: { class: 'runway' }, parts: [[[0, 2500], [4096, 2500]]] },
+    ],
+  });
+  const open = woodSpots(tile({}), Z, TX, TY, { canopy: picture(() => 18) }).count;
+  const trees = all(woodSpots(field, Z, TX, TY, { canopy: picture(() => 18) }));
+  assert.ok(trees.length > open * 0.85 && trees.length < open, `${open} → ${trees.length}`);
+  for (const t of trees) {
+    const [u, v] = unitOf(t.lat, t.lon);
+    assert.ok(!(u > apron[0] && u < apron[2] && v > apron[1] && v < apron[3]), 'a tree on the apron');
+    assert.ok(Math.abs(v - 1500) * unitM > 24.5, 'a tree on the taxiway');
+    assert.ok(Math.abs(v - 2500) * unitM > 59.5, 'a tree on the runway');
+  }
+});
+
 await check('canopy: a park whose trees were measured is as full as they are; tall canopy is tall trees', () => {
   const park = (t) => { const [u, v] = unitOf(t.lat, t.lon); return u > 2048 && v < 2048; };
   const perSide = Math.round(tileM / TREE_SPACING_M);

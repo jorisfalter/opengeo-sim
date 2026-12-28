@@ -116,7 +116,10 @@ CORS and no key. One zoom-12 picture covers four cells of trees. A lattice
 point is a tree when the map says wood *or* the picture says canopy of 7 m
 or more; water, buildings, roads, runways and baked boxes are kept clear
 exactly as before, and a measured tree is drawn as tall as it was measured
-(7 m → the shortest sprite, 30 m → the tallest).
+(7 m → the shortest sprite, 30 m → the tallest). The airport's own paving
+in the map tile (`aeroway`: aprons, taxiways, runways) is kept clear as
+well: round 60 random fields the picture's 30 m pixels stood 13 trees on
+taxiways and 2 on aprons, where the map alone had 1; now none.
 
 | | map → with canopy | of the real trees | wooded fields left bare | added trees WorldCover agrees with |
 | --- | --- | --- | --- | --- |

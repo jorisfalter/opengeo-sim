@@ -16,10 +16,11 @@
 //
 // Where the map has them. Outside Europe most woods were never drawn (a
 // quarter of the real trees round 42 random airfields, docs/trees.md), and
-// nowhere is a garden suburb, a hedgerow or an orchard a wood. So the measured canopy (canopy.js: tree height in 2020, 30 m a
-// pixel, the whole earth) is laid under the map: a point is a tree when the
-// map says wood or the satellite says canopy, and what the map says is no
-// place for a tree — water, a building, a road, a runway — still is none.
+// nowhere is a garden suburb, a hedgerow or an orchard a wood. So the
+// measured canopy (canopy.js: tree height in 2020, 30 m a pixel, the whole
+// earth) is laid under the map: a point is a tree when the map says wood or
+// the satellite says canopy, and what the map says is no place for a tree —
+// water, a building, a road, a runway, an apron — still is none.
 //
 // A tile is cut into CHUNKS × CHUNKS squares of about 600 m, and the trees
 // are handed back by square: the stream (treestream.js) plants only the
@@ -58,6 +59,11 @@ export const CLEAR_END_M = 300;
 // seen by everyone who follows the motorway in. Paths and forest tracks are
 // under the canopy and stay there.
 export const ROAD_CLEAR_M = { motorway: 20, trunk: 16, primary: 13, secondary: 12, tertiary: 11, minor: 10, service: 8, rail: 9 };
+
+// And round an airport's own paving as the map has it: a canopy pixel is
+// 30 m and spills over a taxiway's edge, and the index `clearways` reads can
+// have a runway beside the asphalt that is drawn (field.js' fixRunways).
+export const AEROWAY_CLEAR_M = { runway: CLEAR_HALF_MIN_M, taxiway: 25 };
 
 const EARTH = 40075016.686;
 const METERS_PER_DEGREE = 111320;
@@ -98,8 +104,8 @@ function edgesByRow(polygon, perSide) {
  */
 function roadsByRow(bytes, perSide, tileMetres) {
   const rows = new Array(perSide);
-  for (const road of decodeLines(bytes, ['transportation'])) {
-    const metres = ROAD_CLEAR_M[road.props.class];
+  for (const road of decodeLines(bytes, ['transportation', 'aeroway'])) {
+    const metres = (road.layer === 'aeroway' ? AEROWAY_CLEAR_M : ROAD_CLEAR_M)[road.props.class];
     if (!metres || road.props.brunnel === 'tunnel') continue;
     const clear = metres / tileMetres;
     for (const line of road.lines) {
@@ -280,7 +286,9 @@ export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = nul
     if (any) canopyAt = (u, v) => read(Math.floor(left + u * span), Math.floor(top + v * span));
   }
   if (!land.length && !canopyAt) return { chunks: [], count: 0 };
-  for (const f of [...land, ...decodeTile(bytes, ['water', 'building'])]) {
+  for (const f of [...land, ...decodeTile(bytes, ['water', 'building', 'aeroway'])]) {
+    // The field's whole ground is not paving: there are trees on it.
+    if (f.layer === 'aeroway' && (f.props.class === 'aerodrome' || f.props.class === 'heliport')) continue;
     const wood = f.layer === 'landcover' && f.props.class === 'wood';
     const into = f.layer === 'landcover' ? shapes : bare;
     // Everything in units of this feature's extent, scaled to one tile = 1.
