@@ -111,15 +111,20 @@ const see = (night, light) => `(() => {
     return px;
   };
   const primitive = scene.primitives._primitives.find((p) => p.appearance?.uniforms?.u_light && p.appearance.vertexShaderSource.includes('in vec3 look;'));
-  const px = shot();
-  const url = scene.canvas.toDataURL('image/png');
+  // Without, with, without: the ground may still be getting sharper, and what
+  // changed between the two without is not the tower.
   primitive.show = false;
   const bare = shot();
   primitive.show = true;
+  const px = shot();
+  const url = scene.canvas.toDataURL('image/png');
+  primitive.show = false;
+  const after = shot();
+  primitive.show = true;
+  const apart = (a, b, i) => Math.abs(a[i * 4] - b[i * 4]) + Math.abs(a[i * 4 + 1] - b[i * 4 + 1]) + Math.abs(a[i * 4 + 2] - b[i * 4 + 2]);
   let [n, left, right, top, sum] = [0, w, 0, 0, 0];
   for (let i = 0; i < w * h; i += 1) {
-    const d = Math.abs(px[i * 4] - bare[i * 4]) + Math.abs(px[i * 4 + 1] - bare[i * 4 + 1]) + Math.abs(px[i * 4 + 2] - bare[i * 4 + 2]);
-    if (d < 24) continue;
+    if (apart(px, bare, i) < 24 || apart(px, after, i) < 24 || apart(bare, after, i) >= 12) continue;
     const [x, y] = [i % w, Math.floor(i / w)];
     if (Math.abs(x / w - 0.5) > 0.2) continue;
     n += 1; sum += px[i * 4 + 1];
@@ -137,7 +142,7 @@ const say = (got) => `${got.n} pixels, ${(got.wide * 100).toFixed(0)} % wide, to
 const day = await look(`${START}-day`, 0, 1);
 check('it stands in the picture by day', say(day), day.n > 1500 && day.wide > 0.04 && day.wide < 0.4 && day.top > 0.5);
 const dark = await look(`${START}-night`, 1, 0.06);
-check('and does not shine at night', say(dark), dark.tone < day.tone * 0.6);
+check('and does not shine at night', say(dark), dark.n > 1500 && dark.tone < day.tone * 0.6);
 await evaluate('window.__fly.controlTowers.toggle(false)');
 const left = await evaluate('window.__fly.controlTowers.state.fields.length');
 check('switched off, none are left', left, left === 0);
