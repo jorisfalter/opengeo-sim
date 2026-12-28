@@ -731,7 +731,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       text(
         'config',
         `${a.gear ? 'gear' : 'clean'} · flaps ${a.flapLabel ?? a.flaps ?? 0}${a.onGround ? ' · ground' : ''}` +
-          `${extra.brakes ? ' · brake' : ''}${extra.speedbrake ? ' · speedbrake' : ''}`,
+          `${extra.brakes ? ' · brake' : ''}${a.groundSpoilers ? ' · spoilers' : extra.speedbrake ? ' · speedbrake' : ''}`,
       );
       text('trim', `trim ${((extra.trim ?? 0) * 100).toFixed(0)}`);
       text('gload', `${(a.gLoad ?? 1).toFixed(1)} g`);

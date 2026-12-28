@@ -147,6 +147,7 @@
   </propulsion>
 
   <flight_control name="FCS: PC-24">
+    <property value="0">fcs/ground-spoiler-cmd-norm</property>
     <channel name="Pitch">
       <summer name="Pitch Trim Sum">
         <input>fcs/elevator-cmd-norm</input>
@@ -224,6 +225,19 @@
         <output>fcs/speedbrake-pos-norm</output>
       </kinematic>
     </channel>
+
+    <!-- Every spoiler panel at once, on the ground only. jsbsim.js opens them
+         at touchdown with the levers closed; no hand and no key reaches it. -->
+    <channel name="Ground spoilers">
+      <kinematic name="Ground Spoiler Control">
+        <input>fcs/ground-spoiler-cmd-norm</input>
+        <traverse>
+          <setting><position>0</position><time>0</time></setting>
+          <setting><position>1</position><time>0.8</time></setting>
+        </traverse>
+        <output>fcs/ground-spoiler-pos-norm</output>
+      </kinematic>
+    </channel>
   </flight_control>
 
   <aerodynamics>
@@ -253,6 +267,21 @@
           <property>metrics/Sw-sqft</property>
           <property>fcs/elevator-pos-rad</property>
           <value>0.30</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CLgroundspoiler">
+        <description>Three quarters of the flaps' lift and most of the level wing's, gone</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/ground-spoiler-pos-norm</property>
+          <sum>
+            <value>-0.12</value>
+            <product>
+              <property>fcs/flap-pos-deg</property>
+              <value>-0.0169</value>
+            </product>
+          </sum>
         </product>
       </function>
       <function name="aero/coefficient/CLspeedbrake">
@@ -337,6 +366,15 @@
           <property>metrics/Sw-sqft</property>
           <property>gear/gear-pos-norm</property>
           <value>0.022</value>
+        </product>
+      </function>
+      <function name="aero/coefficient/CDgroundspoiler">
+        <description>Drag from the ground spoilers</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>fcs/ground-spoiler-pos-norm</property>
+          <value>0.05</value>
         </product>
       </function>
       <function name="aero/coefficient/CDspeedbrake">

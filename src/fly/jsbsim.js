@@ -31,6 +31,12 @@ const TANKS = 12;
 const DEG = Math.PI / 180;
 const G = 9.80665; // metres a second squared
 const KT_FPS = 1 / 1.68781; // knots per foot-a-second
+// The ground spoilers: with the lever below this, over this speed on the
+// ground, and shut again below that one or this far off it. See dumpLift.
+const SPOILER_LEVER = 0.05;
+const SPOILER_KT = 72;
+const SPOILER_STOW_KT = 30;
+const SPOILER_SKIP_M = 3;
 // How far round the reverser turns the jet. See `throttle()` for why it is
 // 120° and not 180°.
 const REVERSE_RAD = (120 * Math.PI) / 180;
@@ -356,6 +362,10 @@ class Fdm {
     this.rolling = false;
     this.handBank = false;
     this.foot = 0;
+    this.groundSpoilers = false;
+    this.aircraft.groundSpoilers = false;
+    this.set('fcs/ground-spoiler-cmd-norm', 0);
+    this.set('fcs/ground-spoiler-pos-norm', 0);
     // Every flight starts with the fuel the aircraft file loads. Running the
     // initial conditions again does not refill the tanks — fuel is state, not
     // a condition — so arriving at a new airport after burning two hours of
@@ -472,7 +482,7 @@ class Fdm {
     s.aileronR = this.get('fcs/right-aileron-pos-rad');
     s.elevator = this.get('fcs/elevator-pos-rad');
     s.rudder = this.get('fcs/rudder-pos-rad');
-    s.brake = this.get('fcs/speedbrake-pos-norm');
+    s.brake = Math.max(this.get('fcs/speedbrake-pos-norm'), this.get('fcs/ground-spoiler-pos-norm') || 0);
     s.steer = this.get('fcs/steer-cmd-norm');
     // The air's density against the standard sea-level day, from the real
     // temperature and pressure once setAir has been given them.
@@ -485,6 +495,7 @@ class Fdm {
       this.get('gear/unit/WOW') > 0.5 ||
       this.get('gear/unit[1]/WOW') > 0.5 ||
       this.get('gear/unit[2]/WOW') > 0.5;
+    a.mainsDown = this.get('gear/unit[1]/WOW') > 0.5 || this.get('gear/unit[2]/WOW') > 0.5;
     a.thrust = 0;
     let flow = 0;
     for (let i = 0; i < this.type.engines; i += 1) {
@@ -764,6 +775,7 @@ class Fdm {
     // Whole steps, with what is left over carried to the next frame; pace.js.
     this.pace ??= createPace(DT, MAX_STEPS);
     this.pace.run(a, dt, () => {
+      this.dumpLift(throttle);
       this.fly(a.onGround);
       if (!this.sdk.run()) return false;
       this.sample();
@@ -951,6 +963,32 @@ class Fdm {
     this.set('fcs/left-brake-cmd-norm', on ? 1 : 0);
     this.set('fcs/right-brake-cmd-norm', on ? 1 : 0);
     this.set('fcs/center-brake-cmd-norm', on ? 1 : 0);
+  }
+
+  /**
+   * The ground spoilers, which nobody pulls.
+   *
+   * With the flaps down the wing still carries the whole aeroplane at
+   * touchdown: an A320 put on the runway at 700 ft/min went back up two to
+   * six metres and flew for another five seconds. What keeps a real one down
+   * is every spoiler panel opening by itself when the main wheels touch with
+   * the levers closed, and shutting when a lever is opened to go around. The
+   * same speed opens them on a take-off given up. Out through a skip, shut
+   * once it is properly flying again: they are a brake on the ground and a
+   * trapdoor in the air. A Concorde has none.
+   */
+  dumpLift(lever) {
+    if (this.type.speedbrake === false) return;
+    const a = this.aircraft;
+    const out = this.groundSpoilers;
+    const kt = (a.groundSpeed ?? 0) / KT;
+    const high = !a.onGround && a.agl > this.type.parkedCg + SPOILER_SKIP_M;
+    const want = lever < SPOILER_LEVER && !high
+      && (out ? kt > SPOILER_STOW_KT : a.mainsDown && kt > SPOILER_KT);
+    if (want === out) return;
+    this.groundSpoilers = want;
+    a.groundSpoilers = want;
+    this.set('fcs/ground-spoiler-cmd-norm', want ? 1 : 0);
   }
 
   setSpeedbrake(on) {
