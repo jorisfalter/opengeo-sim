@@ -12,6 +12,7 @@
 //
 // No Cesium and no clock of its own, so scripts/test-aerodrome.mjs can run an
 // hour of a busy field in a second and count the times two were on it.
+import { PROP, propScale } from './airframes.js';
 import { dijkstra, metres } from './ground.js';
 
 const M = 111320;
@@ -54,7 +55,6 @@ const light = (type) => /^(CNJ|CN|BE|PA)/.test(String(type ?? ''));
  * neither.
  */
 export const piston = (type) => /^(CN(?!J)|PA)/.test(String(type ?? ''));
-const TURBOPROP = /^(DH|AT|SF3|JS|EM2|D28|D38|SH|F50|L4T|AN|YN)/;
 
 /** The shortest runway anything here flies from, and the shortest with a tower. */
 export const STRIP_M = 450;
@@ -79,7 +79,7 @@ export function handling(type, runwayM = 3000) {
   const t = String(type ?? '');
   const p = piston(t) ? { scale: 0.5, rotate: 29, accel: 1.5, climb: 41, angle: 5, nose: 9, touch: 130, far: 12000, fixed: true }
     : light(t) ? { scale: 0.62, rotate: 54, accel: 2.3, climb: 95, angle: 7.5, nose: 12, touch: 280, far: 30000 }
-      : TURBOPROP.test(t) ? { scale: 0.86, rotate: 58, accel: 2, climb: 90, angle: 6.5, nose: 10, touch: 300, far: 30000 }
+      : propScale(t) ? { scale: 0.86, rotate: 58, accel: 2, climb: 90, angle: 6.5, nose: 10, touch: 300, far: 30000 }
         : { scale: 1, rotate: 74, accel: 2.3, climb: 125, angle: 7.5, nose: 14, touch: 330, far: 30000 };
   p.touch = Math.min(p.touch, runwayM * 0.25);
   // As fast over the fence as the roll-out in `landing` can lose again.
@@ -154,14 +154,14 @@ export function approachRoute(end, from, small, scale = small ? 0.62 : 1) {
   return { kind, ...fillet(corners, radii) };
 }
 
-// The one airliner model is 35.2 m from tip to tip, and tower.js draws it at
-// one of four sizes; these are the same four, so that what is planned here
-// is as wide as what is drawn there.
+// The jet model is 35.2 m from tip to tip, and is drawn at one of four sizes;
+// the propeller airliner has its own (airframes.js).
 const SPAN_M = 35.2;
-const drawnSize = (type) => (/^(7[4-8]|33|34|35|38)/.test(type ?? '') ? 1.55 : light(type) ? 0.46
-  : /^(DH|AT|ER|CR|E7|E9|SF)/.test(type ?? '') ? 0.8 : 1);
+/** How big tower.js draws the jet for this type. */
+export const jetSize = (type) => (/^(7[4-8]|33|34|35|38)/.test(type ?? '') ? 1.55 : light(type) ? 0.46
+  : /^(ER|CR|E7|E9)/.test(type ?? '') ? 0.8 : 1);
 /** Tip to tip, as drawn. */
-export const spanOf = (type) => SPAN_M * drawnSize(String(type ?? ''));
+export const spanOf = (type) => (propScale(type) ? PROP.span * propScale(type) : SPAN_M * jetSize(type));
 // The room a stand has to have for each of the four, narrowest first: the
 // span and three metres, and for a widebody the 7.5 m that code E asks for
 // and a little, which also keeps it off a stand built for an A321.

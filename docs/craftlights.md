@@ -48,14 +48,16 @@ aeroplanes of the fields around you.
 
 The light aircraft of `build-light.mjs` have a table of their own
 (`LIGHT_LAMPS`), on its 11 m wing and 8.2 m fuselage, because the
-narrowbody's lamps scaled to 46 % would hang a metre beside its high wing.
+narrowbody's lamps scaled to 46 % would hang a metre beside its high wing. The
+propeller airliner has its own nine too (`PROP_LAMPS`).
 
 Far off a model is drawn larger than it is (`minimumPixelSize`: 5 px at the
 field, up to 24 px in the sky with a `maximumScale` of 120). Lamps at the
 real size would then sit inside the enlarged, depth-tested skin and never be
 seen, which is exactly where they matter. So `craftlights.js` spreads them
 by the same factor Cesium's Model uses: the scale that makes the bounding
-sphere (29.4 m for the liners, 8.1 m for the light aircraft, 26.3 m for
+sphere (29.4 m for the liners, 8.1 m for the light aircraft, 22.3 m for the
+propeller airliner, 26.3 m for
 `airliner.glb`, at scale 1) that many pixels across, capped at the
 `maximumScale`.
 

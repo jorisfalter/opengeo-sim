@@ -11,11 +11,15 @@
 //
 // One file per colour scheme, because a tint on the entity would colour the
 // windows and the tyres too. The gear is its own node, so that it can go up.
+//
+// At the end the same tools make the propeller airliner, public/fly/props/: a
+// high wing, two turboprops and a T-tail, 27 metres each way. One flight in
+// nine is flown by one, and at three airline fields in ten most of them are.
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const L = 37.6;
 const R = 1.98;
-const NOSE = L / 2;
+let NOSE = L / 2;
 const mats = {
   skin: [0.93, 0.94, 0.95, 0.1, 0.32], belly: [0.62, 0.65, 0.68, 0.2, 0.4],
   glass: [0.02, 0.025, 0.035, 0.3, 0.12], metal: [0.62, 0.63, 0.66, 0.85, 0.3],
@@ -28,7 +32,7 @@ const SCHEMES = [
 ];
 const linear = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
 
-const parts = { body: {}, gear: {}, shade: {} };
+let parts = { body: {}, gear: {}, shade: {} };
 let into = 'body';
 const mesh = (mat) => (parts[into][mat] ??= { p: [], n: [], i: [] });
 const norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
@@ -58,7 +62,7 @@ function flat(mat, points, n) {
 
 // ---- fuselage -----------------------------------------------------------
 const SIDES = 36;
-const shape = (d) => { // d metres from the nose: radius and how high the axis sits
+let shape = (d) => { // d metres from the nose: radius and how high the axis sits
   if (d < 6) { const t = d / 6; return [R * Math.sqrt(1 - (1 - t) ** 2.15) + 0.02, -0.42 * (1 - t) ** 1.7]; }
   if (d < 24.5) return [R, 0];
   const t = (d - 24.5) / (L - 24.5);
@@ -159,9 +163,9 @@ strut(0, WHEELS_Y + 0.38, -1.7, 13.6, 0.09);
 // An aeroplane with nothing under it floats, however well its wheels are
 // placed. Soft at the edges by vertex colour; hidden again in the air.
 into = 'shade';
-const soft = (outline, centre) => {
+const soft = (outline, centre, wheels = WHEELS_Y) => {
   const m = mesh('shade'); m.c ??= [];
-  const first = m.p.length / 3; const y = WHEELS_Y + 0.14;
+  const first = m.p.length / 3; const y = wheels + 0.14;
   const ring = (k, a) => outline.forEach(([x, z]) => { m.p.push(centre[0] + (x - centre[0]) * k, y, centre[1] + (z - centre[1]) * k); m.n.push(0, 1, 0); m.c.push(0, 0, 0, a); });
   m.p.push(centre[0], y, centre[1]); m.n.push(0, 1, 0); m.c.push(0, 0, 0, 0.5);
   ring(0.62, 0.42); ring(1.16, 0);
@@ -181,7 +185,7 @@ for (const s of [1, -1]) {
 // ---- glb ----------------------------------------------------------------
 const pad = (b, fill = 0) => (b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - (b.length % 4), fill)]) : b);
 const chunk = (data, type) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, data]); };
-function glb([one, two]) {
+function glb([one, two], parts) {
   const names = Object.keys(mats);
   const bufs = []; const views = []; const accessors = []; let at = 0;
   const add = (arr, target, type, componentType, bounds) => {
@@ -190,7 +194,8 @@ function glb([one, two]) {
     accessors.push({ bufferView: views.length - 1, componentType, count: arr.length / ({ VEC3: 3, VEC4: 4 }[type] ?? 1), type, ...bounds });
     return accessors.length - 1;
   };
-  const meshes = ['body', 'gear', 'shade'].map((key) => ({ name: key, primitives: Object.entries(parts[key]).map(([mat, m]) => {
+  const nodes = Object.keys(parts);
+  const meshes = nodes.map((key) => ({ name: key, primitives: Object.entries(parts[key]).map(([mat, m]) => {
     // Half a turn about the vertical: glTF's forward is -Z.
     const turn = (list) => Float32Array.from(list, (v, i) => (i % 3 === 1 ? v : -v));
     const p = turn(m.p); const lo = [9e9, 9e9, 9e9]; const hi = [-9e9, -9e9, -9e9];
@@ -206,19 +211,117 @@ function glb([one, two]) {
   });
   const bin = Buffer.concat(bufs);
   const json = pad(Buffer.from(JSON.stringify({
-    extensionsUsed: ['KHR_materials_unlit'], asset: { version: '2.0', generator: 'opengeo-sim build-liners' }, scene: 0, scenes: [{ nodes: [0, 1, 2] }],
-    nodes: [{ mesh: 0, name: 'body' }, { mesh: 1, name: 'gear' }, { mesh: 2, name: 'shade' }], meshes, materials, accessors, bufferViews: views,
+    extensionsUsed: ['KHR_materials_unlit'], asset: { version: '2.0', generator: 'opengeo-sim build-liners' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }],
+    nodes: nodes.map((name, i) => ({ mesh: i, name })), meshes, materials, accessors, bufferViews: views,
     buffers: [{ byteLength: bin.length }],
   })), 0x20);
   const a = chunk(json, 0x4e4f534a); const b = chunk(bin, 0x004e4942);
   const head = Buffer.alloc(12); head.write('glTF', 0, 'ascii'); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + a.length + b.length, 8);
   return Buffer.concat([head, a, b]);
 }
-await mkdir('public/fly/liners', { recursive: true });
-let bytes = 0;
-for (const [i, scheme] of SCHEMES.entries()) {
-  const file = glb(scheme); bytes = file.length;
-  await writeFile(`public/fly/liners/${i}.glb`, file);
+async function write(folder, schemes, made) {
+  await mkdir(folder, { recursive: true });
+  let bytes = 0;
+  for (const [i, scheme] of schemes.entries()) {
+    const file = glb(scheme, made); bytes = file.length;
+    await writeFile(`${folder}/${i}.glb`, file);
+  }
+  const triangles = Object.values(made).flatMap(Object.values).reduce((n, m) => n + m.i.length / 3, 0);
+  console.log(`${folder}: ${schemes.length} kleurstellingen, ${triangles} driehoeken, ${Math.round(bytes / 1024)} kB per stuk`);
 }
-const triangles = Object.values(parts).flatMap(Object.values).reduce((n, m) => n + m.i.length / 3, 0);
-console.log(`${SCHEMES.length} kleurstellingen, ${triangles} driehoeken, ${Math.round(bytes / 1024)} kB per stuk`);
+await write('public/fly/liners', SCHEMES, parts);
+
+// ---- the propeller airliner ----------------------------------------------
+// The proportions of a 70-seat regional turboprop: 27.2 m long, 27 m across,
+// 7.7 m high on short legs. src/fly/airframes.js scales it to the others and
+// knows its span and its wheels. Two nodes more than a jet: `still`, the
+// blades as they stand, and `spin`, the disc they are when they turn.
+parts = { body: {}, gear: {}, shade: {}, still: {}, spin: {} };
+into = 'body';
+const PL = 27.2; const PR = 1.4;
+NOSE = PL / 2;
+shape = (d) => {
+  if (d < 4) { const t = d / 4; return [PR * Math.sqrt(1 - (1 - t) ** 2.2) + 0.02, -0.38 * (1 - t) ** 1.6]; }
+  if (d < 17.5) return [PR, 0];
+  const t = (d - 17.5) / (PL - 17.5);
+  return [PR * (1 - t ** 1.5) + 0.14 * t, 0.95 * t ** 1.3];
+};
+const along = [0, 0.1, 0.3, 0.6, 1, 1.5, 2.1, 2.8, 3.4, 4, 7, 10, 13, 16, 17.5, 19, 20.5, 22, 23.5, 25, 26.3, PL];
+grid(along.map((d) => {
+  const [r, up] = shape(d);
+  return Array.from({ length: 28 }, (_, k) => { const a = (k / 28) * Math.PI * 2; return [Math.cos(a) * r, Math.sin(a) * r + up, NOSE - d]; });
+}), (r, c) => {
+  const a = ((c + 0.5) / 28) * 360;
+  if (along[r] >= 22) return 'paint';
+  return a > 222 && a < 318 ? 'belly' : 'skin';
+});
+for (const side of [0, 1]) {
+  const f = (a) => (side ? 180 - a : a);
+  const pane = (d0, d1, a0, a1) => {
+    const q = [onHull(d0, f(a0)), onHull(d1, f(a0)), onHull(d1, f(a1)), onHull(d0, f(a1))];
+    flat('glass', side ? q.reverse() : q, [side ? -1 : 1, 0.2, 0]);
+  };
+  for (let d = 5.6; d < 20; d += 0.78) pane(d - 0.13, d + 0.13, 8, 22);
+  pane(1.95, 2.6, 26, 52);
+  const w = [onHull(1.3, f(54), 0.02), onHull(1.85, f(30), 0.02), onHull(2.1, f(54), 0.02), onHull(1.95, f(88), 0.02), onHull(1.25, f(88), 0.02)];
+  flat('glass', side ? w.reverse() : w, norm([side ? -0.4 : 0.4, 0.6, 0.7]));
+}
+const WING = 1.32; // the wing lies across the top of the fuselage
+const HUB = { x: 4.05, y: 1.0, z: 5.0, r: 1.96 };
+for (const s of [1, -1]) {
+  wing([[0, WING, 2.3, 2.6, 1.3], [s * 4.9, WING, 2.3, 2.6, 1.3], [s * 13.3, WING + 0.22, 1.75, 1.55, 1.2]], 'skin');
+  wing([[s * 13.3, WING + 0.22, 1.75, 1.55, 1.2], [s * 13.52, WING + 0.24, 1.45, 1.0, 1]], 'paint2');
+  wing([[0, 5.45, -10.9, 1.95], [s * 3.65, 5.45, -11.35, 1.15]], 'skin');
+  // Nacelle, deeper than it is wide, and the intake under the spinner.
+  const x = s * HUB.x;
+  const tube = (list, mat, n = 20) => grid(list.map(([z, w, h, y]) => Array.from({ length: n }, (_, k) => {
+    const a = (k / n) * Math.PI * 2; return [x + Math.cos(a) * w, y + Math.sin(a) * h, z];
+  })), mat);
+  tube([[HUB.z + 0.5, 0.02, 0.02, HUB.y], [HUB.z + 0.36, 0.17, 0.17, HUB.y], [HUB.z + 0.1, 0.28, 0.28, HUB.y], [HUB.z - 0.15, 0.31, 0.31, HUB.y]], 'metal', 14);
+  tube([[HUB.z - 0.15, 0.31, 0.31, HUB.y], [HUB.z - 0.25, 0.42, 0.46, 0.94], [HUB.z - 1.0, 0.54, 0.66, 0.88], [2.2, 0.58, 0.74, 0.88], [0.2, 0.52, 0.62, 0.95], [-1.2, 0.3, 0.32, 1.1], [-1.9, 0.04, 0.05, 1.2]], 'paint2');
+  tube([[HUB.z - 0.2, 0.26, 0.1, 0.52], [HUB.z - 0.5, 0.26, 0.1, 0.52]], 'dark', 12);
+  tube([[HUB.z - 0.2, 0.01, 0.01, 0.52], [HUB.z - 0.2, 0.26, 0.1, 0.52]], 'dark', 12);
+  // The bulge on the fuselage that the main wheels fold into.
+  grid([[3.2, 0.03], [2.4, 0.3], [1, 0.48], [-1, 0.48], [-2.4, 0.26], [-3.2, 0.03]].map(([z, r]) => Array.from({ length: 12 }, (_, k) => {
+    const a = (k / 12) * Math.PI * 2; return [s * 1.2 + Math.cos(a) * r * 1.15, -0.98 + Math.sin(a) * r, z];
+  })), 'belly');
+}
+wing([[0, 0.9, -7.2, 5.0, 0.7], [0, 2.4, -9.0, 3.5, 0.8], [0, 5.5, -10.75, 2.3, 0.8]], 'paint', true);
+
+for (const s of [1, -1]) {
+  const at = (a, r, z = 0) => [s * HUB.x + Math.cos(a) * r, HUB.y + Math.sin(a) * r, HUB.z + z];
+  into = 'still';
+  for (let k = 0; k < 6; k += 1) {
+    const a = (k / 6) * Math.PI * 2 + 0.3;
+    flat('dark', [at(a - 0.3, 0.27, -0.04), at(a - 0.14, 0.9, -0.06), at(a - 0.08, HUB.r, -0.02), at(a + 0.08, HUB.r, 0.02), at(a + 0.14, 0.9, 0.06), at(a + 0.3, 0.27, 0.04)], [0, 0, 1]);
+  }
+  // Turning: a grey haze, thicker towards the middle, with the light rim the
+  // painted tips draw. The unlit see-through material the shadow has.
+  into = 'spin';
+  const m = mesh('shade'); m.c ??= [];
+  const rings = [[0.28, 0.05, 0.3], [1.2, 0.06, 0.2], [1.8, 0.08, 0.17], [1.86, 0.75, 0.24], [HUB.r, 0.75, 0.1]];
+  const first = m.p.length / 3; const n = 32;
+  for (const [r, grey, alpha] of rings) for (let k = 0; k < n; k += 1) {
+    m.p.push(...at((k / n) * Math.PI * 2, r)); m.n.push(0, 0, 1); m.c.push(grey, grey, grey, alpha);
+  }
+  for (let r = 0; r + 1 < rings.length; r += 1) for (let k = 0; k < n; k += 1) {
+    const a = first + r * n + k; const b = first + r * n + ((k + 1) % n);
+    m.i.push(a, a + n, b + n, a, b + n, b);
+  }
+}
+
+into = 'gear';
+const PROP_WHEELS_Y = -2.15;
+for (const s of [1, -1]) {
+  strut(s * 1.75, PROP_WHEELS_Y + 0.43, -0.95, 0.3, 0.1);
+  wheel(s * 1.75 - 0.21, PROP_WHEELS_Y + 0.43, 0.3, 0.43, 0.24);
+  wheel(s * 1.75 + 0.21, PROP_WHEELS_Y + 0.43, 0.3, 0.43, 0.24);
+  wheel(s * 0.17, PROP_WHEELS_Y + 0.23, 11.0, 0.23, 0.15);
+}
+strut(0, PROP_WHEELS_Y + 0.23, -1.0, 11.0, 0.07);
+
+into = 'shade';
+soft(oval(0, 0, 1.9, 13.4), [0, 0], PROP_WHEELS_Y);
+soft([[-13.4, 1.8], [-4, 2.4], [4, 2.4], [13.4, 1.8], [13.4, 0.2], [4, -0.4], [-4, -0.4], [-13.4, 0.2]], [0, 1], PROP_WHEELS_Y);
+soft([[-3.6, -11.3], [3.6, -11.3], [3.6, -12.6], [-3.6, -12.6]], [0, -12], PROP_WHEELS_Y);
+await write('public/fly/props', [SCHEMES[0], SCHEMES[1], SCHEMES[2], SCHEMES[4]], parts);

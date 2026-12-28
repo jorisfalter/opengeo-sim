@@ -7865,3 +7865,31 @@ Concorde has no flaps and keeps four steps.
 
 `F` still goes round through the bigger settings on its way to none, which in
 the airliners flashes `FLAP SPEED` for a second or so.
+
+## Propellers (2026-12-28)
+
+Every airliner was the same twin-jet, scaled: an ATR was a jet at four fifths,
+a Metroliner a jet at full size. By `movements.js` 11.2 % of the world's
+flights are turboprops; at 848 of the 2,681 airline fields they are more than
+half of what comes, and at 1,431 there is at least one. Nineteen of the 35
+propeller types (Metroliner, Jetstream, Antonov 24, Beech 1900D, Let 410) and
+the Caravan and Navajo were unknown to `kindOf` and also flew 460 kt at an
+airliner's level.
+
+- **One list**, `src/fly/airframes.js`: which IATA codes have propellers and
+  how big each is against the model. `movements.js` (speed, level),
+  `aerodrome.js` (approach, room on a stand), `tower.js` and `traffic.js`
+  (what is drawn) all ask it; before there were three lists that disagreed.
+  The spans come out within 8 % of the real ones for the nine types checked.
+- **One model**, `public/fly/props/`, from `npm run build:liners`: high wing,
+  two engines, six blades, T-tail, 27 m each way, 4,556 triangles, 230 kB
+  (the jet has 5,786 and 305 kB). It has the jet's four paints, so
+  `livery.js` repaints it in the same way and Wideroe's is green.
+- **Two nodes more**: `still`, the blades, and `spin`, a see-through disc.
+  Parked shows the blades, everything else the disc.
+- It is fetched only when a turboprop is near.
+
+One shape for all of them: a Saab 340 or a Beech 1900 really has its wing low,
+and a Dash 7 four engines. `test-traffic.mjs` checks the list, the spans and
+the wheels; `test-liveries.mjs` flies beside a turboprop and runs `tower.js`
+at Bodo for half an hour, looking at the blades every ten seconds.

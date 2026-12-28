@@ -85,6 +85,14 @@ export const LIGHT_LAMPS = Object.freeze([
   [0, 3.4, -0.05],
 ].map((at, i) => Object.freeze({ ...LAMPS[i], at })));
 
+/** And on the propeller airliner (scripts/build-liners.mjs, public/fly/props/), at the size of its 27 m original. */
+export const PROP_LAMPS = Object.freeze([
+  [-13.7, 1.2, 1.55], [13.7, 1.2, 1.55], [0, -13.85, 0.95],
+  [0, -11.9, 5.75], [0, 1, -1.65],
+  [-13.7, 0.8, 1.55], [13.7, 0.8, 1.55], [0, -13.85, 1.15],
+  [0, 13.9, -0.4],
+].map((at, i) => Object.freeze({ ...LAMPS[i], at })));
+
 const TAXIING = Object.freeze({ nav: true, beacon: true, strobe: false });
 const FLYING = Object.freeze({ nav: true, beacon: true, strobe: true });
 
@@ -201,7 +209,8 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  *
  * @param {object} craft  lat, lon in degrees; alt of its middle in metres
  *   above the ellipsoid; heading (compass), pitch (nose up) and bank (right
- *   wing down) in degrees; size against the narrowbody
+ *   wing down) in degrees; `light` or `prop` when it is drawn as one of
+ *   those and not as the jet; size, against that model
  * @returns {{ lamps, origin, right, forward, up, level: { right, forward }, size }}
  *   `level` is the same pair before pitch and bank: the compass, for arcs
  */
@@ -221,7 +230,7 @@ export function frameOf(craft) {
   const right = mix(Math.cos(b), right0, -Math.sin(b), up1);
   const up = mix(Math.sin(b), right0, Math.cos(b), up1);
   return {
-    lamps: craft.light ? LIGHT_LAMPS : LAMPS,
+    lamps: craft.light ? LIGHT_LAMPS : craft.prop ? PROP_LAMPS : LAMPS,
     origin: fixed(craft.lat, craft.lon, craft.alt ?? 0),
     right, forward, up,
     level: { right: right0, forward: forward0 },
