@@ -159,5 +159,8 @@ is there in the data and costs nothing but asking for it.
   of a mountain town, which are an imagery layer under it.
 - With the sky switched off (`?sky=0`) the material is not there and
   neither is the line. Google's tiles have none.
-- Not seen on a GPU. One pair of software frames over Innsbruck is all
-  that was looked at.
+- Not seen on a GPU. Three software frames from 1,700 m over Innsbruck
+  looking north are all that was looked at (`?start=LOWI&snowline=1135`,
+  against `&snow=0`): the Nordkette white above the line with its sunlit
+  faces lighter, the city in the valley untouched; through 8 km of haze,
+  so the edge of the line itself was not judged.

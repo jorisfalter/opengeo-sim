@@ -63,6 +63,12 @@ czm_material czm_getMaterial(czm_materialInput surface) {
   // Snow above the snow line (snow.js). The photograph under it is a summer
   // and carries its own shadows, so the snow is lit here: by the sun where
   // the slope faces it, by the sky where it does not.
+  // Where this piece of ground is, and how much of it one pixel holds:
+  // asked outside the branch, because a derivative taken on one side of a
+  // branch that differs from pixel to pixel is not defined.
+  vec3 ground = -surface.positionToEyeEC;
+  vec2 spot = at + vec2(dot(ground, east), dot(ground, north));
+  float grain = max(length(dFdx(spot)), length(dFdy(spot)));
   float above = surface.height - snowLine;
   if (snowDraw > 0.0 && above > -${SNOW_REACH_M}.0) {
     // Which way the ground faces: east, north, up. Not surface.slope and
@@ -71,13 +77,10 @@ czm_material czm_getMaterial(czm_materialInput surface) {
     vec3 facing = vec3(dot(surface.normalEC, east), dot(surface.normalEC, north), dot(surface.normalEC, up));
     // A tile that came without normals lies flat.
     if (!(facing.z > 0.15)) facing = vec3(0.0, 0.0, 1.0);
-    vec3 from = -surface.positionToEyeEC;
-    vec2 where = at + vec2(dot(from, east), dot(from, north));
-    float grain = max(length(dFdx(where)), length(dFdy(where)));
     // A snow line is not a contour: it hangs lower on the side away from
     // the sun, and it is ragged. Raggedness finer than a pixel is left out.
-    float ragged = (snowNoise(where / 512.0, ${PERIOD_M / 512}.0) - 0.5) * 0.65 * (1.0 - smoothstep(160.0, 480.0, grain))
-      + (snowNoise(where / 128.0, ${PERIOD_M / 128}.0) - 0.5) * 0.35 * (1.0 - smoothstep(40.0, 120.0, grain));
+    float ragged = (snowNoise(spot / 512.0, ${PERIOD_M / 512}.0) - 0.5) * 0.65 * (1.0 - smoothstep(160.0, 480.0, grain))
+      + (snowNoise(spot / 128.0, ${PERIOD_M / 128}.0) - 0.5) * 0.35 * (1.0 - smoothstep(40.0, 120.0, grain));
     above += facing.y * snowNorth * ${SNOW_SHADE_M}.0 + ragged * ${SNOW_RAGGED_M}.0;
     float lying = smoothstep(-${SNOW_BAND_M}.0, ${SNOW_BAND_M}.0, above);
     // Rock too steep to hold it shows through, and with it the relief the
