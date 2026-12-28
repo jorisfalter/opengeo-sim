@@ -62,6 +62,7 @@ import { components, coverText, createWeather, observationNear, windText } from 
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
+import { homeField } from './aerodrome.js';
 import { createSound, kitFor } from './sound.js';
 import { createCallouts } from './callouts.js';
 import {
@@ -70,6 +71,7 @@ import {
 } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
+import { createCraftLights } from './craftlights.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
@@ -1184,7 +1186,7 @@ async function main() {
    * the time this returns there is already something true to show.
    */
   const askTaxi = () => {
-    const asked = taxi.request(aircraft);
+    const asked = taxi.request(aircraft, standFor());
     markTaxi();
     asked?.finally?.(() => {
       markTaxi();
@@ -1384,8 +1386,7 @@ async function main() {
   const tower = createTower(viewer, {
     radio,
     traffic,
-    nearest: (me) => (airportsReady()
-      ? nearestAirports(me.lat, me.lon, 6, 26).find((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)) ?? null : null),
+    nearest: (me) => (airportsReady() ? homeField(nearestAirports(me.lat, me.lon, 12, 26), me) : null),
     // The towers in reach, nearest first, for the button that changes them.
     around: (me) => (airportsReady()
       ? nearestAirports(me.lat, me.lon, 40, 60).filter((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)).slice(0, 6) : []),
@@ -1403,7 +1404,11 @@ async function main() {
     lat: aircraft.lat, lon: aircraft.lon, aglM: aircraft.agl ?? 0, onGround: Boolean(aircraft.onGround),
     altFt: (aircraft.alt - datum) / FT,
     heading: (aircraft.heading ?? 0) / DEG, speed: aircraft.groundSpeed ?? (aircraft.kias ?? 0) * 0.514,
+    span: type.spanM,
   });
+  // What a way in to a stand has to know: how big this aeroplane is, and who
+  // is on the apron already. askTaxi above uses it, and is not called before this line has run.
+  const standFor = () => ({ pitch: type.standPitchM, span: type.spanM, occupied: () => tower.occupied() });
   function callTower() {
     if (tower.call(towerMe()) === 'taxi' && !taxi.active && !taxi.busy) askTaxi();
   }
@@ -1461,6 +1466,11 @@ async function main() {
   // runway you are about to use is the one you asked ATC for — which is when
   // a lit runway is worth most, because in fog you cannot see where it is.
   const lights = createLights(viewer, terrain);
+  // And the lamps the other aeroplanes carry: red, green and white, a beacon
+  // and strobes. After dark they are all there is to see of one.
+  // `?craftlights=0` leaves them off.
+  const craftLights = createCraftLights(viewer);
+  if (params.get('craftlights') === '0') craftLights.toggle(false);
   // And the rest of the field after dark: blue taxiways, red stop bars, the
   // floodlit apron, the terminal. Nothing is fetched or built by day.
   // `?field=0` keeps the aerodrome dark.
@@ -3820,13 +3830,15 @@ async function main() {
       if (performance.now() - landedAt > 2000) {
         flown = false;
         if (!taxi.active && !taxi.busy) {
-          const asked = taxi.request(aircraft, { tower: true });
+          const asked = taxi.request(aircraft, { tower: true, ...standFor() });
           markTaxi();
           asked?.finally?.(markTaxi);
         }
       }
     }
     markTaxi();
+    // The stand the route ends on is yours until you leave it or fly again.
+    tower.reserve(taxi.kind === 'stand' ? taxi.target : null, type.spanM);
     const target = plan.points.length ? plan.preview(aircraft) : null;
     const targetKm = target ? target.distance / 1000 : 0;
     // The approach, and the lamps that show it out of the window. Both work
@@ -3986,6 +3998,7 @@ async function main() {
       going: dest.field,
       atHold: taxi.parked && taxi.kind === 'runway',
     });
+    craftLights.update(tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit, sky.state ?? null);
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
     recorder.update(aircraft, {
@@ -4302,6 +4315,7 @@ async function main() {
     weather,
     taxi,
     tower,
+    craftLights,
     radio,
     recorder,
     papi,

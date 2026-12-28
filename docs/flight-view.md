@@ -997,6 +997,40 @@ because an apron is mapped as an area and an area is not a route — are
 reached by the straight line across the apron, up to 160 m. Beyond that they
 are not offered.
 
+Which stand (2026-12-27): one that is free, about the size of the aeroplane,
+and of those the nearest. It used to be the cheapest to reach and nothing
+else, which from a given runway exit is one stand for everybody — and since
+the aprons are as full as the hour makes them, usually somebody's. The tower
+knows who stands where and who has been given a stand (`occupied()` in
+`tower.js`); `taxiStand()` in `ground.js` leaves out every stand where your
+wingtip would come within a metre of theirs, and charges a stand of the wrong
+size in metres of taxiing: 60 m for every metre of pitch beyond 1.6 times what
+`fleet.js` asks for, 300 m for every metre short. So a PC-24 rolls most of a
+kilometre further to a light apron rather than park at a pier, and takes the
+pier when the light apron is six kilometres away. The stand is then kept: no
+arrival is given it, or a neighbour its own wing would reach from. Counted by
+`node scripts/test-taxistand.mjs <ICAO>`, twenty landings per field and hour,
+on or against an occupied stand before → after:
+
+| Field, local hour | Stands | Aeroplanes on them | Before | After (PC-24 / A320 / A380) | A320 taxis further | A320's stand |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| EHAM 12:00 | 453 | 90 | 14 | 0 / 0 / 0 | 445 m | 46 m |
+| EHAM 03:00 | 453 | 123 | 19 | 0 / 0 / 0 | 445 m | 46 m |
+| EGLL 12:00 | 524 | 109 | 8 | 0 / 0 / 0 | 67 m | 56 m |
+| EGLL 03:00 | 524 | 138 | 8 | 0 / 0 / 0 | 67 m | 56 m |
+| LSGG 12:00 | 212 | 28 | 7 | 0 / 0 / 0 | 18 m | 37 m |
+| LSGG 03:00 | 212 | 39 | 7 | 0 / 0 / 0 | 43 m | 37 m |
+| EHEH 12:00 | 39 | 9 | 10 | 0 / 0 / 0 | 112 m | 33 m |
+| EHEH 03:00 | 39 | 13 | 12 | 0 / 0 / 0 | 118 m | 33 m |
+| KDEN 12:00 | 440 | 188 | 12 | 0 / 0 / 0 | 740 m | 36 m |
+
+The before column is an A320's wing; the stand it was sent to measured 83 m
+at Schiphol and 20 m at Denver, whatever was flown. The A380 goes furthest
+for a stand it fits on: 2.3 km more at Heathrow, 1.7 km at Denver.
+
+Without a tower (`?tower=0`, or a field it has not opened) nobody is known to
+be anywhere and the choice is by size and distance alone.
+
 It re-routes if you wander more than 70 m off the line, and says `Parked`
 when you stop within 16 m of the stand.
 
@@ -6586,6 +6620,81 @@ with more traffic).
 Not done: still one landing and one departure runway. A hub's real peak is
 about 100 an hour on two or three of each. The cap of 44 is now about what a
 pair of separate runways delivers.
+
+## The small fields (25 December 2026)
+
+Of the 29,460 fields in the index, 27,590 have a runway of 450 m or more that
+is not water. Other aeroplanes existed at 7,815 of them: the tower opened
+only where a runway was longer than 1,400 m. At the rest, which is where
+most of the world's flying is done and where most of this simulator's
+showcase fields are, there was never anybody. And at the 5,368 long fields
+with no airline, the light aircraft that were there flew an airliner's
+numbers and wore an airliner's shape at 46 %.
+
+**What it does on this runway.** `handling()` in `aerodrome.js` gives each
+kind its own approach speed, touchdown point, rotation speed, acceleration
+and climb, and then fits them to the runway: on a short one the wheels go
+down a quarter of the way along, the approach is as slow as the roll-out
+needs, and the take-off run leaves 250 m. `npm run test:veld` prints it:
+
+| type, runway | over the fence | wheels down | lifts off | climbs at |
+| --- | --- | --- | --- | --- |
+| A320, 3,000 m (unchanged) | 132 kt | 330 m | 144 kt after 1,190 m | 243 kt |
+| ATR 72, 3,000 m | 114 kt (was 132) | 300 m | 113 kt after 841 m (was 144, 1,190) | 175 kt |
+| Cessna, 3,000 m | 66 kt (was 82) | 130 m (was 330) | 56 kt after 280 m (was 144, 1,190) | 80 kt (was 243) |
+| Twin Otter, 527 m | 64 kt | 132 m | 65 kt after 277 m | 99 kt |
+
+**Somewhere to stand.** A field's aeroplanes need stands, and OpenStreetMap
+has parking positions at airports and almost nowhere else. Three answers, in
+this order. Mapped stands, as before (Lukla has four, and its aeroplanes
+stand on them). Where there are taxiways and no stands, the ends of the
+taxiways away from the runway, and on a strip the grass beside the taxilanes
+furthest from it (`deadEnds`): Courchevel, Annemasse, Popham. Where the map
+has the runway and nothing a landing can leave it by, an apron laid out
+beside the departure end (`stripGround`): four places, a lane, a way on with
+a holding point and a way off, on the side where the map has anything, or
+else where the terrain is level with the runway. Whoever lands there turns
+round on the runway and rolls back, as on any strip without a taxiway.
+
+**One way.** A runway steeper than two per cent is landed on uphill and left
+downhill whatever the wind (`STEEP_PCT`, the rule the start position already
+used). Nobody lines up while anybody is coming in, and nobody is sent in
+while somebody is going out.
+
+**Nobody speaks.** A field without a runway over 1,400 m has no controller
+here. Its aeroplanes fly, keep off the runway you are on and go around if
+you are in the way; the radio is as silent as it was. What an uncontrolled
+field should sound like is Joris' to decide.
+
+**Which field.** `homeField()`: the airport with a tower whenever one is
+within 26 km, as before; a strip when there is none, or when you are within
+2.5 km of the strip. A strip is taken on from 9 km and below 2,500 m, not
+from 26 km: there are four times as many of them, and each is one question
+to OpenStreetMap's shared server.
+
+Measured on 42 real fields with their OpenStreetMap ground, four hours each
+at ten movements an hour: of 32 strips, 32 have aeroplanes standing and
+landing and leaving (15–21 landings, none stuck, none vanishing), where
+before none had anything; 9 of them on mapped taxiways or stands and 23 on
+a laid-out apron. Of 10 fields over 1,400 m, the ones where every arrival
+disappeared on the runway for want of a stand went from 6 to 2, and Baku,
+where the first arrival waited for ever behind the aeroplane at the holding
+point (3 landings, 18 go-arounds), now lands 20. Geneva, Eindhoven and
+Schiphol over three seeds each: the same landings and departures to within
+three, go-arounds at Geneva 11 → 7.
+
+Review, 28 December: with `scripts/test-aerodrome.mjs LSGG` over seeds 1–12
+it was the other way round, 22.2 → 19.5 landings and 2.8 → 5.2 go-arounds in
+two hours, with three seeds failing "nobody close in the air". The cause
+was the turn on the spot (slow to 1.2 m/s wherever the path is more than 75°
+off the nose), meant for turning round on a strip's runway but applied at
+every field, so every sharp exit crawled and held the runway. It is now
+strips only: Geneva 22.3 landings and 2.7 go-arounds, no seed failing;
+Schiphol and Eindhoven equal to `main`.
+
+The light aircraft is its own model, `public/fly/light/` from
+`node scripts/build-light.mjs`: 1,426 triangles, 79 kB in each of four
+paints.
 
 ## Pavement at any airport (24 December 2026)
 

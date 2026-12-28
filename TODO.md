@@ -1,5 +1,15 @@
 # TODO
 
+## Lichten op het andere verkeer (2026-12-28)
+
+- [x] **Verkeer draagt zijn lichten** (2026-12-28): rood/groen/wit volgens de bogen (110°/140°), rood knipperlicht, witte flitsers van baan tot baan, landingslicht; voor het verkeer van de toren, van de velden hiernaast en in de lucht. `craftlamps.js` (rekenwerk), `craftlights.js` (punten), `?craftlights=0`. `npm run test:craftlights`, `npm run test:craftlights:sky`, `docs/craftlights.md`. Review 2026-12-28: rebase op #127 zonder conflict; build, `test:craftlights` (58 goed), `test:lights`, `test:approach`, `test-traffic`, `test-terminal`, `test-station` groen; geen download erbij.
+- [ ] **Niemand heeft het gezien** (geen GPU bij bouw en review): Joris, `?start=EHAM&time=22:00`, een paar minuten wachten; ook overdag kijken of de flitsers niet te fel zijn. Knoppen: `PIXELS` in `craftlights.js`, `REACH_M` en `burn()` in `craftlamps.js`.
+- [ ] Je eigen toestel heeft geen lichten (buitenaanzicht 's nachts donker). Zelfde module: een tiende craft met de maten uit `fleet.js`.
+- [x] Lichte toestellen (#95) hebben een eigen lampentabel op hun 11 m-vleugel (2026-12-28, tweede review).
+- [x] Tweede review 2026-12-28: na #95 was `craft.size` weg, dus de lamphoogte NaN (stopt de renderer); opgelost met `c.wheels`. Lampen schalen nu mee met `minimumPixelSize` van het model, anders zaten ze ver weg in de vergrote romp en zag je ze niet. Build, `test:craftlights`, `test:craftlights:sky` (software), `test:veld`, `test:lights`, `test:approach`, `test:traffic` groen.
+- [ ] `test:craftlights` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Beeldtijd met 70 toestellen op een tablet meten.
+
 ## Sneeuw op de grond (2026-12-27)
 
 - [x] **Sneeuw ligt waar hij vandaag ligt** (2026-12-27)
@@ -96,7 +106,9 @@
 - [ ] **Niet gezien en niet gemeten**: geen GPU tijdens bouw én review (software gaf alleen het laadscherm). Foto's maken (EHAM 12:00 en 03:00, EGLL nacht, een heuvelveld) en de beeldtijd meten met 60 extra modellen (10 draw calls per toestel).
 - [ ] Stilstaande toestellen staan met hun midden op het OSM-punt (neuswielstop): een halve romp terugzetten, en `gate`-nodes overslaan (`ground.js` moet de tag bewaren).
 - [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
-- [ ] Jouw taxiroute kan op een bezette plaats eindigen (het toestel verdwijnt op ~40 m). `taxi.js` bezette plaatsen laten overslaan.
+- [x] **Jouw taxiroute eindigde op een bezette plaats** (2026-12-27)
+  `taxiStand()` in `ground.js` (was `pickStand` in `taxi.js`): een plaats waar niemand staat of heen gaat (`tower.occupied()`), vleugeltip minstens 1 m van de buren, ongeveer jouw maat (`spanM` in `fleet.js`), daarvan de dichtstbijzijnde. De plaats blijft van jou (`reserve` in `aerodrome.js`). Stilstaande buren blijven staan; alleen wie echt door je vleugel staat verdwijnt. Op of tegen een bezette plaats, 20 landingen: EHAM 14–19 → 0, EGLL 8 → 0, LSGG 7 → 0, EHEH 10–12 → 0, KDEN 12 → 0. Review 2026-12-27: rebase op #114 (`package.json`), build, `test:veld` (met nieuwe `test-taxistand.mjs`), `test:approach` groen; EHEH en LSGG zelf nagemeten (12 en 7 → 0).
+- [ ] Taxiroute: niet in een browser gezien; `?from=stand` kiest nog zonder bezetting; "alles vol" niet in de torenmelding; maat van een plaats is grillig (Denver: A320 740 m verder, PC-24 op Schiphol ~700 m verder naar een klein platform).
 - [ ] Zakenjets op het GA-platform van een lijnveld; widebody van het rijdende verkeer kan nog op een smalle plaats komen.
 - [ ] De bezettingsgetallen zijn geschat, niet gefit: vergelijken met een telling (bv. luchtfoto's of ADS-B op de grond).
 
@@ -156,7 +168,7 @@
 - [ ] Kruisende banen worden niet samen gebruikt: Schiphol bij westenwind is één baan en vliegt ~2/3 van de dienstregeling.
 - [ ] De wind is die van waar jij bent, ook voor een veld 130 km verder.
 - [ ] Geen terreinbewustzijn: 3° naar de baan wat er ook onder ligt.
-- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze geen lichten. `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
+- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze nu lichten (2026-12-28, zie boven). `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
 ## Telefoon op zijn kant (2026-12-26)
 
 - [x] **Instrumenten pasten niet op een telefoon** (2026-12-26)
@@ -388,7 +400,12 @@
 - [ ] **"Traffic on N mile final"** rekent met de afstand over de route; een licht toestel op base heet dan al "on final".
 - [x] **Verkeer zo druk als de plek en het uur** (2026-12-24)
   Eén dienstregeling voor veld en lucht in `movements.js`: een route 1,76× per dag, binnenlands 2,65× zo vaak, gefit op 29 velden (2019, binnen 20 %). Schiphol 1069/dag (echt 1362), Denver 2055 (1729), Haneda 985 (1255), Lilongwe 32 (~25, was 233), grasveld 10 GA. Dagcurve per lokaal uur (zon), klok = scènetijd. Toren kiest maatschappijen naar frequentie (KLM 31 %), GA met landsregistratie (PH-…). Lucht: semicirkel (oneven oost, even west), klim/daling naar afstand, niets binnen 25 km van het eigen veld. Kassel 03:00 65 → 3 toestellen, verkeerde kant van de semicirkel 50 % → 0. `npm run test:traffic`.
-- [ ] **Grasvelden hebben de getallen maar geen verkeer**: de toren opent alleen bij een baan > 4600 ft. Hoe een veld zonder toren op de radio klinkt is een keuze voor Joris.
+- [x] **Kleine velden hebben verkeer, lichte toestellen vliegen als lichte toestellen** (2026-12-27)
+  Verkeer bij elke baan ≥ 450 m (27.590 velden, was 7.815). `handling()` per soort: Cessna los bij 56 kt na 280 m (was 144 kt na 1.190 m). Standplaatsen uit taxibaaneinden (`deadEnds`) of een verzonnen platform naast het vertrekeinde (`stripGround`). Steile banen bergop landen, bergaf weg. Eigen model `public/fly/light` (4 × 79 kB). Review 2026-12-27: gerebased op de frequenties/desks van #119; een strip laat de desks met rust (stil zoals voorheen), en de toestellen op een strip krijgen hun grondhoogte per punt in plaats van per 20 m-vak (Courchevel: Cessna ~0,7 m in de lucht). `npm run test:veld` slaagt. Nog open:
+  - ~~Genève seed 5: 55 s "in de lucht dichtbij"~~ opgelost (review 2026-12-28): het draaien op de plaats bij het taxiën gold op elk veld, en elke scherpe afrit kroop; nu alleen op een strip. Genève seeds 1–12: gem. 22,3 landingen en 2,7 doorstarts per twee uur (`main` 22,2 en 2,8, was 19,5 en 5,2), 0 keer te dichtbij (was 3 van 12). Schiphol en Eindhoven gelijk aan `main`. Bij de rebase: de stilstaande toestellen van #97 kregen `c.wheels` (anders NaN-hoogte).
+  - Review 2026-12-28 (2): gerebased op #128 (vrije opstelplaats); een aankomer op een strip krijgt ook alleen een vrije plaats die jouw gereserveerde plaats niet raakt (`open()`). Build, `test:veld`, `test:approach`, `test:fdm` slagen.
+  - Niet in beeld bekeken: Courchevel na de hoogtefix, Hoogeveen (sloot), taxiën en starten van lichte toestellen.
+- [ ] **Veld zonder toren is stil op de radio** (na de PR hierboven): toestellen vliegen en wijken, niemand praat. Hoe het moet klinken is een keuze voor Joris.
 - [ ] **Hubs getekend op max 44/uur** (één lander- en één vertrekbaan); echt ~100.
 - [x] **Vertrekkers wachten niet meer op het hele platform** (2026-12-25)
   Een push werd tegengehouden zolang er iemand binnen 1,1 km binnen taxiede (Schiphol: 627 van 710 pogingen). Nu alleen als iemand de komende ~90 s achter die stand langs komt, of een aankomer de eenrichtingszone direct achter de stand in gaat rijden. En de derde in de rij voor de baan reed na 90 s over de tweede heen; nu niet meer. Schiphol 36/u gevraagd, seeds 2/5/7: vertrek 25-28 → 33-34 per twee uur. Genève faalde op de nieuwe check `niemand rijdt over een stilstaande heen` (46-78 s), nu 0 s (nagelopen door review).
