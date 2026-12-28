@@ -52,6 +52,7 @@ import {
   frameAt,
   jointsFor,
   ribbon,
+  paintLines,
   runwayPaint,
   runwaysOf,
   shadeFor,
@@ -329,6 +330,13 @@ export function createPavement(viewer, { source = null } = {}) {
       // and half a threshold came out yellow, seen at LIRF 16L.
       const paint = [];
       const taxiPaint = [];
+      // A runway is painted once, from end to end, whatever pieces it is in.
+      const { lines, painted } = paintLines(runways, surfaces.filter((s) => !unpaved(s)), to);
+      for (const line of lines) {
+        for (const mark of runwayPaint(line.xy, line.width, line.ref, line.before)) {
+          paint.push(instance(ringToPositions(mark, from), PAINT));
+        }
+      }
       for (const kind of LAYERS) {
         // One primitive per runway and one per material, rather than one per
         // kind. A runway needs its own because the shader has to know which
@@ -398,7 +406,7 @@ export function createPavement(viewer, { source = null } = {}) {
                 taxiPaint.push(instance(ringToPositions(line, from), TAXI_PAINT));
               }
             }
-            if (kind === 'runway') {
+            if (kind === 'runway' && !painted.has(surface)) {
               for (const mark of runwayPaint(xy, widthOf(surface), surface.ref)) {
                 paint.push(instance(ringToPositions(mark, from), PAINT));
               }

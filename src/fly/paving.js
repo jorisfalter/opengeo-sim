@@ -63,6 +63,14 @@ export const AIMING_MIN_RUNWAY_M = 1500;
 // since the threshold's bar count is the width code and the aiming point is
 // what you look at in the flare.
 export const PAINT_EDGE_M = 1;
+// Before a displaced threshold (Annex 14, figure 5-2). Less than this is the
+// index and OpenStreetMap disagreeing about where the asphalt stops.
+export const DISPLACED_MIN_M = 45;
+export const THRESHOLD_LINE_M = 1.8;
+export const ARROW_EVERY_M = 60;
+export const ARROW_HEAD_M = 10;
+export const ARROW_HALF_M = 2.4;
+export const ARROW_SHAFT_M = 20;
 // Touchdown zone (Annex 14, pattern A): pairs of bar groups every 150 m from
 // the threshold, three bars, three, two, two, one, one, each 22.5 m long and
 // 3 m wide with 1.5 m between (5.2.6.7; 1.8 m is the threshold bar, not
@@ -458,6 +466,117 @@ export function designators(ref, bearingDeg) {
   return off(a) <= off(b) ? [a, b] : [b, a];
 }
 
+/** The part of a line between two distances along it. */
+export function alongPart(xy, fromM, toM) {
+  const start = alongLine(xy, fromM);
+  const end = alongLine(xy, toM);
+  if (!start || !end || toM <= fromM) return [];
+  const out = [[start.x, start.y]];
+  let run = 0;
+  for (let i = 1; i < xy.length - 1; i += 1) {
+    run += Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]);
+    if (run > fromM + 0.5 && run < toM - 0.5) out.push(xy[i]);
+  }
+  out.push([end.x, end.y]);
+  return out;
+}
+
+/**
+ * The pavement before a displaced threshold: white arrows down the middle
+ * that point at where landing starts, arrowheads abreast in front of it, and
+ * a line right across (Annex 14, 5.2.4.9 and figure 5-2). No bars, no number,
+ * no aiming point: those stand at the threshold.
+ */
+export function displacedPaint(xy, displacedM, widthM) {
+  const out = [];
+  if (displacedM < DISPLACED_MIN_M) return out;
+  // An arrow whose point is `tipM` along the line and `side` off its middle.
+  const arrow = (tipM, side, shaftM) => {
+    const at = alongLine(xy, tipM);
+    if (!at) return;
+    const spot = (back, off) => [
+      at.x - at.dx * back - at.dy * (side + off),
+      at.y - at.dy * back + at.dx * (side + off),
+    ];
+    out.push([spot(0, 0), spot(ARROW_HEAD_M, ARROW_HALF_M), spot(ARROW_HEAD_M, -ARROW_HALF_M)]);
+    if (shaftM > 0) {
+      const w = CENTRELINE_WIDTH_M / 2;
+      out.push([
+        spot(ARROW_HEAD_M, w), spot(ARROW_HEAD_M + shaftM, w),
+        spot(ARROW_HEAD_M + shaftM, -w), spot(ARROW_HEAD_M, -w),
+      ]);
+    }
+  };
+  const line = alongLine(xy, displacedM - THRESHOLD_LINE_M / 2);
+  if (line) out.push(patch(line, THRESHOLD_LINE_M, widthM - 2 * PAINT_EDGE_M, 0));
+  const heads = Math.max(2, Math.round(widthM / 15) * 2 - 1);
+  const gap = (widthM - 2 * PAINT_EDGE_M) / heads;
+  for (let i = 0; i < heads; i += 1) {
+    arrow(displacedM - THRESHOLD_LINE_M - 2, (i - (heads - 1) / 2) * gap, 0);
+  }
+  for (let tip = displacedM - ARROW_EVERY_M / 2; tip - ARROW_HEAD_M - ARROW_SHAFT_M > 3; tip -= ARROW_EVERY_M) {
+    arrow(tip, 0, ARROW_SHAFT_M);
+  }
+  return out;
+}
+
+/**
+ * The runways whose paint is laid once over all their pieces.
+ *
+ * OpenStreetMap cuts a runway where something about it changes, and paint per
+ * piece gave each its own thresholds: Fuerteventura 01 had piano keys on the
+ * end of the asphalt, a kilometre before the place where landing starts.
+ * Joris, 2026-12-28. A name whose pieces are not in one line (two grass
+ * strips both called 09/27) is left to be painted piece by piece.
+ *
+ * @param {Map} runways  from runwaysOf
+ * @param {Array<object>} surfaces
+ * @param {Function} to
+ * @returns {{lines: Array<{ref, xy, width, before}>, painted: Set<object>}}
+ */
+export function paintLines(runways, surfaces, to) {
+  const lines = [];
+  const painted = new Set();
+  for (const [ref, { axis, ends, thresholds }] of runways) {
+    const own = surfaces.filter((s) => s.kind === 'runway' && !s.area && s.ref === ref);
+    const [ux, uy] = axis.unit;
+    const [cx, cy] = axis.centre;
+    const spans = [];
+    let straight = true;
+    for (const s of own) {
+      const along = [];
+      for (const p of s.points.map(to)) {
+        if (Math.abs(-(p[0] - cx) * uy + (p[1] - cy) * ux) > SAME_RUNWAY_M) straight = false;
+        along.push((p[0] - cx) * ux + (p[1] - cy) * uy);
+      }
+      spans.push([Math.min(...along), Math.max(...along)]);
+    }
+    // Pieces that leave a gap between them, or lie over one another, are not
+    // one strip either.
+    spans.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < spans.length; i += 1) {
+      if (Math.abs(spans[i][0] - spans[i - 1][1]) > PIECE_GAP_M) straight = false;
+    }
+    if (!straight || !own.length) continue;
+    // Along the pieces' own points, so that a runway with a kink of a few
+    // metres in it keeps its paint in the middle.
+    const xy = [...own, ...(ends.pieces ?? [])].flatMap((s) => s.points.map(to))
+      .map((p) => [(p[0] - cx) * ux + (p[1] - cy) * uy, p])
+      .sort((a, b) => a[0] - b[0])
+      .filter(([m], i, all) => i === 0 || m - all[i - 1][0] > 1)
+      .map(([, p]) => p);
+    lines.push({
+      ref,
+      xy,
+      width: Math.min(...own.map(widthOf)),
+      before: [Math.max(0, thresholds[0] - ends.lo), Math.max(0, ends.hi - thresholds[1])],
+    });
+    for (const s of own) painted.add(s);
+    for (const s of ends.pieces ?? []) painted.add(s);
+  }
+  return { lines, painted };
+}
+
 /**
  * How far up the runway the designator reaches, from the threshold.
  *
@@ -485,10 +604,23 @@ export function designatorRun(name) {
  * @param {Array<[number, number]>} xy  the runway centreline, in metres
  * @param {number} widthM
  * @param {string|null} ref  the OSM ref, '09R/27L'; numbers only with one
+ * @param {[number, number]} [before]  metres of pavement in front of the
+ *   threshold at the start and at the end of the line: where you may roll
+ *   and take off but not touch down
  * @returns {Array<Array<[number, number]>>} rings of white paint
  */
-export function runwayPaint(xy, widthM, ref = null) {
+export function runwayPaint(xy, widthM, ref = null, before = [0, 0]) {
   const out = [];
+  if (before[0] >= DISPLACED_MIN_M || before[1] >= DISPLACED_MIN_M) {
+    const [a, b] = before.map((m) => (m >= DISPLACED_MIN_M ? m : 0));
+    const whole = lengthOf(xy);
+    const between = alongPart(xy, a, whole - b);
+    if (between.length < 2) return out;
+    out.push(...displacedPaint(xy, a, widthM));
+    out.push(...displacedPaint([...xy].reverse(), b, widthM));
+    out.push(...runwayPaint(between, widthM, ref));
+    return out;
+  }
   const total = lengthOf(xy);
   if (total < 100) return out;
 
@@ -875,6 +1007,7 @@ export function runwaysOf(surfaces, to, displaced = null) {
     const own = lines.filter((s) => s.ref === ref);
     const axis = axisOf(own.flatMap((s) => s.points.map(to)));
     const ends = runwayEnds(axis, looseXY);
+    ends.pieces = ends.joined.map((i) => loose[i]);
     for (const i of ends.joined) {
       const piece = loose[i];
       // One primitive has one colour and one edge.

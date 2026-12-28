@@ -32,10 +32,14 @@ import {
   PolygonHierarchy,
   PointPrimitiveCollection,
   Primitive,
+  ShowGeometryInstanceAttribute,
   sampleTerrain,
   sampleTerrainMostDetailed,
 } from 'cesium';
-import { createLoader, plan, tileOwned, tilesOf, wallDepth } from './buildingtiles.js';
+import {
+  createLoader, onPaved, pavedGround, plan, tileOwned, tilesOf, tracedOnPaved, wallDepth,
+} from './buildingtiles.js';
+import { widthOf } from './paving.js';
 import { tileBounds } from './vectortile.js';
 import { READ_ROOFS, WINDOW_COLOURS, colourOf, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
@@ -234,6 +238,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         outlineWidth: 0,
         distanceDisplayCondition: see,
         scaleByDistance: scale,
+        show: !w.off?.has(k),
       });
     }
     points.show = false;
@@ -257,8 +262,34 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     }
   }
 
+  // The pavement of the fields come past, by code: see pavedGround. A few,
+  // because the next field's arrives before the last one is out of sight.
+  const paved = new Map();
+  const isPaved = (b) => [...paved.values()].some((ground) => tracedOnPaved(ground, b));
+
+  /** Take what stands on a field's pavement out of a tile that is built. */
+  function clearTile(tile, ground) {
+    if (tile.traced?.length && tile.primitive && !tile.primitive.ready) return false;
+    for (const b of tile.traced ?? []) {
+      if (b.gone || !tracedOnPaved(ground, b)) continue;
+      const attributes = tile.primitive?.getGeometryInstanceAttributes(b.id);
+      if (!attributes) continue;
+      attributes.show = ShowGeometryInstanceAttribute.toValue(false, attributes.show);
+      b.gone = true;
+      // Its lit windows with it.
+      const w = tile.windows;
+      for (let k = 0; w && k < w.tones.length; k += 1) {
+        if (Math.abs(w.spots[k * 3] - b.lat) > 0.001 || !onPaved(ground, w.spots[k * 3], w.spots[k * 3 + 1])) continue;
+        if (w.points) w.points.get(k).show = false;
+        (w.off ??= new Set()).add(k);
+      }
+    }
+    return true;
+  }
+
   function build(tile) {
     const instances = [];
+    if (paved.size) tile.buildings = tile.buildings.filter((b) => !b.traced || !isPaved(b));
     tile.windows = tile.buildings.length
       ? windowsOf(tile, tile.z >= 14 ? budget.nearWindows : budget.farWindows)
       : null;
@@ -271,7 +302,11 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
           extrudedHeight: b.ground + b.h,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
         }),
-        attributes: { color: ColorGeometryInstanceAttribute.fromColor(colourOf(b)) },
+        id: instances.length,
+        attributes: {
+          color: ColorGeometryInstanceAttribute.fromColor(colourOf(b)),
+          show: new ShowGeometryInstanceAttribute(true),
+        },
       }));
     }
     tile.count = instances.length;
@@ -280,6 +315,10 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     // Kept for the test that checks a baked box is left alone: two numbers
     // a building, against the kilobytes of geometry it has.
     tile.centres = Float32Array.from(tile.buildings.flatMap((b) => [b.lat, b.lon]));
+    // The machine-traced ones, for when the field's pavement comes later.
+    tile.traced = tile.buildings
+      .map((b, id) => (b.traced ? { id, lat: b.lat, lon: b.lon, area: b.area, rings: [b.rings[0]] } : null))
+      .filter(Boolean);
     tile.buildings = null; // the geometry has it now
     tile.ground = null;
     if (!instances.length) return;
@@ -361,6 +400,19 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
 
   return {
     /**
+     * A field's pavement has arrived: no traced roof stands on it, in the
+     * tiles still to come and in the ones already standing.
+     */
+    pave(icao, surfaces) {
+      const ground = pavedGround(surfaces, widthOf);
+      if (!ground || gone) return;
+      paved.delete(icao);
+      paved.set(icao, ground);
+      while (paved.size > 4) paved.delete(paved.keys().next().value);
+      for (const tile of tiles.values()) if (tile.status === 'built') (tile.toClear ??= []).push(ground);
+    },
+
+    /**
      * Every frame, next to scenery.update; does its work ten times a second.
      *
      * @param {number} [agl] metres above the ground; above HIGH_AGL_M
@@ -416,6 +468,11 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
           .filter((t) => t.status === 'queued' || (t.status === 'failed' && now > t.retryAt))
           .sort((a, b) => a.distance - b.distance);
         for (const tile of queue.slice(0, IN_FLIGHT - flying)) request(tile);
+      }
+
+      for (const tile of tiles.values()) {
+        if (tile.toClear) tile.toClear = tile.toClear.filter((ground) => !clearTile(tile, ground));
+        if (tile.toClear?.length === 0) tile.toClear = null;
       }
 
       // Build at most one tile a tick: constructing two thousand instances

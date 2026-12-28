@@ -49,7 +49,7 @@ check(groundSteer(0.4, 0.3, 10) > 0 && groundSteer(0.4, -0.3, 10) > 0, 'a drag t
 check(groundSteer(0.4, 0.9, 10) === 0 && groundSteer(-0.4, -0.9, 10) === 0, 'a drag that is mostly up or down does not');
 check(groundSteer(NaN, 0, 10) === 0 && groundSteer(1, 0, NaN) === 0 && groundSteer(1, NaN, 10) === 0, 'no number in, no pedal out');
 
-async function boot(type) {
+async function boot(type, start = {}) {
   const sdk = await JSBSimSdk.create({
     moduleUrl: wasmModuleUrl,
     wasmUrl: wasmBinaryUrl,
@@ -63,7 +63,7 @@ async function boot(type) {
   // On a runway that points east, so metres north are metres off its axis.
   const fdm = wrapFdm(sdk, type, {
     lat: 52.0, lon: 5.0, alt: type.parkedCg, groundHeight: 0, heading: 90,
-    speed: 0, onGround: true, gear: true, flaps: 1, throttle: 0,
+    speed: 0, onGround: true, gear: true, flaps: 1, throttle: 0, ...start,
   });
   fdm.setBrakes(false);
   return fdm;
@@ -85,6 +85,33 @@ const turnBetween = (from, to) => (((to - from) / DEG + 540) % 360) - 180;
 // and E have always done. It is over within about seven seconds, twelve for
 // the A380; the last two of these sixteen are the ones measured.
 const SETTLE_S = 16;
+
+/**
+ * In the air: press a key, let go, and see what the aeroplane does with it.
+ * Until 2026-12-28 the wings rolled themselves level the moment the key came
+ * up, and the nose swung back through the middle after a boot of rudder.
+ */
+async function letGo(type, axis, seconds, first = 0) {
+  const fdm = await boot(type, {
+    alt: 1500, speed: (type.apFloor[0] + 60) * KT, onGround: false, gear: false, flaps: 0, throttle: 0.5,
+  });
+  const a = fdm.aircraft;
+  const run = (s, input = {}) => {
+    const trail = [];
+    for (let t = 0; t < s; t += DT) {
+      fdm.step({ law: 'assist', pitch: 0, roll: 0, yaw: 0, trim: 0, throttle: 0.5, handDt: DT, ...input }, DT, 0);
+      trail.push({ bank: a.bank / DEG, beta: fdm.get('aero/beta-rad') / DEG });
+    }
+    return trail;
+  };
+  // A bank nobody's hand put there, as the autopilot leaves behind.
+  if (first) run(4, { attitude: { pitch: a.pitch, bank: first * DEG } });
+  else run(20);
+  const held = seconds ? run(seconds, { [axis]: 1 }) : [];
+  const after = run(12);
+  fdm.destroy?.();
+  return { held, after };
+}
 
 /** Taxis at about twelve knots, then holds the thumb over for `seconds`. */
 async function taxi(type, roll, seconds = 12) {
@@ -164,6 +191,22 @@ for (const type of types) {
     check(thumb.flew, `thumb ${what}: it takes off`);
     check(thumb.off < before.off + 0.5, `thumb ${what}: within half a metre of the same take-off without the tiller — ${thumb.off.toFixed(1)} m`);
   }
+
+  const turn = await letGo(type, 'roll', 15 / type.rollRate + 0.5);
+  const most = Math.max(...turn.after.map((p) => p.bank));
+  const late = turn.after.at(-1).bank;
+  console.log(`     roll key let go: bank ${turn.held.at(-1).bank.toFixed(1)}°, at most ${most.toFixed(1)}°, twelve seconds on ${late.toFixed(1)}°`);
+  check(late > 5 && most - late < 1.5, 'a turn stays in when the key comes up');
+  const steep = await letGo(type, 'roll', 60 / type.rollRate + 1.5);
+  check(steep.after.at(-1).bank < 35, `and a steep one comes back to 33° — ${steep.after.at(-1).bank.toFixed(1)}°`);
+  const machine = await letGo(type, 'roll', 0, 8);
+  check(Math.abs(machine.after.at(-1).bank) < 1, `a bank the autopilot left behind goes level — ${machine.after.at(-1).bank.toFixed(1)}°`);
+  const foot = await letGo(type, 'yaw', 1.5);
+  const slip = foot.held.at(-1).beta;
+  const past = Math.max(...foot.after.map((p) => -Math.sign(slip) * p.beta));
+  console.log(`     rudder let go: ${slip.toFixed(1)}° of slip, ${past.toFixed(1)}° out the other side`);
+  check(Math.abs(slip) > 1.5, 'the rudder does something');
+  check(past < Math.abs(slip) * 0.25, 'and the nose comes back once, not through the middle');
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall good');

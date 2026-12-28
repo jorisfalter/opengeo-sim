@@ -19,7 +19,9 @@
 // all, which is the test of whether the first aeroplane was written as a shape
 // or as a special case. The third added one entry and no helpers whatever.
 import {
+  Axis,
   BoundingSphere,
+  Cartesian2,
   Cartesian3,
   Color,
   ColorGeometryInstanceAttribute,
@@ -28,11 +30,20 @@ import {
   GeometryAttribute,
   GeometryAttributes,
   GeometryInstance,
+  Material,
+  MaterialAppearance,
+  Math as CesiumMath,
+  Matrix3,
   Matrix4,
+  Model,
   PerInstanceColorAppearance,
   Primitive,
   PrimitiveType,
   Transforms,
+  PlaneGeometry,
+  Simon1994PlanetaryPositions,
+  VertexFormat,
+  JulianDate,
 } from 'cesium';
 
 const WHITE = Color.fromCssColorString('#ececed');
@@ -716,11 +727,241 @@ function undercarriage(shape) {
   return [{ colour: METAL, faces: legs }, { colour: TYRE, faces: tyres }];
 }
 
+// ---- the finished models --------------------------------------------------
+//
+// The plates above are what stands there until one of these has arrived, and
+// for the types that have none yet.
+//
+// `down`: how far the wheels hang under the centre of gravity with nothing on
+// them; `legs` where they touch, [x right, y forward]. `turn` puts a model
+// that is not written in the body frame into it.
+const MODELS = {
+  pc24: {
+    url: 'fly/own/pc24.glb', shadow: 'fly/own/pc24-shadow.png', shadowM: 20,
+    down: 2.02, travel: 0.4,
+    legs: { noseLeg: [0, 6.6], mainL: [-1.72, -0.25], mainR: [1.72, -0.25] },
+    wheels: { noseWheel: ['noseLeg', 0.23], wheelL: ['mainL', 0.31], wheelR: ['mainR', 0.31] },
+  },
+};
+
+/**
+ * How far the ground pushes a leg in, in metres: where its wheel would hang
+ * with nothing under it, against where the ground is.
+ *
+ * Read off the attitude and the height rather than off the flight model's
+ * struts, so that the film of a flight, which only kept those, has the same
+ * wheels. The legs used to be drawn at one length: braking put the nose down
+ * and the nosewheel ran along inside the runway. Joris, 2026-12-28.
+ *
+ * @param {number} agl  the centre of gravity above the ground
+ * @param {[number, number]} leg  [x right, y forward]
+ */
+export function strutPush(agl, pitch, bank, [x, y], down, travel) {
+  if (!Number.isFinite(agl)) return 0;
+  const upright = Math.max(0.5, Math.cos(pitch) * Math.cos(bank));
+  const above = agl + y * Math.sin(pitch) - x * Math.sin(bank) * Math.cos(pitch) - down * upright;
+  return Math.max(0, Math.min(travel, -above / upright));
+}
+
+const DEG = Math.PI / 180;
+
+// How far off the drawn ground may be and still be believed. The globe
+// answers from the tile it has, and before the fine one has arrived that is
+// a triangle a hundred kilometres wide: -1,096 m at Fuerteventura.
+const LIFT_MAX_M = 3;
+const LIFT_BELOW_M = 25; // height of the wheels at which it has faded out
+
+/**
+ * Puts the aeroplane on the ground that is drawn.
+ *
+ * It rolls on a runway with the terrain model's noise taken out (strip.js,
+ * field.js), and what is on the screen still has that noise in it: 0.6 m
+ * under the wheels and 1.2 m further on at Le Bourget 07, measured
+ * 2026-12-28. So near the ground everything you see of the aeroplane, the
+ * eye in the cockpit included, is moved by the difference, and each leg by
+ * what is left of it where that leg stands.
+ *
+ * @param {(lat: number, lon: number) => number|undefined} drawn
+ * @param {(lat: number, lon: number) => number} rolled
+ */
+export function createStance(drawn, rolled) {
+  let lift = 0;
+  let legs = {};
+  let at = null;
+  const off = (lat, lon) => {
+    const d = drawn(lat, lon) - rolled(lat, lon);
+    return Math.abs(d) < LIFT_MAX_M ? d : null;
+  };
+  return {
+    get lift() { return lift; },
+    get legs() { return legs; },
+    update(a, wheels, spots, dt) {
+      const far = !at || Math.abs(a.lat - at.lat) > 0.01 || Math.abs(a.lon - at.lon) > 0.01;
+      at = { lat: a.lat, lon: a.lon };
+      const weight = Math.max(0, Math.min(1, 1.2 - wheels / LIFT_BELOW_M));
+      const here = weight ? off(a.lat, a.lon) : 0;
+      const want = (here ?? 0) * weight;
+      const k = far ? 1 : 1 - Math.exp(-dt * 6);
+      lift += (want - lift) * k;
+      const next = {};
+      for (const [name, [x, y]] of Object.entries(spots ?? {})) {
+        let d = 0;
+        if (weight && here !== null && wheels < 3) {
+          const north = y * Math.cos(a.heading) - x * Math.sin(a.heading);
+          const east = y * Math.sin(a.heading) + x * Math.cos(a.heading);
+          const spot = [a.lat + north / 111320, a.lon + east / (111320 * Math.cos(a.lat * DEG))];
+          const there = off(...spot);
+          // The runway's own slope as well: the flight model stands level on
+          // the one height it is given, and at Fuerteventura the nosewheel is
+          // seven centimetres further up the hill than the wheels behind it.
+          if (there !== null) d = there + rolled(...spot) - rolled(a.lat, a.lon) - lift;
+        }
+        next[name] = (legs[name] ?? 0) + (d - (legs[name] ?? 0)) * k;
+      }
+      legs = next;
+    },
+  };
+}
+
+/** The working parts of a model: hinges, legs, wheels and fans. */
+function rig(model, spec) {
+  const parts = {};
+  const part = (name) => {
+    const node = model.getNode(name);
+    if (node) parts[name] = { node, home: Matrix4.clone(node.originalMatrix) };
+  };
+  ['aileronL', 'aileronR', 'flapL', 'flapR', 'elevatorL', 'elevatorR', 'rudder', 'brakeL', 'brakeR', 'fanL', 'fanR',
+    ...Object.keys(spec.legs), ...Object.keys(spec.wheels)].forEach(part);
+  const m3 = new Matrix3();
+  const turnOf = { x: Matrix3.fromRotationX, y: Matrix3.fromRotationY, z: Matrix3.fromRotationZ };
+  const spun = (axis, angle, at = Cartesian3.ZERO) => Matrix4.fromRotationTranslation(turnOf[axis](angle, m3), at, new Matrix4());
+  const set = (name, matrix) => { if (parts[name]) parts[name].node.matrix = matrix; };
+  const hinge = (name, angle, slide = null) => {
+    const p = parts[name];
+    if (!p || Math.abs((p.last ?? 0) - angle) < 1e-4) return;
+    p.last = angle;
+    set(name, Matrix4.multiply(p.home, spun('x', angle, slide ?? undefined), new Matrix4()));
+  };
+  let fan = 0;
+  let steer = 0;
+  const roll = {};
+  return (a, dt, gear) => {
+    const s = a.surfaces ?? {};
+    hinge('aileronL', s.aileronL ?? 0);
+    hinge('aileronR', s.aileronR ?? 0);
+    hinge('elevatorL', s.elevator ?? 0);
+    hinge('elevatorR', s.elevator ?? 0);
+    // A positive rudder swings the nose left, so its trailing edge goes left.
+    hinge('rudder', -(s.rudder ?? 0));
+    const flap = (a.flapDeg ?? 0) * DEG;
+    // A Fowler flap runs back and down before it hangs.
+    const out = Math.min(1, flap / (15 * DEG));
+    hinge('flapL', flap, new Cartesian3(0, -0.16 * out, -0.03 * out));
+    hinge('flapR', flap, new Cartesian3(0, -0.16 * out, -0.03 * out));
+    hinge('brakeL', -(s.brake ?? 0) * 50 * DEG);
+    hinge('brakeR', -(s.brake ?? 0) * 50 * DEG);
+    // Not the real three hundred turns a second: at sixty pictures a second
+    // that is a fan standing still. This is what the eye makes of it.
+    fan = (fan + dt * (3 + 23 * (a.throttle ?? 0))) % (Math.PI * 2);
+    for (const name of ['fanL', 'fanR']) if (parts[name]) set(name, Matrix4.multiply(parts[name].home, spun('y', fan), new Matrix4()));
+
+    steer += ((a.onGround ? s.steer ?? 0 : 0) - steer) * Math.min(1, dt * 6);
+    const legs = {};
+    for (const [name, at] of Object.entries(spec.legs)) {
+      const p = parts[name];
+      if (!p) continue;
+      p.node.show = gear > 0.02;
+      const push = strutPush((a.agl ?? NaN) - (a.legGround?.[name] ?? 0), a.pitch ?? 0, a.bank ?? 0, at, spec.down, spec.travel) * (gear > 0.99 ? 1 : 0);
+      const away = 1 - gear;
+      // The mains fold inwards under the cabin, the nose leg back.
+      const turn = name === 'noseLeg'
+        ? Matrix4.multiply(spun('z', -steer * 45 * DEG), spun('x', -away * 95 * DEG), new Matrix4())
+        : spun('y', Math.sign(at[0]) * away * 88 * DEG);
+      const home = Cartesian3.fromElements(p.home[12], p.home[13], p.home[14] + push);
+      legs[name] = Matrix4.multiply(Matrix4.fromTranslation(home), turn, new Matrix4());
+      set(name, legs[name]);
+    }
+    for (const [name, [leg, radius]] of Object.entries(spec.wheels)) {
+      const p = parts[name];
+      if (!p || !legs[leg]) continue;
+      p.node.show = gear > 0.02;
+      // Rolling with the ground, and running down after the wheels leave it.
+      p.speed = a.onGround ? (a.groundSpeed ?? a.speed ?? 0) / radius : (p.speed ?? 0) * Math.exp(-dt * 0.4);
+      roll[name] = ((roll[name] ?? 0) - p.speed * dt) % (Math.PI * 2);
+      const h = parts[leg].home;
+      const offset = new Cartesian3(p.home[12] - h[12], p.home[13] - h[13], p.home[14] - h[14]);
+      set(name, Matrix4.multiply(legs[leg], spun('x', roll[name], offset), new Matrix4()));
+    }
+  };
+}
+
+// The aeroplane's shadow. Cesium's own shadow maps shade the whole scene to
+// get this one, so it is a picture of the outline, laid on the ground where
+// the sun throws it. Above SHADOW_TOP_M it is gone: by then it is soft, and
+// the ground under it need not be flat.
+const SHADOW_TOP_M = 90;
+function createShadow(viewer, spec, sunlight) {
+  const material = new Material({
+    fabric: {
+      uniforms: { image: spec.shadow, strength: 0.5 },
+      source: `czm_material czm_getMaterial(czm_materialInput m) {
+        czm_material o = czm_getDefaultMaterial(m);
+        o.diffuse = vec3(0.0);
+        o.alpha = texture(image, m.st).r * strength;
+        return o;
+      }`,
+    },
+    translucent: true,
+  });
+  const primitive = viewer.scene.primitives.add(new Primitive({
+    geometryInstances: new GeometryInstance({ geometry: new PlaneGeometry({ vertexFormat: VertexFormat.POSITION_AND_ST }) }),
+    appearance: new MaterialAppearance({
+      material, flat: true, faceForward: true, translucent: true, materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
+      renderState: { depthMask: false, polygonOffset: { enabled: true, factor: -4, units: -8 }, cull: { enabled: false } },
+    }),
+    asynchronous: false,
+    show: false,
+  }));
+  const frame = new Matrix4();
+  const inverse = new Matrix4();
+  const sun = new Cartesian3();
+  const icrf = new Matrix3();
+  return {
+    primitive,
+    update(position, heading, bank, agl, on) {
+      if (!on || !(agl < SHADOW_TOP_M)) { primitive.show = false; return; }
+      const time = viewer.clock?.currentTime ?? JulianDate.now();
+      Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(time, sun);
+      Matrix3.multiplyByVector(Transforms.computeTemeToPseudoFixedMatrix(time, icrf), sun, sun);
+      Cartesian3.normalize(sun, sun);
+      bodyFrame(position, heading, 0, 0, frame);
+      const s = Matrix4.multiplyByPointAsVector(Matrix4.inverseTransformation(frame, inverse), sun, new Cartesian3());
+      // Direct sun through whatever cloud there is; none of it, and only the
+      // dark under a standing aeroplane is left, straight down.
+      const direct = CesiumMath.clamp(s.z / 0.12, 0, 1) * CesiumMath.clamp(sunlight(), 0, 1);
+      const near = CesiumMath.clamp(1 - agl / 6, 0, 1);
+      const strength = Math.max(0.6 * direct * (1 - agl / SHADOW_TOP_M), 0.32 * near);
+      primitive.show = strength > 0.02;
+      if (!primitive.show) return;
+      material.uniforms.strength = strength;
+      // The body and the wings stand about a metre and a half up on the ground.
+      const drop = Math.min(3.5, 1 / Math.max(0.05, s.z)) * direct * Math.max(0, agl - 0.5);
+      const m = Matrix4.multiply(frame, Matrix4.fromTranslation(new Cartesian3(-s.x * drop, -s.y * drop, -agl + 0.05)), new Matrix4());
+      const size = spec.shadowM;
+      primitive.modelMatrix = Matrix4.multiplyByScale(m, new Cartesian3(size * Math.max(0.2, Math.abs(Math.cos(bank))), size, 1), new Matrix4());
+    },
+  };
+}
+
 /**
  * Puts an aeroplane in the scene and hands back the handle that flies it.
  * `shape` names an entry in SHAPES; anything else gets the PC-24.
+ *
+ * @param {{asset?: (path: string) => string, sunlight?: () => number}} [options]
+ *   `asset` turns a path under public/ into an address; without it there is
+ *   no finished model. `sunlight` is how much of the sun gets through, 0..1.
  */
-export function addAircraft(viewer, shape = 'pc24') {
+export function addAircraft(viewer, shape = 'pc24', { asset = null, sunlight = () => 1 } = {}) {
   const parts = (SHAPES[shape] ?? SHAPES.pc24)();
 
   const draw = (list) => viewer.scene.primitives.add(new Primitive({
@@ -735,24 +976,77 @@ export function addAircraft(viewer, shape = 'pc24') {
   const gear = draw(undercarriage(shape));
   let visible = true;
   let down = true;
+  let gearAt = 1;
+  let last = 0;
+
+  // The finished one is a megabyte and a half and most flights begin in the
+  // cockpit, so it is fetched when somebody first looks from outside.
+  const spec = asset ? MODELS[shape] : null;
+  let fine = null; // { model, move, shadow }
+  let asked = false;
+  async function fetchFine() {
+    if (asked || !spec) return;
+    asked = true;
+    try {
+      const model = viewer.scene.primitives.add(await Model.fromGltfAsync({
+        url: asset(spec.url), upAxis: Axis.Z, forwardAxis: Axis.X, modelMatrix: primitive.modelMatrix, show: true,
+      }));
+      // At full strength the ground's reflection turns the navy belly white,
+      // and with none of it the bare metal is black.
+      model.imageBasedLighting.imageBasedLightingFactor = new Cartesian2(1, 0.3);
+      const shadow = createShadow(viewer, { ...spec, shadow: asset(spec.shadow) }, sunlight);
+      const start = () => {
+        fine = { model, move: rig(model, spec), shadow };
+        show();
+      };
+      if (model.ready) start(); else model.readyEvent.addEventListener(start);
+    } catch (error) {
+      console.warn(`The aeroplane's model did not load; flying the plain one. ${error.message}`);
+    }
+  }
+  function show() {
+    primitive.show = visible && !fine;
+    gear.show = visible && down && !fine;
+    if (fine) fine.model.show = visible;
+  }
 
   const matrix = new Matrix4();
   return {
     primitive,
-    update(position, heading, pitch, roll) {
+    /** Where its wheels stand, once the finished model is there. */
+    get legs() { return fine && visible ? spec.legs : null; },
+    /** For a test: the finished model once it stands there, or null. */
+    get model() { return fine?.model ?? null; },
+    get shadow() { return fine?.shadow.primitive ?? null; },
+    /**
+     * @param {object} [state] the aircraft as the flight model reports it:
+     *   agl, flapDeg, gearPos, throttle, groundSpeed, onGround, surfaces.
+     */
+    update(position, heading, pitch, roll, state = null) {
       primitive.modelMatrix = Matrix4.clone(bodyFrame(position, heading, pitch, roll, matrix));
       gear.modelMatrix = primitive.modelMatrix;
+      if (!fine) return;
+      const now = performance.now();
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      fine.shadow.update(position, heading, roll, state?.agl ?? Infinity, visible);
+      if (!visible) return;
+      fine.model.modelMatrix = primitive.modelMatrix;
+      // Six seconds of travel; the film knows only out or away.
+      const want = down ? 1 : 0;
+      gearAt = Number.isFinite(state?.gearPos) ? state.gearPos : gearAt + Math.max(-dt / 6, Math.min(dt / 6, want - gearAt));
+      fine.move({ ...state, pitch, bank: roll }, dt, gearAt);
     },
     setVisible(on) {
       visible = on;
-      primitive.show = on;
-      gear.show = on && down;
+      if (on) fetchFine();
+      show();
     },
-    /** Out or away; there is nothing in between. */
+    /** Out or away; the plain one has nothing in between. */
     setGear(out) {
       if (out === down) return;
       down = out;
-      gear.show = visible && down;
+      show();
     },
   };
 }

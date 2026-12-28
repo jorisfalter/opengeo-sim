@@ -7280,3 +7280,48 @@ second what is below, and `setSoft` (`jsbsim.js`) changes JSBSim's friction.
 At Bovec's height with rolling 0.05 and braking 0.30 the PC-24 rotates after
 382 m instead of 355, and stops from 102 knots in 571 m instead of 392. Wet or
 long grass is not modelled, nor is running off a paved runway onto the verge.
+
+## Fuerteventura: a threshold, a stick and an aeroplane (2026-12-28)
+
+Joris flew the PC-24 from Lanzarote to Fuerteventura and came back with four
+things.
+
+**You could not see where landing was allowed.** Runway 01 has a threshold
+displaced by 1,001 m. OpenStreetMap draws that part as a separate way
+(`runway=displaced_threshold`, no `ref`), and every way was painted as its own
+runway, so piano keys stood at both ends of each piece. `paintLines` in
+`paving.js` now paints a runway once over all its pieces: arrows, arrowheads
+and a line up to the threshold, keys and number after it.
+
+**The stick sprang back.** Letting go of the roll key levelled the wings within
+three seconds. A bank up to 33° now stays when you let go, as in an aeroplane
+that is in trim; under 3° it levels, over 33° it comes back to 33°. A bank left
+by the autopilot, by tilting a tablet or by the ground still levels itself. The
+rudder key ramps in the air, and a yaw damper stops the nose from swinging back
+past the middle. `npm run test:stuur`.
+
+**Buildings on the taxiway.** See `docs/buildings.md`.
+
+**The aeroplane itself.** The PC-24 seen from outside is now a model,
+`public/fly/own/pc24.glb` (34,399 triangles, 1.5 MB), written by
+`node scripts/build-pc24.mjs` (about a minute) from an outline measured off a
+side photograph. It is fetched the first time you look from outside; until then,
+and for the A320, the A380 and Concorde, the plates in `aircraft.js` stand
+there. Ailerons, elevators, rudder, flaps, airbrakes, fans, wheels and the gear
+on its way in or out move with the flight model. The shadow is a picture of its
+outline (`pc24-shadow.png`) laid where the sun throws it; it fades with height
+and under cloud.
+
+The nosewheel ran inside the runway for three reasons, all fixed:
+
+- the legs had one length, so braking pushed the wheel down: each leg now gives
+  way to the ground (`strutPush`);
+- the wheels roll on a smoothed runway and the drawn one is not smooth: 0.6 m
+  lower under the wheels and 1.2 m further on at Le Bourget 07. Below 25 m
+  everything you see, the eye in the cockpit included, moves onto the drawn
+  ground (`createStance`);
+- the flight model stands level on a sloping runway: 7 cm at the nosewheel on
+  1.1 %. The legs take that up, to 40 cm. On a steep strip that is not enough.
+
+`npm run test:own`. Photographed in SwiftShader at Le Bourget and
+Fuerteventura; not seen on a real graphics card.

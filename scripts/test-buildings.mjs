@@ -27,7 +27,7 @@ import { readFileSync } from 'node:fs';
 import { greenness, photoReader, photoUrl, pixelOf, roofColours } from '../src/fly/roofcolour.js';
 import { clipRing, decodeTile, ringArea, tileAt, tileBounds, tileId, tileToLonLat } from '../src/fly/vectortile.js';
 import {
-  createLoader, footprints, heightOf, inNetherlands, onRunway, plan, runwayStrips, tilesOf, wallDepth,
+  createLoader, footprints, heightOf, inNetherlands, onPaved, onRunway, pavedGround, plan, runwayStrips, tilesOf, tracedOnPaved, wallDepth,
 } from '../src/fly/buildingtiles.js';
 
 let failures = 0;
@@ -175,6 +175,26 @@ function sourcedTile(rows) {
   return new Uint8Array(out);
 }
 const box = (u, v) => [[u, v], [u + 100, v], [u + 100, v + 100], [u, v + 100]];
+
+check('tracedOnPaved: taxiways and small roofs on aprons, not a hangar beside them', () => {
+  const m = 1 / 111320;
+  const square = (y, x, half) => ({
+    lat: y * m, lon: x * m, area: (2 * half) ** 2,
+    rings: [[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => [(x + a * half) * m, (y + b * half) * m])],
+  });
+  const ground = pavedGround([
+    { kind: 'taxiway', width: 23, points: [[0, 0], [0, 1000 * m]] },
+    { kind: 'apron', area: true, points: [[50 * m, 0], [50 * m, 400 * m], [250 * m, 400 * m], [250 * m, 0], [50 * m, 0]] },
+  ], (s) => s.width);
+  assert.ok(tracedOnPaved(ground, square(0, 500, 3)), 'on the taxi line');
+  assert.ok(tracedOnPaved(ground, square(15, 500, 8)), 'a corner on the taxiway');
+  assert.ok(!tracedOnPaved(ground, square(25, 500, 8)), 'beside it');
+  assert.ok(tracedOnPaved(ground, square(150, 200, 10)), 'a parked aeroplane');
+  assert.ok(!tracedOnPaved(ground, square(150, 200, 25)), 'a hangar of 2,500 m2 on the apron');
+  assert.ok(!tracedOnPaved(ground, square(0, 5000, 3)), 'somewhere else');
+  assert.ok(onPaved(ground, 0, 500 * m) && !onPaved(ground, 30 * m, 500 * m));
+  assert.equal(pavedGround([], () => 1), null);
+});
 
 check('onRunway: the runway and twenty metres either side, thirty past the ends', () => {
   // A 2,000 m runway due east from 0,0 on the equator, 45 m wide.
