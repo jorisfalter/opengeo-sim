@@ -5,6 +5,8 @@
 //   node scripts/measure-load.mjs "fly.html?start=EHAM"            # 40 s
 //   node scripts/measure-load.mjs "fly.html?start=LFLB" --wait 60 --cpu 4
 //   node scripts/measure-load.mjs "fly.html?start=EHAM" --top 30
+//   node scripts/measure-load.mjs "fly.html?start=EHAM" --dist /tmp/old-dist
+//   node scripts/measure-load.mjs fly.html --menu --wait 60     # the start menu, read for a minute
 //
 // It opens the page in a fresh profile (a first visit: nothing cached), waits,
 // and prints
@@ -38,12 +40,16 @@ const cpu = flag('cpu', 1);
 const top = flag('top', 12);
 const width = flag('width', 1280);
 const height = flag('height', 800);
+// Which build to serve: `--dist <dir>` measures another one, so a build from
+// before a change can be held beside the one after it.
+const distAt = process.argv.indexOf('--dist');
+const dist = distAt > 0 ? process.argv[distAt + 1] : 'dist';
 
 const PORT = 4497;
 const CDP = 9847;
 const origin = `http://127.0.0.1:${PORT}`;
 
-const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', 'dist'], {
+const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', dist], {
   stdio: 'ignore',
 });
 const chrome = startChrome([
@@ -91,7 +97,7 @@ ws.addEventListener('message', (event) => {
   }
   const p = msg.params;
   if (msg.method === 'Network.requestWillBeSent') {
-    requests.set(p.requestId, { url: p.request.url, bytes: 0, at: p.timestamp });
+    requests.set(p.requestId, { url: p.request.url, bytes: 0, at: p.timestamp, sent: Date.now() });
   } else if (msg.method === 'Network.loadingFinished') {
     const r = requests.get(p.requestId);
     if (r) {
@@ -138,15 +144,20 @@ const target = /[?&]coach=/.test(where) ? where : `${where}${where.includes('?')
 const began = Date.now();
 await send('Page.navigate', { url: `${origin}/${target}` });
 
+// `--menu`: nobody answers the start menu, so the simulator never comes up;
+// what is measured is what the page asks for while a visitor reads it.
+const menu = process.argv.includes('--menu');
 let up = null;
-for (let i = 0; i < 480; i += 1) {
+let upAt = Infinity;
+for (let i = 0; i < (menu ? 0 : 480); i += 1) {
   if (await evaluate('!!window.__fly')) {
-    up = (Date.now() - began) / 1000;
+    upAt = Date.now();
+    up = (upAt - began) / 1000;
     break;
   }
   await new Promise((r) => setTimeout(r, 250));
 }
-if (up === null) bail('niet geladen');
+if (up === null && !menu) bail('niet geladen');
 await new Promise((r) => setTimeout(r, Math.max(0, settle * 1000 - (Date.now() - began))));
 
 // `--profile 20` samples the main thread for that many seconds after the wait
@@ -180,6 +191,8 @@ if (profileFor > 0) {
   console.log('');
 }
 
+// Where the flight began, for telling the terrain it needed from the rest.
+const startAt = menu ? null : await evaluate('({ lat: window.__fly.aircraft.lat, lon: window.__fly.aircraft.lon })');
 const long = (await evaluate('JSON.stringify(window.__long)').then(JSON.parse)) ?? [];
 const heap = await evaluate('performance.memory ? performance.memory.usedJSHeapSize : 0');
 await send('HeapProfiler.collectGarbage').catch(() => {});
@@ -201,11 +214,22 @@ const kind = (url) => {
 };
 const groups = new Map();
 const hosts = new Map();
+// What was asked for while the loading screen was still up: nothing of it is
+// seen, so whatever is not needed for the first frame is pure waiting.
+const early = new Map();
 let total = 0;
+let earlyTotal = 0;
 for (const r of requests.values()) {
   if (!r.url.startsWith('http')) continue;
   total += r.bytes;
   const k = kind(r.url);
+  if (r.sent < upAt) {
+    earlyTotal += r.bytes;
+    const e = early.get(k) ?? { n: 0, bytes: 0 };
+    e.n += 1;
+    e.bytes += r.bytes;
+    early.set(k, e);
+  }
   const g = groups.get(k) ?? { n: 0, bytes: 0 };
   g.n += 1;
   g.bytes += r.bytes;
@@ -221,9 +245,38 @@ const table = (map) => [...map.entries()].sort((a, b) => b[1].bytes - a[1].bytes
   .map(([k, v]) => `  ${mb(v.bytes)}  ${String(v.n).padStart(4)}×  ${k}`).join('\n');
 
 console.log(`${target}   (${settle} s, cpu ÷${cpu}, ${width}×${height})`);
-console.log(`simulator up after ${up.toFixed(1)} s`);
+console.log(menu ? 'the start menu, left unanswered' : `simulator up after ${up.toFixed(1)} s`);
 console.log(`received ${mb(total).trim()} in ${requests.size} requests\n`);
 console.log('per kind\n' + table(groups) + '\n');
+if (!menu) console.log(`asked for before the simulator was up: ${mb(earlyTotal).trim()}\n` + table(early) + '\n');
+// The coarse terrain asked for while loading, levels 1 to 6 (90 to 2.8
+// degrees a tile): on or next to the start's own tile, or somewhere else —
+// which is what drawing Cesium's opening view of the Americas behind the
+// loading screen used to cost.
+const coarse = { near: { n: 0, bytes: 0 }, far: { n: 0, bytes: 0 } };
+for (const r of menu ? [] : requests.values()) {
+  const m = /\/(\d+)\/(\d+)\/(\d+)\.terrain/.exec(r.url);
+  if (!m || !(r.sent < upAt)) continue;
+  const [z, x, y] = m.slice(1).map(Number);
+  if (z < 1 || z > 6) continue;
+  const size = 180 / 2 ** z;
+  const west = -180 + x * size;
+  const south = -90 + y * size;
+  const near = startAt.lon >= west - size && startAt.lon <= west + 2 * size
+    && startAt.lat >= south - size && startAt.lat <= south + 2 * size;
+  const c = near ? coarse.near : coarse.far;
+  c.n += 1;
+  c.bytes += r.bytes;
+}
+if (!menu) console.log(`coarse terrain (levels 1–6) before the simulator was up: ${coarse.near.n} at the start (${mb(coarse.near.bytes).trim()}),`
+  + ` ${coarse.far.n} elsewhere (${mb(coarse.far.bytes).trim()})\n`);
+const levels = new Map();
+for (const r of requests.values()) {
+  const m = /\/(\d+)\/\d+\/\d+\.terrain/.exec(r.url);
+  if (m) levels.set(Number(m[1]), (levels.get(Number(m[1])) ?? 0) + 1);
+}
+console.log('terrain tiles per level: ' + [...levels.entries()].sort((a, b) => a[0] - b[0])
+  .map(([z, n]) => `${z}: ${n}`).join(', ') + '\n');
 console.log('per host\n' + table(hosts) + '\n');
 console.log(`largest ${top} responses`);
 const biggest = [...requests.values()].sort((a, b) => b.bytes - a.bytes).slice(0, top);
@@ -231,7 +284,7 @@ for (const r of biggest) {
   let gz = '';
   if (r.url.startsWith(origin)) {
     try {
-      const file = await readFile('dist' + new URL(r.url).pathname);
+      const file = await readFile(dist + new URL(r.url).pathname);
       gz = `  (gzip ${(gzipSync(file).length / 1e6).toFixed(2)} MB)`;
     } catch {}
   }

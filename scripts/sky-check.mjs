@@ -281,7 +281,16 @@ for (const [name, width, height, mobile] of [
       none: await type('qqzzxx'),
     };
   }
-  menuLayout.push({ name, width, height, seen, engine, search });
+  // Behind the menu nothing of the world is seen, so nothing below Cesium's
+  // two root tiles should be fetched: no terrain of levels 1 to 13 (14 is
+  // the boot survey of Chambéry and Courchevel). It was: the page drew the
+  // Earth from space over the Americas the whole time the menu was open.
+  // Read on the laptop, after the searches, when the menu has been up for
+  // a while.
+  const under = seen && search ? await evaluate(`performance.getEntriesByType('resource')
+    .map((entry) => /\\/(\\d+)\\/\\d+\\/\\d+\\.terrain/.exec(entry.name)?.[1])
+    .filter((z) => z !== undefined && Number(z) >= 1 && Number(z) <= 13)`) : null;
+  menuLayout.push({ name, width, height, seen, engine, search, under });
 }
 
 // Then the flight itself on that sideways phone: are the numbers you fly by
@@ -413,6 +422,39 @@ const fetched = await evaluate(`(() => {
   const count = (tail) => names.filter((name) => name.split('?')[0].endsWith(tail)).length;
   return { wasm: count('jsbsim_wasm.wasm'), loader: count('jsbsim_wasm.mjs'), model: count('pc24/pc24.xml') };
 })()`);
+// The coarse terrain that came down while the page loaded. Cesium's camera
+// starts in space over the Americas, and as long as the globe drew that view
+// behind the loading screen it fetched terrain and photographs for it, for
+// a flight in Savoie: tiles of level 1 over the Pacific and the Atlantic,
+// and their descendants. A tile of levels 1 to 6 (90 to 2.8 degrees)
+// is wanted only if the start is on it or next to it; level 0 is always
+// asked for, and the survey's own level-14 tiles are not what this is about.
+// A software renderer draws a frame a second or so, so the first of the
+// start's own tiles may still be on the way when the flight begins.
+const coarseTiles = () => evaluate(`(() => {
+  const at = { lat: window.__fly.aircraft.lat, lon: window.__fly.aircraft.lon };
+  const all = [];
+  const far = [];
+  for (const entry of performance.getEntriesByType('resource')) {
+    const m = /\\/(\\d+)\\/(\\d+)\\/(\\d+)\\.terrain/.exec(entry.name);
+    if (!m) continue;
+    const [z, x, y] = m.slice(1).map(Number);
+    if (z < 1 || z > 6) continue;
+    all.push(z + '/' + x + '/' + y);
+    const size = 180 / 2 ** z;
+    const west = -180 + x * size;
+    const south = -90 + y * size;
+    const near = at.lon >= west - size && at.lon <= west + 2 * size
+      && at.lat >= south - size && at.lat <= south + 2 * size;
+    if (!near) far.push(z + '/' + x + '/' + y);
+  }
+  return { all: all.length, far };
+})()`);
+let coarse = await coarseTiles();
+for (let i = 0; i < 60 && coarse.all === 0; i += 1) {
+  await new Promise((r) => setTimeout(r, 1000));
+  coarse = await coarseTiles();
+}
 
 // Everything below hands sky.update an observation and an aeroplane and reads
 // back what it made of them. `heightOf` is the page's own conversion, one
@@ -553,6 +595,8 @@ const check = (name, ok, saw) => {
 
 check('het vluchtmodel wordt één keer opgehaald', fetched.wasm === 1 && fetched.loader === 1 && fetched.model === 1,
   `wasm ${fetched.wasm}×, lader ${fetched.loader}×, pc24.xml ${fetched.model}×`);
+check('tijdens het laden alleen grove terreintegels rond de start', coarse.all > 0 && coarse.far.length === 0,
+  `${coarse.all} tegels van niveau 1–6, ${coarse.far.length} ver weg${coarse.far.length ? `: ${coarse.far.slice(0, 6).join(', ')}` : ''}`);
 check('overdag wordt de sterrenhemel niet opgehaald', stars.day.files === 0 && stars.day.said === false,
   `${stars.day.files} bestanden, zon ${stars.day.sunDeg}°`);
 check('en om middernacht wel, alle zes vlakken', stars.night.files === 6 && stars.night.said === true,
@@ -564,7 +608,7 @@ if (!firstScreen) {
     `kaart ${firstScreen.card} px, stap ${firstScreen.coach} px, ${firstScreen.overlap} px² over elkaar` +
     `${firstScreen.close ? '' : ', × bedekt'}${firstScreen.words ? '' : ', tekst bedekt'}`);
 }
-for (const { name, width, height, seen, engine, search } of menuLayout) {
+for (const { name, width, height, seen, engine, search, under } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {
     check(`startmenu op ${where} verschijnt`, false, 'geen menu');
@@ -586,6 +630,10 @@ for (const { name, width, height, seen, engine, search } of menuLayout) {
       search.near.ident === 'WIHH' && /\d+ km W of Bekasi, West Java, Indonesia/.test(search.near.line), search.near.line || search.near.nohit);
     check('zoekveld: niets gevonden wordt gezegd',
       search.none.ident === null && search.none.nohit.includes('qqzzxx'), search.none.nohit);
+  }
+  if (under) {
+    check('achter het startmenu geen terrein onder de twee wortels', under.length === 0,
+      under.length ? `niveaus ${under.join(', ')}` : 'alleen niveau 0 en de meting op 14');
   }
 }
 

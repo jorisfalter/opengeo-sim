@@ -179,6 +179,69 @@ the start menu is part of the program and still comes after the engine.
 Headless Chrome drawing in software on a busy server, so the seconds of the
 "before" column are rough; the engine being in it or not is what differs.
 
+## Nothing drawn behind the loading screen (28 December 2026)
+
+Cesium opens with its camera 20,000 km above the Americas, and the flight
+page left it there for the whole of the loading: the start menu, the
+airfield index, the runway, the flight model. Behind an opaque loading
+screen the page drew the Earth from space every frame — the whole disc,
+with the sea shader of `water.js` over the whole Pacific — and fetched
+terrain and photographs for it. The camera was only put in the cockpit by
+the first frame of the flight, so the globe did not start on the view from
+there until the loading was over.
+
+Now `main.js` turns the camera away from the Earth as soon as the scene
+exists. Cesium still loads its two root tiles, which it does whatever the
+camera sees (`selectTilesForRendering` in `QuadtreePrimitive`), so the
+first frame of a flight has the same coarse world to fall back on as
+before; nothing below them is in view, so nothing below them is fetched.
+Once the line-up is known — before the stand, the flight model and the last
+measurements, which take seconds — `showWorldFrom` puts the camera where
+the cockpit will be, and the tiles that come down behind the loading screen
+are the ones the first frame needs. The frame loop takes the camera over
+from there as it always did.
+
+`npm run measure:load` gained three things for this: `--dist <dir>` serves
+another build (so a build from before a change can be measured beside the
+one after it), `--menu` measures the start menu while nobody answers it, and
+the report now says what was asked for before the simulator was up, terrain
+tiles per level, and the coarse terrain (levels 1–6) asked for during the
+loading that is nowhere near the start. Headless Chrome drawing in software
+on a shared server, one run each, the build before and after back to back:
+
+| the start menu, left open for 60 s | before | after |
+|---|---|---|
+| frames drawn in 20 s (`--profile 20`) | 26 (770 ms each) | 118 (170 ms each) |
+| script per frame | 5.8 ms | 3.0 ms |
+| longest task while the menu is up | ~1,000 ms, every frame | ~230 ms |
+| JavaScript heap in use | 58–59 MB | 38 MB |
+| terrain | 11 tiles, 1.20 MB (levels 0, 1, 14) | 7 tiles, 0.60 MB (levels 0, 14) |
+| photographs (EOX) | 12 tiles | 4 tiles |
+
+The level-14 tiles in both columns are the boot survey of Chambéry and
+Courchevel. In software a frame takes most of a second, so in a minute the
+view from space got no further than level 1. A tablet with a graphics chip
+draws faster and probably got further, but that was not measured, and
+neither was what its graphics chip saves on the frames themselves.
+
+`?start=EHAM`, a first visit: before, the loading asked for the four tiles
+of level 1 west of Greenwich (0.15 MB each) on one run, and on another two
+of them that are nowhere near Schiphol (0.30 MB, `coarse terrain …
+elsewhere` in the report); after, none. A direct start is not lighter for
+it: 15.64 MB asked for before the simulator was up, and 15.79 after,
+because tiles of the start now come down in that time instead. From
+Chambéry (`?start=lflb`), where the loading took eleven seconds, the two
+builds asked for the same 15.46 MB. The gain is at the menu. Whether the
+ground is sharper when the loading screen lifts was not measured either.
+
+`npm run test:sky` checks it twice: on the laptop, after the searches, no
+terrain of levels 1 to 13 may have been fetched behind the start menu
+(before: level 1 within a minute, see the table); and once the flight is up
+at Chambéry, every terrain tile of levels 1 to 6 fetched so far must be on
+or next to the start's own tile. In software the old page did not always get
+past level 0 in the time these take, so a pass does not prove much on its
+own; a failure does.
+
 ## Still on the list
 
 - **The start menu before the engine**: it needs none of Cesium itself, but it
@@ -190,6 +253,15 @@ Headless Chrome drawing in software on a busy server, so the seconds of the
 - **The star field** (0.87 MB, already compressed) on a daytime flight.
 - **`routes.json`** (0.33 MB compressed) is fetched whole for the one field
   you are at; per-field or per-region files would make it tens of kilobytes.
+- **The terrain's water mask.** Re:Earth sends a 256 × 256 water mask with
+  every tile that has both land and water in it, and sends it uncompressed:
+  64 kB more a tile (one at Chambéry is 70 kB, and 3 kB gzipped). Measured along the column of tiles over
+  Schiphol, levels 0–14, it is 1.48 MB with the mask and 0.49 MB without;
+  over Chambéry 1.88 against 0.90. The sea shader needs the mask, so
+  dropping it is not free; leaving it off the levels a cockpit never draws
+  (0–2 from anywhere below 18 km, by a rough reckoning with Cesium's own
+  screen-space error and the smallest screens) is, but those are only a
+  handful of tiles a visit.
 - **`approximateTerrainHeights.json`** (0.10 MB compressed) is Cesium's own,
   fetched for anything clamped to the ground.
 - **The index itself** is still every field on earth for a flight that will
