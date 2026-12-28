@@ -330,6 +330,79 @@ export function ribbon(xy, widthM) {
   return left.concat(right.reverse());
 }
 
+/** Whether non-neighbouring edges of a polygon ring cross or overlap. */
+export function ringCrossesItself(ring) {
+  const EPSILON = 1e-9;
+  const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1])
+    - (b[1] - a[1]) * (p[0] - a[0]);
+  const onSegment = (a, b, p) => Math.abs(side(a, b, p)) <= EPSILON
+    && p[0] >= Math.min(a[0], b[0]) - EPSILON
+    && p[0] <= Math.max(a[0], b[0]) + EPSILON
+    && p[1] >= Math.min(a[1], b[1]) - EPSILON
+    && p[1] <= Math.max(a[1], b[1]) + EPSILON;
+  const intersects = (a, b, c, d) => {
+    const abC = side(a, b, c);
+    const abD = side(a, b, d);
+    const cdA = side(c, d, a);
+    const cdB = side(c, d, b);
+    if (((abC > EPSILON && abD < -EPSILON) || (abC < -EPSILON && abD > EPSILON))
+      && ((cdA > EPSILON && cdB < -EPSILON) || (cdA < -EPSILON && cdB > EPSILON))) return true;
+    return onSegment(a, b, c) || onSegment(a, b, d)
+      || onSegment(c, d, a) || onSegment(c, d, b);
+  };
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    for (let j = i + 2; j < ring.length; j += 1) {
+      // The first and last edges are neighbours too.
+      if (i === 0 && j === ring.length - 1) continue;
+      const c = ring[j];
+      const d = ring[(j + 1) % ring.length];
+      if (intersects(a, b, c, d)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A centreline as paint-safe polygon rings.
+ *
+ * `ribbon` is one cheap polygon for an ordinary line. A mapped taxi route can
+ * double back tightly, though, making that outline cross itself. Polygon
+ * triangulators are free to connect a self-crossing outline in surprising
+ * ways; at VTBS those connections appeared as loose yellow fragments beside
+ * the taxiway. Only in that exceptional case, use one rectangle per leg and
+ * a small square over every joint. Each ring is simple and their overlap is
+ * the same colour, so the visible line remains continuous without invented
+ * triangles.
+ */
+export function paintRibbons(xy, widthM) {
+  const points = xy.filter((p, i) => i === 0
+    || Math.hypot(p[0] - xy[i - 1][0], p[1] - xy[i - 1][1]) > 0.01);
+  const whole = ribbon(points, widthM);
+  if (!ringCrossesItself(whole)) return whole.length ? [whole] : [];
+
+  const out = [];
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const lengthM = Math.hypot(dx, dy);
+    if (lengthM <= 0.01) continue;
+    out.push(patch({
+      x: (a[0] + b[0]) / 2,
+      y: (a[1] + b[1]) / 2,
+      dx: dx / lengthM,
+      dy: dy / lengthM,
+    }, lengthM, widthM));
+    if (i < points.length - 1) {
+      out.push(patch({ x: b[0], y: b[1], dx: 1, dy: 0 }, widthM, widthM));
+    }
+  }
+  return out;
+}
+
 /**
  * A rectangle of paint lying along a line.
  *
