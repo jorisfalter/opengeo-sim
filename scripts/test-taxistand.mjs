@@ -194,7 +194,7 @@ const A380 = { pitch: FLEET.a380.standPitchM, span: FLEET.a380.spanM };
     check('maar een gate zonder parkeerplaats in de buurt blijft er een', graph.stands.some((s) => s.ref === 'G9') && chooseStand(graph, { ref: 'G9' })?.stand.ref === 'G9');
     check('?gate= met de naam van de gate geeft de plaats ervoor', chooseStand(graph, { ref: 'G7' })?.stand.ref === 'A1');
     check('?gate= met de naam van de plaats zelf', chooseStand(graph, { ref: 'A1' })?.stand.ref === 'A1');
-    for (const type of ['320', 'E90', 'CNA']) {
+    for (const type of ['320', 'E90', 'AT7', 'SF3', 'CNA']) {
       const [c] = standing(graph.stands.filter((s) => !s.gate), { want: 1, name: () => ({ sign: 'X', type }) });
       const L = lengthOf(type);
       const back = metres(c, stop);

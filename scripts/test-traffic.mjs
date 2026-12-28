@@ -381,12 +381,14 @@ console.log('\nInto the ground');
     const b = readFileSync(file);
     const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
     const min = [Infinity, Infinity, Infinity]; const max = [-Infinity, -Infinity, -Infinity];
+    const ends = json.meshes.filter((m) => m.name === 'body').flatMap((m) => m.primitives).map((p) => json.accessors[p.attributes.POSITION]);
+    const length = Math.max(...ends.map((a) => a.max[2])) - Math.min(...ends.map((a) => a.min[2]));
     for (const mesh of json.meshes) for (const prim of mesh.primitives) {
       const a = json.accessors[prim.attributes.POSITION];
       for (let i = 0; i < 3; i += 1) { min[i] = Math.min(min[i], a.min[i]); max[i] = Math.max(max[i], a.max[i]); }
     }
     // What Cesium's ModelSceneGraph takes as the radius: half the diagonal of the box.
-    return { wheels: -min[1], radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 };
+    return { length, wheels: -min[1], radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 };
   };
   const number = (file, pattern) => Number(readFileSync(file, 'utf8').match(pattern)?.[1]);
   const liner = box('public/fly/liners/0.glb');
@@ -403,8 +405,8 @@ console.log('\nInto the ground');
   check('and sinks less than half a pixel when enlarged', (smallWheels * smallPx) / (2 * small.radius) < 0.5, `at most ${((smallWheels * smallPx) / (2 * small.radius)).toFixed(2)} px (radius ${small.radius.toFixed(1)} m)`);
   // And so is the propeller airliner of build-liners.mjs: airframes.js says how it stands.
   const prop = box('public/fly/props/0.glb');
-  check('the propeller airliner is as airframes.js has it', Math.abs(PROP.wheels - prop.wheels) < 0.05 && Math.abs(PROP.radius - prop.radius) < 0.2,
-    `wheels ${PROP.wheels} m, model ${prop.wheels.toFixed(2)} m; radius ${PROP.radius} m, model ${prop.radius.toFixed(1)} m`);
+  check('the propeller airliner is as airframes.js has it', Math.abs(PROP.wheels - prop.wheels) < 0.05 && Math.abs(PROP.radius - prop.radius) < 0.2 && Math.abs(PROP.length - prop.length) < 0.1,
+    `wheels ${PROP.wheels} m, model ${prop.wheels.toFixed(2)} m; radius ${PROP.radius} m, model ${prop.radius.toFixed(1)} m; length ${PROP.length} m, model ${prop.length.toFixed(1)} m`);
   check('and sinks less than half a pixel when enlarged', (PROP.wheels * linerPx) / (2 * prop.radius) < 0.5);
   const sky = box('public/fly/airliner.glb');
   const skyPx = number('src/fly/traffic.js', /minimumPixelSize: ([\d.]+)/);

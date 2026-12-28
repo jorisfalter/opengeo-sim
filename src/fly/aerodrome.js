@@ -171,7 +171,7 @@ const TIP_M = 3; // the least air between two wingtips
 const LINER_LENGTH_M = 43;
 const LIGHT_LENGTH_M = 9.6;
 /** Nose to tail, as drawn. */
-export const lengthOf = (type) => (piston(type) ? LIGHT_LENGTH_M : LINER_LENGTH_M * drawnSize(String(type ?? '')));
+export const lengthOf = (type) => (piston(type) ? LIGHT_LENGTH_M : propScale(type) ? PROP.length * propScale(type) : LINER_LENGTH_M * jetSize(type));
 // OpenStreetMap puts a parking position where the nose wheel stops, and the
 // nose wheel is about a seventh of the way back from the nose — an A320's
 // five metres in thirty-eight, a Cessna's one in eight. A model is drawn

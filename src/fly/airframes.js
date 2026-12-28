@@ -10,7 +10,7 @@
 // No Cesium, so movements.js and aerodrome.js can be tested without it.
 
 /** public/fly/props/, at scale 1: what scripts/build-liners.mjs makes. */
-export const PROP = Object.freeze({ span: 27.04, wheels: 2.15, radius: 22.3, schemes: 4 });
+export const PROP = Object.freeze({ span: 27.04, length: 27.2, wheels: 2.15, radius: 22.3, schemes: 4 });
 
 // IATA type codes, by span against that model's 27 m. One shape for them all:
 // a Saab or a Beech has its wing low, and is still far nearer to this than to a jet.
