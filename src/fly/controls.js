@@ -65,6 +65,33 @@ const MOUSE_LOOK = 0.0032; // radians a pixel on a right-button drag
 // and it is worth not quietly "fixing".
 const HELD = new Set(Object.values(KEY_AXES).flat());
 
+// Which key was pressed: the letter printed on it, not the place it sits.
+//
+// `event.code` is a position on an American keyboard. On a French or Belgian
+// one the key marked W reports KeyZ, which nothing here listens to, so "hold
+// W until the lever reads 100%" did nothing at all: the first take-off
+// stopped at its second step. Q was the roll instead of the rudder, M was
+// dead, and the comma quietly switched the control law. A German Y did not
+// call the tower.
+//
+// So a letter means what is printed on it, and so do the six signs that are
+// controls (the number pad has its own, by position). Whatever has no such
+// meaning keeps its position: a Cyrillic keyboard, the digits of a French row
+// pressed without shift, an accent — and the French Z, which sits where W is
+// and has no job here of its own, so it still opens the throttle for a hand
+// that expects it there.
+const PRINTED = {
+  ',': 'Comma', '.': 'Period', '[': 'BracketLeft', ']': 'BracketRight', '-': 'Minus', '=': 'Equal',
+};
+const NO_JOB = new Set(['KeyH', 'KeyO', 'KeyU', 'KeyZ']);
+
+/** The control a key event is for, as the `event.code` of an American keyboard. */
+export function controlOf({ key, code }) {
+  if (code?.startsWith('Numpad')) return code;
+  const printed = /^[a-z]$/i.test(key ?? '') ? `Key${key.toUpperCase()}` : PRINTED[key];
+  return printed && !NO_JOB.has(printed) ? printed : code;
+}
+
 // Below idle there is a gate. On a real lever the reverse detent is behind a
 // mechanical stop you have to lift the lever over, and that stop is there for
 // a reason: selecting reverse in the air wrecks the aeroplane. Here the stop
@@ -124,6 +151,14 @@ export function groundSteer(roll, pitch, knots) {
 
 export function createControls(element, { onAction, onNotice } = {}) {
   const keys = new Set();
+  // What each key that is down was taken for, by position. Its keyup can
+  // carry another character than its keydown — shift let go in between — and
+  // has to release what was pressed.
+  const pressed = new Map();
+  const releaseAll = () => {
+    keys.clear();
+    pressed.clear();
+  };
   // How far below idle the lever may go: 0 normally, -1 when the aeroplane is
   // on the ground, fast, and has reversers. main.js sets it every frame, so
   // becoming airborne stows them by itself.
@@ -289,15 +324,19 @@ export function createControls(element, { onAction, onNotice } = {}) {
     syncModifiers(event);
     if (owns(event.target, event.code)) return;
     if (event.repeat) {
-      if (HELD.has(event.code)) event.preventDefault();
+      if (HELD.has(pressed.get(event.code) ?? controlOf(event))) event.preventDefault();
       return;
     }
-    keys.add(event.code);
-    if (HELD.has(event.code) || event.code === 'Space') {
+    const control = controlOf(event);
+    // Still down as something else: its keyup never came.
+    keys.delete(pressed.get(event.code));
+    pressed.set(event.code, control);
+    keys.add(control);
+    if (HELD.has(control) || control === 'Space') {
       event.preventDefault();
       state.source = 'keyboard';
     }
-    switch (event.code) {
+    switch (control) {
       case 'Escape':
         releaseYoke();
         break;
@@ -307,20 +346,21 @@ export function createControls(element, { onAction, onNotice } = {}) {
         onAction?.('law', state.law);
         break;
       default:
-        onAction?.(event.code);
+        onAction?.(control);
     }
   };
   const onKeyUp = (event) => {
     syncModifiers(event);
-    keys.delete(event.code);
+    keys.delete(pressed.get(event.code) ?? event.code);
+    pressed.delete(event.code);
   };
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('blur', releaseAll);
   // Switching tabs or spaces does not always blur the window, and whatever
   // was held at that moment is held forever otherwise.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) keys.clear();
+    if (document.hidden) releaseAll();
   });
 
   // ---- the phone ----------------------------------------------------------

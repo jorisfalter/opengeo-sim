@@ -65,8 +65,9 @@
     />
     <!-- Visitor counts, so "is anybody else on this site" has an answer.
          Umami: no cookies, no cross-site identifiers, self-hosted on our own
-         machine. It counts page views, not people. -->
-    <script defer src="https://analytics.ai-tigers.com/script.js" data-website-id="725961ac-69f4-43fd-b499-afa17c4f69c5"></script>
+         machine. It counts page views, not people. `async`, so that nothing
+         on the page waits for its answer. -->
+    <script async src="https://analytics.ai-tigers.com/script.js" data-website-id="725961ac-69f4-43fd-b499-afa17c4f69c5"></script>
   </head>
   <body>
     <h1>opengeo-sim</h1>

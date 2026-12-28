@@ -26,7 +26,7 @@ if (!globalThis.localStorage) {
 // And say who is asking, as the build scripts do; a bare Node fetch gets 406.
 const bare = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => bare(url, { ...init, headers: { 'User-Agent': 'opengeo-sim/1.0', ...(init.headers ?? {}) } });
-const { approachRoute, createAerodrome, handling, homeField, inbound, offset, place, spanOf, standing, stretched } = await import('../src/fly/aerodrome.js');
+const { LEAD_IN_S, approachRoute, createAerodrome, handling, homeField, inbound, offset, place, spanOf, standing, stretched } = await import('../src/fly/aerodrome.js');
 const { approachEnds } = await import('../src/fly/approach.js');
 const { groundAt, metres } = await import('../src/fly/ground.js');
 
@@ -253,6 +253,82 @@ check('niemand verspringt', jump === 0, `${jump} keer, tot ${Math.round(worst)} 
 check('niemand staat eeuwig vast', stuck === 0, `${stuck / 2} s`);
 check('er wordt geland', (said.clearedLand ?? 0) > 15, `${said.clearedLand} in twee uur`);
 check('en vertrokken', (said.clearedTakeoff ?? 0) > 10, `${said.clearedTakeoff} in twee uur`);
+
+// What you find when you arrive. A field used to begin with everybody on a
+// stand and the first arrival twenty-six kilometres out, so nothing landed
+// for the first ten minutes at any airport in the world. Now it has been
+// running for a while; and nobody it finds is in your way.
+{
+  const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+  const begin = (seed, lead, me = null) => {
+    let k = 0;
+    const made = createAerodrome({ landing, departures, graph, perHour: 36, random: seeded(seed), name: () => ({ sign: `L${(k += 1)}`, type: k % 4 ? 'A320' : 'CNJ' }) });
+    const from = performance.now();
+    let longest = 0;
+    for (let t = 0; t < lead; t += 1) { const a = performance.now(); made.lead(1); longest = Math.max(longest, performance.now() - a); }
+    const ms = performance.now() - from;
+    if (me) made.makeRoom(me);
+    return { made, ms, longest };
+  };
+  const spots = {
+    'op de startbaan': { ...offset((departures ?? [landing])[0], 60), aglM: 0, onGround: true, heading: landing.course, speed: 0 },
+    'op de landingsbaan': { ...offset(landing, 60), aglM: 0, onGround: true, heading: landing.course, speed: 0 },
+    'op 6 km final': { ...offset(landing, -6000), aglM: 320, onGround: false, heading: landing.course, speed: 70 },
+    'op 25 km in de lucht': { ...offset(landing, 9000, 23000), aglM: 900, onGround: false, heading: 270, speed: 120 },
+  };
+  const busy = { zonder: [], met: [] }; const wait = { zonder: [], met: [] };
+  let ms = 0; let longest = 0; let tooNear = 0; let onYours = 0; let two = 0; let air = 0; let jumps = 0; let lost = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7].map((n) => n * 71993713)) {
+    for (const [key, lead] of [['zonder', 0], ['met', LEAD_IN_S]]) {
+      const { made, ms: took, longest: slice } = begin(seed, lead);
+      if (lead) { ms = Math.max(ms, took); longest = Math.max(longest, slice); }
+      made.update(0.5);
+      busy[key].push(made.crafts.filter((c) => c.phase !== 'parked').length);
+      let first = 1200;
+      const was = new Map();
+      for (let t = 0; t < 1200; t += 0.5) {
+        made.update(0.5);
+        if (first === 1200 && made.crafts.some((c) => c.phase === 'landing')) first = t;
+        if (!lead) { if (first < 1200) break; continue; }
+        const rolling = made.crafts.filter((c) => ['landing', 'takeoff', 'ready'].includes(c.phase) && c.alt < 3 && (made.same || c.phase === 'landing'));
+        if (rolling.length > 1) two += 1;
+        const up = made.crafts.filter((c) => c.alt > 30);
+        for (let i = 0; i < up.length; i += 1) for (let j = i + 1; j < up.length; j += 1) if (metres(up[i], up[j]) < 2400 && Math.abs(up[i].alt - up[j].alt) < 150) air += 1;
+        for (const c of made.crafts) {
+          if (was.has(c.id) && metres(was.get(c.id), c) > 80) jumps += 1;
+          if (!Number.isFinite(c.lat + c.lon + c.alt + c.heading)) lost += 1;
+          was.set(c.id, { lat: c.lat, lon: c.lon });
+        }
+      }
+      wait[key].push(first);
+    }
+    for (const me of Object.values(spots)) {
+      const { made } = begin(seed, LEAD_IN_S, me);
+      const alone = made.crafts.length;
+      made.update(0.5, me);
+      for (const c of made.crafts) {
+        const d = metres(me, c);
+        if (me.onGround ? c.alt < 30 && d < 50 : c.alt > 1 && d < 3800) tooNear += 1;
+      }
+      const { on } = made.player;
+      // On your runway for the next minute: nobody lands on it, nobody lines up.
+      for (let t = 0; on === 'runway' && t < 60; t += 0.5) {
+        made.update(0.5, me);
+        const mine = Math.abs(place(landing, me).right) < 30 ? landing : made.departing;
+        if (made.crafts.some((c) => ['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase) && Math.abs(place(mine, c).right) < 30 && c.alt < 30)) onYours += 1;
+      }
+      if (!alone) lost += 1;
+    }
+  }
+  console.log(`   een aanloop van ${LEAD_IN_S / 60} min kost ${Math.round(ms)} ms, langste stukje ${longest.toFixed(1)} ms`);
+  check('bij aankomst beweegt er al van alles', middle(busy.zonder) === 0 && middle(busy.met) >= 4 && Math.min(...busy.met) >= 2, `${middle(busy.met)} toestellen (minst ${Math.min(...busy.met)}), was ${middle(busy.zonder)}`);
+  check('de eerste landing laat geen vier minuten op zich wachten', middle(wait.met) < 240, `${Math.round(middle(wait.met))} s, was ${Math.round(middle(wait.zonder))} s`);
+  check('na de aanloop nooit twee op de baan', two === 0, `${two / 2} s`);
+  check('en in de lucht niemand dichtbij', air < 60, `${air / 2} s`);
+  check('en niemand verspringt of raakt zoek', jumps === 0 && lost === 0, `${jumps}, ${lost}`);
+  check('niemand staat of vliegt waar jij bent', tooNear === 0, `${tooNear} keer`);
+  check('en niemand is op jouw baan', onYours === 0, `${onYours / 2} s`);
+}
 
 // You, parked on the runway: whoever is coming goes around.
 const before = said.goAround ?? 0;

@@ -80,6 +80,8 @@ const FT = 0.3048;
 // for tile culling and choose v so the shader also reaches exp(-3).
 const FOG_VISUAL = 0.44;
 const FOG_K = 1.7320508;
+/** The native sky stays in charge until Cesium can execute the replacement. */
+export const airCanOwnSky = (air) => Boolean(air?.enabled && air.ready);
 // With `air` painting the haze, the least visibility the globe is told about.
 // Cesium stops drawing tiles at about three and a half times this.
 const GROUND_KEPT_M = 3000;
@@ -811,7 +813,7 @@ export function createSky(viewer) {
       // switch that only works once.
       if (air) {
         air.toggle(enabled);
-        hand(air.enabled);
+        hand(airCanOwnSky(air));
       }
       volume.toggle(enabled && !owned);
       if (!originalMaterial) scene.globe.material = enabled ? water : originalMaterial;
@@ -904,7 +906,7 @@ export function createSky(viewer) {
           (from.lat - here.lat) * M,
           (from.lon - here.lon) * M * Math.cos(here.lat * (Math.PI / 180)),
         );
-      hand(Boolean(air?.enabled));
+      hand(airCanOwnSky(air));
       if (!owned && (want !== shape || far(laidAt) > RELAY_M)) {
         shape = want;
         layDecks(here, layers);
@@ -1206,6 +1208,9 @@ export function createSky(viewer) {
         // The sun, for everything that switches on after dark.
         night,
         sunDeg: Math.round(sun.elevationDeg * 10) / 10,
+        // The shader-facing geometric sun height. Unlike sunDeg this has no
+        // cockpit-horizon correction, so it matches czm_sunDirectionEC.
+        sunUp: sunAt.z,
         // Whether the star map has been asked for yet (see holdStars).
         stars: !starsHeld(scene),
         // How warm and how damp the light is, for the checks in scripts/.

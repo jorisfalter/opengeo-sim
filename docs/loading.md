@@ -150,10 +150,42 @@ keeps the old way beside the new one and compares them on three invented
 aerodromes — and what is left is done six milliseconds at a time, with the
 page given a turn in between, the way the airfield index is.
 
+## The first thing on the screen (28 December 2026)
+
+`vite-plugin-cesium` writes the engine as a plain script into the head of
+every page, and a browser draws nothing until such a script has arrived and
+run. So the front page — two links, 4 kB — was blank until 1.8 MB had come
+down and 6 MB of script had run, for an engine it never uses, and the flight
+page was blank just as long with its "Loading flight…" waiting behind it.
+
+`scripts/lib/engine-tag.mjs` now puts the engine where it belongs at the end
+of the build: deferred on a page with a program (it still runs before that
+program), and on the front page only fetched, at low priority, so that the
+click on a simulator finds it in the browser's cache. The build stops if the
+plugin ever writes its tag differently. The visitor counter is `async`: as a
+`defer` it stood in the same queue as the program, which would have waited for
+a counter that did not answer.
+
+`npm run test:firstpaint` holds the engine back at the server and looks
+whether the page has been drawn; `-- --measure` prints the first paint on a
+10 Mbit/s line and a processor slowed four times. What it does not change:
+the start menu is part of the program and still comes after the engine.
+
+| first paint, three runs each | before | now |
+|---|---|---|
+| front page | 6.0, 6.9, 7.8 s | **0.26, 0.26, 0.28 s** |
+| `fly.html` | 2.7, 2.8, 6.4 s | **0.32, 0.32, 0.36 s** |
+
+Headless Chrome drawing in software on a busy server, so the seconds of the
+"before" column are rough; the engine being in it or not is what differs.
+
 ## Still on the list
 
-- **The engine**: `Cesium.js` is 1.79 MB compressed and nothing draws before
-  it. A build with only the modules this page uses is a decision about the
+- **The start menu before the engine**: it needs none of Cesium itself, but it
+  is in the same bundle. As an entry of its own it could be answered while
+  the engine is still coming down.
+- **The engine**: `Cesium.js` is 1.79 MB compressed and no world is drawn
+  before it. A build with only the modules this page uses is a decision about the
   build, not a change inside it.
 - **The star field** (0.87 MB, already compressed) on a daytime flight.
 - **`routes.json`** (0.33 MB compressed) is fetched whole for the one field

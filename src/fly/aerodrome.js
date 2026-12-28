@@ -37,6 +37,13 @@ const LINE_UP_S = 120; // the least time to the next arrival that a departure li
 const PUSH_LOOK_M = 700; // how far ahead of a taxiing aeroplane a push is held for it
 const PUSH_CLEAR_M = 60; // and how close to the push counts as in the way
 const PUSH_S = 90; // about how long a push takes, tug off included
+// What you find round you when a field begins: nobody on your final or your
+// runway for this long, nobody in the air this near, nor on the ground.
+const YOURS_S = 240;
+const ROOM_AIR_M = 4000;
+const ROOM_GROUND_M = 80;
+/** How long a field runs before you see it: a way in, a turnround and a way out. */
+export const LEAD_IN_S = 1500;
 const G = 9.81;
 
 /** Anything small enough to fly a circuit rather than be vectored. */
@@ -1204,6 +1211,34 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     }
   }
 
+  /** Where you are, for everybody else: on a runway in use, on final, or neither. */
+  function see(me) {
+    player = me && me.onGround ? { lat: me.lat, lon: me.lon, alt: 0, heading: me.heading, speed: me.speed ?? 0, phase: 'player' } : null;
+    playerOn = null; playerOut = Infinity;
+    if (!me) return;
+    for (const end of same ? [landing] : [landing, departing]) {
+      const p = place(end, me);
+      const strip = p.along > -80 && p.along < end.lengthM + 80 && Math.abs(p.right) < end.widthM / 2 + 12;
+      if (strip && (me.aglM ?? 0) < 60) playerOn = 'runway';
+    }
+    const p = place(landing, me);
+    if (!me.onGround && !playerOn && p.along < 0 && p.along > -30000 && Math.abs(p.right) < 400 - p.along * 0.22
+      && Math.abs(wrap(me.heading - landing.course)) < 45 && me.aglM < 300 - p.along * 0.11) {
+      playerOn = 'final'; playerOut = -p.along;
+    }
+  }
+
+  function advance(seconds, most) {
+    let left = seconds;
+    while (left > 1e-6) {
+      const h = Math.min(most, left);
+      clock += h; left -= h;
+      control();
+      for (const c of crafts) step(c, h);
+      for (let i = crafts.length - 1; i >= 0; i -= 1) if (crafts[i].dead) crafts.splice(i, 1);
+    }
+  }
+
   return {
     get crafts() { return crafts; },
     get stands() { return routes?.stands ?? []; },
@@ -1228,30 +1263,50 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     reserve(spot, span = SPAN_M) { yours = spot ? { spot, span } : null; },
     get player() { return { on: playerOn, out: playerOut }; },
 
+    /**
+     * Runs the field before anybody sees it. A field starts with everybody
+     * on a stand, and the first arrival twenty-six kilometres out: looked at
+     * from there, no airport in the world had anything moving for the first
+     * minutes, nor a landing for the first ten. In steps of a second, which
+     * is all it needs with nobody watching; call it LEAD_IN_S in all.
+     */
+    lead(seconds) { see(null); advance(seconds, 1); },
+    /**
+     * And then finds you in the middle of it. Nobody was told you were
+     * there, so whoever is in your way is taken out: on the runway you are
+     * on, about to land on it, or simply too near.
+     */
+    makeRoom(me) {
+      see(me);
+      const near = (c) => {
+        const d = metres(me, c);
+        if (me.onGround) return c.alt < 30 && d < (c.phase === 'parked' ? 55 : ROOM_GROUND_M);
+        return c.alt > 1 && d < ROOM_AIR_M;
+      };
+      // On your runway: the landing one, the departure one, or both in one.
+      const under = (end) => playerOn === 'runway' && Math.abs(place(end, me).right) < end.widthM / 2 + 12;
+      const short = playerOn === 'final' && playerOut < 9000;
+      const mine = (c) => {
+        if (c.phase === 'final') {
+          return under(landing) ? eta(c.out, c.scale) < YOURS_S
+            : playerOn === 'final' && Math.abs(eta(c.out, c.scale) - playerOut / 70) < apart;
+        }
+        if (!['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase) && !(c.phase === 'taxiIn' && onStrip(c))) return false;
+        const end = c.phase === 'landing' || c.phase === 'taxiIn' ? landing : departing;
+        return under(end) || (short && (same || end === landing));
+      };
+      for (let i = crafts.length - 1; i >= 0; i -= 1) {
+        const c = crafts[i];
+        // Not moved yet, it stands on its stand.
+        const at = Number.isFinite(c.lat) ? c : { ...c, ...c.stand?.at, phase: c.phase, alt: 0 };
+        if (near(at) || mine(c)) { gone(c); crafts.splice(i, 1); }
+      }
+    },
+
     /** @param {object|null} me  { lat, lon, aglM, onGround, heading } */
     update(dt, me = null) {
-      player = me && me.onGround ? { lat: me.lat, lon: me.lon, alt: 0, heading: me.heading, speed: me.speed ?? 0, phase: 'player' } : null;
-      playerOn = null; playerOut = Infinity;
-      if (me) {
-        for (const end of same ? [landing] : [landing, departing]) {
-          const p = place(end, me);
-          const strip = p.along > -80 && p.along < end.lengthM + 80 && Math.abs(p.right) < end.widthM / 2 + 12;
-          if (strip && (me.aglM ?? 0) < 60) playerOn = 'runway';
-        }
-        const p = place(landing, me);
-        if (!me.onGround && !playerOn && p.along < 0 && p.along > -30000 && Math.abs(p.right) < 400 - p.along * 0.22
-          && Math.abs(wrap(me.heading - landing.course)) < 45 && me.aglM < 300 - p.along * 0.11) {
-          playerOn = 'final'; playerOut = -p.along;
-        }
-      }
-      let left = Math.min(dt, 20);
-      while (left > 1e-6) {
-        const h = Math.min(0.25, left);
-        clock += h; left -= h;
-        control();
-        for (const c of crafts) step(c, h);
-        for (let i = crafts.length - 1; i >= 0; i -= 1) if (crafts[i].dead) crafts.splice(i, 1);
-      }
+      see(me);
+      advance(Math.min(dt, 20), 0.25);
     },
   };
 }
