@@ -53,6 +53,7 @@ export function phrase(kind, o) {
     case 'lineUp': return [atc(`${rwy}, line up and wait`), pilot(`Line up and wait ${rwy}`)];
     case 'clearedTakeoff': return [atc(`${wind}, ${rwy}, cleared for take-off`), pilot(`Cleared for take-off ${rwy}`)];
     case 'goAround': return [atc('go around, I say again, go around, runway occupied'), pilot('Going around')];
+    case 'breakOff': return [atc(`break off approach, turn ${o.side} and climb, traffic on final`), pilot(`Turning ${o.side}`)];
     // Who next, and on what. The readback is yours, when you press the button.
     case 'contact': return [atc(`contact ${o.to.name}${o.to.mhz ? ` on ${o.to.mhz}` : ''}${o.bye ? ', good day' : ''}`)];
     case 'readback': return [pilot(o.to.mhz ? `${o.to.mhz}` : o.to.name)];
