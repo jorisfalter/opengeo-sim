@@ -130,6 +130,7 @@ for (const until = Date.now() + WATCH * 1000; Date.now() < until && !handed;) {
 note('the tower has its aeroplanes');
 check('the tower hands over the aeroplanes it draws', handed ? `${handed.n}, in phase: ${handed.phases}` : 'none', Boolean(handed?.n));
 if (!handed) { stop(); process.exit(1); }
+check('and the field was already at work when it opened: not everybody on a stand', handed.phases, handed.phases.split(' ').some((p) => p !== 'parked'));
 check('each with a place, an attitude, a size and a phase', handed.whole, handed.whole);
 check('it is night there', `night ${handed.night}`, handed.night > 0.9);
 check('nine points for each that is not cold on its stand, none for the rest', `${handed.own.points} points, ${handed.own.crafts} aeroplanes`, handed.own.points % 9 === 0 && handed.own.points >= handed.own.crafts * 9 && handed.own.points <= handed.n * 9);

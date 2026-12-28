@@ -7,6 +7,14 @@
 - [ ] Op een echt AZERTY-toetsenbord proberen: `?start=lflb&coach=1`, B, dan W vasthouden.
 - [ ] Op AZERTY is de toets `;`/`.` nu roer links zonder shift en roer rechts met shift; op QWERTZ roepen Y en Z allebei de toren.
 - [ ] Coach op touch: bij "gas" wordt de schuif niet omrand.
+## Snelheid: eerste beeld (2026-12-28)
+
+- [x] **Voorpagina en laadscherm bleven leeg tot de 3D-motor binnen was** (2026-12-28)
+  `vite-plugin-cesium` zette `Cesium.js` (1,78 MB gzip) blokkerend in de head van elke pagina, ook van de voorpagina die hem niet gebruikt. Nu `scripts/lib/engine-tag.mjs`: `defer` op fly en ride (vóór het programma), op de voorpagina alleen alvast in de cache; bezoekersteller `async`. `npm run test:firstpaint` (`-- --measure` voor tijden), `docs/loading.md`. Review 2026-12-28: rebase op #141 zonder conflict; build, `test:approach`, `test:data`, `test:fdm`, `test:firstpaint` (14/14) groen, overige browsertests aan CI gelaten.
+- [ ] Joris, op de tablet in een privévenster: staat de voorpagina er meteen, en na de tik op Flight meteen "Loading flight…"?
+- [ ] `/cesium/` heeft op de server geen eigen `Cache-Control` (alleen `/assets/`); het voorladen leunt op ETag/heuristiek. Overwegen: `expires` voor `/cesium/` in nginx.
+- [ ] `test:firstpaint` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Volgende stap: het startmenu vóór de motor (`start.js` gebruikt geen Cesium), als eigen ingang.
 
 ## Fuerteventura: drempel, stuur, gebouwen, PC-24 (2026-12-28)
 
@@ -501,6 +509,8 @@
   - Review 2026-12-28 (2): gerebased op #128 (vrije opstelplaats); een aankomer op een strip krijgt ook alleen een vrije plaats die jouw gereserveerde plaats niet raakt (`open()`). Build, `test:veld`, `test:approach`, `test:fdm` slagen.
   - Niet in beeld bekeken: Courchevel na de hoogtefix, Hoogeveen (sloot), taxiën en starten van lichte toestellen.
 - [ ] **Veld zonder toren is stil op de radio** (na de PR hierboven): toestellen vliegen en wijken, niemand praat. Hoe het moet klinken is een keuze voor Joris.
+- [x] **Elk veld begon stil** (2026-12-28): alles stond geparkeerd en de eerste landing kwam na 9 tot 11 minuten. De toren laat een veld nu eerst 25 minuten draaien (`lead()`, `LEAD_IN_S` in `aerodrome.js`, in stukjes van ~5 ms per beeld in `tower.js`, radio stil) en haalt weg wie jou in de weg zit (`makeRoom()`, op je plaats van dat moment). Schiphol 0 → 13 rijdend/vliegend bij aankomst, eerste landing 639 → 60 s; Lilongwe blijft rustig (0,3). Review 2026-12-28: gerebased op #137–#141, build, `test:approach` en `test:veld` groen; getekend veld 0 → 5 bewegend, eerste landing 379 → 62 s, aanloop 75 ms. Niet in beeld bekeken.
+  - [ ] Aanloop op een echte tablet meten (op de server 0,2–0,8 s werk, langste stap ~50 ms; het veld verschijnt een paar seconden later).
 - [ ] **Hubs getekend op max 44/uur** (één lander- en één vertrekbaan); echt ~100.
 - [x] **Vertrekkers wachten niet meer op het hele platform** (2026-12-25)
   Een push werd tegengehouden zolang er iemand binnen 1,1 km binnen taxiede (Schiphol: 627 van 710 pogingen). Nu alleen als iemand de komende ~90 s achter die stand langs komt, of een aankomer de eenrichtingszone direct achter de stand in gaat rijden. En de derde in de rij voor de baan reed na 90 s over de tweede heen; nu niet meer. Schiphol 36/u gevraagd, seeds 2/5/7: vertrek 25-28 → 33-34 per twee uur. Genève faalde op de nieuwe check `niemand rijdt over een stilstaande heen` (46-78 s), nu 0 s (nagelopen door review).
