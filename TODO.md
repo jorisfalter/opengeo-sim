@@ -1,5 +1,14 @@
 # TODO
 
+## Terrein na een haperende verbinding (2026-12-28)
+
+- [x] **Eén gemist verzoek aan de terreinserver kostte de vlucht of de grond** (2026-12-28)
+  `terrainretry.js` vraagt `layer.json` en tegels opnieuw (0,4 / 1,2 / 3,6 / 10 / 20 / 30 s); een start wacht tot ~4 min en zegt dat, een sprong zonder grondhoogte gaat niet door. `npm run test:terrein:opnieuw`, `npm run test:terrein:start`. Review 2026-12-28: rebase op #141, conflict in `docs/flight-view.md` opgelost met beide kanten; build, `test:terrein:opnieuw`, `test:approach`, `test:terrein`, `test:pieken`, `test:fdm` groen; `test:terrein:start` (4 gevallen) groen, en "layer.json reset once" op de oude build nagemeten: daar na 2 s "Could not load the flight".
+- [ ] **randomlander: `providers.js`, `scene.js` en de nieuwe `terrainretry.js` samen meenemen**: melden met `bot-msg` + `npm run check:vendor ../randomlander`.
+- [ ] `test:terrein:opnieuw` in de `build`-job en `test:terrein:start` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Tweede open terreinbron als Re:Earth lang weg is.
+- [ ] Storing midden in de vlucht en de geweigerde sprong in een browser nameten.
+
 ## Fuerteventura: drempel, stuur, gebouwen, PC-24 (2026-12-28)
 
 - [x] **Verschoven drempel getekend, stuur veert niet terug, geen gebouwen op de taxibaan, nieuwe PC-24 met verende poten en schaduw** (2026-12-28)
