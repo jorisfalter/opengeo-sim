@@ -1,5 +1,14 @@
 # TODO
 
+## De eerste klim (2026-12-28)
+
+- [x] **De eerste klim sprak zichzelf tegen** (2026-12-28)
+  "Wielen in" gaf 16–37 s een rood `GEAR`; nu stil zolang je klimt (`warningsFor` in `panel.js`). De coach vraagt als vijfde stap de kleppen, pas bij 80 % van de kleplimiet en boven 1.000 ft (`coach.js`). `npm run test:firstclimb`, `npm run test:coach`, `docs/flight-view.md`. Review 2026-12-28: rebase op #160, conflict in `docs/flight-view.md` opgelost met beide kanten; de coach kwam bij het uitklappen van de wielen voor de landing terug met "You are flying", nu gaat hij stil weg (met test); oude gedrag nagemeten (16,1 / 18,8 / 37,2 / 21,2 s rood `GEAR`, nu 0); build, `test:approach`, `test:fdm`, `test:veld` groen. Tweede review 2026-12-29: rebase op #169; de muis als stuur (#166) had geen tekst voor de kleppenstap en had daar de pagina laten vastlopen, nu wel (`test:coach` dekt het); zelfde tests opnieuw groen.
+- [ ] **Joris kijkt**: `?start=lflb&coach=1`: geen rood `GEAR` na G, en komt de kleppenregel op een goed moment?
+- [ ] `test:firstclimb` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] `F` loopt door vol kleppen naar 0 (kort rood `FLAP SPEED` in de A320 en A380): een aparte toets of knop voor "kleppen in".
+- [ ] Coach: "nu" zeggen zodra de rotatiesnelheid er is.
+
 ## Lichte toestellen op lijnvelden (2026-12-28)
 
 - [x] **Een veld met een lijndienst had geen enkel licht toestel** (2026-12-28)
