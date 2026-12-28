@@ -399,15 +399,19 @@ export function pavingGrade(surfaces) {
  * A tile does not carry the surface. A runway with a name has the index to say
  * so; one without is as often the gliding club's grass beside the asphalt,
  * and stays only where it lies in line with a named one, which is how the
- * displaced ends are mapped. A paved runway left out here is drawn from the
- * index by `withDrawnRunways`.
+ * displaced ends are mapped. A name the index does not have (runways are
+ * renumbered) says nothing either at a field that also has grass or gravel.
+ * A paved runway left out here is drawn from the index by `withDrawnRunways`.
  */
-export function withoutDoubtfulRunways(surfaces) {
+export function withoutDoubtfulRunways(surfaces, field) {
   if (!surfaces.length) return surfaces;
+  const soft = (field?.runways ?? []).some((rw) => rw.surface === 'soft');
+  const known = surfaces.filter((s) => s.kind !== 'runway' || !s.ref || !soft
+    || indexRunways(field, s.ref).length > 0);
   const { to } = frameAt(...surfaces[0].points[0]);
-  const { runways } = runwaysOf(surfaces.filter((s) => !unpaved(s)), to);
+  const { runways } = runwaysOf(known.filter((s) => !unpaved(s)), to);
   const inLine = new Set([...runways.values()].flatMap((rw) => rw.ends.pieces ?? []));
-  return surfaces.filter((s) => s.kind !== 'runway' || s.ref || inLine.has(s));
+  return known.filter((s) => s.kind !== 'runway' || s.ref || inLine.has(s));
 }
 
 // ---- fetching and keeping ------------------------------------------------
@@ -584,9 +588,11 @@ export function createPavingSource({ baked, ask, tiles = null, shelf = null, now
     const icao = airport.ident.toUpperCase();
     if (!standIns.has(icao)) {
       const job = (async () => {
-        if (!tiles) throw new Error('no tiles');
+        // Where the index has no paved runway the taxiways are grass or gravel
+        // as well, and a tile would have them all drawn as asphalt.
+        if (!tiles || !(airport.runways ?? []).some(paved)) throw new Error('no tiles');
         const box = pavingBox(airport);
-        const surfaces = withoutDoubtfulRunways(surfacesFromOverpass(await tiles(box), airport));
+        const surfaces = withoutDoubtfulRunways(surfacesFromOverpass(await tiles(box), airport), airport);
         if (!surfaces.length) throw new Error('not in the tiles');
         stats.tiles += 1;
         return { ...pavingPayload(icao, surfaces, box), from: 'tiles' };

@@ -7666,7 +7666,10 @@ them apart by average width, and at Delhi, where nearly all of it is
 outlines, a fifth of the length is still an outline drawn as a line. A
 runway without a name that is not in line with a named one is left out,
 because a tile does not say whether it is grass: at Innsbruck that is the
-gliders' strip. The runways that stay are the same pieces at the same length.
+gliders' strip. For the same reason a field without a paved runway in the
+index gets nothing from the tiles (at four of 15 such fields asked, a
+runway the index has as grass, gravel or unknown would have become asphalt), and at a field with grass as well as
+asphalt a runway whose name the index does not know is left out. The runways that stay are the same pieces at the same length.
 
 What it does not do: the taxi route, the stands and the tower's traffic
 (`ground.js`) need the joined nodes and the stands, which tiles do not have,

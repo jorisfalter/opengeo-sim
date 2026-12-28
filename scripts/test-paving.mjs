@@ -741,9 +741,14 @@ console.log('Overpass antwoordt niet: dezelfde lijnen uit de vectortegels');
   const edge = place(right, 0, 0)[1];
   check(aprons.length === 2 && aprons.every((x) => x.area && x.points.some((p) => Math.abs(p[1] - edge) < 2e-7)),
     'een platform over de rand is twee vlakken die elkaar raken');
-  const sure = withoutDoubtfulRunways(raw);
+  const sure = withoutDoubtfulRunways(raw, airport);
   check(raw.length - sure.length === 1 && sure.filter((x) => x.kind === 'runway').length === 1,
     'een baan zonder naam naast de andere wordt geen beton: de tegel zegt niet of het gras is');
+
+  const [hard] = airport.runways;
+  const alsoGrass = { ...airport, runways: [{ ...hard, leId: '10', heId: '28' }, { ...hard, leId: '01', heId: '19', surface: 'soft' }] };
+  check(withoutDoubtfulRunways(raw, alsoGrass).every((x) => x.kind !== 'runway'),
+    'een naam die de index niet kent is op een veld met ook gras geen beton');
 
   // And the source, with Overpass away.
   const json = { tiles: ['https://t/{z}/{x}/{y}'] };
@@ -764,6 +769,10 @@ console.log('Overpass antwoordt niet: dezelfde lijnen uit de vectortegels');
   const asked = calls;
   await source.get(airport);
   check(calls === asked && kept.size === 0, 'een keer gevraagd, en niet op de plank: morgen mag Overpass weer');
+
+  const strip = { ...airport, ident: 'GRAS', runways: [{ ...hard, surface: 'soft' }] };
+  const none = await source.get(strip).then(() => 'getekend', (error) => error.message);
+  check(none === '504' && calls === asked, 'een veld met alleen gras of grind krijgt geen asfalt uit de tegels', none);
 
   // Slow, not down: the tiles in the meantime, then the real answer.
   const follow = async (ask, tileAnswer, wait) => {
