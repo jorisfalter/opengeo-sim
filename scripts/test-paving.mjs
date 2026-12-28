@@ -41,6 +41,7 @@ import {
   patch,
   ribbon,
   runwayPaint,
+  paintLines,
   runwaysOf,
   sortSurfaces,
   STRIP_MARKER_LENGTH_M,
@@ -219,6 +220,28 @@ console.log('Baannummers en touchdownzone');
   const left = Math.min(...paintText('36', { x: 0, y: 0, dx: 0, dy: 1 }).slice(0, first.length).flat().map((p) => p[0]));
   check(left < 0, 'de 3 staat links, gezien vanuit wie landt');
   check(tdzPairs(3000) === 6 && tdzPairs(2000) === 4 && tdzPairs(800) === 1, 'het aantal paren volgt de lengte (Annex 14)');
+  // Fuerteventura 01: a kilometre of asphalt before the place where landing
+  // starts, which OpenStreetMap has as a piece of its own without a ref.
+  {
+    const id = (p) => p;
+    const piece = (a, b, ref) => ({ kind: 'runway', surface: 'asphalt', width: 45, ref, points: [[0, a], [0, b]] });
+    const pieces = [piece(1005, 2957, '01/19'), piece(0, 1005, null), piece(2957, 3425, null)];
+    const { runways } = runwaysOf(pieces, id, { 1: 1001, 19: 460 });
+    const { lines, painted } = paintLines(runways, pieces, id);
+    check(lines.length === 1 && painted.size === 3, 'drie stukken baan zijn een keer geverfd');
+    const marks = runwayPaint(lines[0].xy, 45, '01/19', lines[0].before);
+    const bars = marks.filter((r) => r.length === 4
+      && Math.abs(Math.max(...r.map((p) => p[1])) - Math.min(...r.map((p) => p[1])) - 30) < 0.1
+      && Math.abs(Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0])) - 1.8) < 0.1);
+    const low = Math.min(...bars.map((r) => Math.min(...r.map((p) => p[1]))));
+    const high = Math.max(...bars.map((r) => Math.max(...r.map((p) => p[1]))));
+    check(bars.length === 24 && Math.abs(low - 1007) < 1 && Math.abs(high - 2959) < 1,
+      'zebrastrepen alleen op de echte drempels', `${bars.length} van ${low.toFixed(0)} tot ${high.toFixed(0)}`);
+    const heads = marks.filter((r) => r.length === 3).map((r) => r[0][1]);
+    check(heads.filter((y) => y < 1001).length > 15 && heads.every((y) => y < 1001 || y > 2965), 'en pijlen ervoor', `${heads.length}`);
+    const two = [piece(0, 1000, '09/27'), { ...piece(0, 1000, '09/27'), points: [[200, 0], [200, 1000]] }];
+    check(paintLines(runwaysOf(two, id).runways, two, id).lines.length === 0, 'twee banen met een naam worden niet een baan');
+  }
   const long = runwayPaint([[0, 0], [0, 3000]], 45);
   const named = runwayPaint([[0, 0], [0, 3000]], 45, '36L/18R');
   const glyphStrokes = ['3', '6', 'L', '1', '8', 'R'].reduce((n, c) => n + GLYPHS[c].length, 0);

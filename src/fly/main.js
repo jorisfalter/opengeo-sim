@@ -27,7 +27,7 @@ import {
   parseClock,
 } from './pilotparams.js';
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
-import { addAircraft, bodyFrame } from './aircraft.js';
+import { addAircraft, bodyFrame, createStance } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
 import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot, warmFdm } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
@@ -1603,7 +1603,10 @@ async function main() {
     // The displacements go along, because pavement.js counts the rubber
     // from the threshold and OpenStreetMap does not say where that is.
     const displaced = displacedEnds(airport);
-    const draw = (data) => show({ ...data, displaced, surfaces: withDrawnRunways(data.surfaces, airport) });
+    const draw = (data) => {
+      buildings.pave(icao, data.surfaces);
+      show({ ...data, displaced, surfaces: withDrawnRunways(data.surfaces, airport) });
+    };
     // What costs nobody anything first: the baked file, or the shelf. Only
     // once both are known to be empty is the index's runway drawn — at a
     // baked field a drawn runway shown for a second and then replaced costs
@@ -2940,7 +2943,22 @@ async function main() {
   });
   recorder.begin({ from: params.get('from') ?? 'runway', gate: params.get('gate') ?? '' });
 
-  const model = addAircraft(viewer, type.shape);
+  const model = addAircraft(viewer, type.shape, {
+    asset,
+    // Under an overcast nothing throws a shadow; sky.gloom is 1 in the sun.
+    sunlight: () => clamp((sky.gloom - 0.6) / 0.3, 0, 1),
+  });
+  const stance = createStance(
+    (lat, lon) => (googleWorld ? undefined : scene.globe.getHeight(Cartographic.fromDegrees(lon, lat))),
+    groundHeight,
+  );
+  /** Where to draw the aeroplane: its height, moved onto the drawn ground. */
+  const drawnPlace = (dt) => {
+    const keep = lastGround; // groundHeight remembers its last answer
+    stance.update(aircraft, (aircraft.agl ?? 1e9) - type.parkedCg, model.legs, dt);
+    lastGround = keep;
+    return Cartesian3.fromDegrees(aircraft.lon, aircraft.lat, aircraft.alt + stance.lift);
+  };
 
   // The wheel moves the top-down camera and nothing else. Cesium's own
   // camera controller is switched off outside Free look, so without this the
@@ -3509,7 +3527,8 @@ async function main() {
     detailFor(aircraft);
     if (aircraft.agl < 1500 && !googleWorld) wantStrip(aircraft.lat, aircraft.lon);
     model.setGear(aircraft.gear !== false);
-    model.update(Cartesian3.fromDegrees(aircraft.lon, aircraft.lat, aircraft.alt), aircraft.heading, aircraft.pitch, aircraft.bank);
+    model.update(drawnPlace(wall), aircraft.heading, aircraft.pitch, aircraft.bank,
+      { ...pose, groundSpeed: pose.speed, legGround: stance.legs });
     film.look(pose);
     dressField();
     sound.update(aircraft, {});
@@ -3849,9 +3868,9 @@ async function main() {
   }
 
   // ---- camera -----------------------------------------------------------
-    const position = Cartesian3.fromDegrees(aircraft.lon, aircraft.lat, aircraft.alt);
+    const position = drawnPlace(real);
     model.setGear(aircraft.gear !== false || Boolean(aircraft.onGround));
-    model.update(position, aircraft.heading, aircraft.pitch, aircraft.bank);
+    model.update(position, aircraft.heading, aircraft.pitch, aircraft.bank, Object.assign(aircraft, { legGround: stance.legs }));
     if (view === 'cockpit') {
       // The eye sits where the pilot's head is, not where the centre of
       // gravity is, and the offset is taken in the aeroplane's own frame so
@@ -4458,6 +4477,7 @@ async function main() {
   window.__places = PLACES;
   window.__fly = {
     viewer,
+    own: model,
     /** Where the plan ends and the runway in use there, for scripts/. */
     get destination() {
       return { ident: dest.ident, runway: dest.end?.runway ?? null, head: dest.head, report: Boolean(dest.report), field: dest.field };

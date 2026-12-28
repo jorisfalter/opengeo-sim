@@ -156,6 +156,18 @@ export function wrapFdm(sdk, type, start) {
   return fdm;
 }
 
+// What the assisted law does with the wings when the stick is let go: hold,
+// up to the bank an airliner's own law holds; level from the last few degrees.
+const BANK_HOLD = 33 * DEG;
+const BANK_LEVEL = 3 * DEG;
+// How far past the wings the command may still be when the key comes up, times
+// the type's roll rate: 6° for the PC-24, and 19° for the A380, whose wings
+// have barely started to move by then.
+const BANK_AHEAD = 270 * DEG;
+// Full rudder in two thirds of a second, and out again in the same.
+const FOOT_RATE = 1.5;
+const YAW_DAMP = 3;
+
 class Fdm {
   constructor(sdk, type) {
     this.sdk = sdk;
@@ -165,6 +177,9 @@ class Fdm {
     // for ten degrees of pitch, the aeroplane works out the elevator.
     this.cmdPitch = 0;
     this.cmdBank = 0;
+    this.rolling = false;
+    this.handBank = false;
+    this.foot = 0;
     this.trim = 0;
     this.law = 'assist';
     this.overGuard = 0;
@@ -338,6 +353,9 @@ class Fdm {
     }
     this.cmdPitch = this.get('attitude/theta-rad');
     this.cmdBank = 0;
+    this.rolling = false;
+    this.handBank = false;
+    this.foot = 0;
     // Every flight starts with the fuel the aircraft file loads. Running the
     // initial conditions again does not refill the tanks — fuel is state, not
     // a condition — so arriving at a new airport after burning two hours of
@@ -448,6 +466,14 @@ class Fdm {
     // heard while they travel and not when the lever is moved.
     a.gearPos = this.get('gear/gear-pos-norm');
     a.flapDeg = this.get('fcs/flap-pos-deg');
+    // Where the surfaces are, in radians, for whoever looks from outside.
+    const s = (a.surfaces ??= {});
+    s.aileronL = this.get('fcs/left-aileron-pos-rad');
+    s.aileronR = this.get('fcs/right-aileron-pos-rad');
+    s.elevator = this.get('fcs/elevator-pos-rad');
+    s.rudder = this.get('fcs/rudder-pos-rad');
+    s.brake = this.get('fcs/speedbrake-pos-norm');
+    s.steer = this.get('fcs/steer-cmd-norm');
     // The air's density against the standard sea-level day, from the real
     // temperature and pressure once setAir has been given them.
     a.sigma = this.get('atmosphere/sigma');
@@ -680,15 +706,38 @@ class Fdm {
       }
       if (!autoBank) {
         this.cmdBank += (input.roll ?? 0) * rollRate * DEG * hand;
-        // Wings roll themselves level when the stick is centred; the nose does
-        // not, because an attitude that will not hold is no use on an approach.
-        if (!input.roll) this.cmdBank *= Math.max(0, 1 - 1.2 * hand);
+        // Let go, and the bank stays where it is, as it does in the aeroplane.
+        // The wings used to roll themselves level at once, so every turn had
+        // to be held in with the key and sprang back out of the hand; Joris,
+        // 2026-12-28. What still comes back by itself: anything steeper than
+        // BANK_HOLD, down to that, and the last few degrees, to wings level,
+        // because four keys cannot find exactly zero. So does a bank the hand
+        // did not put there: at the minimums the autopilot lets go of whatever
+        // four degrees it was correcting with, and that is not a turn.
+        if (!input.roll) {
+          if (this.rolling) {
+            // The command runs ahead of the wings. Stop near where they are
+            // now, not where the command had got to half a second early.
+            const wings = this.aircraft.bank ?? 0;
+            const ahead = this.cmdBank - wings;
+            this.cmdBank = wings + Math.sign(ahead) * Math.min(Math.abs(ahead), BANK_AHEAD / rollRate);
+          }
+          const size = Math.abs(this.cmdBank);
+          const rest = !this.handBank || size < BANK_LEVEL ? 0 : Math.min(size, BANK_HOLD);
+          this.cmdBank = Math.sign(this.cmdBank) * (rest + (size - rest) * Math.max(0, 1 - 1.2 * hand));
+        }
+        this.rolling = Boolean(input.roll);
+        if (this.rolling) this.handBank = true;
         this.cmdBank = clamp(this.cmdBank, -bankLimit * DEG, bankLimit * DEG);
       }
       this.protect(a, hand, dt);
     }
     // On the ground below rotate speed there is nothing to command but the nose.
     if (a.onGround && this.law === 'assist') this.cmdBank = 0;
+    if (autoBank || a.onGround) {
+      this.rolling = false;
+      this.handBank = false;
+    }
     // The rudder pedals steer the nosewheel on the ground and yaw in the air.
     this.steer = clamp(input.yaw ?? 0, -1, 1);
 
@@ -836,7 +885,16 @@ class Fdm {
     } else {
       this.groundHeading = null;
     }
-    this.set('fcs/rudder-cmd-norm', clamp(onGround ? steer : pedal * 0.6 - beta * 2.0, -1, 1));
+    // In the air a foot takes time, going in and coming out. A key is all or
+    // nothing, and the full rudder let go in one step sent the nose through
+    // the middle and out the other side: 8.7° over, back to 0.6, out to 4.
+    // The yaw rate a turn does not account for is damped, as a yaw damper
+    // does, so it comes back once.
+    if (onGround) this.foot = pedal;
+    else this.foot += clamp(pedal - this.foot, -FOOT_RATE * DT, FOOT_RATE * DT);
+    const turning = (9.81 * Math.sin(bank)) / Math.max(30, this.get('velocities/vt-fps') * FT);
+    const swing = (this.get('velocities/r-aero-rad_sec') - turning) * (1 - Math.abs(this.foot));
+    this.set('fcs/rudder-cmd-norm', clamp(onGround ? steer : this.foot * 0.6 - beta * 2.0 + swing * YAW_DAMP, -1, 1));
     // Nosewheel authority tapers off with speed, or a bootful of pedal during
     // the take-off roll would put the aeroplane in the grass.
     const ground = this.get('velocities/vg-fps');

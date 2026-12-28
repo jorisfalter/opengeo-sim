@@ -217,6 +217,94 @@ export function onRunway(lat, lon, strips) {
   return false;
 }
 
+// The same tracing on the rest of the airfield: yellow taxi lines, parked
+// aeroplanes. Larger than this it may be a hangar nobody has mapped, and then
+// only its middle on a taxiway counts and an apron does not.
+const PARKED_MAX_M2 = 1500;
+
+/**
+ * A field's taxiways, aprons and overruns, as ground no traced roof stands on.
+ *
+ * The runways are known from the index before the first tile is asked for;
+ * these come with the pavement (osmpaving.js), often after the buildings.
+ * Measured 2026-12-28 at Fuerteventura, where Joris taxied into one: 37
+ * traced footprints on the taxiways and eight on the apron, none of them
+ * drawn by a person.
+ *
+ * @param {Array<object>} surfaces  the paving payload's
+ * @param {(s: object) => number} widthOf  paving.js'
+ * @returns {{bounds: number[], items: object[]}|null}
+ */
+export function pavedGround(surfaces, widthOf) {
+  const items = [];
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const s of surfaces ?? []) {
+    if (!Array.isArray(s.points) || s.points.length < 2) continue;
+    const half = s.area ? 0 : widthOf(s) / 2;
+    const padLat = half / METERS_PER_DEGREE;
+    const padLon = padLat / Math.cos((s.points[0][0] * Math.PI) / 180);
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [la, lo] of s.points) {
+      box[0] = Math.min(box[0], la - padLat);
+      box[1] = Math.min(box[1], lo - padLon);
+      box[2] = Math.max(box[2], la + padLat);
+      box[3] = Math.max(box[3], lo + padLon);
+    }
+    for (const i of [0, 1]) bounds[i] = Math.min(bounds[i], box[i]);
+    for (const i of [2, 3]) bounds[i] = Math.max(bounds[i], box[i]);
+    items.push({ box, half, area: Boolean(s.area), apron: s.kind === 'apron', points: s.points });
+  }
+  return items.length ? { bounds, items } : null;
+}
+
+const within = ([s, w, n, e], lat, lon) => lat >= s && lat <= n && lon >= w && lon <= e;
+
+/** Whether a point is on one item of `pavedGround`, `inM` metres in from the edge. */
+function onItem(item, lat, lon, inM) {
+  if (!within(item.box, lat, lon)) return false;
+  const pts = item.points;
+  if (item.area) {
+    let hit = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
+      const [yi, xi] = pts[i];
+      const [yj, xj] = pts[j];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  }
+  const k = Math.cos((lat * Math.PI) / 180) * METERS_PER_DEGREE;
+  for (let i = 1; i < pts.length; i += 1) {
+    const ax = (pts[i - 1][1] - lon) * k;
+    const ay = (pts[i - 1][0] - lat) * METERS_PER_DEGREE;
+    const dx = (pts[i][1] - pts[i - 1][1]) * k;
+    const dy = (pts[i][0] - pts[i - 1][0]) * METERS_PER_DEGREE;
+    const n = dx * dx + dy * dy;
+    const t = n ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / n)) : 0;
+    if (Math.hypot(ax + t * dx, ay + t * dy) < item.half - inM) return true;
+  }
+  return false;
+}
+
+/** Whether a point is on any pavement of a field. */
+export const onPaved = (ground, lat, lon) => within(ground.bounds, lat, lon)
+  && ground.items.some((item) => onItem(item, lat, lon, 0));
+
+/** Whether a traced footprint ({ lat, lon, area, rings }) is really pavement. */
+export function tracedOnPaved(ground, b) {
+  const [s, w, n, e] = ground.bounds;
+  if (b.lat < s - 0.001 || b.lat > n + 0.001 || b.lon < w - 0.001 || b.lon > e + 0.001) return false;
+  const small = b.area < PARKED_MAX_M2;
+  const ring = b.rings[0];
+  return ground.items.some((item) => {
+    if (item.apron && !small) return false;
+    if (onItem(item, b.lat, b.lon, 0)) return true;
+    if (!small || item.area) return false;
+    // A corner over the edge of a taxiway is in the way of a wheel.
+    for (let i = 0; i < ring.length; i += 2) if (onItem(item, ring[i + 1], ring[i], 2)) return true;
+    return false;
+  });
+}
+
 /**
  * The buildings of one tile, ready to extrude.
  *
@@ -229,7 +317,7 @@ export function onRunway(lat, lon, strips) {
  * `runways` (from `runwayStrips`) drops a traced footprint whose centroid is
  * on a runway, before the cap, so the cap is not spent on them.
  *
- * @returns {{lat: number, lon: number, h: number, area: number, rings: number[][], roof?: number}[]}
+ * @returns {{lat: number, lon: number, h: number, area: number, rings: number[][], traced?: boolean, roof?: number}[]}
  *   rings flat [lon, lat, lon, lat, ...], outer first; `roof` (0xRRGGBB) is
  *   added by the loader when the photograph under the tile could be read
  */
@@ -252,7 +340,8 @@ export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT
       for (const [u, v] of outer) { cu += u; cv += v; }
       const [lon, lat] = tileToLonLat(z, x, y, cu / outer.length, cv / outer.length, f.extent);
       if (skip?.(lat, lon)) continue;
-      if (runways.length && TRACED.has(p['@geometry_source']) && onRunway(lat, lon, runways)) continue;
+      const traced = TRACED.has(p['@geometry_source']);
+      if (runways.length && traced && onRunway(lat, lon, runways)) continue;
       // Holes are courtyards; a sliver of one left over from the cut is not.
       const holes = polygon.slice(1).map((r) => clipRing(r, f.extent))
         .filter((r) => r.length >= 3 && Math.abs(ringArea(r)) * unit * unit >= minArea);
@@ -266,7 +355,7 @@ export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT
           });
           return flat;
         });
-      out.push({ lat, lon, h: heightOf(p, area), area, rings });
+      out.push({ lat, lon, h: heightOf(p, area), area, rings, ...(traced ? { traced } : {}) });
     }
   }
   out.sort((a, b) => b.area * b.h - a.area * a.h);
