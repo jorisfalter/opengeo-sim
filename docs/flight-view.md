@@ -7785,6 +7785,10 @@ slight kink in it; white on white in one primitive, which the taxiway lines
 already rely on (`paintRibbons`). `npm run test:paving` checks the widths,
 the edges, a displaced threshold, a crossing and a bend.
 
+Review, same day: SASQ 18/36 is mapped as a closed outline without
+`area=yes`, and its stripes made a polygon that crossed itself. A line that
+ends where it began now gets none, and no crossing polygon is ever painted.
+
 What it still gets wrong. In life many short US runways for visual flying
 have no side stripes, and nothing open records which; the simulator paints
 the full precision set on every paved runway anyway, side stripes now

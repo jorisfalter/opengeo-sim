@@ -706,6 +706,10 @@ export function sideStripes(xy, widthM, over = []) {
     || Math.hypot(p[0] - xy[i - 1][0], p[1] - xy[i - 1][1]) > 0.01);
   const total = lengthOf(points);
   if (points.length < 2 || total < 100 || !(widthM >= 2 * (PAINT_EDGE_M + 1))) return [];
+  // A way that comes back to where it began is the runway's outline mapped
+  // without `area=yes` (SASQ 18/36), not its centreline: it has no two sides.
+  const last = points[points.length - 1];
+  if (Math.hypot(last[0] - points[0][0], last[1] - points[0][1]) < widthM) return [];
   const stripe = widthM >= SIDE_STRIPE_WIDE_FROM_M ? SIDE_STRIPE_M : SIDE_STRIPE_NARROW_M;
   const half = widthM / 2;
   const others = over
@@ -745,7 +749,10 @@ export function sideStripes(xy, widthM, over = []) {
       if (part.length < 2) continue;
       const outer = offsetLine(part, side * half);
       const inner = offsetLine(part, side * (half - stripe));
-      out.push(outer.concat(inner.reverse()));
+      const ring = outer.concat(inner.reverse());
+      // A crossing outline triangulates into loose fragments (see
+      // paintRibbons); better no stripe there than white shards.
+      if (!ringCrossesItself(ring)) out.push(ring);
     }
   }
   return out;

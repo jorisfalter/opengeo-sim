@@ -395,6 +395,11 @@ console.log('Zijstrepen');
   // shorter one is covered by the longer and gets none of its own.
   check(sideStripes([[-500, 0], [500, 0]], 45, [main]).length === 0,
     'een stuk dat onder een langere baan ligt krijgt geen tweede paar');
+  // An outline mapped as a line (SASQ 18/36) has no edges to stripe.
+  check(sideStripes([[381, -136], [374, -1339], [351, -1339], [358, -136], [381, -136]], 23).length === 0,
+    'een omtrek die als lijn gemapt is krijgt geen zijstrepen');
+  check(sideStripes([[0, 0], [0, 1000], [5, 990], [5, 2000]], 45).every((r) => !ringCrossesItself(r)),
+    'een lijn die terugslaat geeft geen vlak dat zichzelf kruist');
   // A bend: the stripe follows the ribbon's own edge.
   const bent = [[0, 0], [0, 1000], [30, 2000]];
   const [left] = sideStripes(bent, 45);
