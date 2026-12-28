@@ -1,9 +1,13 @@
 # TODO
 
-## Overgenomen van randomlander (2026-12-28)
+## Snelheid: eerste beeld (2026-12-28)
 
-- [x] **Hun reparaties staan nu ook hier, en `check:vendor` controleert zichzelf** (2026-12-28)
-  Gele taxilijn die zichzelf kruist (`paintRibbons`, VTBS), Cesiums eigen lucht blijft tot de onze echt klaar is (`airCanOwnSky`). `vendor-sync.mjs`: `outlines.js` ontbrak; een gepubliceerd bestand waarvan een import niet gepubliceerd is, stopt het script nu, en bij een verouderde `runwayfixes.json` waarschuwt het over de index.
+- [x] **Voorpagina en laadscherm bleven leeg tot de 3D-motor binnen was** (2026-12-28)
+  `vite-plugin-cesium` zette `Cesium.js` (1,78 MB gzip) blokkerend in de head van elke pagina, ook van de voorpagina die hem niet gebruikt. Nu `scripts/lib/engine-tag.mjs`: `defer` op fly en ride (vóór het programma), op de voorpagina alleen alvast in de cache; bezoekersteller `async`. `npm run test:firstpaint` (`-- --measure` voor tijden), `docs/loading.md`. Review 2026-12-28: rebase op #141 zonder conflict; build, `test:approach`, `test:data`, `test:fdm`, `test:firstpaint` (14/14) groen, overige browsertests aan CI gelaten.
+- [ ] Joris, op de tablet in een privévenster: staat de voorpagina er meteen, en na de tik op Flight meteen "Loading flight…"?
+- [ ] `/cesium/` heeft op de server geen eigen `Cache-Control` (alleen `/assets/`); het voorladen leunt op ETag/heuristiek. Overwegen: `expires` voor `/cesium/` in nginx.
+- [ ] `test:firstpaint` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Volgende stap: het startmenu vóór de motor (`start.js` gebruikt geen Cesium), als eigen ingang.
 
 ## Fuerteventura: drempel, stuur, gebouwen, PC-24 (2026-12-28)
 
@@ -1132,3 +1136,8 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] De 20° draaiing met de hoogte draait op het zuidelijk halfrond de verkeerde kant op; ander verkeer voelt de wind niet.
 - [ ] randomlander melden dat `weather.js` veranderd is (`vector()` heeft een optie `aloft`; zonder die optie blijft alles gelijk) en `npm run check:vendor ../randomlander` draaien.
 - [ ] `npm run test:aloft` in de `build`-job van CI zetten.
+
+## Overgenomen van randomlander (2026-12-28)
+
+- [x] **Hun reparaties staan nu ook hier, en `check:vendor` controleert zichzelf** (2026-12-28)
+  Gele taxilijn die zichzelf kruist (`paintRibbons`, VTBS), Cesiums eigen lucht blijft tot de onze echt klaar is (`airCanOwnSky`). `vendor-sync.mjs`: `outlines.js` ontbrak; een gepubliceerd bestand waarvan een import niet gepubliceerd is, stopt het script nu, en bij een verouderde `runwayfixes.json` waarschuwt het over de index.
