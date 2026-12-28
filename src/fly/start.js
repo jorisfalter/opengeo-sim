@@ -14,7 +14,7 @@
 // link that worked before still works and lands where it says.
 import { GROUPS, PLACES, groupsOf } from './places.js';
 import { cityOf, loadAirportNames, loadAirports, matchedAlias, nearestAirports, searchAirports } from './airports.js';
-import { loadTowns, searchRows, townWhere } from './towns.js';
+import { fieldsNearYou, loadTowns, searchRows, townWhere } from './towns.js';
 import { DEFAULT_TYPE, FLEET, typeFor } from './fleet.js';
 import { createDice, isCensored } from './dice.js';
 
@@ -47,7 +47,7 @@ export function askWhereToStart(params) {
   menu.innerHTML = `
     <div class="fly-picker__sheet">
       <h2>Where do you want to begin?</h2>
-      <p class="fly-start__lead">Pick a region for a hand-picked field, roll for one, or name any town or airfield.</p>
+      <p class="fly-start__lead">Pick a region for a hand-picked field, roll for one, or start near your own home.</p>
       <div class="fly-start__who">
       <div class="fly-start__fleet" data-el="fleet">
         ${Object.values(FLEET)
@@ -78,8 +78,9 @@ export function askWhereToStart(params) {
       <p class="fly-start__ready" data-el="ready"></p>
       <form data-el="find">
         <label>Or any town or airfield:
-          <input name="q" placeholder="Your town, an airport or its code" autocomplete="off" />
+          <input name="q" placeholder="e.g. Paris or JFK" autocomplete="off" />
         </label>
+        <button type="button" class="fly-start__near" data-el="near">Near me</button>
       </form>
       <p class="fly-start__nohit" data-el="nohit" role="status"></p>
       <ul class="fly-picker__hits" data-el="hits"></ul>
@@ -194,6 +195,7 @@ export function askWhereToStart(params) {
     if (button.dataset.aircraft) {
       aircraft = typeFor(button.dataset.aircraft);
       showAircraft();
+      if (here) showNear();
       // A different aeroplane wants a different runway, so the queue is
       // re-rolled: the fields that are still long enough stay where they are,
       // including one that has already been fetched.
@@ -279,36 +281,112 @@ export function askWhereToStart(params) {
         (runway.lengthFt ?? 0) >= aircraft.minRunwayFt &&
         (runway.surface === 'hard' || (aircraft.unpaved && runway.surface === 'soft')),
     );
+  const draw = (rows) => {
+    el('hits').innerHTML = rows
+      .map(
+        ({ field, why }) =>
+          `<li><button type="button" data-ident="${escape(field.ident)}"><strong>${escape(
+            field.ident,
+          )}</strong> ${escape(field.name)}<span>${escape(
+            why.filter(Boolean).join(' · '),
+          )} · ${Math.round((field.runways[0]?.lengthFt ?? 0) * 0.3048)} m ${escape(
+            field.runways[0]?.surface ?? '',
+          )}${isCensored(field.ident) ? ' · photograph censored' : ''}</span></button></li>`,
+      )
+      .join('');
+  };
   const showHits = () => {
     const query = findInput.value.trim();
+    // A search that was still waiting for its files when "Near me" emptied
+    // the box may not empty the list that took its place.
+    if (here) return { query, found: [] };
     // The airfields that answer to the query themselves, and — once the towns
     // are here — the fields around the town it names (towns.js).
     const found =
       query.length < 2 ? [] : searchRows(query, searchAirports(query, 8), nearestAirports, { limit: 8, fits });
-    el('hits').innerHTML = found
-      .map(({ airport: field, from, town }) => {
+    draw(
+      found.map(({ airport: field, from, town }) => {
         // Say why it answered, when the name does not: how far it is from the
         // town that was typed, or else the field's own town, its three
         // letters, or the other name that matched.
         const alias = matchedAlias(field, query);
         const where = [cityOf(field), field.country].filter(Boolean).join(', ');
         const why = town ? [[from, townWhere(town)].filter(Boolean).join(', '), field.iata] : [field.iata, alias, where];
-        return `<li><button type="button" data-ident="${escape(field.ident)}"><strong>${escape(
-          field.ident,
-        )}</strong> ${escape(field.name)}<span>${escape(
-          why.filter(Boolean).join(' · '),
-        )} · ${Math.round((field.runways[0]?.lengthFt ?? 0) * 0.3048)} m ${escape(
-          field.runways[0]?.surface ?? '',
-        )}${isCensored(field.ident) ? ' · photograph censored' : ''}</span></button></li>`;
-      })
-      .join('');
+        return { field, why };
+      }),
+    );
     return { query, found };
   };
+
+  // The airfields around the visitor, without a letter typed. Most people's
+  // first idea is to see their own house from the air, and on a tablet that
+  // was a keyboard over half the menu. The browser asks permission, and only
+  // after the press; the position is used here to sort the index and goes
+  // nowhere else.
+  //
+  // `here` is that position while its list is on the screen, and `nearAsk`
+  // counts the presses: an answer that arrives after the visitor has started
+  // typing is not wanted any more.
+  let here = null;
+  let nearAsk = 0;
+  const near = el('near');
+  const forgetNear = () => {
+    here = null;
+    nearAsk += 1;
+  };
+  const showNear = () => {
+    const rows = fieldsNearYou(here, nearestAirports, { fits });
+    draw(rows.map(({ airport: field, from }) => ({ field, why: [from, field.iata, cityOf(field)] })));
+    return rows.length;
+  };
+  // No button where it could only fail: a page that is not on https.
+  near.hidden = !(window.isSecureContext && navigator.geolocation);
+  near.addEventListener('click', async () => {
+    forgetNear();
+    const mine = nearAsk;
+    const say = (text) => {
+      el('nohit').textContent = text;
+      near.scrollIntoView({ block: 'nearest' });
+    };
+    findInput.value = '';
+    el('hits').innerHTML = '';
+    say('Your browser may ask if it can share your location…');
+    const index = loadAirports().catch(() => null);
+    const names = loadAirportNames().catch(() => null);
+    // A town's width is close enough, so no GPS and a ten-minute-old answer
+    // is a good one.
+    const found = await new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
+        (error) => resolve({ refused: error.code === 1 }),
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 },
+      );
+    });
+    const list = await index;
+    await names;
+    if (mine !== nearAsk) return;
+    if (found.lat === undefined) {
+      say(
+        `${found.refused ? 'Your browser did not share your location.' : 'Your location could not be found.'} ` +
+          'Type the name of your town above instead.',
+      );
+      return;
+    }
+    if (!list) {
+      say('The list of airfields would not load. The regions above work without it.');
+      return;
+    }
+    here = found;
+    const count = showNear();
+    say(count ? 'Airfields near you. This page does not store or send your location.' : 'No airfield found near you.');
+    el('hits').scrollIntoView({ block: 'nearest' });
+  });
   // The names are 200 kB that only a search needs, so they are asked for when
   // the box is first touched, which is a second or two before the third
   // letter. The towns are 370 kB and wait for that third letter.
   findInput.addEventListener('focus', () => loadAirportNames().catch(() => null), { once: true });
   findInput.addEventListener('input', async () => {
+    forgetNear();
     const nohit = el('nohit');
     nohit.textContent = '';
     if (findInput.value.trim().length < 2) {

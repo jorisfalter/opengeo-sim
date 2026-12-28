@@ -281,6 +281,38 @@ for (const [name, width, height, mobile] of [
       none: await type('qqzzxx'),
     };
   }
+  // "Near me", on the upright phone, where a keyboard would cover half the
+  // menu: refused first, then with the browser standing in Utrecht.
+  let nearMe = null;
+  if (seen && name === 'phone') {
+    const origin = `http://127.0.0.1:${PORT}`;
+    const press = async (setting, done) => {
+      await send('Browser.setPermission', { permission: { name: 'geolocation' }, setting, origin });
+      await evaluate(`document.querySelector('.fly-start [data-el="near"]').click()`);
+      let got = null;
+      for (let i = 0; i < 60; i += 1) {
+        await new Promise((r) => setTimeout(r, 500));
+        got = await evaluate(`(() => {
+          const menu = document.querySelector('.fly-start');
+          const near = menu.querySelector('[data-el="near"]').getBoundingClientRect();
+          const input = menu.querySelector('[data-el="find"] input').getBoundingClientRect();
+          return {
+            rows: [...menu.querySelectorAll('[data-el="hits"] button')].map((b) => [b.dataset.ident, b.textContent]),
+            said: menu.querySelector('[data-el="nohit"]').textContent,
+            beside: near.left >= input.right && Math.abs(near.bottom - input.bottom) <= 2 && near.right <= innerWidth,
+          };
+        })()`);
+        if (done(got)) break;
+      }
+      return got;
+    };
+    await send('Emulation.setGeolocationOverride', { latitude: 52.09, longitude: 5.12, accuracy: 100 });
+    nearMe = {
+      refused: await press('denied', (got) => got.said.includes('did not share')),
+      allowed: await press('granted', (got) => got.rows.length > 0),
+    };
+    await send('Emulation.clearGeolocationOverride');
+  }
   // Behind the menu nothing of the world is seen, so nothing below Cesium's
   // two root tiles should be fetched: no terrain of levels 1 to 13 (14 is
   // the boot survey of Chambéry and Courchevel). It was: the page drew the
@@ -290,7 +322,7 @@ for (const [name, width, height, mobile] of [
   const under = seen && search ? await evaluate(`performance.getEntriesByType('resource')
     .map((entry) => /\\/(\\d+)\\/\\d+\\/\\d+\\.terrain/.exec(entry.name)?.[1])
     .filter((z) => z !== undefined && Number(z) >= 1 && Number(z) <= 13)`) : null;
-  menuLayout.push({ name, width, height, seen, engine, search, under });
+  menuLayout.push({ name, width, height, seen, engine, search, under, nearMe });
 }
 
 // Then the flight itself on that sideways phone: are the numbers you fly by
@@ -629,7 +661,7 @@ if (!firstScreen) {
     `kaart ${firstScreen.card} px, stap ${firstScreen.coach} px, ${firstScreen.overlap} px² over elkaar` +
     `${firstScreen.close ? '' : ', × bedekt'}${firstScreen.words ? '' : ', tekst bedekt'}`);
 }
-for (const { name, width, height, seen, engine, search, under } of menuLayout) {
+for (const { name, width, height, seen, engine, search, under, nearMe } of menuLayout) {
   const where = `${name} ${width}×${height}`;
   if (!seen) {
     check(`startmenu op ${where} verschijnt`, false, 'geen menu');
@@ -651,6 +683,14 @@ for (const { name, width, height, seen, engine, search, under } of menuLayout) {
       search.near.ident === 'WIHH' && /\d+ km W of Bekasi, West Java, Indonesia/.test(search.near.line), search.near.line || search.near.nohit);
     check('zoekveld: niets gevonden wordt gezegd',
       search.none.ident === null && search.none.nohit.includes('qqzzxx'), search.none.nohit);
+  }
+  if (nearMe) {
+    check('"Near me" staat naast het zoekveld', nearMe.refused.beside);
+    check('"Near me" geweigerd: zegt het, en wat dan wel',
+      nearMe.refused.rows.length === 0 && /did not share your location.*name of your town/.test(nearMe.refused.said), nearMe.refused.said);
+    check('"Near me" in Utrecht biedt Schiphol aan, met de afstand',
+      nearMe.allowed.rows.some(([ident, line]) => ident === 'EHAM' && /\d+ km [NESW]+ of you/.test(line)),
+      nearMe.allowed.rows.map(([ident]) => ident).join(' ') || nearMe.allowed.said);
   }
   if (under) {
     check('achter het startmenu geen terrein onder de twee wortels', under.length === 0,

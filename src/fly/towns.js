@@ -243,6 +243,21 @@ export function fieldsNear(town, nearest, { count = 3, withinKm = 150, fits = ()
 }
 
 /**
+ * The airfields around a visitor who let the browser say where they are:
+ * `fieldsNear` for a place called "you", with more rows, because nothing else
+ * is in the list. Somebody in the outback or on an island gets the nearest
+ * there is rather than an empty list, so the circle grows until it holds one.
+ */
+export function fieldsNearYou({ lat, lon }, nearest, { count = 6, fits } = {}) {
+  const you = { name: 'you', lat, lon };
+  for (const withinKm of [150, 600, 2500]) {
+    const rows = fieldsNear(you, nearest, { count, withinKm, fits });
+    if (rows.length) return rows.map((row) => (row.km < 1.5 ? { ...row, from: 'where you are' } : row));
+  }
+  return [];
+}
+
+/**
  * What the search box shows: the airfields the airfield search found for the
  * query (`airports`, in its order) and the fields around the towns the query
  * names, as `[{ airport, from, town }]` — `from` and `town` only on a field
