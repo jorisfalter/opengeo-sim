@@ -12,7 +12,7 @@ import {
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
-import { STRIP_M, TOWER_M, createAerodrome, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
+import { LEAD_IN_S, STRIP_M, TOWER_M, createAerodrome, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
 import { fieldKind, fieldTraffic, hash as unit, localHour, onStands, perHour, pickRoute, registration } from './movements.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
@@ -56,6 +56,10 @@ const MOST_PARKED = 22;
 const MOST_STANDING = 160;
 // How often the ones that only stand there are looked at again.
 const STANDING_MS = 2000;
+// A field is run for a while before it is shown: up to half a second of work
+// at a hub, so it is done this much at a time and no more than once a frame.
+const LEAD_SLICE_MS = 5;
+const FRAME_MS = 16;
 
 export function createTower(viewer, { radio, traffic, nearest, around = () => [], report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
   let sim = null;
@@ -83,6 +87,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let lastOffer = null;
   let tuned = null; // the field you chose yourself
   let goal = null; // where the plan ends, as last heard
+  let here = null; // you, as last seen
   let kept = null; // the stand that is being kept for you
 
   let table = null; // the frequencies, when they are in
@@ -193,6 +198,15 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.map((s) => s.at),
     }) : [];
     await level(made, small);
+    // As it would be had you been here all along: somebody on final, somebody
+    // taxiing, somebody at the hold.
+    let from = performance.now();
+    for (let left = LEAD_IN_S; left > 0; left -= 1) {
+      made.lead(1);
+      if (performance.now() - from < LEAD_SLICE_MS) continue;
+      await new Promise((resolve) => { setTimeout(resolve, FRAME_MS); });
+      from = performance.now();
+    }
     Object.assign(made, { quiet: small, least, oneWay });
     return made;
   }
@@ -494,6 +508,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
      */
     update(dt, me, { going = null, atHold = false } = {}) {
       if (!enabled) return;
+      here = me;
       const now = performance.now();
       if (now - asked > 3000) {
         asked = now;
@@ -521,15 +536,13 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
             if (!enabled) return;
             if (made === 'later') { failed.set(want.ident, now + 300000); return; }
             if (!made) { failed.set(want.ident, now + 1e9); return; }
-            // Nobody is parked where you are standing.
-            for (let i = made.crafts.length - 1; i >= 0; i -= 1) {
-              const c = made.crafts[i];
-              if (me.onGround && c.stand && metres(me, c.stand.at) < 55) { c.stand.taken = null; made.crafts.splice(i, 1); }
-            }
             // Changed your mind while it was being made ready.
             if (tuned && tuned.ident !== want.ident) return;
+            // Where you are now, not where you were when it was asked for: the
+            // map can take a minute to come. Nobody is in your way there.
+            made.makeRoom(here);
             sim = made; field = want; stoodAt = 0; quiet = made.quiet;
-            wasAirborne = !me.onGround;
+            wasAirborne = !here.onGround;
           }).catch((error) => { console.warn('veldverkeer', error); failed.set(want.ident, now + 60000); })
             .finally(() => { building = null; });
         }
