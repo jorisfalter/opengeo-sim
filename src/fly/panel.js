@@ -422,8 +422,11 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             wind is in the flight model, not only on the glass: it has a
             boundary layer, so it is weaker at wheel height than at a hundred
             feet, and it gusts between the steady wind and the gust figure.
+            Above about three thousand feet over the ground it is the forecast
+            model's wind for that height, jet stream included.
             <code>010/11</code> beside the compass is where it is from and how
-            hard, as a METAR writes it.
+            hard, as a METAR writes it: the station's on the ground, the wind
+            where the aeroplane is once it flies.
           </p>
           <p class="fly-hud__keys">
             <kbd>K</kbd> opens <strong>ATC</strong>: the observation in full,

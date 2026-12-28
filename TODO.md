@@ -1078,3 +1078,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] Film: opslaan als video testen op Joris' Mac (Safari en Chrome).
 - [ ] Van randomlander (2026-12-26): met `?air=0` zie je midden in een dichte wolk de grond erdoorheen. Hun `src/incloud.js` dekt dat af en mag overgenomen worden.
 - [ ] Volgcamera: `chaseEye` staat binnen `frame()` in main.js en begint elk beeld opnieuw, dus het bedoelde naijlen werkt niet. Eerst bekijken of het met naijlen beter is (bij 150 m/s raakt hij ~50 m achter).
+
+## Wind op hoogte (2026-12-28)
+
+- [x] **Boven 600 m was de wind de windzak × 1,8, op elke hoogte** (2026-12-28)
+  Nu de wind van het weermodel op de hoogte van het toestel (`src/fly/aloft.js`, Open-Meteo, één verzoek per 80 km of half uur); tot 200 m boven de grond blijft het de wind van het station. Een sprong in de wind (voorspelling komt binnen op kruishoogte, wind aan/uit) wordt met 1,5 kt/s ingelopen. `npm run test:aloft`.
+- [ ] Temperatuur op hoogte komt nog van het station (één ISA-afwijking voor alle hoogtes); kan mee in hetzelfde verzoek.
+- [ ] De 20° draaiing met de hoogte draait op het zuidelijk halfrond de verkeerde kant op; ander verkeer voelt de wind niet.
+- [ ] randomlander melden dat `weather.js` veranderd is (`vector()` heeft een optie `aloft`; zonder die optie blijft alles gelijk) en `npm run check:vendor ../randomlander` draaien.
+- [ ] `npm run test:aloft` in de `build`-job van CI zetten.
