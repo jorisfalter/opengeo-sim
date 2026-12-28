@@ -21,7 +21,7 @@
 import { readFile } from 'node:fs/promises';
 import { JSBSimSdk } from '@0x62/jsbsim-wasm';
 import { wasmBinaryUrl, wasmModuleUrl } from '@0x62/jsbsim-wasm/wasm';
-import { ALOFT_LEVELS, aloftUrl, createAloft, profileFrom, windAt } from '../src/fly/aloft.js';
+import { ALOFT_LEVELS, aloftUrl, createAloft, createEase, profileFrom, windAt } from '../src/fly/aloft.js';
 import { FLEET, floorFor } from '../src/fly/fleet.js';
 import { holdAutopilot, wrapFdm } from '../src/fly/jsbsim.js';
 import { FREE_FROM_M, FREE_FULL_M, createWeather, freeShare } from '../src/fly/weather.js';
@@ -178,6 +178,21 @@ for (let tick = 0; tick < 24; tick += 1) { await aloft.refresh(52.31, 6.1); now 
 check('two minutes with the service down: two attempts', asked.length === 2, `${asked.length}`);
 check('and the wind it had is still there', near(aloft.at(9164)?.kt ?? 0, 109.3, 0.01));
 down = false;
+aloft.moved(52.4, 6.2);
+check('put down next door: the profile stays', aloft.at(9164) !== null);
+aloft.moved(-33.9, 151.2);
+check('put down on another continent: it goes', aloft.at(9164) === null);
+asked = [];
+const late = aloft.refresh(-33.9, 151.2);
+check('and the next tick asks, the minute notwithstanding', asked.length === 1);
+aloft.moved(40.6, -73.8);
+await late;
+check('an answer for a place you have left is not used', aloft.at(9164) === null);
+await aloft.refresh(0, 179.9);
+now += 2 * 60 * 1000;
+asked = [];
+await aloft.refresh(0, -179.9);
+check('the date line is not a continent away', asked.length === 0);
 console.warn = quiet;
 Date.now = realNow;
 
@@ -225,6 +240,52 @@ check('wings near level throughout', steepest < 10, `${steepest.toFixed(1)}°`);
 const tail = -50.9 * Math.cos((288 - course) * DEG);
 check('at the top the ground speed is the airspeed plus the wind', near(top.gs - top.tas, tail, 3),
   `TAS ${top.tas.toFixed(0)} kt, over the ground ${top.gs.toFixed(0)} kt, wind behind ${tail.toFixed(0)} kt`);
+
+// ---- 5. never all at once ------------------------------------------------
+// An A320 at 30,000 ft with nobody touching the speed, and the forecast's
+// 109 kt from behind arriving a few seconds in; then Wind off.
+const jet = FLEET.a320;
+const jetSdk = await JSBSimSdk.create({ moduleUrl: wasmModuleUrl, wasmUrl: wasmBinaryUrl, log: { console: false } });
+for (const path of jet.files) jetSdk.writeDataFile(path, await read(path));
+jetSdk.configurePaths({ rootDir: '/runtime', aircraftPath: 'aircraft', enginePath: 'engine', systemsPath: 'systems' });
+if (!jetSdk.loadModel(jet.model)) throw new Error(`JSBSim refused the ${jet.name}`);
+jetSdk.setDt(1 / 120);
+const floor = floorFor(jet, 0, false);
+const arriving = (eased, seconds = 200) => {
+  const plane = wrapFdm(jetSdk, jet, {
+    lat: 52.31, lon: 4.76, alt: 9164, groundHeight: 0, heading: 121,
+    speed: 270, onGround: false, gear: false, flaps: 0, throttle: 0.7,
+  });
+  const ease = createEase();
+  const hold = { heading: 121 * DEG, alt: 9164, speed: 270, free: true };
+  let low = Infinity;
+  let high = 0;
+  let there = 0;
+  for (let t = 0; t < seconds; t += DT) {
+    const on = t > 5 && t < 110;
+    const raw = on ? fresh.vector(9164, t, { ...steady, dt: DT, aloft: windAt(profile, 9164) }) : null;
+    const given = eased ? ease.apply(raw, DT) : raw;
+    plane.setWind(given ?? {});
+    if (t < 109) there = given?.kt ?? 0;
+    const auto = holdAutopilot(plane, hold, DT);
+    plane.step({
+      law: 'assist', pitch: 0, roll: 0, yaw: 0, trim: 0,
+      attitude: auto.attitude, throttle: auto.throttle ?? 1, handThrottle: auto.throttle == null,
+    }, DT, 0);
+    low = Math.min(low, plane.aircraft.kias);
+    high = Math.max(high, plane.aircraft.kias);
+  }
+  return { low, high, there, left: ease.apply(null, 0)?.kt ?? 0 };
+};
+const eased = arriving(true);
+const slammed = arriving(false, 20);
+check('109 kt of tailwind arriving at cruise does not take the wing away', eased.low > floor + 10,
+  `slowest ${eased.low.toFixed(0)} kt, clean minimum ${floor}; all at once it was ${slammed.low.toFixed(0)}`);
+check('nor does switching it off overspeed it', eased.high < jet.vmo, `fastest ${eased.high.toFixed(0)} kt, limit ${jet.vmo}`);
+check('it is all there in the end, and all gone after', near(eased.there, 109.3, 0.1) && eased.left === 0, `${eased.there.toFixed(1)} kt, then ${eased.left}`);
+const still = createEase();
+const ground = fresh.vector(2, 0, steady);
+check('on the ground the wind is there at once', still.apply(ground, DT, true) === ground);
 
 if (fails.length) {
   console.error(`\n${fails.length} van de controles faalde.`);

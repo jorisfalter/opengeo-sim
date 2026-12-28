@@ -51,8 +51,11 @@ const FETCH_MS = 12000;
 const DEG = Math.PI / 180;
 const M_PER_DEG = 111320;
 const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-const metres = (a, b) =>
-  Math.hypot((a.lat - b.lat) * M_PER_DEG, (a.lon - b.lon) * M_PER_DEG * Math.cos(((a.lat + b.lat) / 2) * DEG));
+const metres = (a, b) => {
+  // The short way round: a degree either side of the date line is two apart.
+  const dLon = ((((a.lon - b.lon + 180) % 360) + 360) % 360) - 180;
+  return Math.hypot((a.lat - b.lat) * M_PER_DEG, dLon * M_PER_DEG * Math.cos(((a.lat + b.lat) / 2) * DEG));
+};
 
 export const aloftUrl = (lat, lon) =>
   `${ALOFT_API}?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=` +
@@ -106,8 +109,63 @@ export function windAt(profile, mslM) {
   return { north, east, kt, deg: kt < 0.01 ? 0 : (Math.atan2(-east, -north) / DEG + 360) % 360 };
 }
 
+/**
+ * No wind arrives all at once.
+ *
+ * With a jet stream in it, the wind can change by a hundred knots between two
+ * frames: the forecast answers a few seconds into a flight that began at
+ * cruise, or somebody presses Wind on or off up there. The aeroplane has its
+ * speed over the ground and keeps it, so all of that comes off the airspeed
+ * in one frame. So a step in the steady wind is taken out as it happens and
+ * let back in at EASE_KT_S, which an autothrottle can follow. Whatever
+ * changes smoothly — a climb, a gust, a bump — goes through untouched, and
+ * on the ground everything does.
+ */
+const STEP_KT = 2;
+const EASE_KT_S = 1.5;
+export function createEase() {
+  let last = { north: 0, east: 0 };
+  let owed = { north: 0, east: 0 };
+  return {
+    /** Put somewhere else: the flight model starts again in still air. */
+    reset() {
+      last = { north: 0, east: 0 };
+      owed = { north: 0, east: 0 };
+    },
+    /** `wind` is what weather.js's `vector` answers; null is still air. */
+    apply(wind, dt, onGround = false) {
+      const kt = wind?.kt ?? 0;
+      const from = (wind?.deg ?? 0) * DEG;
+      const north = -Math.cos(from) * kt;
+      const east = -Math.sin(from) * kt;
+      if (onGround) owed = { north: 0, east: 0 };
+      else {
+        if (Math.hypot(north - last.north, east - last.east) > STEP_KT) {
+          owed = { north: owed.north + last.north - north, east: owed.east + last.east - east };
+        }
+        const size = Math.hypot(owed.north, owed.east);
+        const left = size > 0 ? Math.max(0, size - EASE_KT_S * dt) / size : 0;
+        owed = { north: owed.north * left, east: owed.east * left };
+      }
+      last = { north, east };
+      if (!owed.north && !owed.east) return wind;
+      const n = north + owed.north;
+      const e = east + owed.east;
+      return {
+        ...wind,
+        north: (wind?.north ?? 0) + owed.north,
+        east: (wind?.east ?? 0) + owed.east,
+        down: wind?.down ?? 0,
+        kt: Math.hypot(n, e),
+        deg: (Math.atan2(-e, -n) / DEG + 360) % 360,
+      };
+    },
+  };
+}
+
 export function createAloft() {
   let profile = null;
+  let place = 0;
   let at = null;
   let fetchedAt = -Infinity;
   let triedAt = -Infinity;
@@ -125,13 +183,14 @@ export function createAloft() {
     if (profile && now - fetchedAt < FRESH_MS && metres(at, { lat, lon }) < MOVED_M) return profile;
     busy = true;
     triedAt = now;
+    const asked = place;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_MS);
     try {
       const response = await fetch(aloftUrl(lat, lon), { signal: controller.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const next = profileFrom(await response.json());
-      if (next) {
+      if (next && asked === place) {
         profile = next;
         at = { lat, lon };
         fetchedAt = Date.now();
@@ -147,6 +206,18 @@ export function createAloft() {
 
   return {
     refresh,
+    /**
+     * The aeroplane has been put down somewhere else. Another continent's
+     * jet stream is worse than none, so a profile from far away is dropped,
+     * an answer still on its way is ignored, and the next tick may ask.
+     */
+    moved(lat, lon) {
+      if (at && metres(at, { lat, lon }) < MOVED_M) return;
+      place += 1;
+      profile = null;
+      at = null;
+      triedAt = -Infinity;
+    },
     get profile() {
       return profile;
     },

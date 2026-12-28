@@ -665,6 +665,7 @@ export function createWeather({ onNotice } = {}) {
   // two frames is the aeroplane having been put somewhere else.
   let free = 0;
   let freeAgl = null;
+  let hadAloft = false;
   const FREE_TAU = 10; // seconds
   const FREE_GROUND_M = 30;
   const FREE_JUMP_M = 200;
@@ -829,8 +830,10 @@ export function createWeather({ onNotice } = {}) {
       // as velocities, so the station's gusts fade out with its wind. Without
       // `aloft` nothing here changes anything.
       const wanted = aloft ? freeShare(aglM) : 0;
-      const moved = freeAgl === null || Math.abs(aglM - freeAgl) > FREE_JUMP_M;
+      // The first answer is a step as well; aloft.js's createEase lets it in.
+      const moved = !hadAloft || freeAgl === null || Math.abs(aglM - freeAgl) > FREE_JUMP_M;
       freeAgl = aglM;
+      hadAloft = Boolean(aloft);
       free =
         dt > 0 && !moved && aglM > FREE_GROUND_M
           ? free + (wanted - free) * (1 - Math.exp(-dt / FREE_TAU))

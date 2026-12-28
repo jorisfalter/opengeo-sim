@@ -3985,6 +3985,18 @@ wind where the aeroplane is once it flies; the ATC panel shows both. Flown in
 Schiphol profile to 10,000 ft without dropping more than 11 kt under its
 speed, and at the top reads 218 kt true and 268 kt over the ground.
 
+A wind like that must not arrive in one frame. The forecast answers seconds
+after a flight that began at cruise, and Wind on/off can be pressed up there;
+the aeroplane keeps its speed over the ground, so the whole step comes off the
+airspeed. Measured on the A320 at 30,000 ft, 270 kt asked, 109 kt from behind:
+200 kt indicated at the slowest, its clean minimum. `createEase` takes a step
+out as it happens and lets it back in at 1.5 kt a second: 251 kt at the
+slowest, and 290 at the fastest when it is switched off again. A jump to
+somewhere else drops the profile of the place it left. A plan flown at 270 kt
+through 110 kt of crosswind runs at most 542 m beside its line (4 m in still
+air) and passes its waypoints: the guidance steers a heading, and the offset
+is the crab it settles at.
+
 Not done: the temperature at height is still the station's deviation from
 standard carried all the way up, the twenty-degree veer turns the same way
 south of the equator, and other people's aeroplanes do not feel any of it.

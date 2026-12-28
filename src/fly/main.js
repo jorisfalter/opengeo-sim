@@ -59,7 +59,7 @@ import { clearways } from './treetiles.js';
 import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
-import { createAloft } from './aloft.js';
+import { createAloft, createEase } from './aloft.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
@@ -995,6 +995,7 @@ async function main() {
   // The wind above the boundary layer, from the forecast model: see aloft.js.
   // `windNow` is the wind the flight model was last given, for the glass.
   const aloft = createAloft();
+  const ease = createEase();
   let windNow = null;
   let windOn = windWanted;
   let baroStd = false;
@@ -1048,6 +1049,8 @@ async function main() {
         airAt = 'off';
         sim.setStandardAir?.();
       }
+      // Switched off at cruise, a jet stream goes as it came: see createEase.
+      sim.setWind?.(ease.apply(null, dt, aircraft.onGround) ?? {});
       return;
     }
     if (airAt !== report) {
@@ -1062,7 +1065,8 @@ async function main() {
     // Only asked for once there is a wind to put it on top of and a flight
     // model to feel it; it answers from what it has for half an hour.
     if (asking) aloft.refresh(aircraft.lat, aircraft.lon);
-    windNow = weather.vector(aircraft.agl ?? 300, seconds, { dt, aloft: aloft.at(aircraft.alt - datum) });
+    const wind = weather.vector(aircraft.agl ?? 300, seconds, { dt, aloft: aloft.at(aircraft.alt - datum) });
+    windNow = ease.apply(wind, dt, aircraft.onGround);
     sim.setWind?.(windNow);
   }
 
@@ -2747,6 +2751,8 @@ async function main() {
     }
     lastGround = resolved.groundHeight;
     sim.teleport(resolved);
+    aloft.moved(resolved.lat, resolved.lon);
+    ease.reset();
     // Where "try again" goes back to, and a flight that starts here: being
     // put down on a runway is not an arrival from the height you were at.
     lastPlace = place;
