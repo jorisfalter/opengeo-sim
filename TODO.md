@@ -1,5 +1,13 @@
 # TODO
 
+## Op de baan blijven na de landing (2026-12-28)
+
+- [x] **Een gewone landing vloog weer de lucht in** (2026-12-28)
+  Met volle flaps droeg de vleugel na het neerkomen nog het hele toestel: A320 2 tot 6 m omhoog en 5 tot 7 s los, A380 20 m. Nu grondspoilers op PC-24, A320 en A380 (`dumpLift` in `jsbsim.js`): vanzelf uit met een hoofdwiel aan de grond boven 72 kt en gas dicht, in bij gas open, > 3 m hoogte of < 30 kt. `npm run test:landing`, `docs/flight-view.md`. Review 2026-12-28: rebase op #135 zonder conflict; build, `test:landing`, `test:approach`, `test:fdm`, `test:crash`, `test:autopilot`, `test:stuur`, `test:coach`, `test:vlucht`, `test:callouts`, `test:veld` groen; ook nagevlogen met 25 kt dwarswind, één vleugel laag, helling, 10 beelden/s, omkeerstuwkracht en doorstart: nergens slechter dan zonder.
+- [ ] **Joris**: `?start=final&aircraft=a320`, gas dicht vlak voor de grond: blijft hij staan, en remt hij niet te sterk? (`CLgroundspoiler`/`CDgroundspoiler` in de toestelbestanden, gekozen en niet gepubliceerd.)
+- [ ] Remweg met volle remmen is waarschijnlijk korter dan echt (A320 ongeveer 500 m, droog).
+- [ ] Met het gas op 5 % of meer bij het neerkomen blijven ze in en kan het toestel nog opveren; Concorde heeft er geen en veert ongeveer een meter op.
+
 ## Bomen waar niemand een bos tekende (2026-12-28)
 
 - [x] **Bomen stonden alleen in gemapte bossen: 24 % van de echte bomen rond 42 willekeurige velden** (2026-12-28)
@@ -31,7 +39,7 @@
   `src/fly/landing.js`: daalsnelheid op het laatste beeld voor de wielen (plus de helling van de grond, mediaan over 0,25 s), snelheid tegen Vref, baan + meters voorbij de drempel + links/rechts van de hartlijn + baan over, stuiters; "touch-and-go" boven 15 m. Zacht < 120, goed < 300, stevig < 600, hard vanaf 600 ft/min. Kaart 12 s op de plek van de veldnaam (die gaat dan weg). Alleen met JSBSim. Review 2026-12-28: rebase op #128 (conflicten alleen in `package.json` en `TODO.md`), build, `test:landing` 82/82, `test:approach`, `test:crash`, `test:callouts` groen.
 - [ ] **Niemand heeft de kaart gezien**: Joris, `?start=final`, landen. Staat hij in de weg tijdens het uitrollen? (`SHOWN_MS` in `landing.js`.)
 - [ ] `test:landing` in de `build`-job en `test:landing:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
-- [ ] **De A380 springt 31 m terug de lucht in** na 1.000 ft/min op 155 kt met gas dicht: geen grondspoilers. Eerst meten hoe een gewone landing het doet.
+- [x] **De A380 sprong 31 m terug de lucht in** na 1.000 ft/min op 155 kt met gas dicht (2026-12-28): grondspoilers, zie "Op de baan blijven na de landing".
 - [ ] Geen baan gevonden = de kaart noemt er geen (ook op een strip die de index niet kan plaatsen).
 - [ ] De kaart zegt niets over dwarswind/opgestuurde hoek of g; de harde landing heeft nog geen stem.
 ## Lichten op het andere verkeer (2026-12-28)
