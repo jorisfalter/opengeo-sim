@@ -75,8 +75,9 @@ czm_material czm_getMaterial(czm_materialInput surface) {
     // surface.aspect, which are arc cosines of numbers that rounding puts
     // just past one on level ground.
     vec3 facing = vec3(dot(surface.normalEC, east), dot(surface.normalEC, north), dot(surface.normalEC, up));
-    // A tile that came without normals lies flat.
-    if (!(facing.z > 0.15)) facing = vec3(0.0, 0.0, 1.0);
+    // Ground never faces down: that is a tile that came without normals, and
+    // it is taken as flat. A cliff, however steep, stays a cliff.
+    if (!(facing.z > 0.0)) facing = vec3(0.0, 0.0, 1.0);
     // A snow line is not a contour: it hangs lower on the side away from
     // the sun, and it is ragged. Raggedness finer than a pixel is left out.
     float ragged = (snowNoise(spot / 512.0, ${PERIOD_M / 512}.0) - 0.5) * 0.65 * (1.0 - smoothstep(160.0, 480.0, grain))
