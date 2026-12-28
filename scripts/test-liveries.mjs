@@ -11,6 +11,7 @@
 //    only the four paint materials changed, a valid binary glTF;
 //  - that the sky's traffic (traffic.js) is drawn in the same colours when
 //    it is near, and a Cessna as a Cessna;
+//  - that the gear and the shadow are hidden in a way Cesium hears;
 //  - that the airlines the route file filed under a defunct namesake are
 //    under their own name: Barcelona's first airline is Vueling.
 import { readFileSync } from 'node:fs';
@@ -171,6 +172,29 @@ console.log('\nIn the sky between fields');
   await new Promise((r) => setTimeout(r, 20));
   console.warn = warn;
   check('the tower and the sky ask one set of liveries, fetched once', a === b && fetched === 1, `${fetched} fetch`);
+}
+
+console.log('\nGear up, shadow off');
+{
+  // The gear and the shadow are nodes, shown or hidden by their scale. Cesium
+  // copies the TranslationRotationScale an entity is made with, so changing
+  // that object afterwards does nothing: every aeroplane climbed away with its
+  // wheels down and its ground shadow under it. It has to go through the
+  // entity's property, which is what tower.js and traffic.js now do.
+  const { Cartesian3, Entity, JulianDate, TranslationRotationScale } = await import('cesium');
+  const node = new TranslationRotationScale();
+  const entity = new Entity({ model: { uri: 'x.glb', nodeTransformations: { gear: node } } });
+  const now = JulianDate.now();
+  node.scale = new Cartesian3(0.001, 0.001, 0.001);
+  const ignored = entity.model.nodeTransformations.getValue(now).gear.scale.x === 1;
+  entity.model.nodeTransformations.gear.scale = new Cartesian3(0.001, 0.001, 0.001);
+  const heard = entity.model.nodeTransformations.getValue(now).gear.scale.x === 0.001;
+  check('Cesium does not see the node object change, and does see its property set', ignored && heard);
+  const tower = readFileSync('src/fly/tower.js', 'utf8');
+  const sky = readFileSync('src/fly/traffic.js', 'utf8');
+  check('tower.js tells the entity, for the gear and for the shadow',
+    /nodeTransformations\.gear\.scale =/.test(tower) && /nodeTransformations\.shade\.scale =/.test(tower));
+  check('and so does traffic.js', /nodeTransformations\[name\]\.scale =/.test(sky) && !/\b(gear|shade)(Node)?\.scale = /.test(sky));
 }
 
 console.log('\nFiled under a namesake');

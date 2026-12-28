@@ -123,6 +123,12 @@ that one's height against the finest terrain tile under it.
   is a reload of the model, cached, so at most a frame or two without it.
   `npm run test:traffic` (via `test-liveries.mjs`) checks the choice, and
   `test-terminal-sky.mjs` that the page draws painted airliners near CDG.
+- **Gear and shadow go through the entity.** Cesium copies the
+  `TranslationRotationScale` an entity's model is made with, so changing
+  that object afterwards did nothing: in tower.js every aeroplane kept its
+  gear down and its ground shadow under it all the way up. Both files now set
+  `entity.model.nodeTransformations.<node>.scale`, and `test-liveries.mjs`
+  checks that Cesium hears the one and not the other.
 - **The sky's speed is still one number a route**, so a long-haul is handed
   over at 26 km doing 440 kt and slowed over the next 12 km; the 250 kt
   limit holds inside 12 km, not below ten thousand feet.

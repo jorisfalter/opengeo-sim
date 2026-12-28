@@ -317,10 +317,12 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       hpr.pitch = c.pitch * DEG;
       hpr.roll = (c.bank ?? 0) * DEG;
       entity.orientation = Transforms.headingPitchRollQuaternion(position, hpr);
+      // Told through the entity: Cesium copied the two nodes it was made
+      // with, so changing them alone left the gear down and the shadow on.
       const up = c.gear === 0 ? 0.001 : 1;
-      if (c.gearNode.scale.x !== up) c.gearNode.scale = new Cartesian3(up, up, up);
+      if (c.gearNode.scale.x !== up) entity.model.nodeTransformations.gear.scale = c.gearNode.scale = new Cartesian3(up, up, up);
       const under = c.alt < 1.5 ? 1 : 0.001;
-      if (c.shadeNode.scale.x !== under) c.shadeNode.scale = new Cartesian3(under, under, under);
+      if (c.shadeNode.scale.x !== under) entity.model.nodeTransformations.shade.scale = c.shadeNode.scale = new Cartesian3(under, under, under);
       // Landing lights: seen from far off long before the aeroplane is.
       lit.push({
         id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + c.wheels + 0.06,

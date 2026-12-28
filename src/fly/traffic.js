@@ -98,7 +98,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   let scannedAt = null;
   let census = null;
   let live = []; // { id, body, flight }, one per aeroplane for as long as it is drawn
-  const pool = []; // bodies nobody is using: { entity, gear, shade, uri }
+  const pool = []; // bodies nobody is using: { entity, gear, shade (their scales), uri }
   // The airline's paint, from the same models the field's traffic is drawn in.
   const liveries = sharedLiveries(asset('fly/liners/0.glb'));
   let list = []; // what the map is shown
@@ -234,8 +234,6 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     }
     // The gear and the shadow are nodes of the field's models; airliner.glb
     // has neither, and does not mind being told about them.
-    const gear = new TranslationRotationScale();
-    const shade = new TranslationRotationScale();
     const uri = asset('fly/airliner.glb');
     const entity = viewer.entities.add({
       model: {
@@ -243,12 +241,12 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         minimumPixelSize: 24,
         maximumScale: 120,
         color: Color.WHITE,
-        nodeTransformations: { gear, shade },
+        nodeTransformations: { gear: new TranslationRotationScale(), shade: new TranslationRotationScale() },
       },
       position: Cartesian3.ZERO,
       orientation: Quaternion.IDENTITY,
     });
-    return { entity, gear, shade, uri };
+    return { entity, gear: 1, shade: 1, uri };
   }
 
   function release(body) {
@@ -256,10 +254,16 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     pool.push(body);
   }
 
-  /** A node shown or not, by its scale, and only told when that changes. */
-  function showNode(node, on) {
+  /**
+   * A node shown or not, by its scale, and only told when that changes.
+   * Through the entity's own property: Cesium copied the
+   * TranslationRotationScale it was made with, and does not see it change.
+   */
+  function showNode(body, name, on) {
     const k = on ? 1 : 0.001;
-    if (node.scale.x !== k) node.scale = new Cartesian3(k, k, k);
+    if (body[name] === k) return;
+    body[name] = k;
+    body.entity.model.nodeTransformations[name].scale = new Cartesian3(k, k, k);
   }
 
   /**
@@ -511,8 +515,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         // Wheels down for the runway (a Cessna's never go up), and the shadow
         // under them on it.
         const agl = where.agl ?? Infinity;
-        showNode(body.gear, slot.model === 'light' || (flight.end && agl < (flight.arrival ? GEAR_DOWN_M : GEAR_UP_M)));
-        showNode(body.shade, Boolean(where.onGround) || (flight.end && agl < 1.5));
+        showNode(body, 'gear', slot.model === 'light' || (flight.end && agl < (flight.arrival ? GEAR_DOWN_M : GEAR_UP_M)));
+        showNode(body, 'shade', Boolean(where.onGround) || (flight.end && agl < 1.5));
         // Small near the ground, where it is seen against a runway.
         const pixels = Math.round(LOW_PIXELS + (HIGH_PIXELS - LOW_PIXELS)
           * Math.min(1, Math.max(0, ((where.agl ?? HIGH_M) - LOW_M) / (HIGH_M - LOW_M))));
