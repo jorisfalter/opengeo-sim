@@ -1,5 +1,13 @@
 # TODO
 
+## Straten na een haperende verbinding (2026-12-28)
+
+- [x] **Eén gemist verzoek kostte alle geschilderde straten zolang je er bleef** (2026-12-28)
+  Beide wegenlagen vragen een gemiste vectortegel nu opnieuw (`imageryretry.js`, na 1 tot 30 s, één tegelijk) en leggen de laag opnieuw zodra de dienst antwoordt. `npm run test:roads` (nu met `test:groundpaint` in `test:veld`), `npm run test:roads:sky`, `docs/streets.md`. Review 2026-12-28: rebase op #162 zonder conflict; de zes nieuwe gevallen falen op de oude code en slagen hier; build, `test:approach`, `test:fdm`, `test:veld`, `test:detail`, `test:roads:sky` groen. Tweede review 2026-12-29: rebase op #172, conflicten in `package.json` (`test:veld` houdt beide kanten) en `TODO.md` opgelost; zelfde tests opnieuw groen.
+- [ ] **Joris kijkt**: `?start=HKJK`, wifi uit tijdens het laden en weer aan: komen de straten vanzelf?
+- [ ] `test:roads:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Een verzoek dat blijft hangen (geen fout, geen antwoord) heeft nog geen tijdslimiet: straten, gebouwen, bomen.
+
 ## Propellervliegtuigen (2026-12-28)
 
 - [x] **Elk propellervliegtuig was een kleine straaljager** (2026-12-28)
