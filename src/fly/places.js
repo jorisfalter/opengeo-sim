@@ -492,6 +492,30 @@ export const PLACES = [
 export const findPlace = (id) => PLACES.find((place) => place.id === id);
 
 /**
+ * Could this be the code of a field in the world index? Three or four letters
+ * and digits (`EHAM`, `06C`), or the number OurAirports gives a field that
+ * has no code of its own: `DE-0062`, `AR-0415`, `US-10053`.
+ *
+ * That second kind is 4,417 of the 29,460, and until 2026-12-28 it was not
+ * asked for here. The search box and the dice offered those fields like any
+ * other, and choosing one put you at Chambéry without a word.
+ * `scripts/test-start-runway.mjs` holds this against every code in the index.
+ */
+const isIdent = (text) => /^(?:[a-z0-9]{3,4}|[a-z]{1,2}-[a-z0-9]{3,5})$/i.test(text ?? '');
+
+/**
+ * The place a start is asked for by: one of the curated ones, or any field in
+ * the world index by its code — which is what makes ?start=EHAM work from a
+ * link, and what the search box and the dice in the menu hand back. Null for
+ * anything else.
+ */
+export const placeFor = (wanted) =>
+  findPlace(wanted) ??
+  (isIdent(wanted)
+    ? { id: wanted.toLowerCase(), name: wanted.toUpperCase(), note: 'from the world index', icao: wanted }
+    : null);
+
+/**
  * The groups a place belongs to. Most belong to one; an altiport in Savoie
  * belongs to its valley and to the altiports both, and asking people to find
  * Courchevel in only one of those two lists is asking them to guess which.

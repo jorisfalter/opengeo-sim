@@ -27,7 +27,7 @@ npm run dev   # then open /fly.html
 | `air` | `0` gives back Cesium's sky with billboards and sheets; `high` marches more pixels, for photographs |
 | `namen` | `1` writes the names of buildings and piers in the air again |
 | `traffic` | `1` puts other people's aeroplanes in the sky from the start; otherwise they are off and `T` switches them on |
-| `start` | a place from `src/fly/places.js` — the six airfields `lflb` `lflj` `lsgg` `lfli` `lflp` `lfhm`, or `final`, `tarentaise`, `montblanc`, `matterhorn`, `amsterdam`, `grandcanyon`, `fuji` — **or any ICAO code in the world index**, such as `eham` or `lszs`. Giving it at all skips the start menu, which is what makes a shared link land where it says |
+| `start` | a place from `src/fly/places.js` — the six airfields `lflb` `lflj` `lsgg` `lfli` `lflp` `lfhm`, or `final`, `tarentaise`, `montblanc`, `matterhorn`, `amsterdam`, `grandcanyon`, `fuji` — **or the code of any field in the world index**, such as `eham`, `lszs` or, for a field without an ICAO code, OurAirports' own number (`de-0062`). Giving it at all skips the start menu, which is what makes a shared link land where it says |
 | `lat`, `lon`, `alt`, `hdg`, `speed` | start anywhere instead; `alt` is metres above sea level |
 | `view` | `cockpit`, `chase` or `free` |
 | `res` | how many pixels the world is drawn with per CSS pixel. The default is the screen's own, capped at 2 (phones excepted); `res=1` is Cesium's own default and what this used to do |
@@ -108,6 +108,16 @@ managing sixty frames a second or six.
 
 Touching the controls disengages the autopilot, the way it would in the
 aeroplane.
+
+**A letter is the one printed on the key.** Until 2026-12-28 the keys were
+read by their position on an American keyboard (`event.code`). On a French or
+Belgian keyboard that left `W` and `M` dead, made `Q` roll instead of rudder
+and let the comma switch the control law, so the take-off coach's "hold W"
+could not be followed; on a German one `Y` did not call the tower. `controlOf`
+in `controls.js` now takes the printed letter, and the position only when the
+key prints nothing that is a control: Cyrillic, the unshifted digits of a
+French row, and the French `Z`, which sits where `W` is and still opens the
+throttle. `npm run test:keys` presses them all.
 
 **A focused text field owns the keyboard.** Every control here is a letter,
 and the axis keys have to swallow their own keypresses — a `W` that scrolls
@@ -7356,3 +7366,95 @@ The nosewheel ran inside the runway for three reasons, all fixed:
 
 `npm run test:own`. Photographed in SwiftShader at Le Bourget and
 Fuerteventura; not seen on a real graphics card.
+
+## The ground is asked for again (2026-12-28)
+
+All terrain comes from one server that is not ours, and every request to it
+was made once. One dropped request for its list of tiles (`layer.json`) was a
+page that said "Could not load the flight" until it was reloaded. A dropped
+tile of the globe was written off for as long as that ground stayed loaded,
+and with a root tile that is half the world. The tile under the start is asked
+for twice; with both gone the aeroplane was put at another field's height.
+
+`terrainretry.js` asks again, after 0.4, 1.2, 3.6, 10, 20 and then every 30 s.
+The globe's own tiles for as long as they are in view; a height somebody waits
+for four times, some five seconds. A start waits for the server up to about
+four minutes and says so on the loading line. A jump in flight does not: it
+says there is no ground height there yet and leaves you where you were. A
+refusal (404, 403) is an answer and is not asked again, and a tile that fails
+five times while others arrive is let go, as before.
+
+`npm run test:terrein:opnieuw` is the arithmetic, in node. `npm run
+test:terrein:start` spoils the requests in a real browser, eight ways.
+
+## Approach lights only where a runway has them (2026-12-28)
+
+Every lit runway in the index (10,253 of 34,829) was given the full system in
+front of its threshold: 900 m of centreline, a crossbar and the sequenced
+flashers. A 1,100 m club strip at night had a strobe running in across the
+fields, as at Frankfurt. Checked against the FAA's NASR runway file (cycle of
+26 November 2026, public domain), which records the approach lighting at every
+US runway end: of 11,804 ends of lit runways, 13 % have any approach lights,
+so drawing them everywhere was wrong at 87 % of them.
+
+| lit runway end      | ends  | with approach lights |
+|---------------------|------:|---------------------:|
+| paved, < 1,200 m    | 3,116 | 0.2 % |
+| paved, 1,200–1,500  | 2,064 | 1.6 % |
+| paved, 1,500–1,800  | 2,342 | 9 %   |
+| paved, 1,800–2,400  | 1,622 | 30 %  |
+| paved, ≥ 2,400      | 1,292 | 61 %  |
+| unpaved             | 1,368 | 0.9 % |
+
+Now the system (and its flashers) is drawn only on a paved runway of 1,800 m
+or more, ICAO's code 4 (`hasApproachLights` in `runwaylamps.js`). Right at 84 %
+of the US ends instead of 13 %. Over the whole index 4,509 lit runways keep a
+system and 5,744 keep only their edge lights and the green and red bars.
+Schiphol, Brussels, Chambéry and Fuerteventura are as before; Le Mans (LFQM,
+1,400 m) and Essen/Mülheim (EDLE, 1,553 m) lose theirs. What it still gets
+wrong: long runways with a system at one end only (most of them in the US),
+and the shorter runway that does have one (in the US one end in eleven of 1,500–1,800 m).
+The index has no ILS data; nothing open and worldwide does. `npm run test:lights`.
+
+## Taxiway lamps that no longer outshine the runway (2026-12-28)
+
+At night on final the taxiways were a carpet of blue discs (seen at Chambéry,
+Nice and Schiphol). A taxiway edge lamp is a couple of candelas behind a blue
+filter and a runway edge lamp on the approach is thousands, but
+`nightscape.js` drew the blue lamps 4 px, doubled within 200 m and only back
+to 4 px at 4 km: 7.2 px at 1 km, against 7.0 px for the runway's own edge lamp
+(`lights.js`). They also stayed fully opaque out to 4.6 km, and through dusk
+they kept their full size while the runway's lamps shrank.
+
+Now (`taxiLamp` in `nightscape.js`) a taxiway lamp is as before inside 100 m,
+which is where you taxi past it (8 px edge, 6 px centreline). It shrinks to
+0.6 of its size by 1.2 km, fades from 800 m out to nothing at its 7 km range
+(fog still cuts that range as before), and shrinks through dusk by the same
+`DAY_SIZE` as the runway lamps. Stop bars, masts, terminals and streets are
+unchanged.
+
+`node scripts/measure-taxilamps.mjs` lays the lamps from the baked files,
+projects them onto a 1280 × 800 cockpit picture (75° field of view, 3° glide
+path, 4° nose down) and adds up area × opacity, for the taxiways and for the
+runway being landed on. Taxiway light divided by runway light:
+
+| final            | night before → after | dusk (sun −2°) before → after |
+|------------------|----------------------|-------------------------------|
+| EHAM 18C, 0.5 NM | 14.83 → 2.35         | 9.64 → 1.07                   |
+| EHAM 27, 0.5 NM  | 16.89 → 2.43         | 10.98 → 1.11                  |
+| EHAM 06, 2 NM    | 3.25 → 0.45          | 2.11 → 0.20                   |
+| LFMN 04R, 0.5 NM | 9.13 → 1.25          | 5.93 → 0.57                   |
+| LFLB 18, 0.5 NM  | 1.85 → 0.24          | 1.20 → 0.11                   |
+| KJFK 31L, 0.5 NM | 9.04 → 1.29         | 5.88 → 0.59                   |
+| LSGG 22, 0.5 NM  | 4.91 → 0.76          | 3.19 → 0.34                   |
+
+An edge lamp at 50 m / 1 km / 3 km: 8.0 / 7.2 / 5.1 px before, 8.0 / 3.4 /
+2.4 px now. `npm run test:night` checks it. Not seen on a screen yet: the
+numbers say the runway is now the brightest thing in the picture at every
+field except the half mile at the biggest few; the constants are
+`TAXI_FAR_SCALE` and `TAXI_DIM_FROM_M`.
+
+The lamps also follow a real dusk now. They were redrawn when the night factor
+had moved 0.02 since the last frame, which a real dusk never does, so a field
+laid at the start of dusk stayed as faint as it was laid all night. It is
+compared with what was last drawn.
