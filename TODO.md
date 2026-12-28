@@ -1,5 +1,15 @@
 # TODO
 
+## Lichten op het andere verkeer (2026-12-28)
+
+- [x] **Verkeer draagt zijn lichten** (2026-12-28): rood/groen/wit volgens de bogen (110°/140°), rood knipperlicht, witte flitsers van baan tot baan, landingslicht; voor het verkeer van de toren, van de velden hiernaast en in de lucht. `craftlamps.js` (rekenwerk), `craftlights.js` (punten), `?craftlights=0`. `npm run test:craftlights`, `npm run test:craftlights:sky`, `docs/craftlights.md`. Review 2026-12-28: rebase op #127 zonder conflict; build, `test:craftlights` (58 goed), `test:lights`, `test:approach`, `test-traffic`, `test-terminal`, `test-station` groen; geen download erbij.
+- [ ] **Niemand heeft het gezien** (geen GPU bij bouw en review): Joris, `?start=EHAM&time=22:00`, een paar minuten wachten; ook overdag kijken of de flitsers niet te fel zijn. Knoppen: `PIXELS` in `craftlights.js`, `REACH_M` en `burn()` in `craftlamps.js`.
+- [ ] Je eigen toestel heeft geen lichten (buitenaanzicht 's nachts donker). Zelfde module: een tiende craft met de maten uit `fleet.js`.
+- [x] Lichte toestellen (#95) hebben een eigen lampentabel op hun 11 m-vleugel (2026-12-28, tweede review).
+- [x] Tweede review 2026-12-28: na #95 was `craft.size` weg, dus de lamphoogte NaN (stopt de renderer); opgelost met `c.wheels`. Lampen schalen nu mee met `minimumPixelSize` van het model, anders zaten ze ver weg in de vergrote romp en zag je ze niet. Build, `test:craftlights`, `test:craftlights:sky` (software), `test:veld`, `test:lights`, `test:approach`, `test:traffic` groen.
+- [ ] `test:craftlights` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Beeldtijd met 70 toestellen op een tablet meten.
+
 ## Sneeuw op de grond (2026-12-27)
 
 - [x] **Sneeuw ligt waar hij vandaag ligt** (2026-12-27)
@@ -154,7 +164,7 @@
 - [ ] Kruisende banen worden niet samen gebruikt: Schiphol bij westenwind is één baan en vliegt ~2/3 van de dienstregeling.
 - [ ] De wind is die van waar jij bent, ook voor een veld 130 km verder.
 - [ ] Geen terreinbewustzijn: 3° naar de baan wat er ook onder ligt.
-- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze geen lichten. `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
+- [ ] Niet op een echte videokaart bekeken (bij schrijver en review geen GPU, alleen software): één keer `node scripts/test-terminal-sky.mjs --shots <map>` op een GPU. 's Nachts hebben ze nu lichten (2026-12-28, zie boven). `test:paneel` hangt in software ("Runtime.evaluate zweeg"), op `main` net zo.
 ## Telefoon op zijn kant (2026-12-26)
 
 - [x] **Instrumenten pasten niet op een telefoon** (2026-12-26)

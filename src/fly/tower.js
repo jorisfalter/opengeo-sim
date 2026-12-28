@@ -8,7 +8,7 @@
 // get is not a script. "Hold short, traffic on two mile final" is said
 // because there is an aeroplane two miles out, and you can look at it.
 import {
-  Cartesian3, Cartographic, Color, HeadingPitchRoll, NearFarScalar, Transforms,
+  Cartesian3, Cartographic, HeadingPitchRoll, Transforms,
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
@@ -28,6 +28,10 @@ const WHEELS = 3.95;
 const LIVERIES = 8;
 // The light aircraft of build-light.mjs: its own wheels, its own paint.
 const LIGHT_WHEELS = 1.25;
+// The models' bounding spheres at scale 1, for the lamps (craftlights.js),
+// which have to be spread as far as minimumPixelSize enlarges the model.
+const LINER_RADIUS = 29.4;
+const LIGHT_RADIUS = 8.1;
 const LIGHT_LIVERIES = 4;
 const TAKE_ON_M = 26000;
 // A strip is taken on from much nearer, and not from high above it: nothing on
@@ -248,6 +252,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
     // How far its wheels are under its middle, as drawn.
     craft.wheels = small ? LIGHT_WHEELS : WHEELS * size;
+    // For its lamps (craftlights.js): which airframe they hang on, and how big.
+    craft.light = small;
+    craft.size = small ? 1 : size;
     craft.gearNode = new TranslationRotationScale();
     craft.shadeNode = new TranslationRotationScale();
     entity = viewer.entities.add({
@@ -258,19 +265,17 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
       },
       position: Cartesian3.ZERO,
-      // Landing light: seen from far off long before the aeroplane is.
-      point: {
-        pixelSize: 5, color: Color.fromCssColorString('#fff6dc'), show: false,
-        scaleByDistance: new NearFarScalar(1500, 1.6, 26000, 0.7), disableDepthTestDistance: 0,
-      },
     });
     shown.set(craft.id, entity);
     return entity;
   }
 
   const hpr = new HeadingPitchRoll();
+  // What craftlights.js needs to hang the lamps on each moving aeroplane.
+  let lit = [];
   function draw(me) {
     const seen = new Set(placed);
+    lit = [];
     // An aeroplane has no position until its first step, and a paused flight
     // takes none: drawn like that it is NaN, and one NaN stops the renderer.
     const near = sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, max);
@@ -296,9 +301,13 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       if (c.gearNode.scale.x !== up) c.gearNode.scale = new Cartesian3(up, up, up);
       const under = c.alt < 1.5 ? 1 : 0.001;
       if (c.shadeNode.scale.x !== under) c.shadeNode.scale = new Cartesian3(under, under, under);
-      // Pointing at you, give or take: a landing light is a beam.
-      const at = Math.atan2((me.lon - c.lon) * Math.cos(c.lat * DEG), me.lat - c.lat) / DEG;
-      entity.point.show = ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000 && Math.abs(wrap(at - c.heading)) < 35;
+      // Landing lights: seen from far off long before the aeroplane is.
+      lit.push({
+        id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + c.wheels + 0.06,
+        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, light: c.light, phase: c.phase,
+        radius: c.light ? LIGHT_RADIUS : LINER_RADIUS, pixels: 5, most: 6 * c.size,
+        landing: ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000,
+      });
     }
     for (const [id, entity] of shown) if (!seen.has(id)) { viewer.entities.remove(entity); shown.delete(id); }
   }
@@ -423,6 +432,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       kept = spot;
       sim.reserve(spot, span);
     },
+    /** The moving aeroplanes as drawn this frame, for their lamps (craftlights.js). */
+    get lit() { return enabled && sim ? lit : []; },
     /** For the map. */
     get list() {
       return sim ? sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({
