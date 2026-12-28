@@ -235,6 +235,50 @@ Limits:
   changes, `photoUrl` in `roofcolour.js` must change with it, and
   `npm run test:buildings` fails until it does.
 
+## Sloping roofs
+
+Until 2026-12-28 every building outside the Netherlands was its footprint
+pulled straight up: a flat top on every house on earth, baked towns included.
+`src/fly/roofs.js` works out a roof from the footprint (in the tile worker for
+the stream), `src/fly/roofmesh.js` draws them. `?slopes=0` takes them off.
+
+- **What is a house.** 3.5 to 17 m wide across the ridge, at most 650 m² and
+  15 m tall, not a garage, hangar or office. Not one the tile's edge runs
+  through, and only in the near ring (zoom 14): the far ring keeps its boxes.
+- **Which shape.** `roof_shape` where Overture has it (from OSM; most tiles
+  have none). Otherwise a gable along the longer side, and four slopes for
+  two in five of the plain rectangles. A footprint that fills less than 80 %
+  of its rectangle is cut into two wings, or stays flat if that does not
+  work out. Over 90 % the roof is the rectangle itself.
+- **How high.** The ridge is at the height the building had, so nothing grew;
+  the walls came down to the eaves, and the lit windows with them.
+- **Where.** A table of regions (`REGIONS`) says what share of houses slopes:
+  92 % by default, 7 % in North Africa and Arabia, 10 % in Mexico and northern
+  India, and so on. **This is general knowledge, not a survey**; no open map
+  of it was found. The pitch is 22 degrees round the Mediterranean, 36 north
+  of the Alps and 25 elsewhere, give or take an eighth.
+- **Colour.** The roof read off the photograph if there is one; in the baked
+  boxes, clay, slate or shingle by the dice.
+
+One zoom-14 tile a town (`npm run test:roofs -- --live`):
+
+| | buildings | slope | triangles each |
+|---|---|---|---|
+| Munich | 686 | 519 (76 %) | 9.9 |
+| Chambéry | 2,000 | 1,547 (77 %) | 12.5 |
+| London | 2,000 | 1,589 (79 %) | 11.6 |
+| Denver | 2,000 | 1,457 (73 %) | 17.6 |
+| Tokyo | 2,000 | 1,392 (70 %) | 17.2 |
+| Kumasi | 2,000 | 871 (44 %) | 13.8 |
+| Cairo | 2,000 | 112 (6 %) | 9.7 |
+
+What it costs. The roofs are one more draw call per 400 houses. Cesium takes
+them in on the main thread, 400 a tick. It also used to prepare every corner
+for a flat map the simulator does not have; `scene3DOnly` in `scene.js` stops
+that, for the walls as well. For 1,500 Denver roofs in Node that step went
+from 66 to 17 ms of processor time, on a busy machine. Not measured on a
+tablet.
+
 ## Next
 
 - ~~**Heights at a distance.**~~ Done 2026-12-25, without an archive of our

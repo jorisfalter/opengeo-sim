@@ -43,6 +43,8 @@ import { widthOf } from './paving.js';
 import { tileBounds } from './vectortile.js';
 import { READ_ROOFS, WINDOW_COLOURS, colourOf, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
+import { LAP_M } from './roofs.js';
+import { ROOFS_AT_ONCE, SLOPED, roofPrimitive } from './roofmesh.js';
 import { startLoader } from './tileworker.js';
 
 const GRID = 9; // ground samples per tile side
@@ -99,6 +101,9 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     tile.control?.abort();
     if (tile.primitive) scene()?.primitives.remove(tile.primitive);
     tile.primitive = null;
+    for (const { primitive } of tile.roofs ?? []) scene()?.primitives.remove(primitive);
+    tile.roofs = null;
+    tile.toRoof = null;
     if (tile.windows?.points) scene()?.primitives.remove(tile.windows.points);
     tile.windows = null;
     tiles.delete(tile.key);
@@ -206,7 +211,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       for (let i = 0; i < flat.length; i += 2) ring.push([flat[i + 1], flat[i]]);
       if (ring.length > 2) ring.push(ring[0]);
       const base = b.ground;
-      windowSpots(ring, b.h, base, (la, lo, h, t) => {
+      windowSpots(ring, b.cap?.eave ?? b.h, base, (la, lo, h, t) => {
         lat.push(la); lon.push(lo); height.push(h); tone.push(t);
       });
     }
@@ -270,12 +275,14 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
   /** Take what stands on a field's pavement out of a tile that is built. */
   function clearTile(tile, ground) {
     if (tile.traced?.length && tile.primitive && !tile.primitive.ready) return false;
+    const away = new Set();
     for (const b of tile.traced ?? []) {
       if (b.gone || !tracedOnPaved(ground, b)) continue;
       const attributes = tile.primitive?.getGeometryInstanceAttributes(b.id);
       if (!attributes) continue;
       attributes.show = ShowGeometryInstanceAttribute.toValue(false, attributes.show);
       b.gone = true;
+      away.add(b.id);
       // Its lit windows with it.
       const w = tile.windows;
       for (let k = 0; w && k < w.tones.length; k += 1) {
@@ -284,7 +291,34 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         (w.off ??= new Set()).add(k);
       }
     }
+    if (away.size) unroof(tile, away);
     return true;
+  }
+
+  /** Put the next few hundred of a tile's sloping roofs on, not yet shown. */
+  function roofOver(tile) {
+    const houses = tile.toRoof.splice(0, ROOFS_AT_ONCE);
+    if (!tile.toRoof.length) tile.toRoof = null;
+    const primitive = roofPrimitive(houses, appearance, Boolean(tile.primitive?.show));
+    if (!primitive) return;
+    scene()?.primitives.add(primitive);
+    // Kept only where a building may still have to go: see clearTile.
+    (tile.roofs ??= []).push({ primitive, houses: tile.traced?.length ? houses : null, count: houses.length });
+  }
+
+  /** Take the roofs off buildings that are gone, by their id in the tile. */
+  function unroof(tile, ids) {
+    if (tile.toRoof) tile.toRoof = tile.toRoof.filter((house) => !ids.has(house.id));
+    if (!tile.toRoof?.length) tile.toRoof = null;
+    tile.roofs = (tile.roofs ?? []).flatMap((batch) => {
+      const houses = batch.houses?.filter((house) => !ids.has(house.id));
+      if (!houses || houses.length === batch.houses.length) return [batch];
+      const primitive = roofPrimitive(houses, appearance, batch.primitive.show);
+      scene()?.primitives.remove(batch.primitive);
+      if (!primitive) return [];
+      scene()?.primitives.add(primitive);
+      return [{ primitive, houses, count: houses.length }];
+    });
   }
 
   function build(tile) {
@@ -299,7 +333,11 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         geometry: new PolygonGeometry({
           polygonHierarchy: new PolygonHierarchy(outer, holes.map((h) => new PolygonHierarchy(h))),
           height: b.foot,
-          extrudedHeight: b.ground + b.h,
+          extrudedHeight: b.ground + (b.cap ? b.cap.eave + LAP_M : b.h),
+          // A sloping roof goes on in its own primitive; and nobody sees
+          // the underside of a house.
+          closeTop: !b.cap,
+          closeBottom: false,
           vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
         }),
         id: instances.length,
@@ -319,6 +357,8 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     tile.traced = tile.buildings
       .map((b, id) => (b.traced ? { id, lat: b.lat, lon: b.lon, area: b.area, rings: [b.rings[0]] } : null))
       .filter(Boolean);
+    const capped = tile.buildings.flatMap((b, id) => (b.cap ? [{ id, cap: b.cap, ground: b.ground, colour: colourOf(b) }] : []));
+    tile.toRoof = capped.length ? capped : null;
     tile.buildings = null; // the geometry has it now
     tile.ground = null;
     if (!instances.length) return;
@@ -353,7 +393,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
     } catch {
       // Without the index a tile is drawn as it comes, markings and all.
     }
-    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: tile.z >= 14 ? budget.nearCap : budget.farCap, boxes, netherlands, runways: strips, roofs: READ_ROOFS }, signal)
+    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: tile.z >= 14 ? budget.nearCap : budget.farCap, boxes, netherlands, runways: strips, roofs: READ_ROOFS, sloped: SLOPED }, signal)
       .then(async (buildings) => {
         if (signal.aborted || gone) return;
         tile.buildings = buildings;
@@ -388,13 +428,15 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
   /** Whether every tile a cell needs at a mode is built, or known empty. */
   const complete = (cell, mode) => tilesOf({ ...cell, mode }).every((t) => {
     const tile = tiles.get(`${t.z}/${t.x}/${t.y}`);
-    return tile && tile.status === 'built' && (!tile.primitive || tile.primitive.ready);
+    return tile && tile.status === 'built' && (!tile.primitive || tile.primitive.ready)
+      && !tile.toRoof && (tile.roofs ?? []).every(({ primitive }) => primitive.ready);
   });
 
   const showCell = (cell, mode, on) => {
     for (const t of tilesOf({ ...cell, mode })) {
       const tile = tiles.get(`${t.z}/${t.x}/${t.y}`);
       if (tile?.primitive) tile.primitive.show = on;
+      for (const { primitive } of tile?.roofs ?? []) primitive.show = on;
     }
   };
 
@@ -484,6 +526,13 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       if (nearest) {
         build(nearest);
         nearest.status = 'built';
+      } else {
+        // In a tick of its own: the walls' geometry is made on a worker, a
+        // roof's is not.
+        for (const tile of tiles.values()) {
+          if (tile.toRoof && (!nearest || tile.distance < nearest.distance)) nearest = tile;
+        }
+        if (nearest) roofOver(nearest);
       }
 
       // After dark, the windows of one standing tile a tick, nearest first;
@@ -529,8 +578,10 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
       let shownTiles = 0;
       let buildings = 0;
       let windows = 0;
+      let slopes = 0;
       for (const tile of all) {
         if (tile.primitive?.show) { shownTiles += 1; buildings += tile.count ?? 0; }
+        for (const { primitive, count } of tile.roofs ?? []) if (primitive.show) slopes += count;
         if (tile.windows?.points?.show) windows += tile.windows.points.length;
       }
       const near = [...cells.entries()].filter(([, c]) => c.shown === 'near').length;
@@ -545,6 +596,7 @@ export function createBuildingStream(viewer, { owned = () => ({ boxes: [], nethe
         failed: all.filter((t) => t.status === 'failed').length,
         shownTiles,
         buildings,
+        slopes,
         windows,
       };
     },

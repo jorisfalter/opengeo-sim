@@ -30,6 +30,8 @@ vec3 facade(vec3 base, float own, vec3 normalEC, vec3 positionEC) {
   vec3 up = normalize(camera);
   vec3 low = czm_encodedCameraPositionMCLow + rel;
   float flat_ = abs(dot(n, up));
+  // A sloping roof (roofs.js) is anything from 10 to 45 degrees off level.
+  float pitched = 1.0 - smoothstep(0.985, 0.997, flat_);
   vec3 sun = czm_inverseViewRotation * czm_lightDirectionEC;
   float day = smoothstep(-0.05, 0.12, dot(sun, up));
   float away = length(positionEC);
@@ -47,10 +49,11 @@ vec3 facade(vec3 base, float own, vec3 normalEC, vec3 positionEC) {
     c = mix(c, base * mix(0.86, 1.0, seed), own);
     c *= 0.88 + 0.24 * fNoise(r * 0.14) + 0.10 * (fNoise(r * 2.1) - 0.5) * (1.0 - smoothstep(0.4, 1.6, mpp));
     float seam = min(abs(fract(r.x / 6.0) - 0.5), abs(fract(r.y / 9.0) - 0.5)) * 6.0;
-    c *= 1.0 - 0.045 * (1.0 - smoothstep(0.05, 0.12 + mpp, seam)) * (1.0 - smoothstep(0.5, 2.0, mpp));
+    // Seams and plant are for a flat one.
+    c *= 1.0 - 0.045 * (1.0 - pitched) * (1.0 - smoothstep(0.05, 0.12 + mpp, seam)) * (1.0 - smoothstep(0.5, 2.0, mpp));
     vec2 plant = floor(r / 13.0);
     float unit = step(0.90, fHash(plant + 3.0)) * step(0.30, fract(r.x / 13.0)) * step(fract(r.x / 13.0), 0.55) * step(0.35, fract(r.y / 13.0)) * step(fract(r.y / 13.0), 0.65);
-    c = mix(c, vec3(0.55), unit * 0.5 * (1.0 - smoothstep(1.5, 5.0, mpp)));
+    c = mix(c, vec3(0.55), unit * (1.0 - pitched) * 0.5 * (1.0 - smoothstep(1.5, 5.0, mpp)));
     return c * lit;
   }
   vec3 side = normalize(cross(up, n));
@@ -105,7 +108,7 @@ export const pick = (lat, lon) => {
 
 // A read roof is told from a palette colour by its alpha, which an opaque
 // appearance has no other use for: the palette's is 1, a read roof's is this.
-const READ_ALPHA = 0.5;
+export const READ_ALPHA = 0.5;
 // `?roofs=0` gives every building the palette again, to compare with.
 export const READ_ROOFS = new URLSearchParams(globalThis.location?.search ?? '').get('roofs') !== '0';
 

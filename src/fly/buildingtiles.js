@@ -27,6 +27,7 @@
 //   budget, the same rule the bake uses.
 import { clipRing, decodeTile, openPMTiles, ringArea, tileAt, tileBounds, tileToLonLat } from './vectortile.js';
 import { PHOTO_MAX_ZOOM, photoReader, roofColours } from './roofcolour.js';
+import { roofOf } from './roofs.js';
 
 export const BUILDINGS_CREDIT = '© Overture Maps Foundation, buildings ODbL (OpenStreetMap, Google Open Buildings, Microsoft)';
 
@@ -317,9 +318,12 @@ export function tracedOnPaved(ground, b) {
  * `runways` (from `runwayStrips`) drops a traced footprint whose centroid is
  * on a runway, before the cap, so the cap is not spent on them.
  *
- * @returns {{lat: number, lon: number, h: number, area: number, rings: number[][], traced?: boolean, roof?: number}[]}
- *   rings flat [lon, lat, lon, lat, ...], outer first; `roof` (0xRRGGBB) is
- *   added by the loader when the photograph under the tile could be read
+ * @returns {{lat: number, lon: number, h: number, area: number, rings: number[][], traced?: boolean,
+ *   cut?: boolean, shape?: string, kind?: string, roof?: number, cap?: object}[]}
+ *   rings flat [lon, lat, lon, lat, ...], outer first; `cut` if the tile's
+ *   edge runs through it; `shape` and `kind` what the data calls its roof
+ *   and the building. The loader adds `roof` (0xRRGGBB) when the photograph
+ *   under the tile could be read, and `cap` (roofs.js) if its roof slopes
  */
 export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT, skip = null, runways = [] } = {}) {
   const features = decodeTile(bytes, ['building']);
@@ -355,7 +359,15 @@ export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT
           });
           return flat;
         });
-      out.push({ lat, lon, h: heightOf(p, area), area, rings, ...(traced ? { traced } : {}) });
+      const kind = p.class ?? p.subtype;
+      const cut = outer.some(([u, v]) => u <= 0 || v <= 0 || u >= f.extent || v >= f.extent);
+      out.push({
+        lat, lon, h: heightOf(p, area), area, rings,
+        ...(traced ? { traced } : {}),
+        ...(cut ? { cut } : {}),
+        ...(p.roof_shape ? { shape: p.roof_shape } : {}),
+        ...(kind ? { kind } : {}),
+      });
     }
   }
   out.sort((a, b) => b.area * b.h - a.area * a.h);
@@ -457,7 +469,7 @@ export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = nul
     return reader;
   };
   return {
-    async load({ z, x, y, cap, boxes = [], netherlands = false, runways = [], roofs = true }, signal) {
+    async load({ z, x, y, cap, boxes = [], netherlands = false, runways = [], roofs = true, sloped = true }, signal) {
       let archive;
       try {
         archive = await source();
@@ -475,6 +487,13 @@ export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = nul
         const picture = await photo(z, x, y, signal).catch(() => null);
         if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
         if (picture) roofColours(buildings, picture.pixels, picture.size, z, x, y);
+      }
+      // Close by only: the far ring's tile has the larger buildings, thinned.
+      if (sloped && z >= NEAR_ZOOM) {
+        for (const b of buildings) {
+          const cap = b.rings.length === 1 && !b.cut ? roofOf(b.rings[0], b) : null;
+          if (cap) b.cap = cap;
+        }
       }
       return buildings;
     },

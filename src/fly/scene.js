@@ -87,6 +87,10 @@ export async function createScene(container, { time, persistence }) {
     infoBox: false,
     selectionIndicator: false,
     shouldAnimate: false,
+    // There is no flat map in here, and without this every corner of a roof is
+    // projected onto one as well: 66 ms against 17 for 1,500 roofs in Node,
+    // and 24 bytes more a corner. Measured in docs/buildings.md.
+    scene3DOnly: true,
   });
 
   const { scene } = viewer;

@@ -1,5 +1,13 @@
 # TODO
 
+## Schuine daken (2026-12-28)
+
+- [x] **Elk huis buiten Nederland had een plat dak** (2026-12-28)
+  Nu een zadeldak, schilddak of twee vleugels, berekend uit de plattegrond (`roofs.js`, `roofmesh.js`), ook in de gebakken steden; de nok ligt op de hoogte die het gebouw al had. München 0 → 76 % schuin, Londen 79 %, Caïro 6 %. `scene3DOnly` in `scene.js` scheelt Cesium 66 → 17 ms per 1.500 daken. `npm run test:roofs` (in `test:veld`), `docs/buildings.md`. Review 2026-12-28: rebase op #155 zonder conflict; alle gebakken steden en vijf echte tegels nagerekend: elke nok op de oude hoogte, geen vlak omgekeerd, dak steekt in het midden meestal hooguit 0,3 m uit (1 % ruim 3 m, boven een inspringende hoek); build, `test:roofs --live`, `test:buildings`, `test:veld`, `test:approach`, `test:fdm` groen; browsertests aan CI gelaten, beeld niet gezien.
+- [ ] **Joris kijkt**: `?lat=48.10&lon=11.73&alt=800&hdg=90` en `?start=LFLB`, met en zonder `&slopes=0`: geloofwaardige daken, en blijft het soepel op de tablet (niet gemeten)?
+- [ ] Waar daken plat zijn (`REGIONS` in `roofs.js`) is algemene kennis, geen meting.
+- [ ] De verre ring (vanaf ~1,5 km) en huizen op een tegelrand houden platte daken.
+- [ ] **randomlander: `scenery.js` en `facade.js` vragen nu `roofs.js` en `roofmesh.js`** (staan in vendor-sync); `scene.js` heeft `scene3DOnly`. Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 ## Knoppenrij onderin op een smalle telefoon (2026-12-28)
 
 - [x] **Tilt en Sound vielen op een telefoon op zijn kant buiten beeld** (2026-12-28)

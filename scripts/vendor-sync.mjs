@@ -113,6 +113,9 @@ const PUBLISHED = [
   ['src/fly/facade.js', 'src/vendor/opengeo/facade.js'],
   // Where a lit window goes, shared by scenery.js and the building stream.
   ['src/fly/windowspots.js', 'src/vendor/opengeo/windowspots.js'],
+  // The sloping roofs of the same houses: which and where, and the drawing.
+  ['src/fly/roofs.js', 'src/vendor/opengeo/roofs.js'],
+  ['src/fly/roofmesh.js', 'src/vendor/opengeo/roofmesh.js'],
   ['src/fly/scenery.js', 'src/vendor/opengeo/scenery.js'],
   ['public/scenery/', 'public/scenery/'],
   // The baked night, one file per aerodrome. A directory rather than a list:
