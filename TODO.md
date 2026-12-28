@@ -1,5 +1,15 @@
 # TODO
 
+## Sneeuw op de grond (2026-12-27)
+
+- [x] **Sneeuw ligt waar hij vandaag ligt** (2026-12-27)
+  `snow.js` vraagt Open-Meteo `snow_depth` op de plek van het toestel (opnieuw na 20 km of een half uur, na een fout na 2 min); `sky.snow()` maakt de luchtfoto's wit via verzadiging × 0,08, gamma × 0,667, helderheid × 7. Geschilderde wegen (`layer.drawn`), banen, gebouwen, bomen en water blijven. Gemeten 27 dec: 32 van 400 velden met ≥ 3 cm (8 %), 30 van 120 boven 40° N. `?snow=0` uit, `?snow=20` overal 20 cm. `npm run test:snow`, `docs/snow.md`. Review 2026-12-27 (na rebase op #114): GlobeFS-volgorde (gamma, helderheid, verzadiging) in Cesium nagelopen; een laat binnenkomende luchtfoto krijgt nu ook de helderheid als de lucht uit staat; build, `test:snow` (ook `--live`: Regina 19 cm, Samedan 37, Bishkek 6, Schiphol/Nairobi/Queenstown 0) en alle node-tests uit CI groen. Browsertests aan CI gelaten.
+- [ ] **Joris moet kijken**: `?start=CYQR`, `?start=LSZS`, `?start=UAFM` (of `?snow=20` als het gedooid is), en een nadering over een stad met bos. Alleen op vlakke tegels en één softwarebeeld beoordeeld; scherpe luchtfoto's (NAIP, swisstopo) onder sneeuw niet bekeken.
+- [ ] **Sneeuwgrens op hoogte**: nu één antwoord voor het hele beeld, dus groene toppen boven een groen dal en andersom. Vraagt de terreinhoogte in de grondshader en de nulgraadgrens uit het model.
+- [ ] Meren bevriezen niet; daken en bomen dragen geen sneeuw; de hoekkaart blijft zomer.
+- [ ] De sneeuwdiepte is die van het model; vergelijken met stations (SYNOP) is niet gedaan. `snow_depth` kan mee in het weerverzoek van `weather.js` (nu een eigen verzoek).
+- [ ] **randomlander: `sky.js` is veranderd** (nieuwe methode `snow()`, achterwaarts compatibel; `groundpaintlayer.js`/`roaddrape.js` zetten `layer.drawn`). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
+- [ ] `npm run test:snow` in de `build`-job van CI (`.github/`, wacht op Joris).
 ## Zoeken op je eigen stad (2026-12-27)
 
 - [x] **Het zoekveld vindt een stad en biedt de velden eromheen aan** (2026-12-27)
@@ -260,7 +270,7 @@
 - [x] **Straten en spoor geschilderd op de Sentinel-grond, overal** (2026-12-25)
   OSM-wegen uit OpenFreeMap-vectortegels (zoom 14) als beeldlaag direct boven de basis en onder elke nationale luchtfoto (`groundpaint.js`, `groundpaintlayer.js`, `docs/streets.md`). Niveau 14–16; binnen de rechthoek van een nationale laag tot 15; niets in drie zekere vakken (Frankrijk, VS). 30–50 MB textuur waar het zichtbaar is, 0 MB in Chambéry en op JFK. `?roads=0` zet het uit. `npm run test:groundpaint` (nagelopen door review, voor/na gefotografeerd bij Coimbatore en Kathmandu, dag en nacht).
 - [ ] Op een echte tablet meten wat de laag kost (30–50 MB gemeten op een desktop-venster).
-- [ ] Zelfde tegels: rivieren, bosranden en landgebruik erbij schilderen.
+- [ ] Zelfde tegels: bosranden en landgebruik erbij schilderen. (Rivieren en meren niet meer nodig: het watermasker van het terrein heeft ze al op ~5 m per pixel, 2026-12-27.)
 - [ ] Kleur van onverharde wegen en paden (`track`) beoordelen: Joris moet kijken, bv. London City vanuit het oosten.
 - [ ] `npm run test:groundpaint` in de `build`-job van CI (`.github/`, wacht op Joris).
 ## Snelheid (2026-12-25)

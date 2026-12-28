@@ -54,6 +54,8 @@ export function createRoadDrape(viewer, { coarse = false } = {}) {
   // With nobody listening Cesium writes every refusal to the console.
   provider.errorEvent.addEventListener(() => {});
   const layer = new ImageryLayer(provider);
+  // Painted, not photographed: under snow (sky.js) a road stays a road.
+  layer.drawn = true;
 
   // The boxes of the orthophoto layers, read when first needed and again
   // when a layer has been added since: this one is created before the sky

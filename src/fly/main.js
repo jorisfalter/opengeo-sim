@@ -78,6 +78,7 @@ import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
 import { createCityLights } from './citylights.js';
 import { createSky, cloudName } from './sky.js';
+import { createSnow, SNOW_CREDIT } from './snow.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
@@ -946,7 +947,7 @@ async function main() {
   // ---- the glass ----------------------------------------------------------
   const panel = createPanel(document.querySelector('#hud'), {
     title: type.title,
-    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT} · ${ROADS_CREDIT}`,
+    attribution: `${ATTRIBUTION} · ${BUILDINGS_CREDIT} · ${STREETS_CREDIT} · ${ROADS_CREDIT} · ${SNOW_CREDIT}`,
     // The speeds the airframe says no at, so the glass can say it first.
     limits: {
       vle: type.vle,
@@ -1755,6 +1756,15 @@ async function main() {
   // The colour of the light is the one judgement about how a picture should
   // look rather than a measurement, so it has its own switch.
   if (params.get('tint') === '0') sky.tint(false);
+  // Snow lying on the ground today, from the weather model (snow.js).
+  // `?snow=0` is bare ground whatever the model says, and `?snow=20` is
+  // twenty centimetres anywhere, which is how to see Nairobi under snow.
+  // Google's own tiles are not imagery layers and cannot be whitened.
+  const snowForced = params.has('snow') ? Number(params.get('snow')) : null;
+  const snow = createSnow({
+    enabled: !googleMode && snowForced !== 0,
+    depthM: Number.isFinite(snowForced) && snowForced > 0 ? snowForced / 100 : null,
+  });
   let rainForced = params.has('rain') ? Number(params.get('rain')) : null;
   if (rainForced === 0) rain.toggle(false);
   // A cloud base is feet above the station that reported it; this view works
@@ -3331,6 +3341,9 @@ async function main() {
       sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
       atField,
     );
+    // The snow under the aeroplane, before the sky writes this frame's
+    // light to the photographs it lies on.
+    sky.snow(snow.update(aircraft.lat, aircraft.lon));
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
@@ -4278,6 +4291,7 @@ async function main() {
     panel,
     scenery,
     roads,
+    snow,
     // For scripts/shot.mjs. A photograph of the weather is worth nothing
     // unless it says which weather: a local `dist/` has no `/metar` proxy on
     // its origin, so the observation quietly fails there and the Open-Meteo

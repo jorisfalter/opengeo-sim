@@ -68,7 +68,9 @@ const check = (what, got, want) => {
 
 await send('Page.enable');
 await send('Runtime.enable');
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EHAM&air=0&tower=0&fdm=simple&wind=0&grain=0` });
+// `snow=0`: this test measures pixels, and the photograph round the
+// concrete must not depend on whether it snowed at Schiphol last night.
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EHAM&air=0&tower=0&fdm=simple&wind=0&grain=0&snow=0` });
 for (let i = 0; i < 120; i += 1) {
   if (await evaluate('!!window.__fly?.pavement')) break;
   await sleep(500);
