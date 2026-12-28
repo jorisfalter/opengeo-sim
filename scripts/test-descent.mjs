@@ -66,6 +66,23 @@ const short = { ...end, lengthM: 900 };
   console.log('  ok  the profile: three degrees from the join, level before it, a line above');
 }
 
+{
+  // Two hundred feet is minimums over the approach lights, not six kilometres
+  // out: somebody who switches on that low there is not told to flare.
+  const at = (metres, alt) => createDescent(FLEET.pc24).step({
+    aircraft: {
+      lat: end.lat - (Math.cos(end.course * DEG) * metres) / M,
+      lon: end.lon - (Math.sin(end.course * DEG) * metres) / (M * Math.cos(end.lat * DEG)),
+      alt, heading: end.course * DEG, groundSpeed: 60, kias: 117, throttle: 0.3, flaps: 2, gear: true,
+    },
+    end, final: true, toGo: 0, planAlt: alt,
+  }).done;
+  assert.equal(at(850, 59), 'minimums');
+  assert.equal(at(6000, 59), 'high');
+  assert.equal(at(6000, 300), null);
+  console.log('  ok  minimums only close to the runway');
+}
+
 // ---- and with one -----------------------------------------------------------
 
 async function boot(type) {

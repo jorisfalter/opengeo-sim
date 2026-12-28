@@ -48,6 +48,8 @@ const SLOW_EARLY_FT = 4000;
 const CLEAR_M = 300;
 /** More than this above the path at the bottom is not a landing: metres. */
 const TOO_HIGH_M = 45;
+/** And this low further out than this is not one either: metres. */
+const MINIMUMS_M = 2000;
 /** Centreline: how fast to close on it, per second of metres off, and the most. */
 const TRACK_GAIN = 0.05;
 const TRACK_MOST_DEG = 30;
@@ -234,7 +236,7 @@ export function createDescent(type, { onNotice } = {}) {
         const above = a.alt - gate;
         const low = above < (MINIMUMS_FT - TCH_FT) * FT;
         if (low || d < 500) {
-          done = low && a.alt - wanted < TOO_HIGH_M && Math.abs(at.x) < 60 ? 'minimums' : 'high';
+          done = low && d < MINIMUMS_M && a.alt - wanted < TOO_HIGH_M && Math.abs(at.x) < 60 ? 'minimums' : 'high';
         } else if (d < 1500 && a.alt - wanted > 2 * TOO_HIGH_M) done = 'high';
         if (done) brake = false;
       } else across = null;

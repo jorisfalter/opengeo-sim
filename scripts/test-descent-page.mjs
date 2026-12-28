@@ -27,7 +27,7 @@ const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory',
 const chrome = startChrome([
   '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
   '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
-  '--window-size=1280,800', 'about:blank',
+  '--window-size=960,600', 'about:blank',
 ], { stdio: 'ignore' });
 const stop = () => {
   http.kill();
@@ -129,6 +129,18 @@ const put = async (km, up, kt, config) => evaluate(`(() => {
   __fly.armPlan();
 })()`);
 
+// Off the ground first: standing on the field the plan ends at counts as
+// having arrived, and no way in is drawn then.
+await evaluate(`(() => {
+  const a = __fly.aircraft;
+  const ground = __fly.groundHeight(a.lat, a.lon);
+  __fly.sim.teleport({
+    lat: a.lat, lon: a.lon, alt: a.alt + 2500, groundHeight: Number.isFinite(ground) ? ground : a.alt,
+    heading: 63, speed: 180, onGround: false, gear: false, flaps: 0, throttle: 0.6,
+  });
+  __fly.controls.setThrottle(0.6);
+})()`);
+
 // The way in: the plan's line ends JOIN, FINAL, threshold once the runway is known.
 let known = null;
 for (let i = 0; i < 240 && !known; i += 1) {
@@ -166,15 +178,16 @@ yes('the aeroplane is coming down', Boolean(down) && down.alt < top.alt - 60 && 
   down ? `${Math.round(top.alt - down.alt)} m lower, ${Math.round(down.vs * 196.85)} fpm` : 'no');
 yes('the glass says the height and the speed it is flying to', /NAV · [\d]+ ft · \d+ kt/.test(down?.glass ?? ''), down?.glass);
 
-// 2. On the three degrees 1.5 km out: let go at two hundred feet.
-console.log('\nOn final, 1.5 km out');
-await put(1.5, 0, 125, { gear: true, flaps: 2 });
+// 2. On the three degrees just above two hundred feet: let go there. No
+// further out: in software a second of flying takes half a minute.
+console.log('\nOn final, 950 m out');
+await put(0.95, 0, 125, { gear: true, flaps: 2 });
 await sleep(500);
 const short = await state();
 yes('armed on final it is NAV', short.mode === 'nav', short.mode);
 let let_go = null;
 const notices = new Set();
-for (let i = 0; i < 480 && !let_go; i += 1) {
+for (let i = 0; i < 960 && !let_go; i += 1) {
   await sleep(250);
   const now = await state();
   if (now.notice) notices.add(now.notice);

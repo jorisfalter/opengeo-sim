@@ -3583,7 +3583,7 @@ async function main() {
             ? `Minimums — autopilot off. Runway ${landing.runway} is yours: close the throttle and flare`
             : `Not on the approach to runway ${landing.runway} — autopilot holding ${apSel.alt} ft, go around`);
           input = made
-            ? { law: axes.law, handDt: wall, pitch: axes.pitch, roll: axes.roll, yaw: clamp(axes.yaw + buttonYaw, -1, 1), trim: axes.trim, throttle: axes.throttle }
+            ? { law: axes.law, handDt: wall, pitch: axes.pitch, roll: axes.roll, yaw: pedals, trim: axes.trim, throttle: axes.throttle }
             : sim.holdAutopilot(apTarget(), delta);
         } else if (down) {
           input = sim.holdAutopilot(
