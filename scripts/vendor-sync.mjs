@@ -69,6 +69,8 @@ const PUBLISHED = [
   // imports the first and the first imports the second.
   ['src/fly/air.js', 'src/vendor/opengeo/air.js'],
   ['src/fly/spikes.js', 'src/vendor/opengeo/spikes.js'],
+  // And that asks for the ground again when a request drops: same importer.
+  ['src/fly/terrainretry.js', 'src/vendor/opengeo/terrainretry.js'],
   ['src/fly/cloudnoise.js', 'src/vendor/opengeo/cloudnoise.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],

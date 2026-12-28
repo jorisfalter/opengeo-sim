@@ -11,6 +11,7 @@ import {
   Color,
   ImageryLayer,
   Rectangle,
+  RequestState,
   UrlTemplateImageryProvider,
   WebMapServiceImageryProvider,
   WebMapTileServiceImageryProvider,
@@ -18,6 +19,7 @@ import {
 } from 'cesium';
 import { EXTRA_BOXES, inQuebec, OVERSEAS_BOXES } from './outlines.js';
 import { withoutSpikes } from './spikes.js';
+import { persist, retryTerrain } from './terrainretry.js';
 
 const TERRAIN = 'https://terrain.reearth.land/cesium-mesh/ellipsoid';
 const IGN_WMTS = 'https://data.geopf.fr/wmts';
@@ -344,9 +346,21 @@ function blankBelow(provider, floor) {
 // water, even one that is all water and could have been a byte: a sea tile
 // goes from 5.7 kB to 71 kB. Inland it is free. See TODO.md; whether that
 // wants a switch is open.
-export const terrainProvider = async () => withoutSpikes(
-  await CesiumTerrainProvider.fromUrl(TERRAIN, { requestVertexNormals: true, requestWaterMask: true }),
-);
+//
+// Asked for again when it does not come, the list here and every tile after
+// it; see terrainretry.js. `persistence` is its `{ tries, onWait }`.
+export const terrainProvider = async (persistence) => {
+  const provider = await persist(async () => {
+    const found = await CesiumTerrainProvider.fromUrl(TERRAIN, {
+      requestVertexNormals: true, requestWaterMask: true,
+    });
+    // A 404 is not an error to Cesium but an old kind of server without a
+    // list. This one has a list, and nothing can be sampled without it.
+    if (!found.availability) throw new Error('the terrain server sent no list of its tiles');
+    return found;
+  }, { silentMs: 10000, ...persistence }); // it is a kilobyte and a half
+  return withoutSpikes(retryTerrain(provider, { cancelledState: RequestState.CANCELLED }));
+};
 
 /** Global 10 m base so the horizon keeps going past the French border. */
 export function baseLayer() {

@@ -65,8 +65,8 @@ void main() {
 
 
 
-export async function createScene(container, { time }) {
-  const terrain = await terrainProvider();
+export async function createScene(container, { time, persistence }) {
+  const terrain = await terrainProvider(persistence);
   const viewer = new Viewer(container, {
     // ?pixels=1 keeps the drawing buffer so a test can read the rendered
     // image back. It costs a copy every frame, so it is off unless asked for.
