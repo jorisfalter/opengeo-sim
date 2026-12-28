@@ -27,7 +27,7 @@
 //
 // No Cesium and no DOM in this file, so scripts/test-groundpaint.mjs runs it
 // in node; groundpaintlayer.js is the part that hands it to Cesium.
-import { decodeLines } from './vectortile.js';
+import { decodeLines, readTile } from './vectortile.js';
 import { findStreetTiles } from './streettiles.js';
 
 export const PAINT_CREDIT = 'Streets: OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors';
@@ -242,9 +242,13 @@ export const findPaintTiles = findStreetTiles;
  *
  * @param {object} [options]
  * @param {number} [options.keep] vector tiles held decoded; oldest goes first
+ * @param {(url: string) => Promise<object>} [options.read] what fetches and
+ *   decodes one tile; left out, it is done here. groundpaintlayer.js hands in
+ *   one that has it done in a worker (roadread.js).
  */
 export function createStrokeSource({
   fetchImpl = (...a) => fetch(...a), template = null, keep = 48, now = () => Date.now(),
+  read = (url) => readTile(fetchImpl, url, strokesOf),
 } = {}) {
   const tiles = new Map();
   let found = template ? Promise.resolve(template) : null;
@@ -262,14 +266,12 @@ export function createStrokeSource({
       });
     }
     const url = (await found).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
-    const res = await fetchImpl(url);
+    const got = await read(url);
     // The sea, and beyond the edge of the map.
-    if (res.status === 204 || res.status === 404) return [];
-    if (!res.ok) throw new Error(`street tile HTTP ${res.status}`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (got.none) return [];
     stats.fetched += 1;
-    stats.bytes += bytes.length;
-    return bytes.length ? strokesOf(bytes) : [];
+    stats.bytes += got.bytes;
+    return got.decoded ?? [];
   };
 
   return {
