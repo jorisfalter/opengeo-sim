@@ -7458,3 +7458,46 @@ The lamps also follow a real dusk now. They were redrawn when the night factor
 had moved 0.02 since the last frame, which a real dusk never does, so a field
 laid at the start of dusk stayed as faint as it was laid all night. It is
 compared with what was last drawn.
+
+## Landing the other way round (2026-12-28)
+
+Turn final for the far end of the runway the tower is using (05 when
+everybody lands on 23) and the approach in `main.js` already switched its
+lights and PAPI to the end you are lined up for. The tower did not: the field
+(`aerodrome.js`) only looked for you on final for *its* end, so it saw nobody.
+It lined departures up and took off towards you, landed its arrivals into
+you, and the tower said nothing at all — no clearance, no go-around — while
+the radio line still read "Join final, runway 23".
+
+Now the field knows the far ends of its runways (`ends`, from
+`approachEnds()`), and you on final for one of them are `against`:
+
+- no departure lines up towards you once you are within 21 km, and one
+  already lined up goes only while you are more than 16 km out;
+- from 9 km, on the tower's frequency, the tower asks `against()` whether
+  anybody is on the runway, climbing out towards you, or due over the fence
+  from 90 s before you to 120 s after. Nobody: "runway 05, cleared to land",
+  and the arrivals behind are held and slotted after you (one that still
+  arrives in time goes round with a right turn, not along the runway into
+  you). Somebody: "negative, runway 23 in use, traffic on 3 mile final runway
+  23, go around and join final runway 23", and the line reads "Go around:
+  runway 23 in use".
+
+Measured with `node scripts/test-aerodrome.mjs` on the drawn field, twenty
+approaches from 20 km on a 3° path, counted inside 9 km:
+
+| | 6 movements/h | 36 movements/h |
+|---|---|---|
+| before: runs with traffic within 2.4 km and 150 m of you | 3 of 20 | 5 of 20 |
+| before: runs with somebody on the runway as you come down | 4 of 20 | 14 of 20 |
+| before: what the tower said | nothing | nothing |
+| now: given the runway | 14 of 20 | 1 of 20 |
+| now, given it: traffic within 2.4 km / runway taken | 0 / 0 | 0 / 0 |
+
+Of parallel runways the one whose centreline you are nearest to counts: on
+final for one that is not in use you are not taken for the one beside it. A
+flight that begins on short final for the far end has the runway cleared for it
+(`makeRoom`), as on the normal end.
+
+A busy field nearly always sends you round, as a real one would. A strip
+without a tower (`quiet`) still says nothing; its departures do wait for you.
