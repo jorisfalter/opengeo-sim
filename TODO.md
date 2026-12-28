@@ -1,5 +1,16 @@
 # TODO
 
+## Zoeken op je eigen stad (2026-12-27)
+
+- [x] **Het zoekveld vindt een stad en biedt de velden eromheen aan** (2026-12-27)
+  Een stad vond alleen een veld als er een vliegveld onder die stad geboekt staat: 74 % van de miljoenensteden, 29 % van 100–300 duizend, 14 % van 15–30 duizend ("bekasi", "utrecht": niets). Nu `src/fly/towns.js` + `public/places/search.json` (31.807 plaatsen vanaf 15.000 inwoners uit de GeoNames-cellen die er al waren, 371 kB gzip, opgehaald bij de derde letter van de eerste zoekvraag): tot drie velden per stad, afstand gewogen tegen baanlengte, luchtmachtbases en te korte banen achteraan, met "12 km W of Bekasi, West Java, Indonesia" erbij. Na: 97–100 % in elke klasse, ≥ 95 % in de eerste vier rijen. Review 2026-12-27: rebase op #97/#80 zonder conflict, build, `test:search` (136 goed, tabel nagerekend) en alle node-tests uit CI groen; `test:sky` niet zelf gedraaid (CI typt "bekasi").
+- [ ] Op een telefoon nakijken hoe een lange regel ("36 km NW of Depok, West Java, Indonesia · CGK · 3660 m hard") afbreekt.
+- [ ] Plaatsen onder 15.000 inwoners (St. Moritz) en namen in de landstaal ("den haag", "köln"): vraagt GeoNames `alternatenames`; eerst meten hoeveel groter.
+- [ ] Hetzelfde zoeken in de springlijst en het vluchtplan tijdens de vlucht (`main.js`): nu alleen in het startmenu.
+- [ ] Rijen verspringen één keer als de plaatsen binnenkomen; pijltjestoetsen door de treffers ontbreken nog.
+- [ ] `public/places/search.json` opnieuw bouwen na `build-places.py` (`node scripts/build-town-search.mjs`); nog geen regel in `package.json`.
+- [ ] `test:search` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Vluchtmodel na een haperende verbinding (2026-12-26)
 
 - [x] **Eén 502 op een toestelbestand kostte de vlucht** (2026-12-26)

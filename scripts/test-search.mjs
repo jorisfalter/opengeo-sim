@@ -9,7 +9,9 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { cityOf, matchedAlias, searchAirports, useAirports } from '../src/fly/airports.js';
+import { cityOf, matchedAlias, nearestAirports, searchAirports, useAirports } from '../src/fly/airports.js';
+import { kmTo } from '../src/fly/gazetteer.js';
+import { allTowns, fieldsNear, foldTown, forgetTowns, loadTowns, searchRows, searchTowns, townWhere, townsReady, useTowns } from '../src/fly/towns.js';
 
 const read = async (path) => JSON.parse(await readFile(resolve(path), 'utf8'));
 const index = await read('public/airports/index.json');
@@ -145,6 +147,174 @@ for (const query of ['new', 'new y', 'new yo', 'new yor', 'new york', 'par', 'pa
 const each = (performance.now() - t0) / 8;
 console.log(`  ${each.toFixed(1)} ms per keystroke (after the first)`);
 ok('a keystroke stays under 50 ms', each < 50, `${each.toFixed(1)} ms`);
+
+// --- A town that is not an airport's town (src/fly/towns.js).
+//
+// Before the file is there, and in a copy of the site without it, the box
+// shows exactly what the airfield search found.
+const rowsFor = (query, options) => searchRows(query, searchAirports(query, 8), nearestAirports, options);
+const idents = (query, options) => rowsFor(query, options).map((row) => row.airport.ident);
+ok('no towns: not ready, and nothing added', !townsReady() && searchTowns('utrecht').length === 0);
+ok('no towns: the rows are the airfield search', idents('new york').join() === top('new york').join()
+  && idents('depok').length === 0);
+
+// A file that is not there is asked for once; a connection that dropped is
+// asked again at the next keystroke.
+{
+  let asked = 0;
+  const at = (path) => `/${path}`;
+  const wait = async () => {};
+  const dropped = { at, wait, fetchImpl: async () => { asked += 1; throw new TypeError('network'); } };
+  ok('a dropped connection: no towns', (await loadTowns(dropped)) === false && asked === 2 && !townsReady());
+  ok('…and asked again next time', (await loadTowns(dropped)) === false && asked === 4);
+  const missing = { at, wait, fetchImpl: async () => { asked += 1; return { ok: false, status: 404 }; } };
+  ok('a copy without the file: no towns', (await loadTowns(missing)) === false && asked === 5);
+  ok('…and not asked twice', (await loadTowns(missing)) === false && asked === 5 && townsReady());
+  ok('…and the search is the old one', idents('depok').length === 0);
+}
+
+const townFile = await read('public/places/search.json');
+const t1 = performance.now();
+useTowns(townFile);
+const landed = performance.now() - t1;
+ok('searched before anything is folded', searchTowns('utrecht', 1)[0]?.name === 'Utrecht');
+// The way the page gets them: fetched, and folded a slice at a time.
+forgetTowns();
+{
+  let asked = 0;
+  const here = { at: (path) => `/${path}`, fetchImpl: async () => { asked += 1; return { ok: true, json: async () => townFile }; } };
+  const both = await Promise.all([loadTowns(here), loadTowns(here)]);
+  ok('fetched once for two who ask', both.join() === 'true,true' && asked === 1 && (await loadTowns(here)) && asked === 1);
+  ok('…and searchable', searchTowns('utrecht', 1)[0]?.name === 'Utrecht');
+}
+useTowns(townFile);
+const t2 = performance.now();
+searchTowns('zzzzzz');
+const firstSearch = performance.now() - t2;
+const everyTown = allTowns();
+ok('the towns are there', everyTown.length > 30000 && townsReady(), String(everyTown.length));
+ok('every town has a place on earth', everyTown.every((town) => town.name && Math.abs(town.lat) <= 90
+  && Math.abs(town.lon) <= 180 && town.size >= 41 && town.text));
+
+const townNamed = (query) => searchTowns(query, 1)[0];
+const called = (query) => {
+  const hit = townNamed(query);
+  return hit ? [hit.name, townWhere(hit)].filter(Boolean).join(', ') : null;
+};
+for (const [query, label] of [
+  ['depok', 'Depok, West Java, Indonesia'],
+  ['Bekasi', 'Bekasi, West Java, Indonesia'],
+  ['utrecht', 'Utrecht, Netherlands'],
+  ['milton keynes', 'Milton Keynes, England, United Kingdom'],
+  ['paris', 'Paris, Île-de-France, France'],
+  ['paris texas', 'Paris, Texas, United States'],
+  ['paris tx', 'Paris, Texas, United States'],
+  ['portland or', 'Portland, Oregon, United States'],
+  ['springfield illinois', 'Springfield, Illinois, United States'],
+  ['san jose costa rica', 'San José, Costa Rica'],
+  ['cambridge uk', 'Cambridge, England, United Kingdom'],
+  ['st gallen', 'Sankt Gallen, Saint Gallen, Switzerland'],
+  ['St. Gallen', 'Sankt Gallen, Saint Gallen, Switzerland'],
+  ['saint etienne', 'Saint-Étienne, Auvergne-Rhône-Alpes, France'],
+  ['ft worth', 'Fort Worth, Texas, United States'],
+  ['aix en provence', "Aix-en-Provence, Provence-Alpes-Côte d'Azur, France"],
+  ['zurich', 'Zürich, Zurich, Switzerland'],
+  ['singapore', 'Singapore'],
+]) {
+  ok(`town "${query}" is ${label}`, called(query) === label, String(called(query)));
+}
+ok('a city state says its name once', townWhere(townNamed('singapore')) === '');
+ok('the larger town of a name first', townNamed('san jose').place.region === 'California'
+  && townNamed('springfield').size >= 51 && townNamed('portland').place.region === 'Oregon',
+  `${townWhere(townNamed('springfield'))} / ${townWhere(townNamed('san jose'))}`);
+ok('a whole name before a longer one', townNamed('york').name === 'York' && townNamed('new york').name === 'New York City');
+ok('a later word of a name', searchTowns('keynes', 3).some((hit) => hit.name === 'Milton Keynes'));
+ok('but not the middle of a word', !searchTowns('trech', 3).length && !searchTowns('epok', 3).length);
+ok('two letters, nothing, and nonsense find no town', !searchTowns('ut').length && !searchTowns('').length
+  && !searchTowns(null).length && !searchTowns('qqzzxx').length);
+ok('what follows the town has to be true', !searchTowns('utrecht france').length);
+ok('numbers in the file are not names', !searchTowns('4685').length && !searchTowns('100').length);
+ok('folding', foldTown(' Saint-Étienne ') === 'st etienne' && foldTown('Mount  Vernon') === 'mt vernon');
+
+// The fields a town is answered with.
+const near = (query, options) => fieldsNear(townNamed(query), nearestAirports, options);
+const nearIdents = (query, options) => near(query, options).map((row) => row.airport.ident);
+ok('Utrecht: the grass next door and Schiphol', ['EHHV', 'EHAM'].every((id) => nearIdents('utrecht').includes(id)),
+  nearIdents('utrecht').join(' '));
+ok('Leiden: Rotterdam and Schiphol, not an air base 73 km away',
+  nearIdents('leiden').join() === 'EHRD,EHAM', nearIdents('leiden').join(' '));
+ok('nearest first, and it says how far and which way', near('bekasi')[0].airport.ident === 'WIHH'
+  && /^\d+ km W of Bekasi$/.test(near('bekasi')[0].from), near('bekasi')[0]?.from);
+ok('never more than three', everyTown.filter((_, i) => i % 400 === 0)
+  .every((each) => fieldsNear(each, nearestAirports).length <= 3));
+ok('never an air base when there is a choice', !nearIdents('depok').includes('WIHP'), nearIdents('depok').join(' '));
+// The A380 cannot use Hilversum's grass: with it parked on the menu the
+// fields that it can use come before.
+const big = (airport) => airport.runways.some((r) => r.lengthFt >= 9800 && r.surface === 'hard');
+ok('the aeroplane on the menu counts', nearIdents('utrecht', { fits: big }).includes('EHAM')
+  && !nearIdents('utrecht', { fits: big }).includes('EHHV'), nearIdents('utrecht', { fits: big }).join(' '));
+
+// What the box shows: both, in an order that puts the answer in the four
+// rows that show without scrolling.
+ok('"bekasi", which found nothing, finds Jakarta\'s airports',
+  top('bekasi').length === 0 && idents('bekasi')[0] === 'WIHH' && idents('bekasi').includes('WIII'),
+  idents('bekasi').join(' '));
+ok('"new york" is still JFK first, with no town rows in the way',
+  idents('new york').join() === top('new york').join());
+ok('an ident is still itself, first', idents('LFLB')[0] === 'LFLB' && idents('lszs')[0] === 'LSZS'
+  && idents('eham')[0] === 'EHAM');
+ok('a code is still its field, first', idents('jfk')[0] === 'KJFK' && idents('ams')[0] === 'EHAM'
+  && idents('lima')[0] === 'LIMA' && idents('lima').includes('SPIM'), idents('lima').join(' '));
+ok('"gent" is Ghent before Port-Gentil', rowsFor('gent')[0].town?.name === 'Gent'
+  && idents('gent').includes('FOOG'), idents('gent').join(' '));
+ok('"paris" keeps both airports of Paris', ['LFPG', 'LFPO'].every((id) => idents('paris').includes(id)));
+ok('"st gallen" keeps the airport of that name', idents('st gallen').includes('LSZR'));
+ok('no field twice, and the limit holds', ['paris', 'gent', 'singapore', 'utrecht', 'frankfurt', 'san jose']
+  .every((query) => new Set(idents(query)).size === idents(query).length && idents(query).length <= 8)
+  && idents('gent', { limit: 5 }).length === 5);
+ok('a field that is there for its town says so, the others do not',
+  rowsFor('singapore').every((row) => Boolean(row.town) === Boolean(row.from))
+  && rowsFor('singapore')[0].airport.ident === 'WSSS' && !rowsFor('singapore')[0].town
+  && rowsFor('singapore').some((row) => row.town));
+
+// The measurement this was built for. A visitor types the name of a town:
+// is a field within 150 km of it in the list, and in the four rows that show
+// without scrolling? Before = the airfield search alone.
+console.log('  a town typed by its name -> a field within 150 km (in the list / in the first four);');
+console.log('  the file keeps sizes to a tenth of a power of ten, so the bands are roughly these:');
+let grown = true;
+for (const [low, high, label] of [[60, 99, 'a million and more'], [55, 60, '300,000 to a million'],
+  [50, 55, '100,000 to 300,000'], [45, 50, '30,000 to 100,000'], [41, 45, '15,000 to 30,000']]) {
+  const band = everyTown.filter((each) => each.size >= low && each.size < high);
+  const step = Math.ceil(band.length / 250);
+  const count = { n: 0, before: 0, before4: 0, after: 0, after4: 0 };
+  band.forEach((each, i) => {
+    if (i % step) return;
+    const close = (list) => list.some((airport) => kmTo(airport, each.lat, each.lon) <= 150);
+    const before = searchAirports(each.name, 8);
+    const after = searchRows(each.name, before, nearestAirports).map((row) => row.airport);
+    count.n += 1;
+    count.before += close(before);
+    count.before4 += close(before.slice(0, 4));
+    count.after += close(after);
+    count.after4 += close(after.slice(0, 4));
+  });
+  const pc = (x) => `${Math.round((100 * x) / count.n)} %`;
+  console.log(`    ${label.padEnd(22)} ${String(band.length).padStart(6)} towns: ${pc(count.before)} -> ${pc(count.after)}`
+    + ` / ${pc(count.before4)} -> ${pc(count.after4)}`);
+  if (count.after / count.n < 0.93 || count.after4 / count.n < 0.9) grown = false;
+}
+ok('at least nine towns in ten find a field near them in the first four rows', grown);
+
+// And the towns have to stay a keystroke too.
+const t3 = performance.now();
+const typed = ['utr', 'utre', 'utrecht', 'santa cruz de la sierra', 'new york', 'par', 'paris', 'qqzzxx'];
+for (const query of typed) rowsFor(query);
+const eachRows = (performance.now() - t3) / typed.length;
+console.log(`  towns: ${landed.toFixed(1)} ms when the file lands, ${firstSearch.toFixed(0)} ms the first search, `
+  + `${eachRows.toFixed(1)} ms per keystroke with the airfields`);
+ok('the file landing costs no hitch', landed < 100, `${landed.toFixed(1)} ms`);
+ok('a keystroke with towns stays under 80 ms', eachRows < 80, `${eachRows.toFixed(1)} ms`);
 
 console.log(failed ? `\n${failed} of ${checks} checks FAILED` : `\ntest:search — ${checks} checks ok`);
 process.exit(failed ? 1 : 0);
