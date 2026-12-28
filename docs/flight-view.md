@@ -3940,6 +3940,67 @@ offset by 1.5 have a standard deviation of exactly 0.5, not 1. Sampling the
 second reads the wind once per eddy, so the spread looked small whatever the
 scaling was. The measurement that settled it drives the model directly.
 
+## The wind above the weather station (2026-12-28)
+
+The table above ends at `2000 m  23.3 kt  200°`, and so did the wind: above
+six hundred metres it was the windsock times 1.8, twenty degrees veered, at
+every height there is. Asked of the forecast model for twelve airports at one
+moment (2026-12-28 02:00 UTC), against what was being flown:
+
+```
+               10 m     flown above 600 m   10,000 ft   30,000 ft
+Schiphol       274/18   294/31              288/51      301/109
+JFK            049/05   069/08              215/28      223/70
+Haneda         218/05   238/08              262/33      251/74
+Sydney         124/06   144/11              277/24      299/17
+Innsbruck      184/03   204/05              317/25      352/102
+Dubai          099/02   119/04              277/13      298/81
+Buenos Aires   087/06   107/10              196/07      282/77
+Denver         025/06   045/11              311/34      290/46
+```
+
+Over the twelve: 12 kt flown, 57 kt in the forecast at 30,000 ft, the
+direction more than 45° out at eight of them, and the wind that was flown
+wrong by 22 kt (as a vector) at 10,000 ft and by 55 kt at 30,000 ft. A calm
+morning at Innsbruck under a hundred knots of jet was a calm morning all the
+way up.
+
+`src/fly/aloft.js` asks Open-Meteo for the wind at eleven pressure levels
+(925 to 100 hPa) for where the aeroplane is: one request per eighty
+kilometres flown or half an hour. `weather.js` mixes it in above the boundary
+layer (`freeShare`): nothing up to 200 m over the ground, all of it from
+1,000 m, as velocities so the station's gusts fade out with its wind. At and
+below 200 m the wind is to the last decimal what it was — a landing is flown
+in the station's wind, never in a model's.
+
+The height is the one over the ground under the aeroplane, so a ridge passing
+150 m below would swap the free air for the valley's wind and back in seconds:
+the share follows with a ten-second lag (51 kt drops to 41, not to 25). The
+lag is skipped on the ground and when the height jumps, which is the aeroplane
+having been put somewhere else.
+
+The figure beside the compass is the station's wind on the ground and the
+wind where the aeroplane is once it flies; the ATC panel shows both. Flown in
+`npm run test:aloft`: the PC-24 on autopilot climbs downwind through the
+Schiphol profile to 10,000 ft without dropping more than 11 kt under its
+speed, and at the top reads 218 kt true and 268 kt over the ground.
+
+A wind like that must not arrive in one frame. The forecast answers seconds
+after a flight that began at cruise, and Wind on/off can be pressed up there;
+the aeroplane keeps its speed over the ground, so the whole step comes off the
+airspeed. Measured on the A320 at 30,000 ft, 270 kt asked, 109 kt from behind:
+200 kt indicated at the slowest, its clean minimum. `createEase` takes a step
+out as it happens and lets it back in at 1.5 kt a second: 251 kt at the
+slowest, and 290 at the fastest when it is switched off again. A jump to
+somewhere else drops the profile of the place it left. A plan flown at 270 kt
+through 110 kt of crosswind runs at most 542 m beside its line (4 m in still
+air) and passes its waypoints: the guidance steers a heading, and the offset
+is the crab it settles at.
+
+Not done: the temperature at height is still the station's deviation from
+standard carried all the way up, the twenty-degree veer turns the same way
+south of the equator, and other people's aeroplanes do not feel any of it.
+
 ## Hold short
 
 A taxi route used to end on the runway. Taxiing onto a live runway is the one
