@@ -81,6 +81,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   const live = []; // { entity, flight }
   const pool = [];
   let list = []; // what the map is shown
+  let lit = []; // what craftlights.js hangs the lamps on
   let told = false; // "No traffic data" has been said
   let terminal = fieldOf ? createTerminal({ fieldOf, report }) : null;
   const grounds = new Map(); // a runway end to the ground along it
@@ -281,6 +282,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
       return list;
     },
 
+    /** The same aeroplanes as drawn this frame, for their lamps. */
+    get lit() {
+      return lit;
+    },
+
     /** The route table, once loaded: tower.js names its aeroplanes from it. */
     get table() {
       return table;
@@ -296,6 +302,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         for (const item of live) release(item.entity);
         live.length = 0;
         list = [];
+        lit = [];
       } else {
         load();
         scannedAt = null;
@@ -384,6 +391,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         });
       }
 
+      lit = [];
       list = live.map((slot) => {
         const flight = slot.flight;
         let where;
@@ -426,6 +434,13 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           position,
           new HeadingPitchRoll(where.heading, where.pitch, where.roll ?? 0),
         );
+        lit.push({
+          id: key, lat: where.lat, lon: where.lon, alt: where.alt + (flight.end ? WHEELS * slot.size : 0),
+          heading: where.heading / DEG, pitch: where.pitch / DEG, bank: (where.roll ?? 0) / DEG, size: slot.size,
+          phase: 'air',
+          // Below ten thousand feet, which only the last 26 km of a flight is.
+          landing: where.agl !== undefined && where.agl < 3000,
+        });
         return {
           lat: where.lat,
           lon: where.lon,

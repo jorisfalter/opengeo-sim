@@ -8,7 +8,7 @@
 // get is not a script. "Hold short, traffic on two mile final" is said
 // because there is an aeroplane two miles out, and you can look at it.
 import {
-  Cartesian3, Cartographic, Color, HeadingPitchRoll, NearFarScalar, Transforms,
+  Cartesian3, Cartographic, HeadingPitchRoll, Transforms,
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
@@ -258,19 +258,17 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
       },
       position: Cartesian3.ZERO,
-      // Landing light: seen from far off long before the aeroplane is.
-      point: {
-        pixelSize: 5, color: Color.fromCssColorString('#fff6dc'), show: false,
-        scaleByDistance: new NearFarScalar(1500, 1.6, 26000, 0.7), disableDepthTestDistance: 0,
-      },
     });
     shown.set(craft.id, entity);
     return entity;
   }
 
   const hpr = new HeadingPitchRoll();
+  // What craftlights.js needs to hang the lamps on each moving aeroplane.
+  let lit = [];
   function draw(me) {
     const seen = new Set(placed);
+    lit = [];
     // An aeroplane has no position until its first step, and a paused flight
     // takes none: drawn like that it is NaN, and one NaN stops the renderer.
     const near = sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, max);
@@ -296,9 +294,12 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       if (c.gearNode.scale.x !== up) c.gearNode.scale = new Cartesian3(up, up, up);
       const under = c.alt < 1.5 ? 1 : 0.001;
       if (c.shadeNode.scale.x !== under) c.shadeNode.scale = new Cartesian3(under, under, under);
-      // Pointing at you, give or take: a landing light is a beam.
-      const at = Math.atan2((me.lon - c.lon) * Math.cos(c.lat * DEG), me.lat - c.lat) / DEG;
-      entity.point.show = ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000 && Math.abs(wrap(at - c.heading)) < 35;
+      // Landing lights: seen from far off long before the aeroplane is.
+      lit.push({
+        id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + WHEELS * c.size + 0.06,
+        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, phase: c.phase,
+        landing: ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000,
+      });
     }
     for (const [id, entity] of shown) if (!seen.has(id)) { viewer.entities.remove(entity); shown.delete(id); }
   }
@@ -423,6 +424,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       kept = spot;
       sim.reserve(spot, span);
     },
+    /** The moving aeroplanes as drawn this frame, for their lamps (craftlights.js). */
+    get lit() { return enabled && sim ? lit : []; },
     /** For the map. */
     get list() {
       return sim ? sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({

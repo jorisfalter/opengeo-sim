@@ -71,6 +71,7 @@ import {
 } from './approach.js';
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
+import { createCraftLights } from './craftlights.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
@@ -1465,6 +1466,11 @@ async function main() {
   // runway you are about to use is the one you asked ATC for — which is when
   // a lit runway is worth most, because in fog you cannot see where it is.
   const lights = createLights(viewer, terrain);
+  // And the lamps the other aeroplanes carry: red, green and white, a beacon
+  // and strobes. After dark they are all there is to see of one.
+  // `?craftlights=0` leaves them off.
+  const craftLights = createCraftLights(viewer);
+  if (params.get('craftlights') === '0') craftLights.toggle(false);
   // And the rest of the field after dark: blue taxiways, red stop bars, the
   // floodlit apron, the terminal. Nothing is fetched or built by day.
   // `?field=0` keeps the aerodrome dark.
@@ -3992,6 +3998,7 @@ async function main() {
       going: dest.field,
       atHold: taxi.parked && taxi.kind === 'runway',
     });
+    craftLights.update(tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit, sky.state ?? null);
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
     recorder.update(aircraft, {
@@ -4308,6 +4315,7 @@ async function main() {
     weather,
     taxi,
     tower,
+    craftLights,
     radio,
     recorder,
     papi,
