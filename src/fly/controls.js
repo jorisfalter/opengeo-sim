@@ -73,6 +73,55 @@ const HELD = new Set(Object.values(KEY_AXES).flat());
 // not need a second key.
 const IDLE_GATE_S = 0.45;
 
+// Steering on the ground with a thumb.
+//
+// The nosewheel listens to the pedals, and the pedals were Q and E, a
+// gamepad's second stick, and the two ROER buttons in the strip — which a
+// touch screen hides. So on a phone or a tablet nothing steered on the ground
+// at all. Measured in a touch browser at Samedan: brake off, a third of the
+// power, thumb held hard right for twelve seconds, heading changed by 0.0°.
+// "At a stand, taxi out yourself" could not be done, and neither could
+// turning off the runway after a landing.
+//
+// The obvious repair, thumb sideways = pedal, was flown first in the headless
+// model (scripts/test-steer.mjs) and it is wrong twice over.
+//
+// The thumb is on the glass to lift the nose at rotation, it never goes
+// straight down, and the rudder at ninety knots is not a nosewheel at ten. A
+// fifth of the travel sideways while rotating put the PC-24 49 m off the
+// runway's axis and the A380 84 m, against 0.1 m and 0.6 m with the pedals
+// left alone. So the thumb is a tiller and not a rudder: all of it at taxi
+// speed, fading from 25 kt, nothing from 50 kt on. Above that the aeroplane
+// holds the heading it has, exactly as it did before (`groundHeading` in
+// jsbsim.js), which is what keeps a take-off and a landing roll straight.
+//
+// And a thumb that is put down early and waits for rotate speed does not
+// wait in the middle. Any pedal at all takes that heading hold off, and
+// whatever the nose has swung to by 50 kt is then held all the way down the
+// runway: a quarter of the travel off-centre for the whole roll, 43 px, was
+// 88 m off the axis at lift-off in the PC-24 and 97 m in the A380. So the
+// dead band is wide — a tenth of the stick after its curve, which is 48 px
+// of thumb — and a drag that is more down than sideways is somebody about to
+// rotate and not somebody steering.
+const TILLER_FULL_KT = 25;
+const TILLER_GONE_KT = 50;
+const TILLER_DEAD = 0.1;
+
+/**
+ * The pedal a sideways thumb is worth on the ground: -1..1, right positive.
+ *
+ * `roll` and `pitch` are the stick as the flight model gets it (after its
+ * curve), `knots` the speed over the ground. Outside what counts as steering
+ * the answer is exactly 0 and not merely small, because the heading hold
+ * only stays on while the pedals are at rest.
+ */
+export function groundSteer(roll, pitch, knots) {
+  const size = Math.abs(roll);
+  if (!(size > TILLER_DEAD) || !(size >= Math.abs(pitch)) || !(knots < TILLER_GONE_KT)) return 0;
+  const fade = Math.min(1, (TILLER_GONE_KT - Math.max(0, knots)) / (TILLER_GONE_KT - TILLER_FULL_KT));
+  return Math.sign(roll) * Math.min(1, (size - TILLER_DEAD) / (1 - TILLER_DEAD)) * fade;
+}
+
 export function createControls(element, { onAction, onNotice } = {}) {
   const keys = new Set();
   // How far below idle the lever may go: 0 normally, -1 when the aeroplane is

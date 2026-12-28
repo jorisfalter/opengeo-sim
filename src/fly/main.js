@@ -31,7 +31,7 @@ import { addAircraft, bodyFrame } from './aircraft.js';
 import { autopilot as simpleAutopilot, createAircraft, step as simpleStep } from './flight.js';
 import { apSeed, autopilot as routeAutopilot, createFdm, holdAutopilot, warmFdm } from './jsbsim.js';
 import { createTerrainService } from './terrain.js';
-import { createControls } from './controls.js';
+import { createControls, groundSteer } from './controls.js';
 import { createPanel } from './panel.js';
 import { createMinimap } from './minimap.js';
 import { createGazetteer } from './gazetteer.js';
@@ -39,7 +39,9 @@ import { createWhereCard } from './wherecard.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
 import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
-import { createPavingSource, displacedEnds, idbShelf, withDrawnRunways } from './osmpaving.js';
+import {
+  createPavingSource, displacedEnds, drawnRunways, idbShelf, withDrawnRunways,
+} from './osmpaving.js';
 import { createLookahead } from './lookahead.js';
 import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
@@ -74,6 +76,7 @@ import { createCars } from './cars.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
+import { createCityLights } from './citylights.js';
 import { createSky, cloudName } from './sky.js';
 import { createSnow, SNOW_CREDIT } from './snow.js';
 import { createRain } from './rain.js';
@@ -142,6 +145,10 @@ function clockFrom(value) {
 const RATES = [0.25, 0.5, 1, 2, 4, 8];
 const LOW_RATE_CAP = 4;
 const LOW_ALTITUDE = 300; // metres above ground
+// How much of the night photograph is left under the lamps of distant towns.
+// At full strength (a quarter opacity) the middle of a city is a grey sheet
+// with the lamps lost on it; measured over Buenos Aires, docs/citylights.md.
+const GLOW_UNDER_LAMPS = 0.45;
 const KT = 0.514444;
 // Below this, in knots over the ground, a thrust reverser is stowed: it has
 // stopped being worth anything and started ingesting the runway.
@@ -224,7 +231,7 @@ const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
 // always did and these few kilobytes were the cost of guessing.
 //
 // The index only when this start needs it before the aeroplane can be
-// placed. A megabyte and a half that is not on the critical path should not
+// placed. A megabyte that is not on the critical path should not
 // compete with what is: from Chambéry it is still fetched last, once you are
 // flying, and with the menu up the dice ask for it themselves.
 if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
@@ -1123,6 +1130,12 @@ async function main() {
       unknown: ' (no telling how big it is — OpenStreetMap has only the point)',
     }[standedAt.fit];
     const to = departure?.ref ? `runway ${departure.ref}` : 'the runway';
+    // A touch screen has no X and no Taxi button, and until the thumb could
+    // steer on the ground (groundSteer in controls.js) it had no way to
+    // leave the stand either. Say what it does have.
+    if (window.matchMedia('(pointer: coarse)').matches) {
+      return `Parked at ${where}${how}. Brake off, a little power, and steer to ${to} with a thumb on the right half.`;
+    }
     return `Parked at ${where}${how}. Taxi (X) routes you to ${to}.`;
   };
 
@@ -1479,6 +1492,22 @@ async function main() {
   // from the lamps that are placed one by one. `?glow=0` turns it off.
   const nightglow = createNightglow(viewer);
   if (params.get('glow') === '0') nightglow.toggle();
+  // And the same photograph read as numbers: lamps stood where the light
+  // came from, in every town in sight, out to eighty kilometres. This is
+  // what makes a city at night a city. `?citylights=0` leaves the glow alone.
+  // Not on the runways: a big airfield is saturated white in that
+  // photograph, and a lamp scattered there could stand on the centreline.
+  // Every field within reach, small ones too (a few hundred at most).
+  const citylights = createCityLights(viewer, {
+    runways: (lat, lon, reachM) => {
+      if (!airportsReady()) return null;
+      const dLat = reachM / 111320;
+      const dLon = reachM / (111320 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+      return clearways(nearestAirports(lat, lon, 2000, reachM / 1000),
+        [lat - dLat, lon - dLon, lat + dLat, lon + dLon]);
+    },
+  });
+  if (params.get('citylights') === '0') citylights.toggle(false);
   // Cloud, visibility and the gloom under a deck, all from the same
   // observation the wind comes from. `?sky=0` keeps the clear blue day this
   // simulator had before it.
@@ -3005,8 +3034,11 @@ async function main() {
       const off = Math.abs(((bearing - heading + 540) % 360) - 180);
       return off < 40;
     };
+    // `drawnRunways`, the paved ones only: a grass field's markers come
+    // from the index and are no reason to warm it, so it does not stand in
+    // front of the paved field behind it, nor cost an Overpass question.
     const fit = (field) => field && field !== here && !loaded[field.ident.toLowerCase()]
-      && withDrawnRunways([], field).length > 0;
+      && drawnRunways(field).length > 0;
     // The field ahead only once you are coming down to fields: at cruise a
     // new one comes into the cone every few minutes, and warming each would
     // spend the page's budget on fields overflown before the one landed at.
@@ -3266,13 +3298,20 @@ async function main() {
       });
       streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
         sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
+      // Beyond the streets, the towns: 0.9 so the two overlap by a street
+      // or two rather than leave a dark ring between them.
+      citylights.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
+        sky.enabled ? sky.state?.visibility ?? 60000 : 60000, streets.cover(aircraft.agl ?? 0) * 0.9);
     }
   };
   const dressField = () => {
     // The city glow is a question of height above the ground and nothing
     // else: at circuit height the street lamps have it, and by three
     // thousand feet they are too small to see and this is all there is.
-    nightglow.update(sky.state?.night ?? 0, Math.max(0, aircraft.agl ?? 0));
+    // Under the lamps of citylights.js it is turned down to less than half:
+    // the lamps are the city now, and the photograph only fills between them.
+    nightglow.update((sky.state?.night ?? 0) * (citylights.lit ? GLOW_UNDER_LAMPS : 1),
+      Math.max(0, aircraft.agl ?? 0));
     // The field you are at, which is not the runway you are flying to: taxi
     // lighting is worth seeing from the circuit as well as from the approach.
     const atField = airportsReady()
@@ -3404,6 +3443,16 @@ async function main() {
         : 0,
     );
     const axes = controls.sample(wall);
+    // The pedals: Q and E, the strip's buttons, and — on the ground, for a
+    // thumb, which has neither — the stick's own sideways travel as a tiller.
+    // Not for a tilted phone: one held in two hands is never quite level, and
+    // on a take-off roll that would be a pedal nobody meant. The thumb works
+    // with tilt on as well, and takes over from it while it is down.
+    const tiller =
+      aircraft.onGround && controls.stick
+        ? groundSteer(axes.roll, axes.pitch, (aircraft.groundSpeed ?? 0) / KT)
+        : 0;
+    const pedals = clamp(axes.yaw + buttonYaw + tiller, -1, 1);
     if (delta > 0) {
       // Taking the controls switches the autopilot out, the way it would —
       // but only the controls it was holding. With the speed armed on its own
@@ -3460,7 +3509,7 @@ async function main() {
           handDt: wall,
           pitch: axes.pitch,
           roll: axes.roll,
-          yaw: clamp(axes.yaw + buttonYaw, -1, 1),
+          yaw: pedals,
           trim: axes.trim,
           attitude: auto.attitude,
           throttle: auto.throttle ?? axes.throttle,
@@ -3474,7 +3523,7 @@ async function main() {
             pitch: clamp(axes.pitch * 18, -14, 18) * DEG,
             bank: clamp(axes.roll * 40, -45, 45) * DEG,
           },
-          yaw: clamp(axes.yaw + buttonYaw, -1, 1),
+          yaw: pedals,
           throttle: axes.throttle,
         };
       } else {
@@ -3483,7 +3532,7 @@ async function main() {
           handDt: wall,
           pitch: axes.pitch,
           roll: axes.roll,
-          yaw: clamp(axes.yaw + buttonYaw, -1, 1),
+          yaw: pedals,
           trim: axes.trim,
           throttle: axes.throttle,
         };
@@ -4263,6 +4312,7 @@ async function main() {
     film,
     trees,
     nightglow,
+    citylights,
     sky,
     rain,
     // The sound, and the factory behind it so scripts/lib/sound-check.mjs
