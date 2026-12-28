@@ -16,6 +16,7 @@
 // nothing happens when there is no answer.
 import { startFrom } from '../src/fly/airports.js';
 import { departureEnd, windRunways } from '../src/fly/approach.js';
+import { findPlace, placeFor } from '../src/fly/places.js';
 import { readFile } from 'node:fs/promises';
 
 const FT = 0.3048;
@@ -125,6 +126,16 @@ is('en geen van beide staat op 18R', [pc24.runwayId, a380.runwayId].includes('18
 near('A380-koers', a380.heading, 238, 2);
 // Zonder wind is het weer de baan die de index eerst noemt, zoals altijd.
 is('zonder waarneming: de eerste baan uit de index', startFrom(eham, departureEnd(eham, null)).runwayId, '18R');
+
+// En eerst moet de start het veld kennen dat het menu aanbiedt. Het menu geeft
+// een code door, en een code die de start niet herkent is Chambéry. Dat waren
+// er 4.417 van de 29.460: alles wat OurAirports zelf nummerde (DE-0062).
+console.log('\nElk veld uit de index is een start');
+const lost = index.airports.map((r) => r[0]).filter((ident) => placeFor(ident)?.icao !== ident);
+is(`velden die in Chambéry zouden beginnen${lost.length ? ` (${lost.slice(0, 3).join(', ')})` : ''}`, lost.length, 0);
+is('een genummerd veld, met kleine letters uit een link', placeFor('de-0062')?.icao, 'de-0062');
+is('een plek uit de lijst blijft die plek', placeFor('lflb') === findPlace('lflb') && Boolean(placeFor('lflb')), 'true');
+is('en onzin is geen plek', [null, undefined, '', 'x', 'nowhere at all', '../x'].every((text) => placeFor(text) === null), 'true');
 
 // Banen die maar één kant op gebruikt worden, zoals Joris opmerkte. Er zijn
 // er twee soorten en maar één ervan staat in de data: een baan met verval
