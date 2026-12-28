@@ -19,6 +19,9 @@ import { join } from 'node:path';
 import { planGround, ROAD_STEP_M, SURFACE_SLACK_M } from '../src/fly/nightground.js';
 
 import { obstacleHeight } from './lib/obstacle-height.mjs';
+import { GeographicTilingScheme } from 'cesium';
+import { createNightscape, taxiLamp } from '../src/fly/nightscape.js';
+import { CASES, oldLamp, newLamp, picture, runwayLamp } from './measure-taxilamps.mjs';
 
 const DIR = 'public/fly/nightscape';
 const KINDS = new Set(['motorway', 'trunk', 'primary', 'secondary']);
@@ -203,6 +206,69 @@ const guesses = ['mast', 'tower', 'chimney'].flatMap((kind) => ['', 'lighting', 
   .map((purpose) => obstacleHeight({ man_made: kind, ...(purpose ? { 'tower:type': purpose } : {}) }).height));
 check(Math.max(...guesses) < 45, 'geen standaardhoogte haalt de 45 m van een obstakellicht',
   `hoogste ${Math.max(...guesses)} m`);
+
+// How the taxiway lamps are drawn against the runway's (nightscape.js
+// taxiLamp, scripts/measure-taxilamps.mjs). On final they were a carpet of
+// blue discs as big as the runway's own lamps, up to seventeen times the
+// runway's light on the screen at Schiphol.
+console.log('taxibaanlampen');
+const runwayBigger = [300, 500, 1000, 2000, 4000, 7000]
+  .filter((d) => taxiLamp('edge', d).pixels > runwayLamp(d).pixels);
+check(runwayBigger.length === 0, 'vanaf 300 m is een blauwe lamp kleiner dan een baanlamp',
+  `1 km: ${taxiLamp('edge', 1000).pixels.toFixed(1)} tegen ${runwayLamp(1000).pixels.toFixed(1)} px`);
+check(taxiLamp('edge', 40).pixels === 8 && taxiLamp('centre', 40).pixels === 6,
+  'naast je bij het taxien even groot als voorheen', `${taxiLamp('edge', 40).pixels} px`);
+check(taxiLamp('edge', 5000).alpha < 0.4 && taxiLamp('edge', 600).alpha === 1,
+  'ver weg vervaagt een blauwe lamp, dichtbij niet', `5 km: ${taxiLamp('edge', 5000).alpha.toFixed(2)}`);
+check(taxiLamp('edge', 2000, 0.5).pixels < taxiLamp('edge', 2000, 1).pixels,
+  'in de schemering kleiner, zoals de baanlampen');
+check(taxiLamp('edge', 300, 1, 400).alpha < taxiLamp('edge', 300).alpha && taxiLamp('edge', 500, 1, 400).alpha === 0,
+  'mist snijdt in het bereik zoals bij elke lamp');
+for (const [icao, ident, nm] of CASES) {
+  const before = picture(icao, ident, nm, 1, oldLamp);
+  const after = picture(icao, ident, nm, 1, newLamp);
+  // Below one: the runway you land on outshines every taxiway together,
+  // except at the half mile of the very biggest fields, where it has to be
+  // at least five times less than it was.
+  const fine = after.share < 1 || after.share * 5 < before.share;
+  check(fine && after.share < before.share / 3, `${icao} ${ident} op ${nm} NM: taxibanen tegen de baan`,
+    `${before.share.toFixed(2)} -> ${after.share.toFixed(2)}`);
+}
+
+// And the module itself, through a dusk that falls as slowly as a real one:
+// the lamps have to follow it, and go out again in the morning.
+{
+  const collections = [];
+  const viewer = { scene: { primitives: { add: (p) => { collections.push(p); return p; }, remove() {} } } };
+  const terrain = {
+    tilingScheme: new GeographicTilingScheme(),
+    availability: { computeMaximumLevelAtPosition: () => 0 },
+    loadTileDataAvailability: () => undefined,
+    requestTileGeometry: async () => ({ interpolateHeight: () => 100 }),
+  };
+  const airport = { ident: 'TEST', lat: 45, lon: 6 };
+  const field = createNightscape(viewer, terrain, {
+    fallback: async () => ({ surfaces: [{ kind: 'taxiway', points: [[45, 6], [45.005, 6]] }] }),
+  });
+  const at = (night) => field.update('TEST', 45, 6, night, 60000, airport);
+  at(0.05);
+  for (let i = 0; i < 100 && !field.state.edge; i += 1) await new Promise((done) => { setTimeout(done, 20); });
+  at(0.05);
+  const [points] = collections;
+  const lamp = points.length ? points.get(0) : null;
+  const early = lamp ? { size: lamp.pixelSize, alpha: lamp.color.alpha } : null;
+  for (let night = 0.05; night < 1; night += 0.001) at(night);
+  at(1);
+  check(lamp !== null && early.size < 3 && lamp.pixelSize > 3.9 && lamp.color.alpha === 1,
+    'een langzame schemering maakt de taxibaanlampen groter en feller',
+    lamp ? `${early.size.toFixed(1)} -> ${lamp.pixelSize.toFixed(1)} px, ${early.alpha.toFixed(2)} -> ${lamp.color.alpha.toFixed(2)}` : 'geen lampen');
+  check(lamp !== null && lamp.translucencyByDistance.near === 800 && lamp.scaleByDistance.farValue === 0.6,
+    'de lampen krijgen de regel van taxiLamp mee');
+  at(0);
+  const off = !points.show;
+  at(0.5);
+  check(off && points.show, 'overdag uit, de volgende avond weer aan');
+}
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
 process.exit(bad === 0 ? 0 : 1);
