@@ -418,6 +418,93 @@ await check('a worker whose script did not load costs no tile: the question is a
   assert.equal(asked, 1);
 });
 
+// ---- The service comes back (imageryretry.js, handed vector tiles). The
+// timers are the real ones' stand-ins, turned by hand; `globe` is what Cesium
+// does: ask for a picture once, and again only when the layer is laid anew.
+async function outage(kind, brokenIs) {
+  const real = globalThis.setTimeout;
+  const realNow = Date.now;
+  let clock = 1e6;
+  const timers = [];
+  globalThis.setTimeout = (fn, ms) => { timers.push({ at: clock + ms, fn }); return { unref() {} }; };
+  Date.now = () => clock;
+  const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => { setImmediate(r); }); };
+  const w = { up: false, calls: 0, laid: 0, seen: new Map() };
+  const fetchImpl = async (url) => {
+    w.calls += 1;
+    if (!w.up && brokenIs(url)) throw new Error('offline');
+    return url.endsWith('/planet') ? answer(200, PLANET) : answer(200, TILE);
+  };
+  const lay = () => {
+    for (let x = 0; x < 10; x += 1) {
+      const asked = kind === 'drape'
+        ? source.tile(14, x, 6).then((roads) => roads.lines > 0)
+        : source.strokes(14, x, 6).then((strokes) => strokes.length > 0, () => false);
+      asked.then((drawn) => w.seen.set(x, drawn));
+    }
+  };
+  const make = kind === 'drape' ? createRoadSource : createStrokeSource;
+  const source = make({ fetchImpl, now: () => clock, onBack: () => { w.laid += 1; lay(); } });
+  w.drawn = () => [...w.seen.values()].filter(Boolean).length;
+  w.advance = async (ms) => {
+    const end = clock + ms;
+    for (;;) {
+      await settle();
+      timers.sort((a, b) => a.at - b.at);
+      if (!timers.length || timers[0].at > end) break;
+      const next = timers.shift();
+      clock = next.at;
+      next.fn();
+    }
+    clock = end;
+  };
+  w.stop = () => { globalThis.setTimeout = real; Date.now = realNow; };
+  lay();
+  await settle();
+  return w;
+}
+
+for (const kind of ['drape', 'paint']) {
+  for (const [what, brokenIs] of [
+    ['the TileJSON', (url) => url.endsWith('/planet')],
+    ['the tiles', (url) => !url.endsWith('/planet')],
+  ]) {
+    await check(`${kind}: ${what} out of reach for 64 s, and then the roads come by themselves`, async () => {
+      const w = await outage(kind, brokenIs);
+      try {
+        const atFirst = w.calls;
+        await w.advance(64000);
+        assert.equal(w.drawn(), 0);
+        assert.equal(w.laid, 0);
+        // One question per pause: 1, 2, 4, 8, 15 and 30 s.
+        assert.equal(w.calls - atFirst, 6);
+        w.up = true;
+        await w.advance(31000);
+        assert.equal(w.drawn(), 10);
+        assert.equal(w.laid, 1);
+        const settled = w.calls;
+        await w.advance(600000);
+        assert.equal(w.calls, settled, 'and then it is quiet');
+        assert.equal(w.laid, 1);
+      } finally {
+        w.stop();
+      }
+    });
+  }
+  await check(`${kind}: one dropped tile is back within two seconds`, async () => {
+    let dropped = false;
+    const w = await outage(kind, (url) => url.includes('/14/4/') && !dropped && (dropped = true));
+    try {
+      assert.equal(w.drawn(), 9);
+      await w.advance(2000);
+      assert.equal(w.drawn(), 10);
+      assert.equal(w.laid, 1);
+    } finally {
+      w.stop();
+    }
+  });
+}
+
 // ---- The real service, on request.
 if (process.argv.includes('--live')) {
   const PLACES = [
