@@ -1,5 +1,13 @@
 # TODO
 
+## Naderingslichten alleen waar ze echt staan (2026-12-28)
+
+- [x] **Naderingslichten en konijn alleen op verharde banen van 1.800 m of meer** (2026-12-28)
+  Elke verlichte baan (10.253) kreeg 900 m naderingslichten met flitsers, ook een clubstrip. Tegen de FAA NASR (11.804 Amerikaanse baaneinden): was 13 % goed, nu 84 %. 4.509 banen houden ze, 5.744 alleen rand- en balklichten. `hasApproachLights` in `runwaylamps.js`, `npm run test:lights`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #147; een baan van 1.800 m staat als 5.905 voet in de index (1.799,8 m) en verloor ze onterecht (Samedan e.a.), nu op hele meters afgerond; NASR zelf nagerekend, zelfde 13 % en 84 %; build, `test:lights`, `test:approach`, `test:fdm`, `test:veld` groen; KHZD/KPHT houden 70/66 lampen (`test:vlucht` wacht op > 50, niet gedraaid).
+- [ ] **Joris kijkt**: `?start=LFQM&time=22:00` (geen flitsers meer in het veld), `?start=EHAM&time=22:00` (zoals voorheen).
+- [ ] Lange banen hebben in werkelijkheid vaak maar aan één kant een systeem; de index weet niet welke kant. Voor de VS kan de NASR (publiek domein) per baaneinde gebakken worden.
+- [ ] **randomlander: `runwaylamps.js` is veranderd** (nieuwe export `hasApproachLights`, achterwaarts compatibel; korte banen verliezen hun naderingslichten). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+
 ## Start vanaf een veld zonder ICAO-code (2026-12-28)
 
 - [x] **Een veld zonder ICAO-code begon in Chambéry** (2026-12-28)
@@ -75,7 +83,7 @@
 - [ ] **Joris kijkt**: `?start=LFQM`, `?start=YBDV`: staat hij goed, is hij te klein?
 - [ ] Beeldtijd op een tablet meten; het lezen van de kaarttegel kost in Node tot ~35 ms, één keer per veld zonder gekarteerde windzak.
 - [ ] Witte ring op de grond eromheen (Annex 14), Amerikaanse segmented circle.
-- [ ] **Naderingslichten op elke verlichte baan**: 900 m met flitsers, terwijl OSM ze op 3 van 72 velden heeft. Vraagt een bron of een regel (lengte, soort veld).
+- [x] **Naderingslichten op elke verlichte baan** (2026-12-28): nu alleen op verharde banen van 1.800 m of meer, zie "Naderingslichten alleen waar ze echt staan".
 - [ ] `test:windsocks` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Snelheid: het platform onder een groot veld (2026-12-28)

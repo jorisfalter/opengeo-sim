@@ -7408,8 +7408,8 @@ so drawing them everywhere was wrong at 87 % of them.
 
 Now the system (and its flashers) is drawn only on a paved runway of 1,800 m
 or more, ICAO's code 4 (`hasApproachLights` in `runwaylamps.js`). Right at 84 %
-of the US ends instead of 13 %. Over the whole index 4,478 lit runways keep a
-system and 5,775 keep only their edge lights and the green and red bars.
+of the US ends instead of 13 %. Over the whole index 4,509 lit runways keep a
+system and 5,744 keep only their edge lights and the green and red bars.
 Schiphol, Brussels, Chambéry and Fuerteventura are as before; Le Mans (LFQM,
 1,400 m) and Essen/Mülheim (EDLE, 1,553 m) lose theirs. What it still gets
 wrong: long runways with a system at one end only (most of them in the US),

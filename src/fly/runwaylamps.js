@@ -129,7 +129,9 @@ const clamp01 = (value) => Math.min(1, Math.max(0, value));
  * @param {{lengthM: number, surface?: string}} approach
  */
 export function hasApproachLights(approach) {
-  return approach.lengthM >= APPROACH_MIN_LENGTH && !UNPAVED_SURFACES.has(approach.surface);
+  // To the whole metre: the index is in feet, and a runway of 1,800 m is
+  // 5,905 ft there, which comes back as 1,799.8.
+  return Math.round(approach.lengthM) >= APPROACH_MIN_LENGTH && !UNPAVED_SURFACES.has(approach.surface);
 }
 
 /**

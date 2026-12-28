@@ -249,6 +249,8 @@ console.log('Welke banen iets voor de drempel hebben');
   check(hasApproachLights({ lengthM: APPROACH_MIN_LENGTH, widthM: 45 })
     && !hasApproachLights({ lengthM: APPROACH_MIN_LENGTH - 1, widthM: 45 }),
     `de grens ligt op ${APPROACH_MIN_LENGTH} m`);
+  check(hasApproachLights({ lengthM: 5905 * 0.3048, widthM: 45 }),
+    'een baan van 1800 m die als 5905 voet in de index staat telt mee', 'LSZS Samedan');
   check(front({ ...BIG, surface: 'soft' }).length === 0,
     'een lange grasbaan krijgt ze niet', '3600 m, soft');
   check(front({ ...BIG, surface: 'hard' }).length === front(BIG).length
@@ -280,10 +282,10 @@ console.log('Welke banen iets voor de drempel hebben');
       if (hasApproachLights(asApproach(row))) kept += 1;
     }
   }
-  check(kept > 3000 && kept < lit * 0.6,
+  check(kept > 3000 && kept < lit * 0.5,
     'van de verlichte banen houdt minder dan de helft naderingslichten',
     `${kept} van ${lit}`);
-  for (const ident of ['EHAM', 'EBBR', 'LFLB', 'GCFV']) {
+  for (const ident of ['EHAM', 'EBBR', 'LFLB', 'GCFV', 'LSZS']) {
     check(hasApproachLights(asApproach(of(ident))), `${ident} houdt ze`,
       `${Math.round(of(ident)[4] * 0.3048)} m`);
   }
