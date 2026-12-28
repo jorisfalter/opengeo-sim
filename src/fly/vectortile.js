@@ -38,7 +38,12 @@ class Reader {
   skip(wire) {
     if (wire === 0) this.varint();
     else if (wire === 1) this.pos += 8;
-    else if (wire === 2) this.pos += this.varint();
+    else if (wire === 2) {
+      // The length first, then the step: `this.pos += this.varint()` reads
+      // `pos` before the varint has moved it and lands short.
+      const length = this.varint();
+      this.pos += length;
+    }
     else if (wire === 5) this.pos += 4;
     else throw new Error(`unknown wire type ${wire}`);
   }
@@ -114,6 +119,24 @@ export function ringArea(ring) {
 }
 
 /**
+ * The name of a layer, without reading the rest of it: fields are stepped
+ * over by their length until the name turns up, wherever the encoder put
+ * it. The reader handed in is left where it was.
+ */
+function layerName(layer) {
+  const r = new Reader(layer.b, layer.pos, layer.end);
+  while (r.pos < r.end) {
+    const t = r.varint();
+    if (Math.floor(t / 8) === 1 && (t & 7) === 2) {
+      const s = r.sub();
+      return decoder.decode(s.b.subarray(s.pos, s.end));
+    }
+    r.skip(t & 7);
+  }
+  return '';
+}
+
+/**
  * Every feature of one geometry type in the named layers of a tile, with its
  * tags, handed to `emit(layer, extent, props, geometry)` where `geometry`
  * is a reader over the command stream.
@@ -124,6 +147,13 @@ function eachFeature(bytes, wanted, wantType, emit) {
     const tag = tile.varint();
     if (tag !== 0x1a) { tile.skip(tag & 7); continue; }
     const layer = tile.sub();
+    // The name first, and nothing else of a layer that is not wanted. A tile
+    // carries the whole map — over Tokyo at zoom 14 three quarters of a
+    // megabyte, most of it buildings and place names in sixty languages —
+    // and reading every layer's keys and values to throw them away was most
+    // of the time such a tile took: 14 ms for the roads of that one, 3 now
+    // (docs/streets.md, "Road tiles off the main thread").
+    if (wanted && !wanted.includes(layerName(layer))) continue;
     let name = '';
     let extent = 4096;
     const keys = [];
@@ -143,7 +173,6 @@ function eachFeature(bytes, wanted, wantType, emit) {
       else if (field === 5) extent = layer.varint();
       else layer.skip(t & 7);
     }
-    if (wanted && !wanted.includes(name)) continue;
     for (const f of features) {
       let type = 0;
       let tags = null;
@@ -228,6 +257,24 @@ export function decodeLines(bytes, wanted = null) {
     if (lines.length) out.push({ layer, extent, props, lines });
   });
   return out;
+}
+
+/**
+ * One tile, fetched and handed to `decode`: what roadtiles.js and
+ * groundpaint.js both do with a road tile, in this thread or in a worker
+ * (roadread.js).
+ *
+ * @returns {Promise<{none: true}|{bytes: number, decoded: unknown}>} `none`
+ *   where the service has no tile (the sea, beyond the map); `decoded` is
+ *   null for a tile of no bytes. Rejects on any other answer and when there
+ *   is none.
+ */
+export async function readTile(fetchImpl, url, decode) {
+  const res = await fetchImpl(url);
+  if (res.status === 204 || res.status === 404) return { none: true };
+  if (!res.ok) throw new Error(`road tile HTTP ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return { bytes: bytes.length, decoded: bytes.length ? decode(bytes) : null };
 }
 
 // --------------------------------------------------------------- tile maths

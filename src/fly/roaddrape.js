@@ -15,6 +15,7 @@ import { ImageryLayer, Math as CesiumMath, UrlTemplateImageryProvider } from 'ce
 import {
   createRoadSource, drawRoads, MAX_LEVEL, MIN_LEVEL, ROADS_CREDIT, roadsWanted, sourceTile,
 } from './roadtiles.js';
+import { offThread } from './roadloader.js';
 import { tileBounds } from './vectortile.js';
 
 // What a tile with no road is answered with; one object for all of them.
@@ -33,7 +34,9 @@ const WIDEST_SHARP_DEG = 70;
  * @param {{coarse?: boolean}} [options] `coarse` stops one level sooner, for a tablet
  */
 export function createRoadDrape(viewer, { coarse = false } = {}) {
-  const source = createRoadSource();
+  // Tiles are fetched and decoded in a worker (roadread.js); what is left
+  // for this thread is the painting.
+  const source = createRoadSource({ read: offThread('drape') });
   // A tile with no road on it is refused rather than answered with a
   // transparent picture. Most of the world is that tile, and a picture —
   // even of one pixel — is a texture on every ground tile it touches: a

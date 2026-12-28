@@ -77,11 +77,10 @@ the sky, `sky.snow(look)` in `src/fly/sky.js`. Test: `npm run test:snow`
 
 ## What it does not do
 
-- **One answer for the whole view.** The depth is the model's at the
-  aeroplane. In a valley that is green under white peaks, the peaks are
-  green too until you fly up to them; the other way round a model cell that
-  averages a mountainside can whiten a valley floor. A snow line by height
-  needs the terrain's height in the ground shader (`water.js` has it).
+- **One answer for the whole view**, where the model's cells do not sort
+  by height. In the mountains there is a snow line now (below). What is
+  left: when the aeroplane's own cell is white, every photograph is, down
+  to a valley floor that may be bare.
 - Lakes do not freeze, roofs and trees carry no snow, and the runway is
   always cleared.
 - Sea ice: the model says nothing over water and nothing is drawn.
@@ -91,3 +90,77 @@ the sky, `sky.snow(look)` in `src/fly/sky.js`. Test: `npm run test:snow`
   on one software-rendered frame on the ground at Regina; an approach over
   woods and a town under snow has not been looked at.
 - The corner map keeps its summer photograph.
+
+## The snow line (round 59, 28 December 2026)
+
+The round looked at the showcase itself. The fields this project was built
+round are alpine, and that day the model had no snow at Innsbruck, Chambéry
+or Sion: so the Nordkette, the Belledonne and the Valais stood over them in
+the green of an August photograph, in the last week of December.
+
+### What was measured
+
+The model was asked for 25 cells within 40 km of twelve fields, each at its
+own mean height (`elevation=nan`), and the answers sorted by height
+(height in metres : centimetres lying):
+
+| Field | Cells, lowest to highest | Reads as |
+| --- | --- | --- |
+| Innsbruck | 553:0 … 1108:0, 1161:1, 1295:2, 1323:17 … 2924:100 | line near 1,300 m |
+| Chambéry | 259:0 … 1285:0, 1502:38, 1700:11, 2512:120 | line near 1,400 m |
+| Sion | 546:0, 626:0, 771:0, 1338:25 … 3513:148 | line near 1,050 m |
+| Samedan | 581:0 … 1057:0, 1313:22 … 2773:82 | line near 1,200 m |
+| Regina | 508:16 … 679:31, all white | no line: a white prairie |
+| Schiphol, Denver, Queenstown, Cusco | all bare | no line |
+| Oslo | 0 to 635 m, four white cells among bare ones at any height | no line |
+
+Not one of the four alpine sets had a bare cell above a white one. The line
+is there in the data and costs nothing but asking for it.
+
+### What was built
+
+- The one request `snow.js` already made carries sixteen more places: two
+  rings of eight at 12 and 35 km. It is still one request per 20 km or half
+  hour, under 600 characters.
+- `snowLineOf` sorts the cells by height and cuts between the highest bare
+  one and the lowest with 2.5 cm or more. One cell may be out of place. No
+  line when fewer than eight cells answered, when they span less than
+  300 m, or when they are all white or all bare: then the depth under the
+  aeroplane decides, as it did. With a kilometre between the two cells the
+  line is put at most 300 m below the white one. With the layout that is
+  shipped, the same day: Innsbruck 1,135 m, Chambéry 1,249 m, Sion 1,320 m,
+  Granada 2,374 m (one Sierra Nevada cell), Regina, Schiphol, Samedan (white
+  all the way down), Jackson and Gilgit none.
+- The ground material that draws the sea (`water.js`) lays the snow, because
+  it is the one place that has the height of the ground. Above the line,
+  over a band of 110 m to either side; up to 150 m lower on a slope facing
+  away from the sun and as much higher on one facing it; ragged by 120 m of
+  noise that fades before it is finer than a pixel. Level ground is
+  covered nine tenths, a slope of 45 degrees keeps two thirds of that and
+  one of 60 a quarter, so rock shows and with it the relief the photograph
+  has.
+- The snow is lit, which the photographs are not: skylight blue in shadow,
+  white where the slope faces the day's sun, grey under a closed deck, and
+  dimmed by the same number the photographs are dimmed by at night.
+- It is drawn only as far as the ground under the aeroplane is not white
+  already (one minus the cover), so the two never add up.
+- A line found or lost in flight fades over six seconds; one that moves,
+  moves at 40 m a second.
+- `?snowline=1200` puts it at 1,200 m anywhere; `?snow=0` switches it off
+  with the rest.
+
+### What it does not do
+
+- It lies over everything painted on the ground above the line, the
+  painted roads included, unlike the cover under the aeroplane.
+- Woods above the line are as white as meadows; only the tree sprites
+  stay dark.
+- At night it is drawn at three tenths, or it would cover the city lights
+  of a mountain town, which are an imagery layer under it.
+- With the sky switched off (`?sky=0`) the material is not there and
+  neither is the line. Google's tiles have none.
+- Not seen on a GPU. Three software frames from 1,700 m over Innsbruck
+  looking north are all that was looked at (`?start=LOWI&snowline=1135`,
+  against `&snow=0`): the Nordkette white above the line with its sunlit
+  faces lighter, the city in the valley untouched; through 8 km of haze,
+  so the edge of the line itself was not judged.

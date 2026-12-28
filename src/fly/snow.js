@@ -31,6 +31,22 @@
 // What stays as it is: roads painted on the ground (ploughed), drawn
 // runways and aprons (cleared), buildings, trees, and water.
 //
+// **The snow line.** One depth for the whole view is right on a prairie and
+// wrong in the mountains, which is where people fly to look at snow: on
+// 28 December 2026 the fields of Innsbruck, Chambery and Sion had none, and
+// so the Nordkette, the Belledonne and the four-thousanders of the Valais
+// stood over them in the green of an August photograph. The model knows
+// better than that. Asked for the cells round the aeroplane instead of only
+// the one under it, with each cell's own mean height (`elevation=nan`), the
+// answer that day round Innsbruck was bare ground in all six cells below
+// 1,110 m and 13 to 122 cm in all seventeen above 1,320 m. So the same one
+// request now carries sixteen more places, `snowLineOf` reads the height
+// between the highest bare cell and the lowest white one, and water.js lays
+// snow on every piece of ground above it, lit by the sun the day has.
+// Where the cells do not sort by height (a plain with snow in the north
+// and none in the south), there is no line and the answer is the one under
+// the aeroplane, as before.
+//
 // No Cesium and no DOM in this file, so scripts/test-snow.mjs runs it in
 // node; sky.js is the part that hands the look to the imagery layers.
 
@@ -58,6 +74,24 @@ export const RETRY_MS = 2 * 60 * 1000;
 const FETCH_MS = 8000;
 /** Seconds for the ground to turn white, or green again, in flight. */
 const FADE_S = 6;
+
+/**
+ * The cells asked about besides the one under the aeroplane: two rings of
+ * eight, the outer turned half a step. Twelve kilometres is the next cell
+ * of a regional model, thirty-five is as far as a mountain is still looked
+ * at; nearer than that the same valley is asked sixteen times.
+ */
+const RINGS_M = [12000, 35000];
+const PER_RING = 8;
+/** A cell with this much lying is a white one: half way up `coverOf`. */
+export const LYING_M = 0.025;
+/** Cells that must have answered, and the height they must span, for a line. */
+const LINE_CELLS = 8;
+const LINE_SPAN_M = 300;
+/** How far below the lowest white cell the line is put at most. */
+const LINE_BELOW_M = 300;
+/** How fast a line that is already drawn moves to a new answer, metres a second. */
+const LINE_MOVE_M_S = 40;
 
 // The look of ground that is fully covered, as multipliers on what the
 // layer would have had anyway (night, overcast and the colour of the light
@@ -108,20 +142,101 @@ function apartM(a, b) {
   return Math.hypot(north, east);
 }
 
+/** The places one request asks about: the aeroplane first, then the rings. */
+export function cellsAround(lat, lon) {
+  const cells = [{ lat, lon }];
+  const shrink = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
+  RINGS_M.forEach((radius, ring) => {
+    for (let i = 0; i < PER_RING; i += 1) {
+      const bearing = ((i + ring / 2) / PER_RING) * 2 * Math.PI;
+      const north = (radius * Math.cos(bearing)) / 111320;
+      const east = (radius * Math.sin(bearing)) / (111320 * shrink);
+      cells.push({
+        lat: Math.max(-89.9, Math.min(89.9, lat + north)),
+        lon: ((((lon + east + 180) % 360) + 360) % 360) - 180,
+      });
+    }
+  });
+  return cells;
+}
+
 /**
- * Metres of snow lying at a place, from the weather model.
+ * The height above which snow lies, from what the model says about the
+ * cells round the aeroplane, or null when they do not say one thing.
  *
- * @returns {Promise<number>} 0 where the model has none or says nothing (the sea)
+ * Sorted by height, the cells of a mountain range in winter read bare,
+ * bare, bare, white, white: the line is between the last bare one and the
+ * first white one. One cell may be out of place (a cold hollow, a föhn
+ * slope) and no more. Cells that are all white or all bare have no line
+ * between them, and neither have cells on a plain, whose few metres of
+ * difference decide nothing: there the depth under the aeroplane is the
+ * whole answer.
+ *
+ * @param {Array<{elevationM: number, depthM: number}>} cells
+ * @returns {number|null} metres above sea level
  */
-export async function askSnow(lat, lon, fetchImpl = (...a) => fetch(...a)) {
+export function snowLineOf(cells) {
+  const sorted = (cells ?? [])
+    .filter((c) => c && Number.isFinite(c.elevationM) && Number.isFinite(c.depthM))
+    .sort((a, b) => a.elevationM - b.elevationM);
+  const n = sorted.length;
+  if (n < LINE_CELLS) return null;
+  if (sorted[n - 1].elevationM - sorted[0].elevationM < LINE_SPAN_M) return null;
+  const white = sorted.map((c) => c.depthM >= LYING_M);
+  const whites = white.filter(Boolean).length;
+  let whiteBelow = 0;
+  let best = null;
+  // Cut between k-1 and k. Of two cuts that are equally wrong the higher
+  // one wins: a mountain left bare is the photograph it always was, a
+  // valley whitened is a mistake nobody had before.
+  for (let k = 1; k < n; k += 1) {
+    if (white[k - 1]) whiteBelow += 1;
+    const whiteAbove = whites - whiteBelow;
+    const bareBelow = k - whiteBelow;
+    const wrong = whiteBelow + (n - k - whiteAbove);
+    if (whiteAbove < 1 || bareBelow < 1) continue;
+    if (!best || wrong <= best.wrong) best = { k, wrong };
+  }
+  if (!best || best.wrong > 1) return null;
+  // Half way between the two, but not far below the white one: when the
+  // cells leave a kilometre open between them (one summit cell over a
+  // plain), what is known is where snow lies, not how far down it reaches.
+  const whiteAt = sorted[best.k].elevationM;
+  return Math.max((sorted[best.k - 1].elevationM + whiteAt) / 2, whiteAt - LINE_BELOW_M);
+}
+
+/**
+ * The snow under the aeroplane and in the cells round it, in one request.
+ *
+ * `elevation=nan` asks for each cell as the model has it, at the cell's
+ * own mean height, which is the height that comes back; without it the
+ * service answers for the 90 m terrain at the point, and a depth that
+ * belongs to a cell of two to eleven kilometres is filed under the height
+ * of one spot in it.
+ *
+ * @returns {Promise<{depthM: number, lineM: number|null, cells: Array<{elevationM: number, depthM: number}>}>}
+ */
+export async function askSnowAround(lat, lon, fetchImpl = (...a) => fetch(...a)) {
   const control = new AbortController();
   const timer = setTimeout(() => control.abort(), FETCH_MS);
   try {
-    const url = `${SNOW_API}?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=snow_depth`;
+    const places = cellsAround(lat, lon);
+    const url = `${SNOW_API}?latitude=${places.map((p) => p.lat.toFixed(2)).join(',')}`
+      + `&longitude=${places.map((p) => p.lon.toFixed(2)).join(',')}`
+      + `&elevation=${places.map(() => 'nan').join(',')}&current=snow_depth`;
     const response = await fetchImpl(url, { signal: control.signal });
     if (!response.ok) throw new Error(`snow depth HTTP ${response.status}`);
-    const depth = (await response.json())?.current?.snow_depth;
-    return typeof depth === 'number' && Number.isFinite(depth) && depth > 0 ? depth : 0;
+    const body = await response.json();
+    // One place comes back as an object, several as a list in the order asked.
+    const answers = Array.isArray(body) ? body : [body];
+    const depthOf = (answer) => {
+      const depth = answer?.current?.snow_depth;
+      return typeof depth === 'number' && Number.isFinite(depth) && depth > 0 ? depth : 0;
+    };
+    const cells = answers
+      .filter((answer) => typeof answer?.elevation === 'number' && Number.isFinite(answer.elevation))
+      .map((answer) => ({ elevationM: answer.elevation, depthM: depthOf(answer) }));
+    return { depthM: depthOf(answers[0]), lineM: snowLineOf(cells), cells };
   } finally {
     clearTimeout(timer);
   }
@@ -135,24 +250,38 @@ export async function askSnow(lat, lon, fetchImpl = (...a) => fetch(...a)) {
  * from somewhere else, asks for a new one behind the scenes. Without an
  * answer the ground is bare, which is what it was before this file existed.
  *
+ * Where the model's cells sort by height there is a snow line as well, and
+ * the look carries it as `lineM` (metres above sea level) with `line`, how
+ * much of it is drawn: nought to one, so that a line found or lost in
+ * flight comes and goes over a few seconds, and one that moves, moves.
+ *
  * @param {object} [options]
  * @param {number|null} [options.depthM] a depth to use instead of asking (`?snow=` in centimetres)
+ * @param {number|null} [options.lineM] a snow line to use instead of the model's (`?snowline=` in metres)
  * @param {boolean} [options.enabled]
  */
 export function createSnow({
-  fetchImpl = (...a) => fetch(...a), now = () => Date.now(), depthM = null, enabled = true,
+  fetchImpl = (...a) => fetch(...a), now = () => Date.now(), depthM = null, lineM = null, enabled = true,
 } = {}) {
   const forced = Number.isFinite(depthM) ? Math.max(0, depthM) : null;
+  const forcedLine = Number.isFinite(lineM) ? lineM : null;
   const state = {
     enabled,
     /** Metres lying at the last place asked, or null before any answer. */
     depthM: forced,
     cover: forced === null ? 0 : coverOf(forced),
+    /** Metres above sea level where the snow begins, or null without a line. */
+    lineM: forcedLine,
+    /** How much of the line is drawn, 0 to 1. */
+    line: forcedLine === null ? 0 : 1,
+    /** How many cells the last answer had. */
+    cells: 0,
     asked: 0,
     errors: 0,
     source: forced === null ? null : 'forced',
   };
   let target = state.cover;
+  let lineTarget = forcedLine;
   let askedAt = null; // {lat, lon, when}
   let waiting = false;
   let retryAt = 0;
@@ -161,14 +290,20 @@ export function createSnow({
   const ask = (lat, lon) => {
     waiting = true;
     state.asked += 1;
-    askSnow(lat, lon, fetchImpl).then((depth) => {
-      const first = state.depthM === null;
-      state.depthM = depth;
+    askSnowAround(lat, lon, fetchImpl).then((answer) => {
+      const first = askedAt === null;
+      state.cells = answer.cells.length;
+      state.depthM = answer.depthM;
       state.source = 'model';
-      target = coverOf(depth);
+      target = coverOf(answer.depthM);
+      if (forcedLine === null) lineTarget = answer.lineM;
       // The first answer of a flight arrives while the page is still
       // opening; nobody should watch a green field turn white there.
-      if (first) state.cover = target;
+      if (first) {
+        state.cover = target;
+        state.lineM = lineTarget;
+        state.line = lineTarget === null ? 0 : 1;
+      }
       askedAt = { lat, lon, when: now() };
     }, () => {
       state.errors += 1;
@@ -178,12 +313,29 @@ export function createSnow({
     });
   };
 
+  /** The line this frame: towards the latest answer, never in one jump. */
+  const moveLine = (dt) => {
+    if (lineTarget === null) {
+      state.line = Math.max(0, state.line - dt / FADE_S);
+      if (state.line === 0) state.lineM = null;
+      return;
+    }
+    if (state.lineM === null) state.lineM = lineTarget;
+    else if (state.lineM !== lineTarget) {
+      const step = LINE_MOVE_M_S * dt;
+      state.lineM = state.lineM < lineTarget
+        ? Math.min(lineTarget, state.lineM + step)
+        : Math.max(lineTarget, state.lineM - step);
+    }
+    state.line = Math.min(1, state.line + dt / FADE_S);
+  };
+
   return {
     state,
     /**
      * @param {number} lat
      * @param {number} lon
-     * @returns {{cover: number, brightness: number, gamma: number, saturation: number}}
+     * @returns {{cover: number, brightness: number, gamma: number, saturation: number, lineM?: number, line?: number}}
      */
     update(lat, lon) {
       if (!state.enabled) return NO_SNOW;
@@ -192,6 +344,7 @@ export function createSnow({
       // hour comes back one step further, not all the way.
       const dt = Math.max(0, Math.min(0.5, (t - seenAt) / 1000));
       seenAt = t;
+      // A depth that was given needs nobody's answer.
       if (forced === null && !waiting && Number.isFinite(lat) && Number.isFinite(lon)) {
         const stale = !askedAt
           || t - askedAt.when > ASK_AGAIN_MS
@@ -204,7 +357,10 @@ export function createSnow({
           ? Math.min(target, state.cover + step)
           : Math.max(target, state.cover - step);
       }
-      return snowLook(state.cover);
+      moveLine(dt);
+      const look = snowLook(state.cover);
+      if (state.lineM === null || state.line <= 0) return look;
+      return { ...look, lineM: state.lineM, line: state.line };
     },
     toggle(on) {
       state.enabled = on ?? !state.enabled;

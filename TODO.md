@@ -1,5 +1,12 @@
 # TODO
 
+## Snelheid: wegtegels in een worker (2026-12-28)
+
+- [x] **De twee wegenlagen haalden en decodeerden hun vectortegels op de hoofdthread** (2026-12-28)
+  Dat doet nu één gedeelde worker (`roadread.js`, `roadloader.js`, `roadworker.js`); zonder worker doet de pagina het zelf zoals voorheen. `vectortile.js` slaat een laag die niemand vroeg over zonder hem te lezen (ook sneller voor gebouwen, lantaarns, auto's, bomen, skyline). Twaalf echte stadstegels, processortijd in Node: hoofdthread 85,9 → 26,1 ms. Beeld ongewijzigd. `npm run test:roads`, `docs/streets.md`. Review 2026-12-28: rebase op #135 zonder conflict; oude en nieuwe decoder op 8 verse tegels (Lagos, Tokyo, Istanbul, Innsbruck) gelijk en sneller; build en node-tests groen, browsertests aan CI gelaten.
+- [ ] Beeldtijd boven een stad (`?start=DNMM`, `?start=VOCB`) niet gemeten, ook niet op een tablet.
+- [ ] Het schilderen van de canvassen (1–3 ms per stuk) staat nog op de hoofdthread; eerst kiezen welke wegenlaag blijft ("Twee lagen schilderen dezelfde wegen").
+
 ## Bomen waar niemand een bos tekende (2026-12-28)
 
 - [x] **Bomen stonden alleen in gemapte bossen: 24 % van de echte bomen rond 42 willekeurige velden** (2026-12-28)
@@ -9,6 +16,17 @@
 - [ ] Een plaatje is 263 kB (onverpakt) en komt pas na 1 tot 5 s: op een tablet/mobiel meten.
 - [ ] Gebouwen worden vrijgehouden met de OSM-omtrekken, getekend worden die van Overture: een boom kan in een huis staan dat OSM niet heeft. Meten hoe vaak.
 - [ ] Steile struikhellingen (El Hierro, GCHI: 26 % bevestigd) krijgen bomen die er niet staan; savanne onder 7 m krijgt niets; bos dat na 2020 gekapt is staat er nog.
+
+## Windzakken (2026-12-28)
+
+- [x] **Elk veld heeft zijn windzakken** (2026-12-28)
+  Er stond er nergens één. Nu 7.719 uit OpenStreetMap op 5.337 velden (`public/airports/windsocks.json`, 82 kB gzip), de andere 23.933 velden volgens de medianen daarvan, getoetst aan water, wegen, taxibanen en gebouwen in de stratentegel. Wijst en vult met de gemelde wind, lamp bij nacht op verlichte velden. `?windsocks=0`, `npm run test:windsocks` (ook `-- --live`), `npm run test:windsocks:sky`, `docs/windsocks.md`. Review 2026-12-28: rebase op #134 zonder conflict; een veld zonder terreinhoogte wordt niet meer elke 5 s opnieuw gevraagd maar steeds half zo vaak. Tweede review 2026-12-28: rebase op #138 (wegtegels in een worker), conflict in `ATTRIBUTION.md` opgelost met beide kanten; de windzaktegel wordt nog wel op de hoofddraad gelezen.
+- [ ] **Joris kijkt**: `?start=LFQM`, `?start=YBDV`: staat hij goed, is hij te klein?
+- [ ] Beeldtijd op een tablet meten; het lezen van de kaarttegel kost in Node tot ~35 ms, één keer per veld zonder gekarteerde windzak.
+- [ ] Witte ring op de grond eromheen (Annex 14), Amerikaanse segmented circle.
+- [ ] **Naderingslichten op elke verlichte baan**: 900 m met flitsers, terwijl OSM ze op 3 van 72 velden heeft. Vraagt een bron of een regel (lengte, soort veld).
+- [ ] `test:windsocks` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Snelheid: het platform onder een groot veld (2026-12-28)
 
 - [x] **De pagina bevroor seconden tot ruim een minuut na een start op de grond op een groot veld** (2026-12-28)
@@ -49,10 +67,13 @@
 - [x] **Sneeuw ligt waar hij vandaag ligt** (2026-12-27)
   `snow.js` vraagt Open-Meteo `snow_depth` op de plek van het toestel (opnieuw na 20 km of een half uur, na een fout na 2 min); `sky.snow()` maakt de luchtfoto's wit via verzadiging × 0,08, gamma × 0,667, helderheid × 7. Geschilderde wegen (`layer.drawn`), banen, gebouwen, bomen en water blijven. Gemeten 27 dec: 32 van 400 velden met ≥ 3 cm (8 %), 30 van 120 boven 40° N. `?snow=0` uit, `?snow=20` overal 20 cm. `npm run test:snow`, `docs/snow.md`. Review 2026-12-27 (na rebase op #114): GlobeFS-volgorde (gamma, helderheid, verzadiging) in Cesium nagelopen; een laat binnenkomende luchtfoto krijgt nu ook de helderheid als de lucht uit staat; build, `test:snow` (ook `--live`: Regina 19 cm, Samedan 37, Bishkek 6, Schiphol/Nairobi/Queenstown 0) en alle node-tests uit CI groen. Browsertests aan CI gelaten.
 - [ ] **Joris moet kijken**: `?start=CYQR`, `?start=LSZS`, `?start=UAFM` (of `?snow=20` als het gedooid is), en een nadering over een stad met bos. Alleen op vlakke tegels en één softwarebeeld beoordeeld; scherpe luchtfoto's (NAIP, swisstopo) onder sneeuw niet bekeken.
-- [ ] **Sneeuwgrens op hoogte**: nu één antwoord voor het hele beeld, dus groene toppen boven een groen dal en andersom. Vraagt de terreinhoogte in de grondshader en de nulgraadgrens uit het model.
+- [x] **Sneeuwgrens op hoogte** (2026-12-28)
+  Hetzelfde ene verzoek vraagt nu ook 16 modelcellen op 12 en 35 km (`elevation=nan`); `snowLineOf` legt de grens tussen de hoogste kale en de laagste witte cel, of nergens als de cellen niet op hoogte sorteren. `water.js` tekent de sneeuw erboven, belicht door de zon, rafelig en dun op steile wanden. `?snowline=1200` dwingt hem af. Review 28 dec: live Innsbruck 1.084 m, Chambéry 1.249, Sion 1.321; Regina, Samedan, Schiphol, Nairobi, Queenstown geen grens. Shader los gecompileerd en nagerekend; wanden boven 81° werden wit, hersteld. Build, `test:snow` en alle node-tests uit CI groen. Tweede review na rebase op #136: zelfde grenzen live gemeten; dal, meer en zee blijven in de shader precies zoals ze waren. Browsertests aan CI gelaten.
+- [ ] **Joris moet kijken naar de sneeuwgrens**: `?start=LOWI`, `?start=LFLB`, `?start=LSGS` overdag (of `&snowline=1200`), tegenover `&snow=0`. Helderheid en rafelrand zijn op redenering afgesteld (`SNOW_*` en de kleuren in `water.js`).
+- [ ] Sneeuwgrens, wat rest: geschilderde wegen erboven verdwijnen onder de sneeuw en bos is er even wit als wei; is de cel onder het toestel wit, dan wordt nog steeds ook een kale dalbodem wit; 's nachts maar 30 % getekend om de stadslichten te sparen; niets met `?sky=0`.
 - [ ] Meren bevriezen niet; daken en bomen dragen geen sneeuw; de hoekkaart blijft zomer.
 - [ ] De sneeuwdiepte is die van het model; vergelijken met stations (SYNOP) is niet gedaan. `snow_depth` kan mee in het weerverzoek van `weather.js` (nu een eigen verzoek).
-- [ ] **randomlander: `sky.js` is veranderd** (nieuwe methode `snow()`, achterwaarts compatibel; `groundpaintlayer.js`/`roaddrape.js` zetten `layer.drawn`). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
+- [ ] **randomlander: `sky.js` en `water.js` zijn veranderd** (nieuwe methode `snow()`, `sea.update` kent `snow` en `light`, achterwaarts compatibel; `groundpaintlayer.js`/`roaddrape.js` zetten `layer.drawn`). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
 - [ ] `npm run test:snow` in de `build`-job van CI (`.github/`, wacht op Joris).
 
 ## Zoeken op je eigen stad (2026-12-27)
@@ -322,7 +343,7 @@
 
 - [x] **Buiten de luchtfotolanden stond er niets tussen de gebouwen** (2026-12-25)
   Sentinel-2 is 10 m per pixel, een straat 6 m. De wegen worden nu uit OpenStreetMap (OpenFreeMap-vectortegels, zoom 13) op een doorzichtige imagery-laag geschilderd, direct boven Sentinel en onder elke nationale luchtfoto (`src/fly/roadtiles.js`, `roaddrape.js`). Echte breedtes, asfaltgrijs, onverhard in grondkleur. `?roads=0` zet het uit; `npm run test:roads`. Bij de review: de credit staat nu in `main.js` naast die van de lantaarns, niet in het gevendorde `providers.js` (dus geen drift voor randomlander). Gefotografeerd met en zonder wegen: Lagos, Nairobi dag/nacht, Kathmandu, HKJK op de baan, EHAM (geen wegen, onder de luchtfoto).
-- [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld, en het decoderen (tot 23 ms per tegel) gebeurt op de hoofdthread. Hapert het, dan naar een worker.
+- [ ] **Wegen op een tablet meten**: 60–150 canvassen van 1 MB in een stadsbeeld. Het decoderen gebeurt sinds 2026-12-28 in een worker.
 - [ ] **Zicht van ~10 km uit het weermodel maakt de grond op 300 m wit** (Lagos, Nairobi; met `?vis=40000` een gewone dag). Klopt de Open-Meteo-waarde? Vergeleken (2026-12-26): onder 8 km wordt het model nu als 8 km gelezen; hoe 8–10 km op 300 m eruitziet nog op de GPU bekijken.
 - [ ] `UNCOVERED` in `roadtiles.js` is met de hand gemaakt (buitenlandse hoeken van de luchtfotovakken). Ontbrekende grensstreek = geen wegen daar; aanvullen als het opvalt.
 - [ ] Wegen en lantaarns lezen dezelfde z13-tegel twee keer in (twee decoderingen); `lookahead.js` laat de wegenlaag ook vooruit schilderen, wat alleen de tegel-cache nut heeft. Eén gedeelde lader scheelt beide.

@@ -4,6 +4,7 @@ import {
   COVERED_LEVEL, MAX_LEVEL, MIN_LEVEL, PAINT_CREDIT, TILE_PX, createStrokeSource, paintTile, photographed,
   sourceOf, tileMidLat, tileMidLon,
 } from './groundpaint.js';
+import { offThread } from './roadloader.js';
 
 // What a tile with no paint is answered with. One object for all of them:
 // Cesium keeps the reason with the tile, and there are thousands.
@@ -22,7 +23,9 @@ const NOTHING_HERE = new Error('no streets on this tile');
 export function createGroundPaint(viewer, {
   enabled = true, onStatus = () => {}, finest = MAX_LEVEL,
 } = {}) {
-  const source = createStrokeSource();
+  // Tiles are fetched and decoded in a worker (roadread.js); what is left
+  // for this thread is the painting.
+  const source = createStrokeSource({ read: offThread('paint') });
   const state = { painted: 0, blank: 0, failed: 0, capped: 0, skipped: 0 };
   let said = false;
 
