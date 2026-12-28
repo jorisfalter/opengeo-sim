@@ -34,7 +34,7 @@ exact either way.
 | `cesium/Cesium.js` | 6.08 MB | 1.79 MB |
 | `airports/index.json` | 4.30 MB | 1.50 MB |
 | `fdm/wasm/jsbsim_wasm.wasm` | 1.59 MB | 0.49 MB |
-| `airports/routes.json` | 1.14 MB | 0.33 MB |
+| `airports/routes.json` | 1.06 MB | 0.32 MB |
 | the star field, six faces | 0.87 MB | 0.87 MB |
 | `assets/fly-*.js` | 0.51 MB | 0.20 MB |
 | `airports/runwayfixes.json` | 0.43 MB | 0.17 MB |

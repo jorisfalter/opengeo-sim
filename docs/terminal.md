@@ -115,3 +115,77 @@ that one's height against the finest terrain tile under it.
   limit holds inside 12 km, not below ten thousand feet.
 - **No terrain**: the approach is three degrees to the runway whatever
   stands under it.
+
+## Whose aeroplanes, in 2026 (28 December 2026)
+
+The timetable is OpenFlights' route database, which stopped in 2014. Since
+then a good part of what it names has stopped flying or flies under another
+name, and nothing said so. Weighted by flights a day (`routeDaily` in
+`movements.js`), with each airline in the route file looked up in Wikidata by
+its ICAO code and its "dissolved" date (P576) checked by hand:
+
+| field | flown by an airline that no longer exists |
+| --- | --- |
+| the world | 9 % of 149,698 flights a day |
+| Charlotte (KCLT) | 46 % US Airways |
+| Phoenix (KPHX) | 30 % US Airways |
+| Düsseldorf (EDDL) | 52 %: Air Berlin, Germanwings, Germania |
+| Rome Fiumicino (LIRF) | 38 %: Alitalia, Meridiana |
+| Mumbai (VABB) | 21 % Jet Airways, 9 % Go First |
+| Vienna (LOWW) | 53 %: Niki, Air Berlin, Germanwings, Alitalia |
+
+And a few airports had their flights taken away by a code. The routes name
+airports by IATA code, and a code that no open airport has any more found
+nothing, so its routes were dropped: Berlin (Tegel TXL and Schönefeld SXF,
+both in BER since 2020) had no airliner at all, nor had Chişinău (KIV, now
+RMO), Astana (TSE, now NQZ), Bishkek (FRU), Palm Beach (PBI), Siem Reap and
+Murcia.
+
+`scripts/build-routes.mjs` now builds the file as it is today:
+
+- **`DEFUNCT`**: an airline merged into another, renamed, or bought flies
+  its routes under that airline's name, callsign and colours — US Airways
+  as American, AirTran as Southwest, Virgin America as Alaska, Germanwings
+  and Air Berlin as Eurowings, Alitalia and Air One as ITA Airways, Niki as
+  Ryanair, Dragonair as Cathay Pacific, SilkAir as Singapore Airlines, First
+  Air as Canadian North (15 airlines). One that simply stopped (Jet Airways, Go
+  First, Monarch, Flybe, Thomas Cook, Transaero, Germania and 58 smaller
+  ones) is not flown: who took its slots is different on each route and no
+  open data says. Two routes that are one airline's now (US Airways' and
+  American's Charlotte–Philadelphia) both stay, so their flights add up.
+- **Moved airports**: OurAirports keeps a renamed airport's old code in its
+  keywords, so an old code that exactly one airport with scheduled service
+  claims is read as that airport (six of them in the routes: Astana,
+  Bishkek, Chişinău, Palm Beach, Basel–Mulhouse, Ganja; Rygge keeps RYG and
+  has had no airline since 2016, so it is not one of them). `AIRPORT_MOVES` adds the
+  five cities whose airport closed and whose flights went to a new one,
+  which no keyword says: Tegel and Schönefeld to BER, Siem Reap, Murcia,
+  Tripoli.
+
+| field | before | after |
+| --- | --- | --- |
+| Berlin (EDDB) | 0 a day | 930: Eurowings 43 %, easyJet 14 %, Condor, Lufthansa |
+| Charlotte (KCLT) | American 47 %, US Airways 46 % | American 93 % |
+| Rome Fiumicino (LIRF) | Alitalia 34 % | ITA Airways 37 % |
+| Düsseldorf (EDDL) | Air Berlin 32 %, Germanwings 18 % | Eurowings 52 % |
+| Vienna (LOWW) | Niki 27 %, Air Berlin 18 % | Ryanair 29 %, Eurowings 24 % |
+| Mumbai (VABB) | 1,185 a day, Jet Airways 21 % | 822, Air India 34 %, IndiGo 23 % |
+| Chişinău, Astana, Palm Beach | 0 | 95, 281, 223 a day |
+| the world, flights a day | 149,698 | 144,094 (Jet Airways, Monarch, Flybe… gone) |
+
+The fit of `movements.js` against the 29 airports' own 2019 counts is
+unchanged (`npm run test:traffic`: spread 20 % in log either way, mean
++0.003 → −0.033, worst 1.55× → 1.48×). An airline that stopped and is not
+replaced leaves a hole where the 2014 file had nobody else: Vienna's own
+Austrian is filed in OpenFlights as codeshares only, which is why Niki goes
+to Ryanair and Air Berlin to Eurowings rather than nowhere. With both
+dropped Vienna fell to a third of its real traffic (245 against 729 a day,
+the test's worst by far); with Air Berlin alone dropped it was 1.9× short.
+The price is Berlin: 930 a day where BER now has about 600, and Eurowings
+first where easyJet is.
+
+What is still 2014: new airlines (ITA apart) and new routes are not there,
+Spirit (Wikidata gives it as dissolved in May 2026) is kept until that is
+certain, Air Malta's successor KM Malta is not in, and flights to and from
+Ukraine and between Russia and the EU still fly. `node scripts/test-liveries.mjs`
+("The airlines of today") checks the table against the file.
