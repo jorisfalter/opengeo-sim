@@ -7501,3 +7501,35 @@ flight that begins on short final for the far end has the runway cleared for it
 
 A busy field nearly always sends you round, as a real one would. A strip
 without a tower (`quiet`) still says nothing; its departures do wait for you.
+
+## On final by your own way (2026-12-28)
+
+On Joris' flight from Lanzarote to Fuerteventura the line on the map still
+pointed back to "DOWNWIND 01" on short final. The way in (`arrival.js`) had
+been plotted from north of the field: downwind, base, join, final. Flown by
+hand in a tight circuit and turned in at three kilometres, none of those four
+fixes was ever reached, and none counted as passed — only a fix *on* the
+centreline could be passed by being beyond it, and the downwind came first.
+So the line went six kilometres to the side, and NAV, pressed there, either
+turned for the downwind or, with the leg drawn from where the plan was
+plotted, said "plan complete" and let go.
+
+Now an aeroplane that comes onto final inside the join — within 300 m plus
+eight degrees of the extended centreline, heading within 30° of the runway —
+has every fix behind it that is not on the centreline ahead of it, and the
+leg to what is left starts at the last of those (`plan.approach`). Plotted
+while already on final, as when NAV is switched on 12 km out at 3,000 ft, the
+way round by base is meant and is still flown: it only counts once the
+aeroplane has been out of that cone since the plot. Pointing elsewhere is not
+enough: NAV's own turn onto the way round can pass through the runway's
+heading, and in 544 of 3,564 simulated starts close in that cut it short; 24
+are left, which drift out of the cone and turn back through it. The same when
+the last waypoint before the field lies on final.
+
+`node scripts/test-arrival.mjs` (in `test:veld`), the GCFV circuit: before,
+four fixes still ahead on short final; now none, "On final, runway 01", and
+NAV steers within 5° of the runway. Turned in at 12 km only FINAL is left,
+and 400 m right of the line NAV steers back towards it. On the downwind, on
+a base leg across the centreline and three kilometres beside it nothing is
+skipped. `node scripts/test-descent.mjs`: every case still passes for all
+four aircraft, the "inside" go-round included.
