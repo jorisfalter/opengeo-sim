@@ -7941,9 +7941,9 @@ reads the glass in the page.
 
 94 airports, with 38 % of all flights in the route table, have a busiest hour
 above the 44 movements the field you are at was drawn with: Schiphol 68,
-Heathrow 74, Los Angeles 124, Atlanta 141. The runways were not what held it
-there. Arrivals came 110 s apart whether or not anybody took off between
-them, and 44 was what that gave.
+Heathrow 74, Los Angeles 124, Atlanta 141. It was the cap that held it there,
+not the runways. Arrivals also came 110 s apart whether or not anybody took
+off between them, which leaves no slack above about sixty.
 
 On a landing runway that nobody takes off from, two airliners are now 80 s
 apart, three miles at 140 kt, or as far as the field's own exit needs

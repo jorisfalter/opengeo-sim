@@ -546,8 +546,10 @@ const pct = (x) => `${Math.round(x * 100)} %`;
   let k = 0;
   const open = (beside, seed) => {
     const count = {}; let counting = false;
-    const sim = createAerodrome({
-      landing: land, departures: [dep], graph: hub(beside), perHour: () => 64, random: seeded(seed * 71993713),
+    // Asked for what the field says it can take, as tower.js does.
+    let sim = null;
+    sim = createAerodrome({
+      landing: land, departures: [dep], graph: hub(beside), perHour: () => Math.min(sim?.most ?? 44, 74), random: seeded(seed * 71993713),
       name: () => ({ sign: `H${(k += 1)}`, type: '320', away: (k * 47) % 360 }), say: (kind) => { if (counting) count[kind] = (count[kind] ?? 0) + 1; },
     });
     for (let t = 0; t < LEAD_IN_S; t += 1) sim.lead(1);
@@ -570,6 +572,7 @@ const pct = (x) => `${Math.round(x * 100)} %`;
     }
     console.log(`   ${what}: ${landed} geland, ${left} vertrokken in een uur, minstens ${gap} s uit elkaar`);
     check(`${what}: een hub landt er 28 of meer per uur (was 22)`, landed >= 28, `${landed}`);
+    check(`${what}: twee lijntoestellen zitten dichter op elkaar dan 110 s`, gap < 100, `${gap} s`);
     check(`${what}: en er vertrekken er 26 of meer`, left >= 26, `${left}`);
     check(`${what}: niemand maakt een doorstart, nooit twee op de baan`, round === 0 && two === 0, `${round}, ${two / 2} s`);
     check(`${what}: in de lucht komt niemand dichtbij`, air < 60, `${air / 2} s`);
@@ -586,8 +589,8 @@ const pct = (x) => `${Math.round(x * 100)} %`;
     }
     for (let t = 0; t < 120; t += 1) sim.update(1);
     let wait = 0;
-    for (; wait < 900 && sim.conflict(dep); wait += 1) { sim.wait(true); sim.update(1); }
-    sim.wait(false);
+    for (; wait < 900 && sim.conflict(dep); wait += 1) { sim.wait?.(true); sim.update(1); }
+    sim.wait?.(false);
     longest = Math.max(longest, wait);
     for (let t = 0; t < 120; t += 1) sim.update(1);
   }

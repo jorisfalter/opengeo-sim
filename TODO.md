@@ -1,5 +1,14 @@
 # TODO
 
+## Grote velden drukker, en de toren maakt plaats voor jou (2026-12-28)
+
+- [x] **Elke hub bleef op 44 bewegingen per uur, en je eigen landing werd vaak afgebroken** (2026-12-28)
+  Nu tot 64 per uur op twee banen (`most` in `aerodrome.js`), landers 80 s uit elkaar in plaats van 110, of wat de afrit nodig heeft (`close`). Wie nog op de baan zou zijn als jij komt, draait eerder weg (`giveYouRoom`); aan de wachtplaats ben jij de volgende (`wait`). `test:veld`, `docs/flight-view.md`. Review 2026-12-28: rebase op #163 zonder conflict; nagemeten op echte taxibanen (één uur, één seed): landingen per uur Schiphol 22 → 32, Heathrow 21 → 32, Denver 21 → 31, Genève en LaGuardia gelijk; 80 eigen naderingen op die vijf velden, snel en langzaam: 36 → 1 keer weggestuurd. De nieuwe hubtest slaagde ook op de oude code en vraagt nu wat het veld aankan, zoals `tower.js`. Build, `test:veld`, `test:approach`, `test:fdm` en de andere tests zonder browser groen; browsertests aan CI gelaten.
+- [ ] **Joris kijkt**: `?start=EHAM` of `?start=EGLL` overdag: een rij van ongeveer vijf op de nadering? En bij je eigen landing: is de baan vrij?
+- [ ] Beeldtijd op een tablet bij een drukke hub meten.
+- [ ] Tweede landingsbaan bij hubs met drie of meer parallelle banen (Atlanta, Denver, Parijs).
+- [ ] Genève: wie langzaam aanvliegt en daarna wil vertrekken, wachtte in de meting nog tot 560 s (was 1500 s of meer).
+
 ## Kaarttegels na een haperende verbinding (2026-12-28)
 
 - [x] **Eén gemist verzoek kostte een stad twee minuten zijn huizen, bomen of auto's** (2026-12-28)
