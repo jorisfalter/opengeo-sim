@@ -239,6 +239,27 @@ function osmEndsFor(fixes, ident, leId, leLat, leLon, heLat, heLon) {
 }
 
 /**
+ * A field's runways without its water lanes.
+ *
+ * OurAirports lists the stretch of river or lake a floatplane uses as a
+ * runway of the airfield beside it, and a water lane is long: at 43 fields
+ * it is the longest "runway" there is, so it came first, and first is where
+ * the start is put. Spokane's Felts Field began on "3W", Wausau Downtown on
+ * "12W", St. Augustine on "17W" — 3,658 m of it, beside 2,439 m of asphalt —
+ * and the tower offered a glide path to the same lanes and sent the other
+ * traffic down them. 65 fields and 79 lanes in the index of 2026-12-27,
+ * every one of them with a runway on land as well.
+ * Nothing in the fleet floats, so to every reader of the index a water lane
+ * is not a runway. A field of nothing but water keeps what it has: there are
+ * none today, and an airfield that vanished from the search would be the
+ * worse surprise.
+ */
+const onLand = (runways) => {
+  const dry = runways.filter((runway) => runway[6] !== 'water');
+  return dry.length ? dry : runways;
+};
+
+/**
  * One row of public/airports/index.json, as every reader of the index sees
  * it. `fixes` is the `fields` table of runwayfixes.json, or nothing.
  */
@@ -250,7 +271,7 @@ export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runwa
     lon,
     elevationFt,
     country,
-    runways: runways.map(
+    runways: onLand(runways).map(
       ([
         leLat, leLon, heLat, heLon, lengthFt, widthFt, surface, leId, heId,
         leDisp, heDisp, leElev, heElev, lighted,

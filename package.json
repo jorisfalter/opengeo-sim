@@ -29,6 +29,8 @@
     "test:sun": "node scripts/test-sun.mjs",
     "test:night": "node scripts/test-nightscape.mjs",
     "test:lights": "node scripts/test-lights.mjs",
+    "test:craftlights": "node scripts/test-craftlights.mjs",
+    "test:craftlights:sky": "node scripts/test-craftlights-sky.mjs",
     "test:sky": "node scripts/sky-check.mjs",
     "check:deploy": "node scripts/deploy-check.mjs",
     "build:scenery": "node scripts/build-scenery.mjs",
