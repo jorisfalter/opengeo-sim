@@ -20,7 +20,7 @@
 ## Windzakken (2026-12-28)
 
 - [x] **Elk veld heeft zijn windzakken** (2026-12-28)
-  Er stond er nergens één. Nu 7.719 uit OpenStreetMap op 5.337 velden (`public/airports/windsocks.json`, 82 kB gzip), de andere 23.933 velden volgens de medianen daarvan, getoetst aan water, wegen, taxibanen en gebouwen in de stratentegel. Wijst en vult met de gemelde wind, lamp bij nacht op verlichte velden. `?windsocks=0`, `npm run test:windsocks` (ook `-- --live`), `npm run test:windsocks:sky`, `docs/windsocks.md`. Review 2026-12-28: rebase op #134 zonder conflict; een veld zonder terreinhoogte wordt niet meer elke 5 s opnieuw gevraagd maar steeds half zo vaak.
+  Er stond er nergens één. Nu 7.719 uit OpenStreetMap op 5.337 velden (`public/airports/windsocks.json`, 82 kB gzip), de andere 23.933 velden volgens de medianen daarvan, getoetst aan water, wegen, taxibanen en gebouwen in de stratentegel. Wijst en vult met de gemelde wind, lamp bij nacht op verlichte velden. `?windsocks=0`, `npm run test:windsocks` (ook `-- --live`), `npm run test:windsocks:sky`, `docs/windsocks.md`. Review 2026-12-28: rebase op #134 zonder conflict; een veld zonder terreinhoogte wordt niet meer elke 5 s opnieuw gevraagd maar steeds half zo vaak. Tweede review 2026-12-28: rebase op #138 (wegtegels in een worker), conflict in `ATTRIBUTION.md` opgelost met beide kanten; de windzaktegel wordt nog wel op de hoofddraad gelezen.
 - [ ] **Joris kijkt**: `?start=LFQM`, `?start=YBDV`: staat hij goed, is hij te klein?
 - [ ] Beeldtijd op een tablet meten; het lezen van de kaarttegel kost in Node tot ~35 ms, één keer per veld zonder gekarteerde windzak.
 - [ ] Witte ring op de grond eromheen (Annex 14), Amerikaanse segmented circle.
