@@ -46,6 +46,18 @@
 - [ ] `test:contrails:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] **randomlander: `air.js` is veranderd** (nieuwe methode `trails()`, achterwaarts compatibel). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 
+## Treinen op het spoor (2026-12-29)
+
+- [x] **Op elk spoor ter wereld rijden nu treinen** (2026-12-29)
+  Uit dezelfde OpenFreeMap z13-tegel als de auto's, dus geen extra download: `traintiles.js` (waar een trein is), `trains.js` (shader), in de cellen van `cars.js`. Een trein staat op een van vier kompasassen, zodat hij doorrijdt over een tegelrand. Dubbelspoor rijdt rechts, binnensporen van een emplacement blijven leeg, enkelspoor één richting. Reizigerstreinen van 3–10 bakken en goederentreinen; 's nachts verlichte ramen. `?trains=0`, `docs/trains.md`, `node scripts/test-trains.mjs` (zit in `test:veld`), `node scripts/test-trains-sky.mjs`. Review 2026-12-29: opnieuw op `main` gezet (#186, conflict in README en TODO opgelost); echte tegels nagemeten (Utrecht 36,4 km spoor, 1.502 plaatsen; Chambéry 602); `railPieces` ~50 ms per tegel in de worker; build, `test-trains`, `test:veld`, `test:approach` groen; beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=LFLB` en `?start=LFLB&time=22:00`: rijdt er om de paar minuten een trein langs het meer, en is hij 's nachts een rij licht? Te vaak of te weinig: `TRAINS_ROUND` in `traintiles.js` en `trainsAt`.
+- [ ] Beeldtijd op een tablet en een echte videokaart niet gemeten.
+- [ ] Treinen stoppen niet op stations; enkelspoor rijdt maar één kant op; links rijden (Frankrijk, VK, Japan) ontbreekt.
+- [ ] Twee lijnen langs dezelfde as binnen zicht hebben dezelfde treinen naast elkaar; een bocht die van as wisselt (of een spoor rond 22° dat in twee tegels een andere as kiest) verliest daar zijn trein. Niet geteld hoe vaak.
+- [ ] Op een viaduct volgt de trein het terrein eronder, zoals de auto's.
+- [ ] Trams, metro's boven de grond en lightrail rijden nog niet.
+- [ ] `test-trains-sky.mjs` als `test:trains:sky` in `package.json` en in de `sky`-job van CI (`.github/`, wacht op Joris).
+
 ## Parkeerterreinen (2026-12-28)
 
 - [x] **Parkeerterreinen hebben nu asfalt en geparkeerde auto's, wereldwijd** (2026-12-28)

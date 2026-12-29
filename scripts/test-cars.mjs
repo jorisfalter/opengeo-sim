@@ -46,4 +46,6 @@ if (process.argv[2]) {
   read.kinds.forEach((k) => { kinds[k] += 1; });
   console.log({ km: Math.round(read.km), points: read.points.length / 2, roads: kinds });
 }
+// The trains ride in the same cells, off the same tile.
+await import('./test-trains.mjs');
 console.log('Alles goed.');
