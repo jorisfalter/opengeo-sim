@@ -123,6 +123,8 @@ for (const until = Date.now() + WATCH * 1000; Date.now() < until && !handed;) {
       n: lit.length, night: fly.sky.state?.night ?? null,
       whole: lit.every((c) => [c.lat, c.lon, c.alt, c.heading, c.pitch, c.bank, c.size].every(Number.isFinite) && typeof c.phase === 'string' && c.id !== undefined),
       phases: [...new Set(lit.map((c) => c.phase))].join(' '),
+      // The aeroplanes at the fields around come from traffic.js, with or without ?traffic=1.
+      sky: fly.traffic.lit.length,
       own: fly.craftLights.state,
     };
   })())`));
@@ -133,7 +135,7 @@ if (!handed) { stop(); process.exit(1); }
 check('and the field was already at work when it opened: not everybody on a stand', handed.phases, handed.phases.split(' ').some((p) => p !== 'parked'));
 check('each with a place, an attitude, a size and a phase', handed.whole, handed.whole);
 check('it is night there', `night ${handed.night}`, handed.night > 0.9);
-check('nine points for each that is not cold on its stand, none for the rest', `${handed.own.points} points, ${handed.own.crafts} aeroplanes`, handed.own.points % 9 === 0 && handed.own.points >= handed.own.crafts * 9 && handed.own.points <= handed.n * 9);
+check('nine points for each that is not cold on its stand, none for the rest', `${handed.own.points} points, ${handed.own.crafts} aeroplanes of ${handed.n} here and ${handed.sky} around`, handed.own.points % 9 === 0 && handed.own.points >= handed.own.crafts * 9 && handed.own.points <= (handed.n + handed.sky) * 9);
 
 const see = async (what, phase, ms, want, { night = 1, eyeDeg = 0 } = {}) => {
   const got = JSON.parse(await evaluate(probe(phase, ms, night, eyeDeg)));
@@ -151,6 +153,30 @@ await see('on final, the strobes fire', 'final', 20, [RED, GREEN, LANDING, FLASH
 await see('by day: the landing light, no position lamps', 'final', 300, [LANDING], { night: 0, eyeDeg: 0 });
 await see('by day the strobes still fire', 'final', 20, [LANDING, FLASH, FLASH, FLASH], { night: 0, eyeDeg: 0 });
 check('every lamp sits on the model it belongs to', `furthest ${final.far.toFixed(1)} m from the model's middle`, final.astray === 0 && final.far > 5);
+
+// Your own aeroplane: dark from the flight deck, lit from outside.
+const ownLamps = () => evaluate(`(async () => {
+  const fly = window.__fly; const scene = fly.viewer.scene;
+  const from = scene.frameState.frameNumber;
+  for (let i = 0; i < 600 && scene.frameState.frameNumber < from + 3; i += 1) await new Promise((r) => setTimeout(r, 100));
+  const m = fly.own.primitive.modelMatrix; const points = fly.craftLights.points;
+  const hex = (c) => '#' + [c.red, c.green, c.blue].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+  const out = [];
+  for (let k = 0; k < points.length; k += 1) {
+    const p = points.get(k);
+    if (p.show && Math.hypot(p.position.x - m[12], p.position.y - m[13], p.position.z - m[14]) < 12) out.push(hex(p.color));
+  }
+  return JSON.stringify(out.sort());
+})()`).then(JSON.parse);
+const inside = await ownLamps();
+check('from the flight deck your own aeroplane carries no points', inside.join(' ') || 'none', inside.length === 0);
+await evaluate(`document.querySelector('#hud button[data-view="chase"]').click()`);
+const outside = await ownLamps();
+check('from outside, behind it at night: its white tail lamp, and neither wingtip colour',
+  outside.join(' ') || 'none', outside.includes(WHITE) && !outside.includes(RED) && !outside.includes(GREEN));
+await evaluate(`document.querySelector('#hud button[data-view="cockpit"]').click()`);
+const again = await ownLamps();
+check('and back in the seat they are gone again', again.join(' ') || 'none', again.length === 0);
 
 await evaluate('window.__fly.craftLights.toggle(false)');
 const off = JSON.parse(await evaluate(probe('final', 20, 1, 0)));

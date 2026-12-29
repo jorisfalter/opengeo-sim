@@ -1,4 +1,4 @@
-// The lights of the other aeroplanes, drawn.
+// The lights of the aeroplanes, the others' and your own, drawn.
 //
 // craftlamps.js decides everything: where each lamp sits, through which arc
 // it shows, when it flashes, how bright it is at this hour and how far it
@@ -91,7 +91,8 @@ export function createCraftLights(viewer) {
   return {
     /**
      * @param {object[]} crafts  each `{ id, lat, lon, alt, heading, pitch,
-     *   bank, size, light, phase, landing }` as craftlamps.js `frameOf`
+     *   bank, size, light, phase, landing }` (and for your own aeroplane
+     *   `lamps`, `at`, `flashes`, `glow`) as craftlamps.js `frameOf`
      *   and `lampsNow` take them, and how the model is drawn: `radius` (its
      *   bounding sphere at scale 1), `pixels` (minimumPixelSize) and `most`
      *   (maximumScale)
@@ -113,14 +114,16 @@ export function createCraftLights(viewer) {
           if (!set) { set = make(craft.id); sets.set(craft.id, set); }
           set.seen = frame;
           craft.seed = set.seed;
-          craft.twice = set.twice;
+          craft.twice = craft.flashes ? craft.flashes === 2 : set.twice;
           const body = frameOf(craft);
           centre.x = body.origin[0]; centre.y = body.origin[1]; centre.z = body.origin[2];
           body.size = drawnScale(viewer, craft, centre);
           const now = lampsNow(craft, body, eye, glow, ms, alphas);
-          if (set.size !== size) {
-            set.size = size;
-            set.points.forEach((point, i) => { point.pixelSize = PIXELS[LAMPS[i].kind] * size; });
+          // `glow`: your own aeroplane, seen from close by (craftlamps.js).
+          const big = size * (craft.glow ?? 1);
+          if (set.size !== big) {
+            set.size = big;
+            set.points.forEach((point, i) => { point.pixelSize = PIXELS[LAMPS[i].kind] * big; });
           }
           for (let i = 0; i < LAMPS.length; i += 1) {
             const point = set.points[i];
