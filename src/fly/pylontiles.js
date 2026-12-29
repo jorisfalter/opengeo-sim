@@ -11,10 +11,11 @@
 //
 // No Cesium and no DOM, so a worker, the page and a Node test all run it.
 import { findArchives } from './buildingtiles.js';
+import { readParks } from './parktiles.js';
 import { decodeLines, decodePoints, openPMTiles, tileBounds, tileToLonLat } from './vectortile.js';
 import { steadyFetch } from './steadyfetch.js';
 
-export const PYLONS_CREDIT = '© OpenStreetMap contributors, Overture Maps Foundation (pylons, wind turbines, masts) ODbL';
+export const PYLONS_CREDIT = '© OpenStreetMap contributors, Overture Maps Foundation (pylons, wind turbines, masts, car parks) ODbL';
 /** The archive's deepest zoom, and the first that has these things at all. */
 export const PYLON_ZOOM = 13;
 
@@ -214,7 +215,9 @@ export function joined(tile, east, south) {
 
 /**
  * Loads a tile and what its wires need of the two neighbours: `load({x, y})`
- * gives `{towers, spans, turbines, masts, across}`. A failure to find any
+ * gives `{towers, spans, turbines, masts, across}`. With `parks: true` it gives
+ * the car parks of the same tile instead (parktiles.js), which is read once
+ * for the two of them. A failure to find any
  * archive is `fatal`, as in buildingtiles.js.
  */
 export function createPylonLoader({ fetchImpl = steadyFetch, archives = null, open = openPMTiles, keep = 24 } = {}) {
@@ -247,7 +250,8 @@ export function createPylonLoader({ fetchImpl = steadyFetch, archives = null, op
     const key = `${wrapped}/${y}`;
     if (!read.has(key)) {
       const reading = source().then((archive) => archive.tile(PYLON_ZOOM, wrapped, y))
-        .then((bytes) => (bytes ? readPylons(bytes, PYLON_ZOOM, wrapped, y) : null));
+        .then((bytes) => (bytes
+          ? { ...readPylons(bytes, PYLON_ZOOM, wrapped, y), parks: readParks(bytes, PYLON_ZOOM, wrapped, y) } : null));
       reading.catch(() => read.delete(key));
       read.set(key, reading);
       while (read.size > keep) read.delete(read.keys().next().value);
@@ -255,8 +259,9 @@ export function createPylonLoader({ fetchImpl = steadyFetch, archives = null, op
     return read.get(key);
   };
   return {
-    async load({ x, y }) {
+    async load({ x, y, parks = false }) {
       const tile = await tileOf(x, y);
+      if (parks) return tile?.parks ?? [];
       if (!tile) return { towers: [], spans: [], turbines: [], masts: [], across: [] };
       const wants = (edge) => tile.loose.some((end) => end.edge === edge);
       // Without the neighbour one wire ends at the last pylon; no reason to

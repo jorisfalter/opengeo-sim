@@ -113,6 +113,8 @@ export function createRoadDrape(viewer, { coarse = false } = {}) {
 
   return {
     layer,
+    /** Whether a national photograph shows this ground, roads and parked cars and all. */
+    photographed: (lat, lon) => !roadsWanted(lat, lon, sharpBoxes()),
     /** What has been asked and painted, for a test or a photograph's caption. */
     get state() {
       return { ...state, ...source.stats, shown: viewer.imageryLayers.contains(layer) && layer.show };

@@ -57,7 +57,7 @@ import { SKYLINE_CREDIT } from './skylinetiles.js';
 import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
 import { createTreeStream } from './treestream.js';
-import { createPylons } from './pylons.js';
+import { createPylons, pylonSource } from './pylons.js';
 import { PYLONS_CREDIT } from './pylontiles.js';
 import { clearways } from './treetiles.js';
 import { CANOPY_CREDIT } from './canopy.js';
@@ -86,6 +86,7 @@ import { createControlTowers } from './controltowers.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
+import { createParkedCars } from './parkedcars.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
@@ -1477,7 +1478,8 @@ async function main() {
   // And the high-voltage lines, the wind turbines and the radio masts, which
   // nothing else here draws (pylons.js). They wait for the boxes only so that
   // the towns go first. `?pylons=0` leaves them out.
-  const pylons = createPylons(viewer, { ready: boxesReady });
+  const things = pylonSource(); // one worker and one download for these and the car parks
+  const pylons = createPylons(viewer, { ready: boxesReady, loader: things });
   if (params.get('pylons') === '0') pylons.toggle(false);
 
   // The roads everywhere the photograph is too coarse to show them
@@ -1642,6 +1644,10 @@ async function main() {
   // Cars on the same roads, day and night. `?cars=0` leaves them out.
   const cars = createCars(viewer, { onStatus: (message) => panel.notice(message) });
   if (params.get('cars') === '0') cars.toggle(false);
+  // And the ones that stand still: car parks with their asphalt, where no
+  // sharp photograph shows them already (parkedcars.js). `?parked=0`.
+  const parked = createParkedCars(viewer, { ready: boxesReady, loader: things, photographed: roads.photographed });
+  if (params.get('parked') === '0') parked.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
   // from the lamps that are placed one by one. `?glow=0` turns it off.
@@ -1863,6 +1869,7 @@ async function main() {
       controlTowers.toggle(false);
       skyline.toggle(false);
       pylons.toggle(false);
+      parked.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -3625,6 +3632,9 @@ async function main() {
       cars.update(aircraft.lat, aircraft.lon, delta, {
         night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
+      parked.update(aircraft.lat, aircraft.lon, {
+        night: sky.state?.night ?? 0, light: sky.gloom ?? 1, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
+      });
       streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
         sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       // Beyond the streets, the towns: 0.9 so the two overlap by a street
@@ -4735,6 +4745,7 @@ async function main() {
     nightscape,
     streets,
     cars,
+    parked,
     film,
     trees,
     pylons,
