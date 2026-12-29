@@ -53,6 +53,17 @@
 - [ ] De overgang 250 kt → kruis is een sprong waar het profiel 10.000 ft passeert, geen versnelling van een minuut.
 - [ ] Verkeer in de lucht voelt de wind niet (grondsnelheid = luchtsnelheid).
 
+## Zijstrepen op elke baan (2026-12-28)
+
+- [x] **Geen enkele verharde baan uit de open data had zijstrepen** (2026-12-28)
+  `sideStripes` in `paving.js`: witte lijn langs beide randen, 0,9 m vanaf 30 m breed, 0,45 m smaller, over de hele lengte; bij een kruising stopt de kortere baan. `runwayMarks` legt alle witte baanverf (pagina en test hetzelfde). `npm run test:paving`, `docs/flight-view.md`. Review 2026-12-28 (rebase op #160): op 27 andere willekeurige velden (seed 77) plus de 16 gebakken ligt geen streep naast het asfalt en is alle oude verf gelijk gebleven; SASQ 18/36 (omtrek als lijn gemapt) krijgt geen strepen; build, `test:paving`, `test:approach`, `test:lights`, `test:night`, `test:veld`, `test:buildings`, `test:fdm` groen; browsertests aan CI gelaten. Tweede review 2026-12-29 (rebase op #167): op de 16 gebakken velden opnieuw nagerekend, zelfde uitkomst; het uitrekenen van de strepen ongeveer twee keer zo snel gemaakt (Brussel ~60 → 30-50 ms, eenmalig bij het laden; een gewoon veld onder 1 ms).
+- [ ] **Joris kijkt**: `?start=EDLE`, `?start=MMRX`, `?start=EBBR` (kruising): liggen de randlijnen op de rand, flikkeren ze niet van een paar km af? Te dun: `SIDE_STRIPE_M`/`SIDE_STRIPE_NARROW_M` in `paving.js`.
+- [ ] **randomlander: `paving.js` en `pavement.js` samen meenemen** (`pavement.js` importeert nu `runwayMarks`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+- [ ] Gele wachtpositie (hold short) waar een taxibaan de baan raakt, en rode stopbalken 's nachts ook buiten de gebakken velden.
+- [ ] Verkeerstorens zijn een laag blok (Overture kent geen klasse "control tower"): hoogte uit OSM nodig.
+- [ ] Korte Amerikaanse VFR-banen hebben in werkelijkheid vaak geen zijstrepen; niets open zegt welke.
+- [ ] Le Bourget 03/21: het zuideinde (260 m) is 60 m breed gemapt en de baan 45 m, daar liggen de strepen 7,5 m binnen de rand.
+
 ## Luchtfoto van de VS meteen (2026-12-28)
 
 - [x] **De Amerikaanse grond was een halve minuut Sentinel-2 (10 m) voordat NAIP kwam** (2026-12-28)

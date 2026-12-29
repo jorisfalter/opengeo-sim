@@ -9,6 +9,9 @@ import { runwaySurface } from './lib/runway-surface.mjs';
 import {
   paintRibbons,
   ringCrossesItself,
+  sideStripes,
+  SIDE_STRIPE_M,
+  SIDE_STRIPE_NARROW_M,
   AIMING_FROM_M,
   AIMING_MIN_RUNWAY_M,
   AIMING_LENGTH_M,
@@ -294,9 +297,10 @@ console.log('Baannummers en touchdownzone');
   // and 23 m it lay in the grass, and the threshold bars passed the edge of
   // a 15, 23 and 30 m runway: 8, 4, 8, 4 rings over the side at 2,000 m.
   // What may not change is how the width reads: the bar count is the code.
+  // The side stripes are the one thing on the edge, and are checked below.
   const ringMiddle = (ring) => ring.reduce((sum, q) => sum + q[0], 0) / ring.length;
   for (const [widthM, count] of [[45, 12], [30, 8], [23, 6], [18, 4], [15, 4]]) {
-    const marks = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27');
+    const marks = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27', [0, 0], null);
     const far = Math.max(...marks.flat().map((q) => Math.abs(q[0])));
     check(far <= widthM / 2 - PAINT_EDGE_M + 1e-9, `${widthM} m: alle verf een meter binnen de rand`,
       `verst ${far.toFixed(2)} m van ${widthM / 2}`);
@@ -337,6 +341,71 @@ console.log('Baannummers en touchdownzone');
   const short = runwayPaint([[0, 0], [0, 1000]], 30);
   check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);
   check(tdzBars === 40, 'vijf groepen 3-3-2-1-1 (richtpunt op de plaats van de derde), beide kanten, beide einden');
+}
+
+console.log('Zijstrepen');
+{
+  // A white line down each edge of the pavement, outer edge on the edge,
+  // 0.9 m wide from 30 m up and 0.45 m below (Annex 14, 5.2.7), the whole
+  // length; and everything else stays a metre in, so they never touch.
+  const across = (ring) => ring.map((q) => q[0]);
+  const along = (ring) => ring.map((q) => q[1]);
+  for (const [widthM, stripeM] of [[60, SIDE_STRIPE_M], [45, SIDE_STRIPE_M], [30, SIDE_STRIPE_M],
+    [23, SIDE_STRIPE_NARROW_M], [18, SIDE_STRIPE_NARROW_M], [15, SIDE_STRIPE_NARROW_M]]) {
+    const sides = sideStripes([[0, 0], [0, 2000]], widthM);
+    check(sides.length === 2, `${widthM} m: twee zijstrepen`, `${sides.length}`);
+    const outer = sides.map((r) => Math.max(...across(r).map(Math.abs)));
+    const inner = sides.map((r) => Math.min(...across(r).map(Math.abs)));
+    check(outer.every((x) => Math.abs(x - widthM / 2) < 1e-9), `${widthM} m: buitenkant op de rand`,
+      outer.map((x) => x.toFixed(2)).join(', '));
+    check(inner.every((x) => Math.abs(x - (widthM / 2 - stripeM)) < 1e-9), `${widthM} m: ${stripeM} m breed`,
+      inner.map((x) => (widthM / 2 - x).toFixed(2)).join(', '));
+    check(sides.every((r) => Math.min(...along(r)) <= 1e-9 && Math.max(...along(r)) >= 2000 - 1e-9),
+      `${widthM} m: van eind tot eind`);
+    check(across(sides[0]).every((x) => x < 0) !== across(sides[1]).every((x) => x < 0),
+      `${widthM} m: één aan elke kant`);
+    const all = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27');
+    const rest = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27', [0, 0], null);
+    check(all.length === rest.length + 2, `${widthM} m: runwayPaint schildert ze erbij`, `${all.length} tegen ${rest.length}`);
+    const restFar = Math.max(...rest.flat().map((q) => Math.abs(q[0])));
+    check(restFar < Math.min(...inner), `${widthM} m: de rest raakt ze niet`,
+      `${restFar.toFixed(2)} tegen ${Math.min(...inner).toFixed(2)}`);
+  }
+  check(sideStripes([[0, 0], [0, 80]], 30).length === 0, 'op tachtig meter niets');
+
+  // A displaced threshold: the stripes go the whole length, once.
+  const displaced = runwayPaint([[0, 0], [0, 2500]], 45, '09/27', [300, 0]);
+  const long = displaced.filter((r) => Math.max(...along(r)) - Math.min(...along(r)) > 2000);
+  check(long.length === 2, 'verlegde drempel: twee zijstrepen, niet vier', `${long.length}`);
+  check(long.every((r) => Math.min(...along(r)) <= 1e-9 && Math.max(...along(r)) >= 2500 - 1e-9),
+    'en ook langs het stuk voor de drempel');
+
+  // A crossing: the shorter runway's stripes stop at the longer one's
+  // pavement, the longer one's run on through.
+  const main = { xy: [[-1500, 0], [1500, 0]], width: 45 };
+  const cross = sideStripes([[0, -1000], [0, 1000]], 30, [main]);
+  check(cross.length === 4, 'een kruisende baan: elke zijstreep in twee stukken', `${cross.length}`);
+  check(cross.every((r) => along(r).every((y) => Math.abs(y) >= 22.5 - 1.5)),
+    'en geen stuk op de andere baan',
+    `dichtst ${Math.min(...cross.flatMap(along).map(Math.abs)).toFixed(1)} m van het hart`);
+  check(cross.every((r) => along(r).some((y) => Math.abs(y) <= 22.5 + 1.5)),
+    'maar ze lopen er tot vlak voor door');
+  check(sideStripes(main.xy, 45).length === 2, 'de lange baan houdt ze heel');
+  // The same runway twice (a ref'd centreline and a piece of it): the
+  // shorter one is covered by the longer and gets none of its own.
+  check(sideStripes([[-500, 0], [500, 0]], 45, [main]).length === 0,
+    'een stuk dat onder een langere baan ligt krijgt geen tweede paar');
+  // An outline mapped as a line (SASQ 18/36) has no edges to stripe.
+  check(sideStripes([[381, -136], [374, -1339], [351, -1339], [358, -136], [381, -136]], 23).length === 0,
+    'een omtrek die als lijn gemapt is krijgt geen zijstrepen');
+  check(sideStripes([[0, 0], [0, 1000], [5, 990], [5, 2000]], 45).every((r) => !ringCrossesItself(r)),
+    'een lijn die terugslaat geeft geen vlak dat zichzelf kruist');
+  // A bend: the stripe follows the ribbon's own edge.
+  const bent = [[0, 0], [0, 1000], [30, 2000]];
+  const [left] = sideStripes(bent, 45);
+  const edge = ribbon(bent, 45);
+  check(left.slice(0, 3).every((p, i) => Math.hypot(p[0] - edge[i][0], p[1] - edge[i][1]) < 1e-9),
+    'om een knik ligt de streep op de rand van het lint');
 }
 
 // The material of a surface, and the three numbers it turns into.
