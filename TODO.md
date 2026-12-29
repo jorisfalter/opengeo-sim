@@ -66,7 +66,7 @@
 ## Sturen met de muis (2026-12-28)
 
 - [x] **Klikken op het beeld gaf de muis nooit het stuur** (2026-12-28)
-  De toetsenlijst belooft het, maar Cesium annuleert elke `pointerdown` op het canvas en dan stuurt de browser geen `mousedown`. `controls.js` luistert nu naar pointer events (ook voor rondkijken met de rechterknop). Naar je toe = neus omhoog; een pijltje, Esc, P, een menu, de crashkaart en Free look geven de aanwijzer terug. `npm run test:keys`, en `npm run test:sky` klikt echt. Review 2026-12-28: P laat de muis los, een klik in de film of met de autopiloot aan (koers of hoogte) pakt de aanwijzer niet, een dode zone van 4 % rond het midden, en een korte tik op een pijltje vlak na de klik gaat niet meer verloren. Rebase op #155, conflicten in `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; klik, pijltje, P, menu en autopiloot in een echte Chrome nagemeten.
+  De toetsenlijst belooft het, maar Cesium annuleert elke `pointerdown` op het canvas en dan stuurt de browser geen `mousedown`. `controls.js` luistert nu naar pointer events (ook voor rondkijken met de rechterknop). Naar je toe = neus omhoog; een pijltje, Esc, P, een menu, de crashkaart en Free look geven de aanwijzer terug. `npm run test:keys`, en `npm run test:sky` klikt echt. Review: P laat de muis los, een klik in de film of met de autopiloot aan (koers of hoogte) pakt de aanwijzer niet, 4 % dode zone rond het midden; op 2026-12-29 met echte klikken in Chrome nagemeten.
 - [ ] **Joris**: `?start=lflb&coach=1` met een muis: klik op het beeld en start. Te gevoelig of te traag? (`scale` in `onMouseMove`, `controls.js`.)
 
 ## Ander verkeer in eigen kleuren (2026-12-28)
