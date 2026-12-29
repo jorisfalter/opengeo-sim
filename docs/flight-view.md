@@ -7726,8 +7726,74 @@ runway the index has as grass, gravel or unknown would have become asphalt), and
 asphalt a runway whose name the index does not know is left out. The runways that stay are the same pieces at the same length.
 
 What it does not do: the taxi route, the stands and the tower's traffic
-(`ground.js`) need the joined nodes and the stands, which tiles do not have,
-and still wait for Overpass.
+(`ground.js`) need the joined nodes and the stands, which tiles do not have.
+(Since 29 December they have a stand-in of their own: the next section.)
+
+## Taxi routes, stands and ground traffic when Overpass does not answer (29 December 2026)
+
+Everything that moves on the ground hangs on one Overpass answer
+(`groundAt` in `ground.js`): the aeroplanes that park and taxi at the field
+you are at, the Taxi button, a start at a stand, the lines on the map. With no
+answer `createAerodrome` gets no graph and "flies only": aeroplanes appear on
+the runway and vanish from it, and the apron is empty.
+
+Asked from here on 29 December, one question per field: FALE 1.3 s, SBRF
+0.9 s, LTFM 8.2 s, EDDM 1.5 s, HKJK 1.1 s; VHHH and KDEN refused after
+11.6 s, NZAA silent for the full 50 s. Three of eight with nothing, the same
+share as the paving saw the day before. (One afternoon, a sample.)
+
+`groundtiles.js` reads the same tiles as the paving stand-in, 4.5 km round
+the point (at most 49 tiles, so less near the poles: 3.2 km at 64° N), and
+makes Overpass's answer out of them:
+
+- **Junctions.** A tile has lines and no shared nodes. Two lines that cross
+  get a node at the crossing; a line that ends within 2.5 m of another one
+  ends on it; two points within 1.5 m are one (each tile rounds to 0.6 m in
+  its own way). On an aerodrome nothing bridges anything an aeroplane rolls
+  on, so a crossing is a junction.
+- **Stands.** A tile has gates, as points, and no parking positions. A gate
+  is the door in the terminal; the aeroplane stops in front of it. So a gate
+  becomes a parking position 28 m from the door towards the nearest taxiway,
+  drawn as the short line OpenStreetMap draws, which also gives the way out.
+  A gate with no taxiway within 500 m, or one within 25 m of it, stays a point.
+- **Not there:** holding points, the lanes between stands at fields that tag
+  them `taxilane`, and stands that have no gate (remote stands, cargo,
+  light-aircraft aprons). `aerodrome.js` already holds short of a runway
+  without a mapped holding point and crosses an apron in a straight line;
+  where a tile has no gate at all it parks at the ends of the taxiways, as it
+  does for a small field Overpass has no stands for.
+
+Asked of the real tiles, with Overpass switched off:
+
+| field | time | taxiways | stands | one net | stands the traffic can use | with Overpass |
+|-------|------|----------|--------|---------|----------------------------|---------------|
+| EDDM  | 1.4 s | 606 | 165 | 100 % | 39 | 58 (of 239) |
+| KDEN  | 0.6 s | 391 | 177 | 100 % | 25 | 36 (of 263) |
+| HKJK  | 0.1 s | 68  | 27  | 100 % | 14 | 51 (of 62)  |
+| SBRF  | 0.1 s | 72  | 25  | 100 % | 14 | 29 (of 89)  |
+| VHHH  | 0.7 s | 645 | 90  | 100 % | 7  | no answer   |
+| NZAA  | 0.2 s | 148 | 57  | 100 % | 25 | no answer   |
+| EHAM  | 0.8 s | 488 | 140 | 100 % | 41 | no answer   |
+| FALE  | 0.1 s | 45  | 18  | 99 %  | 9  | no answer   |
+| LFLB  | 0.1 s | 33  | 0   | 100 % | (taxiway ends) | — |
+
+"One net" is the share of the nodes in the largest connected piece. A made
+stand lies a median 18 to 25 m from the nearest parking position Overpass
+has (p90 29 to 77 m) at the four fields where both answered. Hong Kong's
+seven is the departure runway being further than the tiles reach.
+
+Who is asked when: Overpass first, always. The tiles only when it has failed
+or has said nothing for six seconds (its honest answers come in under two, or
+after eight to fifty), so a field Overpass answers at once costs no tile. A
+late answer of Overpass is kept and shelved as before, and whoever asks next
+gets it; the page swaps the map and the platform over when it has come in
+(`standIn` in `main.js`), the tower keeps what it built for that visit. A
+stand-in is never shelved and never "known" to the dice, and after a failure
+Overpass is asked again after five minutes at the earliest. The dice, which
+fetch ahead for a field nobody has chosen, ask for Overpass or nothing. The
+runway check (`checkFieldRunways`) does not run on a stand-in: its box is
+smaller, and a runway cut off at the edge would read as one that lies
+elsewhere. `npm run test:groundtiles` (in `test:veld`).
 
 ## The mouse flies the aeroplane (2026-12-28)
 

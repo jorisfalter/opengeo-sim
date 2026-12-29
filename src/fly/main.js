@@ -39,7 +39,7 @@ import { createGazetteer } from './gazetteer.js';
 import { createWhereCard } from './wherecard.js';
 import { createRecorder } from './recorder.js';
 import { createTaxi } from './taxi.js';
-import { askOverpass, chooseStand, groundAt, groundBusy, groundShelf } from './ground.js';
+import { askOverpass, chooseStand, groundAt, groundBusy, groundKnown, groundShelf } from './ground.js';
 import {
   createPavingSource, displacedEnds, drawnRunways, idbShelf, withDrawnRunways,
 } from './osmpaving.js';
@@ -2373,7 +2373,10 @@ async function main() {
    * way to tell why.
    */
   function checkFieldRunways(ground) {
-    if (!airportsReady()) return;
+    // Not against a stand-in from the tiles (groundtiles.js): it is read
+    // from a smaller box, and a runway cut off at the edge of that box would
+    // be taken for one that lies somewhere else.
+    if (!airportsReady() || ground.standIn) return;
     const field = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
     if (!field || field.ident === runwaysChecked || field.ident !== fieldGroundFor) return;
     runwaysChecked = field.ident;
@@ -3117,6 +3120,7 @@ async function main() {
   let paused = false;
   let brakes = start.onGround;
   let softAt = 0; // when the ground under the wheels was last looked up
+  let standInAt = 0; // when a stand-in for the field's layout was last checked for the real one
   // Flying into the ground ends the flight (crash.js). `crashed` is what the
   // aeroplane was doing when it did, or null; `lastPlace` is where it was
   // last put down, which is where "try again" puts it back.
@@ -4291,6 +4295,18 @@ async function main() {
       if (fieldGround) {
         wantPlatform(fieldGround);
         checkFieldRunways(fieldGround);
+        // A stand-in is what the tiles had while Overpass was slow. When
+        // Overpass's own answer has come in after all, that is the field —
+        // unless a taxi route is drawn on the stand-in: that keeps its ground.
+        if (fieldGround.standIn && fieldGround !== taxi.ground && now - standInAt > 5000 && airportsReady()) {
+          standInAt = now;
+          const near = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
+          if (near && near.ident === fieldGroundFor && groundKnown(near.lat, near.lon)) {
+            groundAt(near.lat, near.lon).then((ground) => {
+              if (fieldGroundFor === near.ident && fieldGround?.standIn && !ground.standIn) fieldGround = ground;
+            }).catch(() => {});
+          }
+        }
       } else if (airportsReady() && !paused) {
         const near = nearestAirports(aircraft.lat, aircraft.lon, 1, 25)[0];
         if (near && near.ident !== groundWanted && !groundBusy(near.lat, near.lon)) {
