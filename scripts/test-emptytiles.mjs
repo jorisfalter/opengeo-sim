@@ -77,12 +77,12 @@ const asked = [];
 globalThis.fetch = async (url) => {
   asked.push(String(url));
   if (!/\/\d+\/\d+\/\d+\.pbf/.test(url)) {
-    return { ok: true, status: 200, json: async () => ({ tiles: ['https://tiles.test/{z}/{x}/{y}.pbf'] }) };
+    return Response.json({ tiles: ['https://tiles.test/{z}/{x}/{y}.pbf'] });
   }
   const key = /(\d+\/\d+\/\d+)\.pbf/.exec(url)[1];
-  if (!withRoads.has(key)) return { ok: false, status: 204, arrayBuffer: async () => new ArrayBuffer(0) };
-  const bytes = roadTile();
-  return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer };
+  // Real responses: the roads are read as they come in (`promptFetch`).
+  if (!withRoads.has(key)) return new Response(null, { status: 204 });
+  return new Response(roadTile());
 };
 
 const { createGroundPaint } = await import('../src/fly/groundpaintlayer.js');

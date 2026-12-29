@@ -28,6 +28,7 @@
 // No Cesium and no DOM in this file, so scripts/test-groundpaint.mjs runs it
 // in node; groundpaintlayer.js is the part that hands it to Cesium.
 import { retryImagery } from './imageryretry.js';
+import { promptFetch } from './steadyfetch.js';
 import { decodeLines, readTile } from './vectortile.js';
 import { findStreetTiles } from './streettiles.js';
 
@@ -252,7 +253,7 @@ export const findPaintTiles = findStreetTiles;
  *   one that has it done in a worker (roadread.js).
  */
 export function createStrokeSource({
-  fetchImpl = (...a) => fetch(...a), template = null, keep = 48, now = () => Date.now(),
+  fetchImpl = promptFetch, template = null, keep = 48, now = () => Date.now(),
   read = (url) => readTile(fetchImpl, url, strokesOf), onBack = null,
 } = {}) {
   const tiles = new Map();

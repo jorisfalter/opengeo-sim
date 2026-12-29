@@ -17,6 +17,14 @@
 //
 // The road worker is refused here, so the page reads the tiles itself
 // (tileworker.js): the block is on the page's requests, not a worker's.
+//
+//   npm run test:roads:sky -- --hang
+//
+// The same, with OpenFreeMap not refusing but never answering, which is how a
+// connection dies on a phone: the requests of the outage stay unanswered for
+// good, those made after it are answered. Before the roads had a time limit
+// (`promptFetch` in steadyfetch.js) no tile of either layer ever failed, and
+// no street came after the outage either.
 import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -35,6 +43,7 @@ const shotsAt = process.argv.indexOf('--shots');
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 const distAt = process.argv.indexOf('--dist');
 const dist = distAt > 0 ? process.argv[distAt + 1] : 'dist';
+const hang = process.argv.includes('--hang');
 
 const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', dist], {
   stdio: 'ignore',
@@ -161,7 +170,24 @@ await send('Page.addScriptToEvaluateOnNewDocument', {
     }
   };`,
 });
-await send('Network.setBlockedURLs', { urls: ['*tiles.openfreemap.org*'] });
+// Never answered, unless the asker gives up on it; `__answer()` ends the
+// outage for every request made from then on.
+if (hang) {
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const real = window.fetch;
+      let out = true;
+      window.__answer = () => { out = false; };
+      window.fetch = (input, init) => {
+        const url = String(input?.url ?? input);
+        if (!out || !url.includes('tiles.openfreemap.org')) return real(input, init);
+        return new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      };
+    })();`,
+  });
+} else await send('Network.setBlockedURLs', { urls: ['*tiles.openfreemap.org*'] });
 await send('Page.navigate', {
   url: `http://127.0.0.1:${PORT}/fly.html?start=HKJK&time=12:00&vis=40000&coach=0&${BARE}`,
 });
@@ -180,11 +206,20 @@ for (let i = 0; i < 90 && !failed.every((n) => n > 0); i += 1) {
 }
 await sleep(OUTAGE);
 const during = JSON.parse(await evaluate(census));
+// How much ground is drawn, and how fine, to set beside another build's: the
+// outage should cost the streets and not the ground.
+const ground = JSON.parse(await evaluate(`(() => {
+  const levels = [];
+  window.__fly.viewer.scene.globe._surface.forEachRenderedTile((tile) => levels.push(tile.level));
+  return JSON.stringify({ pieces: levels.length, finest: Math.max(0, ...levels) });
+})()`));
+console.log(`      ground drawn during the outage: ${ground.pieces} pieces, the finest of level ${ground.finest}`);
 await shoot('outage');
 check('during the outage tiles of both layers failed', failed.join(' and '), failed.every((n) => n > 0));
 check('and no streets are on the ground', JSON.stringify(during), during.drape === 0 && during.paint === 0);
 
-await send('Network.setBlockedURLs', { urls: [] });
+if (hang) await evaluate('window.__answer()');
+else await send('Network.setBlockedURLs', { urls: [] });
 await sleep(SETTLE);
 const after = JSON.parse(await evaluate(census));
 await shoot('after');

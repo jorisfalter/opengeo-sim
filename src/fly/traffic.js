@@ -26,7 +26,7 @@ import { HIDDEN, PROP, propScale } from './airframes.js';
 import { HIGH_FT, trailOf, weights } from './contrails.js';
 import { offset, piston } from './aerodrome.js';
 import { FAR_KM, NEAR_KM, drawnAs, liveryOf, sharedLiveries } from './livery.js';
-import { along, distanceKm, flightState, flightsOn, hash, kindOf, progressAt, routeSchedule } from './movements.js';
+import { distanceKm, flightState, flightsOn, hash, kindOf, lookout, progressAt, routeSchedule, routeWindow } from './movements.js';
 import { MIN_ROUTE_KM, TERMINAL_KM, createTerminal } from './terminal.js';
 
 const FT = 0.3048;
@@ -41,8 +41,10 @@ const RESCAN_KM = 15;
 const RESCAN_MS = 20000;
 // Standing still, the same routes pass; this far is worth asking again.
 const RESCAN_LEAST_KM = 1;
-// Over Europe that is a third of a second of work, so it is done this much
-// at a time: so many milliseconds a frame, or this share of a slow one.
+// Over Europe that is some tens of milliseconds of work on a laptop (it was a
+// third of a second until movements.js' `routeWindow`) and more on a tablet,
+// so it is done this much at a time: so many milliseconds a frame, or this
+// share of a slow one.
 const SCAN_SLICE_MS = 3;
 const SCAN_SHARE = 0.15;
 // How often to ask which flights exist; their positions move every frame.
@@ -134,13 +136,6 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
       loading ??
       fetchData(asset('airports/routes.json'))
         .then((data) => {
-          // Midpoints up front: the first cull is one distance per route and
-          // it runs over all forty-eight thousand of them.
-          data.mid = data.routes.map((route) => {
-            const from = data.airports[route[1]];
-            const to = data.airports[route[2]];
-            return along(from[1], from[2], to[1], to[2], 0.5);
-          });
           table = data;
           return table;
         })
@@ -301,54 +296,21 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   }
 
   /**
-   * When a route is within range, as a window on its own progress.
-   *
-   * Walking the whole route and asking "where is this flight now, and is it
-   * near" costs two great-circle interpolations per flight per census, and
-   * over eight thousand routes that is a frame every half second. But a route
-   * is a fixed line and we are a fixed point until we move: the stretch of it
-   * that comes within range is one arc, and it can be found once. After that
-   * the census is a division and two comparisons.
-   */
-  function rangeWindow(from, to, km, lat, lon) {
-    const steps = Math.max(8, Math.min(64, Math.ceil(km / 60)));
-    let first = -1;
-    let last = -1;
-    for (let i = 0; i <= steps; i += 1) {
-      const [pLat, pLon] = along(from[1], from[2], to[1], to[2], i / steps);
-      if (distanceKm(lat, lon, pLat, pLon) > RANGE_KM) continue;
-      if (first < 0) first = i;
-      last = i;
-    }
-    if (first < 0) return null;
-    // One step either side, because the samples are coarser than the arc.
-    return [(first - 1) / steps, (last + 1) / steps];
-  }
-
-  /**
    * Narrows forty-eight thousand routes down to the ones passing nearby.
    * Stops for breath every so many; the answer is what it returns.
    */
   function* scan(lat, lon) {
     const out = [];
+    const eye = lookout(lat, lon, RANGE_KM);
     for (let i = 0; i < table.routes.length; i += 1) {
       if (i % 50 === 49) yield;
       const route = table.routes[i];
-      const mid = table.mid[i];
-      const reach = route[4] / 2 + RANGE_KM;
-      // Latitude alone throws most of the world out without a single call to
-      // a trigonometric function, which matters at forty-eight thousand.
-      if (Math.abs(mid[0] - lat) * 111 > reach) continue;
-      if (distanceKm(lat, lon, mid[0], mid[1]) > reach) continue;
-      const window = rangeWindow(
-        table.airports[route[1]],
-        table.airports[route[2]],
-        route[4],
-        lat,
-        lon,
-      );
-      // Passing close to the middle of a long route is not the same as coming
-      // near it: half the ones that survive the first test never do.
+      // The stretch of it that comes within range, as a window on its own
+      // progress: a route is a fixed line and we are a fixed point until we
+      // move, so it is found once here and the census after that is a
+      // division and two comparisons. movements.js, where the test can
+      // reach it, says how.
+      const window = routeWindow(table, i, eye);
       if (!window) continue;
       // And only the part of it that is the sky's, not a field's. The last
       // 26 km at either end is terminal.js's, down to the runway, and at the

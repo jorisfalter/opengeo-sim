@@ -16,7 +16,9 @@
 //   - where roads are wanted: not under an orthophoto, but in the foreign
 //     corners of its box;
 //   - the source: one fetch per tile however often it is asked, the sea is
-//     empty, and a service that is down is not asked once per tile.
+//     empty, and a service that is down is not asked once per tile;
+//   - a request that fails, and one that is never answered at all: neither
+//     costs the roads for longer than the outage.
 //
 // `--live` is the measurement in docs/flight-view.md: the zoom-13 tile at
 // five places from the real service, with bytes, decode time and what is in
@@ -30,6 +32,7 @@ import {
   createRoadSource, decodeRoads, drawRoads, findRoadTiles, MAX_LEVEL, metresPerPixel, roadStyle, roadsWanted,
   SOURCE_MAX_ZOOM, sourceTile, UNCOVERED,
 } from '../src/fly/roadtiles.js';
+import { PROMPT_SILENT_MS } from '../src/fly/steadyfetch.js';
 
 let failures = 0;
 const check = async (name, fn) => {
@@ -421,9 +424,14 @@ await check('a worker whose script did not load costs no tile: the question is a
 // ---- The service comes back (imageryretry.js, handed vector tiles). The
 // timers are the real ones' stand-ins, turned by hand; `globe` is what Cesium
 // does: ask for a picture once, and again only when the layer is laid anew.
-async function outage(kind, brokenIs) {
+//
+// With `hang` the requests are the page's own (no `fetchImpl` handed in) and
+// a broken one is not refused but never answered, until whoever asked gives
+// up on it.
+async function outage(kind, brokenIs, { hang = false } = {}) {
   const real = globalThis.setTimeout;
   const realNow = Date.now;
+  const realFetch = globalThis.fetch;
   let clock = 1e6;
   const timers = [];
   globalThis.setTimeout = (fn, ms) => { timers.push({ at: clock + ms, fn }); return { unref() {} }; };
@@ -443,8 +451,22 @@ async function outage(kind, brokenIs) {
       asked.then((drawn) => w.seen.set(x, drawn));
     }
   };
+  if (hang) {
+    globalThis.fetch = (url, init) => {
+      w.calls += 1;
+      if (w.up || !brokenIs(url)) {
+        return Promise.resolve(url.endsWith('/planet') ? Response.json(PLANET) : new Response(TILE));
+      }
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    };
+  }
   const make = kind === 'drape' ? createRoadSource : createStrokeSource;
-  const source = make({ fetchImpl, now: () => clock, onBack: () => { w.laid += 1; lay(); } });
+  const source = make({
+    ...(hang ? {} : { fetchImpl }), now: () => clock, onBack: () => { w.laid += 1; lay(); },
+  });
+  w.source = source;
   w.drawn = () => [...w.seen.values()].filter(Boolean).length;
   w.advance = async (ms) => {
     const end = clock + ms;
@@ -458,7 +480,7 @@ async function outage(kind, brokenIs) {
     }
     clock = end;
   };
-  w.stop = () => { globalThis.setTimeout = real; Date.now = realNow; };
+  w.stop = () => { globalThis.setTimeout = real; Date.now = realNow; globalThis.fetch = realFetch; };
   lay();
   await settle();
   return w;
@@ -486,6 +508,32 @@ for (const kind of ['drape', 'paint']) {
         await w.advance(600000);
         assert.equal(w.calls, settled, 'and then it is quiet');
         assert.equal(w.laid, 1);
+      } finally {
+        w.stop();
+      }
+    });
+  }
+  // A request nobody answers is how a connection dies on a phone. Plain
+  // `fetch` waits for it for ever: the ground under that tile waited with it,
+  // six of them were all the places roaddrape.js has, and the TileJSON
+  // unanswered was every road of the visit.
+  for (const [what, brokenIs] of [
+    ['the TileJSON', (url) => url.endsWith('/planet')],
+    ['the tiles', (url) => !url.endsWith('/planet')],
+  ]) {
+    await check(`${kind}: ${what} never answered is given up on, and then the roads come by themselves`, async () => {
+      const w = await outage(kind, brokenIs, { hang: true });
+      try {
+        await w.advance(PROMPT_SILENT_MS - 100);
+        assert.equal(w.seen.size, 0, 'given up on too early for a slow line');
+        await w.advance(200);
+        assert.equal(w.seen.size, 10, 'still waiting');
+        assert.equal(w.drawn(), 0);
+        if (kind === 'drape') assert.equal(w.source.pending, 0, 'places still taken');
+        w.up = true;
+        await w.advance(60000);
+        assert.equal(w.drawn(), 10);
+        assert.ok(w.laid >= 1);
       } finally {
         w.stop();
       }
