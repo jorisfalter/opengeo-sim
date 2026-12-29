@@ -93,7 +93,7 @@ export function pickVoices(all) {
   return decent.length ? decent : english;
 }
 
-export function createRadio(root, { audible = () => true, onCall, onTune, onTalk } = {}) {
+export function createRadio(root, { audible = () => true, volume = () => 1, onCall, onTune, onTalk } = {}) {
   const box = document.createElement('div');
   box.className = 'fly-radio';
   box.innerHTML = '<ol class="fly-radio__log" aria-live="polite"></ol>'
@@ -129,7 +129,7 @@ export function createRadio(root, { audible = () => true, onCall, onTune, onTalk
       for (let i = 0; i < length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
       const source = sound.createBufferSource(); source.buffer = buffer;
       const band = sound.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 1900; band.Q.value = 0.8;
-      const gain = sound.createGain(); gain.gain.value = level;
+      const gain = sound.createGain(); gain.gain.value = level * volume();
       source.connect(band).connect(gain).connect(sound.destination);
       source.start();
     } catch { /* No sound is a quiet radio, not a broken one. */ }
@@ -177,7 +177,7 @@ export function createRadio(root, { audible = () => true, onCall, onTune, onTalk
       // voice sound like a machine.
       u.rate = 1.05 + ((h >>> 8) % 11) / 100;
       u.pitch = 0.94 + ((h >>> 16) % 13) / 100;
-      u.volume = 1;
+      u.volume = volume();
       u.onend = done; u.onerror = done;
       synth.speak(u);
     }

@@ -192,6 +192,7 @@ the form a session working here will read them.
 | `docs/windsocks.md` | Where the windsocks stand at every field, and how they hang |
 | `docs/pylons.md` | Power lines, wind turbines and masts: where they come from and how they are drawn |
 | `docs/parked.md` | Car parks and the cars in them: where they come from and how they are laid out |
+| `docs/ships.md` | Ships on the sea lanes and ferries on their lines: the density grid, how many, how they are drawn |
 | `docs/licensing.md` | Code is MIT, data keeps its own licence; the full reasoning |
 | `ATTRIBUTION.md` | Every source, its licence, and what it requires |
 

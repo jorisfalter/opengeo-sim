@@ -2914,3 +2914,7 @@ body.is-film > :not(#scene):not(.fly-film):not(script) { display: none !importan
   .fly-route { grid-template-columns: 1fr; grid-template-rows: 42% 1fr; }
   .fly-route__side { border-left: 0; border-top: 1px solid var(--fly-line); }
 }
+
+/* The volume, beside the Sound button (main.js). */
+.fly-hud__volume { width: 84px; margin: 0 4px; align-self: center; accent-color: var(--fly-accent); cursor: pointer; pointer-events: auto; }
+.fly-hud__volume[hidden] { display: none; }

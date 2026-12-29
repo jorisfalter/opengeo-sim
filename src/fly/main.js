@@ -48,6 +48,7 @@ import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
 import { createDescent } from './descent.js';
 import { createPlan, distanceBetween } from './plan.js';
+import { keepLoading } from './background.js';
 import { createPlanMap } from './planmap.js';
 import { createArrival } from './arrival.js';
 import { createScenery } from './scenery.js';
@@ -72,7 +73,7 @@ import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
 import { homeField } from './aerodrome.js';
-import { createSound, kitFor } from './sound.js';
+import { createSound, kitFor, voiceLoudness } from './sound.js';
 import { createCallouts } from './callouts.js';
 import {
   approachEnds, departureEnd, deviation, landableField, linedUp, pickEnd, windRunways,
@@ -81,12 +82,15 @@ import {
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createCraftLights } from './craftlights.js';
+import { MOST, MOST_TOUCH, trailAir } from './contrails.js';
 import { createWindsocks } from './windsocks.js';
 import { createControlTowers } from './controltowers.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
 import { createParkedCars } from './parkedcars.js';
+import { createShips } from './ships.js';
+import { SHIPS_CREDIT } from './shiptracks.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
@@ -1397,6 +1401,16 @@ async function main() {
     // in the PC-24, no flaps in the Concorde. See kitFor in sound.js.
     kit: kitFor(type),
   });
+  // The volume, beside the button and only while there is sound. It lets go of
+  // the keyboard once moved: a slider with the focus eats the arrow keys, and
+  // those fly the aeroplane.
+  const volumeSlider = document.querySelector('[data-volume]');
+  if (volumeSlider) {
+    volumeSlider.value = sound.volume;
+    volumeSlider.addEventListener('input', () => { sound.volume = volumeSlider.value; });
+    volumeSlider.addEventListener('change', () => volumeSlider.blur());
+    volumeSlider.addEventListener('pointerup', () => volumeSlider.blur());
+  }
   // The radio altimeter's voice on the way down: "five hundred … fifty,
   // forty, thirty, twenty, ten". Which word when is callouts.js; it is
   // followed whether or not the sound is on, so that switching sound on at
@@ -1510,13 +1524,29 @@ async function main() {
     fieldOf: (ident, lat, lon) => (airportsReady() ? nearestAirports(lat, lon, 6, 4).find((f) => f.ident === ident) ?? null : undefined),
     report: () => (windOn ? weather.report : null),
     own: () => tower.field?.ident ?? null,
+    // The lines they leave across the sky, traffic on or off. `?contrails=0`
+    // leaves the high sky empty, as does a sky without air.js to draw them.
+    trails: params.get('contrails') === '0' || params.get('air') === '0' ? 0 : smallScreen ? MOST_TOUCH : MOST,
   });
+  // How cold and damp it is up there, for those lines: made anew only when
+  // the forecast is.
+  let trailLives = null;
+  let trailsFor;
+  const trailLivesNow = () => {
+    const profile = windOn ? aloft.profile : null;
+    if (!trailLives || profile !== trailsFor) {
+      trailsFor = profile;
+      trailLives = trailAir(profile);
+    }
+    return trailLives;
+  };
   // The aeroplanes at the field itself, and the controller they and you are
   // talking to. On unless `?tower=0`: this is not scenery three miles off but
   // the thing in front of you at the holding point.
   const CALLSIGNS = { pc24: 'PILATUS 24', a320: 'AIRBUS 320', a380: 'AIRBUS 380 HEAVY', concorde: 'CONCORDE 001' };
   const radio = createRadio(document.querySelector('#hud'), {
-    audible: () => sound.enabled,
+    audible: () => sound.enabled && sound.volume > 0,
+    volume: () => voiceLoudness(sound.volume),
     onTalk: (yes) => sound.duck(yes),
     onCall: () => callTower(),
     onTune: () => changeTower(),
@@ -1648,6 +1678,9 @@ async function main() {
   // sharp photograph shows them already (parkedcars.js). `?parked=0`.
   const parked = createParkedCars(viewer, { ready: boxesReady, loader: things, photographed: roads.photographed });
   if (params.get('parked') === '0') parked.toggle(false);
+  // Ships on the lanes and ferries on their lines. `?ships=0` leaves them out.
+  const ships = createShips(viewer);
+  if (params.get('ships') === '0') ships.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
   // from the lamps that are placed one by one. `?glow=0` turns it off.
@@ -1870,6 +1903,7 @@ async function main() {
       skyline.toggle(false);
       pylons.toggle(false);
       parked.toggle(false);
+      ships.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -1917,6 +1951,7 @@ async function main() {
   panel.attribute(PAINT_CREDIT);
   panel.attribute(SKYLINE_CREDIT);
   panel.attribute(PYLONS_CREDIT);
+  panel.attribute(SHIPS_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -3635,6 +3670,9 @@ async function main() {
       parked.update(aircraft.lat, aircraft.lon, {
         night: sky.state?.night ?? 0, light: sky.gloom ?? 1, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
+      ships.update(aircraft.lat, aircraft.lon, delta, {
+        night: sky.state?.night ?? 0, visibility: sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
+      });
       streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
         sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       // Beyond the streets, the towns: 0.9 so the two overlap by a street
@@ -3750,17 +3788,21 @@ async function main() {
   }
 
   // ---- the loop -----------------------------------------------------------
-  function frame(now) {
+  let hiddenLoad = null;
+  // `unseen`: drawn in a hidden tab, only to fetch the world (background.js).
+  // The clock stands still, nothing makes a sound, and the next picture is not
+  // this one's to ask for.
+  function frame(now, unseen = false) {
     // Two clocks. The simulation step is clamped, so one slow frame cannot
     // launch the aeroplane across a valley; the controls run on the real
     // elapsed time, so the throttle lever takes two seconds to travel whether
     // the machine is managing sixty frames a second or six.
-    const wall = Math.min(0.5, (now - last) / 1000);
+    const wall = unseen ? 0 : Math.max(0, Math.min(0.5, (now - last) / 1000));
     const real = Math.min(0.1, wall);
     last = now;
-    if (film.playing) {
+    if (film.playing && !unseen) {
       filmFrame(real, wall);
-      requestAnimationFrame(frame);
+      requestAnimationFrame(seen);
       return;
     }
     // The rate you asked for, and the rate you get: near the ground it is held
@@ -4386,7 +4428,7 @@ async function main() {
               : '',
     });
     // Rain on the glass is heard from the same rate the glass is wetted by.
-    sound.update(aircraft, {
+    if (!unseen) sound.update(aircraft, {
       rainMmH: rainForced ?? weather.report?.precipMmH ?? 0,
       frozen: rainForced === null && Boolean(weather.report?.frozen),
     });
@@ -4409,9 +4451,10 @@ async function main() {
       throttle: aircraft.throttle ?? axes.throttle ?? 0,
       seconds: flightClock,
     });
-    if (called) sound.say(called);
+    if (called && !unseen) sound.say(called);
     trafficClock += delta;
-    traffic.update(aircraft, trafficClock);
+    traffic.update(aircraft, trafficClock, trailLivesNow());
+    sky.air?.trails(traffic.trails);
     tower.update(delta, towerMe(), {
       going: dest.field,
       atHold: taxi.parked && taxi.kind === 'runway',
@@ -4419,7 +4462,7 @@ async function main() {
     craftLights.update(tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit, sky.state ?? null);
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
-    recorder.update(aircraft, {
+    if (!unseen) recorder.update(aircraft, {
       altFt: altFtMsl,
       aglFt: aircraft.agl !== undefined ? aircraft.agl / FT : (aircraft.alt - ground) / FT,
       groundM: Number.isFinite(ground) ? ground : null,
@@ -4441,8 +4484,10 @@ async function main() {
       ground: fieldGround,
       taxi: taxiState?.points ?? null,
     });
-    requestAnimationFrame(frame);
+    if (!unseen) requestAnimationFrame(seen);
   }
+  // requestAnimationFrame hands over a time and nothing else.
+  const seen = (now) => frame(now);
 
   // ---- buttons ------------------------------------------------------------
   // Steering is held, not clicked, so the rudder buttons work on press and
@@ -4746,6 +4791,7 @@ async function main() {
     streets,
     cars,
     parked,
+    ships,
     film,
     trees,
     pylons,
@@ -4841,6 +4887,7 @@ async function main() {
     lookahead,
     plan,
     planMap,
+    get hiddenLoad() { return hiddenLoad; },
     armPlan,
     scene,
     sim,
@@ -4932,7 +4979,16 @@ async function main() {
     });
   fetchWorld(30000);
   starting = false;
-  requestAnimationFrame(frame);
+  requestAnimationFrame(seen);
+  hiddenLoad = keepLoading({
+    draw: () => {
+      if (film.playing) return;
+      viewer.resize();
+      viewer.render();
+      frame(performance.now(), true);
+    },
+    loaded: () => scene.globe.tilesLoaded,
+  });
 }
 
 main().catch((error) => {

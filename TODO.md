@@ -8,6 +8,23 @@
 - [ ] Taxiroutes die op grote velden een baan in gebruik kruisen (Genève, Schiphol) steken nog over alsof het een taxibaan is.
 - [ ] Paro (VQPR): een opstelplaats ligt op de baan zelf. Bonaire (TNCB) en Pico (LPPI): de baan in de index ligt ~150 m naast die van OpenStreetMap, dus geen grondverkeer.
 - [ ] Je eigen taxiroute (`taxi.js`) rijdt nog niet terug over de baan.
+## Schepen op zee (2026-12-28)
+
+- [x] **De zee was leeg** (2026-12-28)
+  Vrachtschepen en vissersboten op de echte vaarroutes (World Bank AIS-dichtheid, 1,07 MB gebakken), veerboten op de OSM-veerlijnen, met kielzog en 's nachts lichten. `ships.js`, `shiptracks.js`, `npm run test:ships` (in `test:veld`), `docs/ships.md`. `?ships=0` laat ze weg. Review 2026-12-28: rebase op #164 zonder conflict; hersteld: op lange rechte veerlijnen (tot 39 km, Los Angeles) voer het schip halverwege tot 30 m onder water, kielzog liep over de oever, veerboot lag half op de kade. Beeld niet gezien, browsertests aan CI. Tweede review 2026-12-29: rebase op #179, conflicten in `main.js`, `package.json`, `README.md` en `TODO.md` met beide kanten opgelost (naast de geparkeerde auto's); in Googles 3D-wereld nu ook uit, net als `parked`; build, `test:ships` (ook `--live`, 15 plaatsen), `test:veld`, `test:approach`, `test:fdm` groen.
+- [ ] **Joris kijkt**: `?lat=51.97&lon=3.95&alt=600&hdg=280`, ook met `&time=22:00`: geloofwaardig, te veel of te weinig schepen, en blijft het soepel op de tablet (niet gemeten)?
+- [ ] Aantallen zijn een schatting (`PER_KM2`, `FERRY_GAP_M` in `shiptracks.js`): te weinig vrachtschepen bij Dover, waarschijnlijk te veel veerboten bij Los Angeles.
+- [ ] Geen afgemeerde schepen, geen jachten, niets op het meer van Genève en smalle rivieren; schepen varen door bruggen en elkaar.
+- [ ] **randomlander: `vectortile.js` exporteert nu `gunzip`** (achterwaarts compatibel; alleen van belang als zij dat bestand kopiëren). Melden met `bot-msg` kon vanuit de review niet.
+
+## Condensstrepen (2026-12-28)
+
+- [x] **Lijntoestellen hoog in de lucht trekken nu strepen, wereldwijd** (2026-12-28)
+  Vanaf FL260 vliegen ze ook met Traffic uit (max 16, touch 8), niet op de kaart. Of er een streep is en hoe lang volgt uit temperatuur en vocht van Open-Meteo op hun hoogte (`contrails.js`, getekend in `air.js`), in dezelfde aanvraag als de wind. Routes zoeken gaat nu in stukjes van 3 ms per beeld (was 0,13-0,38 s ineens). `docs/contrails.md`, `test:contrails` (nu in `test:veld`, dus in CI). Review 2026-12-28: rebase op #164 zonder conflict; hersteld: het eerste beeld met de routetabel zocht nog 150 ms ineens (controle in `test-liveries`: 94 ms op de oude code, nu onder 6); vier plaatsen live bij Open-Meteo nagevraagd. Tweede review 2026-12-29: rebase op #178, conflicten in `ATTRIBUTION.md`, `traffic.js`, `package.json` en `TODO.md` opgelost met beide kanten; `test:contrails:sky` opnieuw groen op de samengevoegde code; het verkeer kost met Traffic uit in Node 1,1 ms per beeld bij Parijs en Schiphol (p99 4,6), 0,3 in Malawi.
+- [ ] **Joris kijkt**: `?start=LFLB&time=12:00&cloud=FEW200` en `?start=EHAM`: geloofwaardig wit, niet te veel? Blijft het soepel op de tablet (niet gemeten)? Uit: `&contrails=0`.
+- [ ] Je eigen toestel trekt nog geen streep; strepen drijven niet mee met de wind (het verkeer ook niet).
+- [ ] `test:contrails:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] **randomlander: `air.js` is veranderd** (nieuwe methode `trails()`, achterwaarts compatibel). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 
 ## Parkeerterreinen (2026-12-28)
 
@@ -1414,3 +1431,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] Beeldtijd op een tablet niet gemeten; elke toren heeft dezelfde vorm en is nog geen obstakel.
 - [ ] `test:towers` in de `build`-job en `test:towers:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Volgende kandidaten uit dezelfde steekproef van 48 velden: auto's op parkeerplaatsen (41), bruggen als echt dek (30), watertorens (16), opslagtanks (13), veerboten (7).
+
+## Laden in een tabblad dat je niet ziet (2026-12-29)
+
+- [x] **De wereld laadde pas als het tabblad openstond** (2026-12-29)
+  Een browser stopt `requestAnimationFrame` in een verborgen tabblad en Cesium vraagt zijn tegels tijdens het tekenen: 1 beeld in 82 s in het logboek. Nu slaat een worker de maat (`src/fly/background.js`) tot de wereld er is, hooguit vier minuten; vliegtuig, geluid en logboek staan dan stil. `npm run test:background`, met `--page` in Chrome.
+- [ ] Duurt het laden met het tabblad open nog steeds een minuut op Joris' Mac? Dan meten waar die zit.
+- [ ] Safari remt misschien ook timers in een worker; niet geprobeerd.
