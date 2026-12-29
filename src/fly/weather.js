@@ -505,7 +505,7 @@ export async function observationNear(lat, lon, ms = 4000) {
  * - **An off-switch**, and the switch is off until asked. Nothing about how
  *   the aeroplane flies may change without the pilot having said so.
  */
-export function createWeather({ onNotice } = {}) {
+export function createWeather({ onNotice, say = windText } = {}) {
   let report = null;
   let at = null; // where that report was fetched for
   let nearby = []; // every station the last query found, nearest first
@@ -622,10 +622,10 @@ export function createWeather({ onNotice } = {}) {
         failed = null;
         onNotice?.(
           next.source === 'metar'
-            ? `Weather: ${next.station} ${windText(next)}, Q${Math.round(next.qnhHpa ?? 0)}`
+            ? `Weather: ${next.station} ${say(next)}, Q${Math.round(next.qnhHpa ?? 0)}`
             : metarTrouble
-              ? `Weather: no observation through (${metarTrouble}) — forecast model for now, ${windText(next)}`
-              : `Weather: no station nearby — forecast model, ${windText(next)}`,
+              ? `Weather: no observation through (${metarTrouble}) — forecast model for now, ${say(next)}`
+              : `Weather: no station nearby — forecast model, ${say(next)}`,
         );
       } else if (failed) {
         onNotice?.(`No weather: ${failed}`);

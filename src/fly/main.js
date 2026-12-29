@@ -66,6 +66,7 @@ import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
 import { createAloft, createEase } from './aloft.js';
 import { createBumps } from './bumps.js';
+import { byCompass, compassText, createCompass } from './compass.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
@@ -1058,7 +1059,17 @@ async function main() {
   // - `airAt`   — the last report pressure and temperature were handed to
   //               JSBSim for, so that goes in once per observation rather
   //               than sixty times a second.
-  const weather = createWeather({ onNotice: (message) => panel.notice(message) });
+  //
+  // The numbers a pilot reads are by the compass, the rest of this file is in
+  // true ones: compass.js. A wind is turned at the last moment before it is
+  // shown, because what is worked out with it is worked out in true.
+  const compass = createCompass();
+  compass.moved(aircraft.lat, aircraft.lon);
+  const magnetic = (report) => byCompass(report, aircraft.lat, aircraft.lon);
+  const weather = createWeather({
+    onNotice: (message) => panel.notice(message),
+    say: (report) => windText(magnetic(report)),
+  });
   // The wind above the boundary layer, from the forecast model: see aloft.js.
   // `windNow` is the wind the flight model was last given, for the glass.
   const aloft = createAloft();
@@ -1162,10 +1173,11 @@ async function main() {
    * thousand feet up is already another one and at cruise has nothing to do
    * with any windsock — to the nearest five degrees, so it does not flicker.
    */
+  const windIsStations = () => !windNow || windNow.deg === null || aircraft.onGround || !((aircraft.agl ?? 0) > 15);
   const windShown = () => {
     if (!windOn) return null;
-    if (!windNow || windNow.deg === null || aircraft.onGround || !((aircraft.agl ?? 0) > 15)) return weather.report;
-    return { windDeg: (Math.round(windNow.deg / 5) * 5) % 360 || 360, windKt: windNow.kt, gustKt: null };
+    if (windIsStations()) return magnetic(weather.report);
+    return { windDeg: (Math.round((windNow.deg - compass.variation + 360) / 5) * 5) % 360 || 360, windKt: windNow.kt, gustKt: null };
   };
 
   /**
@@ -2414,6 +2426,12 @@ async function main() {
           below, which is a different thing and is not always the same place.
         </p>
         <p>
+          Directions are by the compass, as in any cockpit, so a runway's
+          course is close to its number and a wind can be read against it. The
+          map has true north up. In the far north and in Antarctica a compass
+          is no use, and there the figures are true and the glass says TRU.
+        </p>
+        <p>
           <strong>Wind: off</strong> gives you the still air this simulator used
           to have, for practising something else. <strong>Altimeter</strong>
           switches the subscale between the local QNH — on which the tape reads
@@ -2498,8 +2516,8 @@ async function main() {
    * stand next to each other. Nothing on the ground, where they are one.
    */
   function windHereRow() {
-    const shown = windShown();
-    if (!shown || shown === weather.report) return '';
+    const shown = windIsStations() ? null : windShown();
+    if (!shown) return '';
     const where = `${(Math.round((aircraft.alt - datum) / FT / 100) * 100).toLocaleString('en')} ft`;
     return `<div><dt>Wind here</dt><dd>${windText(shown)} at ${where}${
       aloft.profile ? '' : ' — no forecast for this height yet'
@@ -2593,7 +2611,7 @@ async function main() {
         }${age === null ? '' : `, ${age < 1 ? 'just now' : `${age} min old`}`}</p>
         ${stations}
         <dl>
-          <div><dt>Wind</dt><dd>${windText(report)}</dd></div>
+          <div><dt>Wind</dt><dd>${windText(magnetic(report))}</dd></div>
           ${windHereRow()}
           <div><dt>QNH</dt><dd>${report.qnhHpa === null ? '—' : `${Math.round(report.qnhHpa)} hPa`}</dd></div>
           <div><dt>Temp</dt><dd>${report.tempC === null ? '—' : `${Math.round(report.tempC)} °C`}${
@@ -2651,7 +2669,7 @@ async function main() {
         }${short ? ' is-short' : ''}">
           <button type="button" data-runway="${end.runway}" data-ident="${field.ident}">
             <strong>${end.runway}</strong>
-            <span class="fly-atc__course">${String(Math.round(end.course)).padStart(3, '0')}°</span>
+            <span class="fly-atc__course">${compassText(end.course, end)}°</span>
             <span class="fly-atc__len">${Math.round(end.lengthM)} m${end.lighted ? ' · lit' : ''}</span>
             <span class="fly-atc__wind">${wind}</span>
             ${i === 0 && head > -3 && usable ? '<span class="fly-atc__best">best</span>' : ''}
@@ -2733,7 +2751,7 @@ async function main() {
         weather.useField(field, { lat: aircraft.lat, lon: aircraft.lon }).then((picked) => {
           if (picked) {
             panel.notice(
-              `Weather for ${field.ident} — ${picked.source === 'metar' ? picked.station : 'forecast model'}, ${windText(picked)}`,
+              `Weather for ${field.ident} — ${picked.source === 'metar' ? picked.station : 'forecast model'}, ${windText(magnetic(picked))}`,
             );
           }
           renderAtc();
@@ -2750,7 +2768,7 @@ async function main() {
         panel.notice('Weather from the nearest station again');
       } else {
         const picked = weather.use(station);
-        if (picked) panel.notice(`Weather from ${picked.station} — ${windText(picked)}`);
+        if (picked) panel.notice(`Weather from ${picked.station} — ${windText(magnetic(picked))}`);
       }
       renderAtc();
       return;
@@ -3383,7 +3401,7 @@ async function main() {
     // Said once you are on your way, and again if the wind turns it round.
     if (dest.end && dest.head >= 1 && !aircraft.onGround && dest.told !== dest.end.runway) {
       dest.told = dest.end.runway;
-      const wind = dest.report ? ` · ${windText(dest.report)}` : '';
+      const wind = dest.report ? ` · ${windText(byCompass(dest.report, dest.field.lat, dest.field.lon))}` : '';
       panel.notice(`${dest.field.ident}: runway ${dest.end.runway} in use${wind}`);
     }
   }
@@ -3462,7 +3480,7 @@ async function main() {
    * the other two away from you.
    */
   const apTarget = () => ({
-    heading: apArm.hdg ? ((((apSel.hdg % 360) + 360) % 360) * DEG) : null,
+    heading: apArm.hdg ? (((((apSel.hdg + compass.variation) % 360) + 360) % 360) * DEG) : null,
     alt: apArm.alt ? apSel.alt * FT + datum : null,
     speed: apArm.spd ? apSel.spd : null,
     free: true,
@@ -3472,7 +3490,7 @@ async function main() {
   function seedAp(force = false) {
     if (apSeeded && !force) return;
     apSeeded = true;
-    const now = apSeed(aircraft, type, datum);
+    const now = apSeed(aircraft, type, datum, compass.variation);
     apSel.hdg = now.hdg;
     apSel.alt = clampAlt(now.altFt);
     apSel.spd = clampSpd(now.spd);
@@ -3769,6 +3787,13 @@ async function main() {
         ? groundSteer(axes.roll, axes.pitch, (aircraft.groundSpeed ?? 0) / KT)
         : 0;
     const pedals = clamp(axes.yaw + buttonYaw + tiller, -1, 1);
+    const swung = compass.moved(aircraft.lat, aircraft.lon);
+    if (swung) {
+      // Over the line where headings go over to true north: the autopilot
+      // keeps the way it was flying and the number in the box follows.
+      apSel.hdg = (Math.round(apSel.hdg + swung) + 720) % 360;
+      showAp();
+    }
     if (delta > 0) {
       // Taking the controls switches the autopilot out, the way it would —
       // but only the controls it was holding. With the speed armed on its own
@@ -4291,6 +4316,8 @@ async function main() {
       // is set to. Both are blank when the weather is switched off, which is
       // the honest reading: there is then no wind rather than no information.
       wind: windShown(),
+      variation: compass.variation,
+      trueNorth: compass.trueNorth,
       qnh: windOn ? qnhNow() : null,
       baroStd,
       tilting: controls.tilting,
@@ -4313,7 +4340,7 @@ async function main() {
       dest: target
         ? `${autoMode === 'nav' ? 'NAV' : 'DIRECT'} ${target.ft ? `${dest.ident} ${target.name} · ${target.ft} ft` : shortName(target.name)} · ` +
           `${targetKm < 10 ? targetKm.toFixed(1) : Math.round(targetKm)} km · ` +
-          `${String(Math.round(target.bearing) % 360).padStart(3, '0')}° · ` +
+          `${compassText(target.bearing, aircraft)}° · ` +
           // Standing on the apron there is no time to arrive: the plan's
           // forty-metre-a-second floor would otherwise promise an hour and
           // eighteen minutes to Dusseldorf to an aeroplane that is parked.

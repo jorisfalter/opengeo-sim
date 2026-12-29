@@ -340,6 +340,9 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         </g></g>
         <polygon points="500,552 490,538 510,538" class="g-fill"/>
         <text x="500" y="532" class="g-mid" text-anchor="middle" data-el="hdg">000</text>
+        <!-- By the compass, as in every aeroplane, or TRU where a compass is
+             no use (compass.js). The map is drawn with true north up. -->
+        <text x="530" y="532" class="g-label" data-el="hdgRef">MAG</text>
         <!-- Which way you are facing, when it is not the way you are going.
              Without this a head turned forty degrees is indistinguishable
              from an aeroplane that has quietly wandered off its heading. -->
@@ -641,6 +644,10 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       const kias = a.kias ?? 0;
       const altFt = (extra.altFt ?? 0);
       const heading = ((a.heading * DEG) % 360 + 360) % 360;
+      // What the compass makes of it. Everything below that is a gap between
+      // two directions (the bugs) is worked out in true ones; only what is
+      // read as a number goes through this.
+      const compass = ((heading - (extra.variation ?? 0)) % 360 + 360) % 360;
 
       // Horizon and ladder: roll about the aircraft symbol, slide with pitch.
       nodes.ladder.setAttribute(
@@ -671,8 +678,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       for (const tick of altTicks) {
         tick.node.textContent = String(altBase - tick.offset);
       }
-      const hdgBase = Math.round(heading / 10) * 10;
-      nodes.hdgTape.setAttribute('transform', `translate(${500 - (heading - hdgBase) * 4.2} 0)`);
+      const hdgBase = Math.round(compass / 10) * 10;
+      nodes.hdgTape.setAttribute('transform', `translate(${500 - (compass - hdgBase) * 4.2} 0)`);
       for (const tick of hdgTicks) {
         const value = (hdgBase + tick.offset + 720) % 360;
         tick.node.textContent = String(value).padStart(3, '0');
@@ -682,7 +689,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       text('mach', (a.mach ?? 0) > 0.4 ? `M ${(a.mach).toFixed(2)}` : '');
       text('alt', String(Math.round(altFt / 10) * 10));
       text('agl', extra.aglFt === null || extra.aglFt === undefined ? '—' : `${Math.round(extra.aglFt)} agl`);
-      text('hdg', String(Math.round(heading) % 360).padStart(3, '0'));
+      text('hdgRef', extra.trueNorth ? 'TRU' : 'MAG');
+      text('hdg', String(Math.round(compass) % 360).padStart(3, '0'));
       const fpm = ((a.vs ?? 0) / 0.3048) * 60;
       nodes.vsPointer.setAttribute('transform', `translate(0 ${310 - clamp(fpm, -4800, 4800) / 40})`);
       text('vs', `${fpm > 0 ? '+' : ''}${Math.round(fpm / 50) * 50}`);
