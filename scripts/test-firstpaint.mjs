@@ -127,30 +127,77 @@ if (measure) {
   await send('Network.emulateNetworkConditions', {
     offline: false, latency: 60, downloadThroughput: 1.25e6, uploadThroughput: 1.25e6,
   });
+  // When the start menu is on the page, which is the first thing a visitor
+  // can answer: noted by the page itself, in its own milliseconds.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, watch) => {
+    if (!document.querySelector('.fly-start')) return;
+    window.__menuAt = performance.now();
+    watch.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+  // And when the simulator begins, which must not be later for it:
+  // window.__dice is the first thing main.js says.
+  Object.defineProperty(window, '__dice', { configurable: true, set(dice) {
+    window.__simAt = performance.now();
+    Object.defineProperty(window, '__dice', { configurable: true, writable: true, value: dice });
+  } });` });
   for (const page of ['', 'fly.html']) {
     const paints = [];
+    const menus = [];
+    const sims = [];
     for (let run = 0; run < 3; run += 1) {
       await send('Page.navigate', { url: 'about:blank' });
       await send('Network.clearBrowserCache');
       await open(page);
       await until(`location.href.startsWith('${origin}') && (${PAINT})`, 60);
       paints.push(Math.round(await evaluate(PAINT)));
+      if (page && await until('window.__menuAt > 0 && window.__simAt > 0', 90)) {
+        menus.push(Math.round(await evaluate('window.__menuAt')));
+        sims.push(Math.round(await evaluate('window.__simAt')));
+      }
     }
-    console.log(`/${page.padEnd(9)} first paint ${paints.join(', ')} ms`);
+    console.log(`/${page.padEnd(9)} first paint ${paints.join(', ')} ms`
+      + (page ? `; start menu ${menus.join(', ')} ms; simulator begins ${sims.join(', ')} ms` : ''));
   }
   quit(0);
 }
 
 // ---- the flight page, engine held back -------------------------------------
-await open('fly.html');
-check(await until(PAINT, 20), 'fly.html is getekend terwijl de motor nog onderweg is');
+// A link that says where to begin has no menu to show: the loading line.
+await open('fly.html?start=lflb');
+check(await until(PAINT, 20), 'fly.html?start=lflb is getekend terwijl de motor nog onderweg is');
 check(
-  (await evaluate("typeof Cesium === 'undefined' && document.querySelector('#loading')?.textContent")) === 'Loading flight…',
-  'er staat "Loading flight…", en de motor is er echt nog niet',
+  (await evaluate("typeof Cesium === 'undefined' && !document.querySelector('.fly-start') && document.querySelector('#loading')?.textContent")) === 'Loading flight…',
+  'er staat "Loading flight…" zonder menu, en de motor is er echt nog niet',
+);
+// Without one, the start menu: it needs nothing of the engine (boot.js).
+held = [];
+await send('Page.navigate', { url: 'about:blank' });
+await send('Network.clearBrowserCache');
+await open('fly.html');
+check(await until("location.pathname.endsWith('fly.html') && !location.search && !!document.querySelector('.fly-start [data-region]')", 20),
+  'het startmenu staat er terwijl de motor nog onderweg is');
+check((await evaluate('typeof Cesium')) === 'undefined', 'en de motor is er echt nog niet');
+// And it answers: a region opens its fields, the other aeroplane is taken.
+check(
+  await evaluate(`(() => {
+    document.querySelector('.fly-start [data-region]').click();
+    const other = [...document.querySelectorAll('.fly-start [data-aircraft]')].find((b) => !b.classList.contains('is-on'));
+    other?.click();
+    return document.querySelectorAll('.fly-start [data-place]').length > 0 && !!other?.classList.contains('is-on');
+  })()`),
+  'het menu antwoordt al: een regio toont haar velden, het andere toestel is gekozen',
 );
 letGo();
-check(await until("typeof Cesium !== 'undefined' && !!document.querySelector('.fly-start')", 60),
-  'met de motor erbij komt het startmenu');
+// window.__dice is the first thing main.js says once the engine lets it run.
+check(await until("typeof Cesium !== 'undefined' && !!window.__dice", 60), 'met de motor erbij begint de simulator');
+check(
+  await evaluate("document.querySelectorAll('.fly-start').length === 1 && document.querySelectorAll('.fly-start [data-place]').length > 0"),
+  'onder hetzelfde menu, met wat er al in gekozen was',
+);
+check(
+  await until("!/^Loading…$/.test(document.querySelector('.fly-start [data-el=\"status\"]')?.textContent ?? 'Loading…')", 20),
+  'en het menu meldt het laden eronder',
+);
 
 // ---- the front page ---------------------------------------------------------
 held = [];
@@ -177,8 +224,20 @@ check(engineAsked === 1, `de vlucht neemt de motor uit de cache (${engineAsked} 
 for (const page of ['fly.html', 'ride.html']) {
   const html = readFileSync(join(DIST, page), 'utf8');
   const engine = html.search(/<script defer src="[^"]*\/Cesium\.js">/);
-  check(engine > 0 && engine < html.indexOf('<script type="module"'), `${page}: motor uitgesteld en vóór het programma`);
+  const program = html.search(/<script (?:async )?type="module"/);
+  check(engine > 0 && program > 0, `${page}: motor uitgesteld, en er is een programma`);
   check(!/<script defer src="https?:/.test(html), `${page}: het programma wacht niet op een andere server`);
+  if (page === 'fly.html') {
+    // The menu first: the program does not stand in the engine's queue, and
+    // the part that needs the engine is fetched beside it, not after it.
+    check(/<script async type="module"/.test(html), `${page}: het programma (het startmenu) wacht niet op de motor`);
+    const later = /<link rel="modulepreload" crossorigin href="([^"]*\/assets\/main-[^"]+\.js)">/.exec(html)?.[1];
+    const file = later && join(DIST, 'assets', later.split('/').pop());
+    check(Boolean(file) && existsSync(file), `${page}: de simulator wordt alvast opgehaald (${later ?? 'geen modulepreload'})`);
+    check(Boolean(file) && existsSync(file) && statSync(file).size > 200000, `${page}: en dat is het grote deel`);
+  } else {
+    check(engine < program, `${page}: motor vóór het programma`);
+  }
 }
 console.log(bad ? `\n${bad} fout` : '\nAlles goed.');
 quit(bad ? 1 : 0);

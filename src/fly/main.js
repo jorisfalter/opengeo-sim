@@ -194,7 +194,15 @@ const ROUTE = [
   { name: 'Courchevel', lat: 45.3992, lon: 6.6373, msl: 1960, speed: 115, radius: 200, gear: true, flaps: 2, land: true, glide: 0.105 },
 ];
 
-const params = new URLSearchParams(window.location.search);
+// The menu goes up first and reports the loading underneath itself, so the two
+// run at once: by the time the regions have been read the aeroplane is ready
+// to be put somewhere. A URL that already names a start gets no menu.
+//
+// boot.js has usually put it up already, while the engine this file needs
+// was still on its way; then this is that menu, and `params` the object it
+// writes the chosen aeroplane into.
+const startMenu = askWhereToStart(new URLSearchParams(window.location.search));
+const { params } = startMenu;
 // Whether the wind is in this flight at all. Read here rather than beside the
 // rest of the weather switches two thousand lines down, because the start
 // needs it before the aeroplane is placed: `?wind=0` says that nothing about
@@ -265,10 +273,6 @@ if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
   if (byIdent && !(params.has('lat') && params.has('lon'))) loadAirports().catch(() => {});
 }
 const loading = document.querySelector('#loading');
-// The menu goes up first and reports the loading underneath itself, so the two
-// run at once: by the time the regions have been read the aeroplane is ready
-// to be put somewhere. A URL that already names a start gets no menu.
-const startMenu = askWhereToStart(params);
 // The queue of surprise fields, reachable while the menu is still up — which
 // is before window.__fly exists, and exactly when scripts/dice-check.mjs
 // wants to watch it fill.

@@ -30,9 +30,20 @@ const escape = (text) =>
 /**
  * Shows the menu and resolves with what to start from: a `PLACES` id, or an
  * ICAO code from the world index. Resolves immediately with null when the URL
- * already said where to go.
+ * already said where to go. Also hands back `params`: see below.
+ * `after`: a promise the menu's own large downloads wait for.
  */
-export function askWhereToStart(params) {
+export function askWhereToStart(params, { after } = {}) {
+  // One menu a page, whoever asks first. boot.js asks before the 3D engine
+  // has arrived and main.js asks again once it runs; the second gets the
+  // first one's menu, and with it the `params` the menu writes its answer
+  // into, which have to be the ones the simulator reads.
+  asked ??= { ...openMenu(params, after), params };
+  return asked;
+}
+let asked = null;
+
+function openMenu(params, after) {
   // The dice are rolled whether or not the menu is shown, because a flight
   // that began from a link still ends at the menu — backToStart reloads the
   // page — and the fields it will offer then are worth getting ready during
@@ -139,7 +150,12 @@ export function askWhereToStart(params) {
   const plan = () => {
     dice.plan(aircraft).then(showReady);
   };
-  plan();
+  // The first roll reads the whole airfield index, a megabyte, and then asks
+  // for the field's taxiways. `after` is the 3D engine arriving (boot.js):
+  // the dice wait for it, because nobody flies to a surprise field before
+  // there is an engine, and on a slow line the megabyte would hold it up.
+  // Pressing the dice or typing in the search box does not wait.
+  Promise.resolve(after).catch(() => {}).then(plan);
   // The fetch takes tens of seconds and nothing else will tell this line when
   // it has landed, so it asks. Two seconds is cheap: the answer comes out of
   // a list in memory, not out of storage. The same beat gives the queue its

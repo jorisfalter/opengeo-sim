@@ -50,6 +50,7 @@
     <div id="scene"></div>
     <div id="hud"></div>
     <div id="loading">Loading flight…</div>
-    <script type="module" src="/src/fly/main.js"></script>
+    <!-- `async`: the start menu does not wait for the engine. See boot.js. -->
+    <script type="module" async src="/src/fly/boot.js"></script>
   </body>
 </html>
