@@ -8090,3 +8090,32 @@ nobody lands or takes off with another on the runway in front of it, and asked
 for three times what it can do the field has no go-arounds and nobody stuck.
 On the code before, the field has no departure at all one way, and the other
 way no landing and a roll that begins 615 m down the runway.
+
+## Two lines on the glass printed through each other (2026-12-29)
+
+The line that says how the aeroplane is set stood left of the wind readout, on
+the same row, and was as long as its longest moment. Measured in Chrome at
+1280 × 800, in the glass's own units (the viewBox is 1000 wide, one letter of
+the label face is 10.27):
+
+| on the glass | the line | ends at | wind begins at |
+| --- | --- | --- | --- |
+| every start | `gear · flaps 1 · ground · brake` | 358 | 330 |
+| every landing roll | `gear · flaps 3 · ground · spoilers` | 389 | 330 |
+| braking on the roll | `gear · flaps 3 · ground · brake · spoilers` | 471 | 330 |
+
+So "brake" was printed through "347/02" on the first screen of every flight
+(31 × 13 px over each other on a laptop), on a phone and a tablet as well.
+
+It is two lines now (`configLines` in `panel.js`): what you chose (`gear ·
+flaps 1`, at most 18 letters, ends at 224) stays beside the wind, and what
+follows from where you are (`ground · brake · spoilers`, at most 25 letters,
+ends at 296) has the bottom row, with nothing to its right before the heading
+tape at 310. The control law and the g-load moved up a row and the trim went
+beside the input, so the block is as tall as it was. On the ground the panels
+read `spoilers` whoever raised them, which is what keeps the line at 25.
+
+`npm run test:glass` counts the letters for every aeroplane and every
+combination; `npm run test:sky` writes the longest texts on the real glass and
+measures that none lies over another or over the heading tape (0 now; the old
+line in the same check: `config × wind 31×13 px`).
