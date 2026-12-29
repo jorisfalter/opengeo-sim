@@ -10,8 +10,14 @@
 // So the towns are here too — the 31,807 of 15,000 people and more, from the
 // same GeoNames cells the map and the where-am-I card read
 // (scripts/build-town-search.mjs) — and a town answers with the airfields
-// around it. 371 kB over the wire, asked for at the third letter of the first
-// search and never by a visitor who rolls the dice.
+// around it. Asked for at the third letter of the first search and never by
+// a visitor who rolls the dice.
+//
+// A town is in GeoNames under one name, which is mostly the English one, and
+// a visitor types their own: "den haag", "bruxelles", "genève", "москва" and
+// "東京" found nothing. So a town also carries what else it is called — in the
+// languages of its own country, and for a large city in its neighbours' — and
+// answers to those as well.
 //
 // No DOM and no Cesium in here. Like the names file it is optional: a copy of
 // the site without it searches the way it always did.
@@ -98,7 +104,9 @@ const townsOf = (place) => {
     const texts = place.text.split('|');
     place.towns = place.raw.split('|').map((row, i) => {
       const [name, lat, lon, size] = row.split(';');
-      return { name, lat: lat / 100, lon: lon / 100, size: Number(size), place, text: texts[i].split(';')[0].trim() };
+      // Name, position, size, and then whatever else the town is called.
+      const [text, , , , ...also] = texts[i].split(';').map((part) => part.trim());
+      return { name, lat: lat / 100, lon: lon / 100, size: Number(size), place, text, also };
     });
   }
   return place.towns;
@@ -164,9 +172,35 @@ export function loadTowns({ at = asset, fetchImpl, wait } = {}) {
  */
 export const searchTowns = (query, limit = 3) => rankedTowns(query, limit).map((hit) => hit.town);
 
+/**
+ * Whether a query is long enough to name a town. Three letters — two only
+ * match the start of a code — except in a script that writes a whole town in
+ * two signs: 東京, 北京, 서울.
+ */
+export const namesATown = (query) => {
+  const q = foldTown(query ?? '');
+  return q.length >= 3 || (q.length === 2 && /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/.test(q));
+};
+
+// Where a town found by another of its names stands among the towns found by
+// their own (0 the whole name, 1 its first words, 2 its first letters, 3 a
+// later word). Called this outright goes first: "monaco" is Monaco, and then
+// Munich, which is Monaco to an Italian. And the beginning of another name
+// goes behind the beginning of a town's own: "pari" is Paris on its way, not
+// Porirua, which is Pari-ā-Rua in Māori.
+const OTHER_NAME = [0.5, 2.3, 2.6];
+
+/** How well a name answers what was typed: 0 best, null not at all. */
+const rankOf = (text, head, headWord, inside) => {
+  if (text === head) return 0;
+  if (text.startsWith(headWord)) return 1;
+  if (text.startsWith(head)) return 2;
+  return inside && text.includes(inside) ? 3 : null;
+};
+
 function rankedTowns(query, limit) {
   const q = foldTown(query ?? '');
-  if (!places || q.length < 3) return [];
+  if (!places || !namesATown(q)) return [];
   if (!folded) {
     // Whatever loadTowns has not got to yet; all of it for useTowns.
     for (const place of places) place.text ??= fold(place.raw, true);
@@ -175,7 +209,7 @@ function rankedTowns(query, limit) {
   const words = q.split(' ');
   for (let cut = words.length; cut >= 1; cut -= 1) {
     const head = words.slice(0, cut).join(' ');
-    if (head.length < 3) break;
+    if (!namesATown(head)) break;
     const headWord = `${head} `;
     const inside = ` ${head}`;
     const tail = words.slice(cut).map((word) => ` ${word}`);
@@ -185,14 +219,18 @@ function rankedTowns(query, limit) {
       if (!place.text.includes(head)) continue;
       if (tail.length && !tail.every((word) => whereOf(place).includes(word))) continue;
       for (const town of townsOf(place)) {
-        const { text } = town;
-        let rank;
-        if (text === head) rank = 0;
-        else if (text.startsWith(headWord)) rank = 1;
-        else if (text.startsWith(head)) rank = 2;
-        else if (text.includes(inside)) rank = 3;
-        else continue;
-        found.push({ town, rank });
+        const rank = rankOf(town.text, head, headWord, inside);
+        // What else the town is called: "den haag", "bruxelles", "東京". A
+        // later word of one of those is not looked for — forty names for
+        // Moscow have a great many later words between them.
+        let as = null;
+        for (const text of town.also) {
+          const one = rankOf(text, head, headWord, null);
+          if (one !== null && (as === null || one < as)) as = one;
+        }
+        if (rank === null && as === null) continue;
+        const other = as !== null && (rank === null || OTHER_NAME[as] < rank);
+        found.push({ town, rank: other ? OTHER_NAME[as] : rank, other });
       }
     }
     if (found.length) return found.sort((x, y) => x.rank - y.rank || y.town.size - x.town.size).slice(0, limit);
@@ -269,14 +307,15 @@ export function fieldsNearYou({ lat, lon }, nearest, { count = 6, fits } = {}) {
  * came. A town of exactly that name comes next, before the airfields that
  * merely have the letters in them: "gent" is Ghent, not eight fields from
  * Port-Gentil to Argentina. The first town gets up to three fields, the next
- * ones one each.
+ * ones one each. A town found by a name from another language goes before
+ * the airfields elsewhere that carry the word (see `meant` below).
  */
 export function searchRows(query, airports, nearest, { limit = 8, fits } = {}) {
   const q = foldTown(query ?? '');
   const whole = ` ${q} `;
+  const coded = (airport) => airport.ident.toLowerCase() === q || (airport.iata ?? '').toLowerCase() === q;
   const named = (airport) =>
-    airport.ident.toLowerCase() === q
-    || (airport.iata ?? '').toLowerCase() === q
+    coded(airport)
     || ` ${foldTown(`${airport.name} | ${airport.city ?? ''} | ${airport.other ?? ''}`)} `.includes(whole);
   const ranked = rankedTowns(query, 3);
   const near = (wholeName) => {
@@ -287,12 +326,23 @@ export function searchRows(query, airports, nearest, { limit = 8, fits } = {}) {
     });
     return rows;
   };
+  // "roma" and "wien" name no town outright, but they are what Rome and
+  // Vienna are called at home. The airfields are filed in English, so the
+  // ones that carry such a word are the airport of Roma in Queensland and one
+  // in Alaska named after Ralph Wien, and they stood above the city that was
+  // asked for. Only an airfield at that city stays in front of it — and one
+  // whose code is what was typed, which is nobody's town.
+  const [best] = ranked;
+  const meant = best && best.other && best.rank === OTHER_NAME[0] ? best.town : null;
+  const there = (airport) => !meant || coded(airport) || kmTo(airport, meant.lat, meant.lon) <= 150;
   const plain = airports.map((airport) => ({ airport }));
   const seen = new Set();
   const rows = [];
   for (const row of [
-    ...plain.filter((row) => named(row.airport)),
-    ...near(true),
+    ...plain.filter((row) => named(row.airport) && there(row.airport)),
+    ...(meant ? near(true) : []),
+    ...plain.filter((row) => named(row.airport) && !there(row.airport)),
+    ...(meant ? [] : near(true)),
     ...plain.filter((row) => !named(row.airport)),
     ...near(false),
   ]) {

@@ -14,7 +14,7 @@
 // link that worked before still works and lands where it says.
 import { GROUPS, PLACES, groupsOf } from './places.js';
 import { cityOf, loadAirportNames, loadAirports, matchedAlias, nearestAirports, searchAirports } from './airports.js';
-import { fieldsNearYou, loadTowns, searchRows, townWhere } from './towns.js';
+import { fieldsNearYou, loadTowns, namesATown, searchRows, townWhere } from './towns.js';
 import { DEFAULT_TYPE, FLEET, typeFor } from './fleet.js';
 import { createDice, isCensored } from './dice.js';
 
@@ -396,7 +396,7 @@ export function askWhereToStart(params) {
       return;
     }
     const named = loadAirportNames().catch(() => null);
-    const towns = findInput.value.trim().length < 3 ? null : loadTowns();
+    const towns = namesATown(findInput.value) ? loadTowns() : null;
     // The index is usually here already (the dice read it); draw from it at
     // once and again when the names land, and again when the towns do,
     // rather than wait for all three.
@@ -409,7 +409,7 @@ export function askWhereToStart(params) {
     if (query.length < 2 || found.length) return;
     nohit.textContent = !list
       ? 'The list of airfields would not load. The regions and the dice above work without it.'
-      : query.length < 3
+      : !namesATown(query)
         ? 'Two letters only match the start of a code. Keep typing.'
         : `Nothing found for “${query}”. Try the nearest larger town, the three letters of ` +
           'the airport (JFK) or its four-letter code (KJFK).';
