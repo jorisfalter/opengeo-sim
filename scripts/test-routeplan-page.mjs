@@ -45,6 +45,17 @@ await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EBZW
 for (let i = 0; i < 240 && !(await run('Boolean(window.__fly)')); i += 1) await wait(1000);
 
 const plan = 'const p = __fly.planMap;';
+await run(`document.querySelector('[data-action="plan"]').click()`);
+for (let i = 0; i < 60 && !(await run('__fly.planMap.state.from')); i += 1) await wait(500);
+check(await run(`__fly.planMap.open && document.querySelector('.fly-route [data-end="from"]').value.startsWith('EBZW')`), 'Plan opens the map, with From filled in');
+await run(`document.querySelector('.fly-route [data-do="list"]').click()`);
+await wait(300);
+check(await run(`!__fly.planMap.open && document.querySelector('.fly-plan').classList.contains('is-open')`), 'and the list is one button away');
+await run(`document.querySelector('.fly-plan [data-action="plan-here"]').click()`);
+check(await run(`(() => { const box = (s) => document.querySelector('.fly-plan__legs ' + s).getBoundingClientRect(); const a = box('input'), b = box('[data-drop]'); return b.left >= a.right && b.width > 10; })()`), 'the cross stands beside the height, not on it');
+if (process.argv[2]) writeFileSync(`${process.argv[2]}.list.jpg`, Buffer.from((await send('Page.captureScreenshot', { format: 'jpeg', quality: 88 })).data, 'base64'));
+await run(`document.querySelector('.fly-plan [data-action="plan-map"]').click()`);
+await wait(500);
 let state = await run(`(async () => { ${plan} await p.show(true); return p.plan(null, 'LFPM'); })()`);
 check(state.from === 'EBZW' && state.to === 'LFPM' && state.via.length >= 2, `starts where you stand: ${state.from} ${state.via.join(' ')} ${state.to}`);
 check(state.go === 'yes' && state.fuel > 300, `${state.go}, ${Math.round(state.fuel)} kg`);
@@ -66,6 +77,12 @@ await run(`document.querySelector('.fly-route [data-do="use"]').click()`);
 await wait(2500);
 const after = await run(`({ open: __fly.planMap.open, names: __fly.plan.points.map((q) => q.name), alt: __fly.plan.points[0].alt, fuel: __fly.aircraft.fuelKg, mode: __fly.autopilot })`);
 check(!after.open && after.names[0] === 'LNO' && after.names.at(-1).startsWith('LFPM'), `it is the flight plan now: ${after.names.join(' · ')}`);
+await run(`__fly.planMap.show(true)`);
+await wait(500);
+await run(`document.querySelector('.fly-route [data-do="list"]').click()`);
+const listed = await run(`[...document.querySelectorAll('.fly-plan__legs input')].map((i) => Number(i.value))`);
+check(listed.length > 1 && listed.every((ft) => Math.abs(ft - state.altM / 0.3048) < 60), `the list says how high, in feet: ${listed.join(' ')}`);
+await run(`document.querySelector('.fly-plan [data-action="plan-close"]').click()`);
 check(Math.abs(after.fuel - state.fuel) < 15, `and in the tanks: ${Math.round(after.fuel)} kg`);
 
 // From somewhere else: put down there first.

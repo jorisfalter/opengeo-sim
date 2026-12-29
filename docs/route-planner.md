@@ -1,8 +1,8 @@
 # A route on a map, and how much fuel to take (2026-12-28)
 
 Joris asked whether a PC-24 may fly straight from Zwartberg to Melun, and how
-you know when you may take off with how much fuel. **Plan** (R) now has *Plan a
-route on the map* on top.
+you know when you may take off with how much fuel. **Plan** (R) opens
+the map; *As a list* there shows the plan point by point (since 2026-12-29).
 
 **The way** (`routeplan.js`) goes along VOR beacons
 (`public/airports/navaids.json`, 3,651 of them, OurAirports, public domain,
