@@ -1673,8 +1673,9 @@ async function main() {
     onStatus: (message) => panel.notice(message),
   });
   if (params.get('streets') === '0') streets.toggle(false);
-  // Cars on the same roads, day and night. `?cars=0` leaves them out.
-  const cars = createCars(viewer, { onStatus: (message) => panel.notice(message) });
+  // Cars on the same roads, day and night, and trains on the railways.
+  // `?cars=0` leaves both out, `?trains=0` the trains.
+  const cars = createCars(viewer, { onStatus: (message) => panel.notice(message), trains: params.get('trains') !== '0' });
   if (params.get('cars') === '0') cars.toggle(false);
   // And the ones that stand still: car parks with their asphalt, where no
   // sharp photograph shows them already (parkedcars.js). `?parked=0`.

@@ -8,6 +8,7 @@
 import { decodeLines, tileBounds, tileToLonLat } from './vectortile.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
 import { steadyFetch } from './steadyfetch.js';
+import { railPieces } from './traintiles.js';
 
 export const CAR_ZOOM = 13;
 const EARTH = 40075016.686;
@@ -160,7 +161,8 @@ export function createCarLoader({ fetchImpl = steadyFetch, template = null } = {
       if (res.status === 204 || res.status === 404) return EMPTY();
       if (!res.ok) throw new Error(`road tile HTTP ${res.status}`);
       const bytes = new Uint8Array(await res.arrayBuffer());
-      return bytes.length ? roadPieces(bytes, z, x, y) : EMPTY();
+      // The railways are in the same tile: read here, drawn by trains.js.
+      return bytes.length ? { ...roadPieces(bytes, z, x, y), rails: railPieces(bytes, z, x, y) } : EMPTY();
     },
   };
 }

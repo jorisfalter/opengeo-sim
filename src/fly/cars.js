@@ -11,6 +11,9 @@
 // browser usually has it; at most `maxCells` cells of `cap` places, one draw
 // call each; nothing above HIGH_AGL_M, where a car is a fraction of a pixel.
 // `?cars=0` leaves them out.
+//
+// The railways of the same tile carry trains (trains.js), laid on the same
+// terrain in the same cells; `?trains=0` leaves those out.
 import {
   BoundingSphere, Buffer, BufferUsage, Cartesian3, Cartographic, ComponentDatatype, DrawCommand, IndexDatatype,
   Matrix4, Pass, PrimitiveType, RenderState, ShaderProgram, Transforms, VertexArray, sampleTerrain, sampleTerrainMostDetailed,
@@ -18,6 +21,8 @@ import {
 import { plan } from './buildingtiles.js';
 import { CAR_ZOOM, busyAt, carPlaces, createCarLoader, drivesLeft } from './cartiles.js';
 import { startLoader } from './tileworker.js';
+import { TRAIN_PLACE, TRAIN_VS, trainShape } from './trains.js';
+import { trainPlaces, trainsAt } from './traintiles.js';
 
 const TICK_MS = 250;
 const RETRY_MS = 30000;
@@ -206,28 +211,39 @@ export class CarCell {
   }
 }
 
-export function createCars(viewer, { onStatus, loader = null } = {}) {
+export function createCars(viewer, { onStatus, loader = null, trains = true } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-  const budget = phone ? { reach: 1500, maxCells: 3, cap: 2500 } : { reach: 3500, maxCells: 8, cap: 7000 };
+  const budget = phone ? { reach: 1500, maxCells: 3, cap: 2500, rail: 1500 } : { reach: 3500, maxCells: 8, cap: 7000, rail: 4000 };
   const cells = new Map();
   const shared = { mesh: shape(), light: { time: 0, busy: 1, night: 0, sun: new Cartesian3(0, 0, 1) } };
+  // The trains have their own share of the hour, and the cars' clock.
+  const rail = { mesh: trainShape(), vs: TRAIN_VS, place: TRAIN_PLACE, light: { time: 0, busy: 1, night: 0, sun: new Cartesian3(0, 0, 1) } };
   let source = null;
   let enabled = true;
   let gone = false;
   let lastTick = -Infinity;
   let lastPlan = null;
   let told = false;
+  let showing = true;
 
   const drop = (cell) => {
     cell.control?.abort();
-    if (cell.drawn && !viewer.isDestroyed?.()) viewer.scene.primitives.remove(cell.drawn);
+    for (const drawn of [cell.drawn, cell.trains]) if (drawn && !viewer.isDestroyed?.()) viewer.scene.primitives.remove(drawn);
     cells.delete(cell.key);
   };
 
+  const show = () => {
+    for (const cell of cells.values()) for (const drawn of [cell.drawn, cell.trains]) if (drawn) drawn.show = showing;
+  };
+
   async function lay(cell, roads) {
-    const count = roads.points.length / 2;
+    const tracks = trains && roads.rails?.points.length ? roads.rails : null;
+    const of = (points) => Array.from({ length: points.length / 2 }, (_, i) => Cartographic.fromDegrees(points[i * 2 + 1], points[i * 2]));
+    // The roads first, then two ends to each piece of track.
+    const spots = [...of(roads.points), ...(tracks ? of(tracks.points) : [])];
+    const count = spots.length;
     if (!count) return;
-    const spots = Array.from({ length: count }, (_, i) => Cartographic.fromDegrees(roads.points[i * 2 + 1], roads.points[i * 2]));
+    const cars = roads.points.length / 2;
     try {
       await sampleTerrainMostDetailed(viewer.terrainProvider, spots);
     } catch {
@@ -237,7 +253,7 @@ export function createCars(viewer, { onStatus, loader = null } = {}) {
     const known = spots.filter((p) => Number.isFinite(p.height));
     if (known.length < count / 2) throw new Error('no terrain under the roads');
     const mean = known.reduce((sum, p) => sum + p.height, 0) / known.length;
-    const middle = spots[count >> 1];
+    const middle = spots[cars ? cars >> 1 : count >> 1];
     const centre = Cartesian3.fromRadians(middle.longitude, middle.latitude, mean);
     const frame = Transforms.eastNorthUpToFixedFrame(centre);
     const inverse = Matrix4.inverseTransformation(frame, new Matrix4());
@@ -251,12 +267,23 @@ export function createCars(viewer, { onStatus, loader = null } = {}) {
       local[i * 3] = at.x; local[i * 3 + 1] = at.y; local[i * 3 + 2] = at.z;
       radius = Math.max(radius, Cartesian3.magnitude(at));
     }
+    const sphere = new BoundingSphere(centre, radius + 20);
     const { data, count: places } = carPlaces(roads, local, budget.cap);
-    if (!places) return;
-    cell.places = places;
-    cell.drawn = new CarCell(data, places, frame, new BoundingSphere(centre, radius + 20), shared);
-    cell.drawn.side = drivesLeft((middle.latitude * 180) / Math.PI, (middle.longitude * 180) / Math.PI) ? -1 : 1;
-    viewer.scene.primitives.add(cell.drawn);
+    if (places) {
+      cell.places = places;
+      cell.drawn = new CarCell(data, places, frame, sphere, shared);
+      cell.drawn.side = drivesLeft((middle.latitude * 180) / Math.PI, (middle.longitude * 180) / Math.PI) ? -1 : 1;
+      cell.drawn.show = showing;
+      viewer.scene.primitives.add(cell.drawn);
+    }
+    const carriages = tracks ? trainPlaces(tracks, local.subarray(cars * 3), budget.rail) : null;
+    if (carriages?.count) {
+      cell.carriages = carriages.count;
+      cell.trains = new CarCell(carriages.data, carriages.count, frame, sphere, rail);
+      cell.trains.side = 1;
+      cell.trains.show = showing;
+      viewer.scene.primitives.add(cell.trains);
+    }
   }
 
   function request(cell) {
@@ -269,6 +296,7 @@ export function createCars(viewer, { onStatus, loader = null } = {}) {
     source.load({ z: CAR_ZOOM, x: cell.x, y: cell.y }, cell.control.signal)
       .then(async (roads) => {
         cell.km = roads.km;
+        cell.railKm = trains ? roads.rails?.km ?? 0 : 0;
         await lay(cell, roads);
         cell.status = 'built';
       })
@@ -293,13 +321,15 @@ export function createCars(viewer, { onStatus, loader = null } = {}) {
       const { light } = shared;
       light.time = (light.time + dt) % ROUND_S;
       light.night = Math.min(1, night * 1.3);
+      Object.assign(rail.light, { time: light.time, night: light.night });
       const now = performance.now();
       if (now - lastTick < TICK_MS) return;
       lastTick = now;
       light.busy = busyAt(hour);
-      const on = enabled && !gone && agl < HIGH_AGL_M;
-      for (const cell of cells.values()) if (cell.drawn) cell.drawn.show = on;
-      if (!on) return;
+      rail.light.busy = trainsAt(hour);
+      showing = enabled && !gone && agl < HIGH_AGL_M;
+      show();
+      if (!showing) return;
       if (!lastPlan || Math.hypot((lat - lastPlan.lat) * 111320, (lon - lastPlan.lon) * 111320 * Math.cos((lat * Math.PI) / 180)) > 250) {
         lastPlan = { lat, lon };
         const keep = new Set();
@@ -322,11 +352,13 @@ export function createCars(viewer, { onStatus, loader = null } = {}) {
       return {
         cells: all.length, built: all.filter((c) => c.status === 'built').length, failed: all.filter((c) => c.status === 'failed').length,
         places: all.reduce((sum, c) => sum + (c.places ?? 0), 0), km: Math.round(all.reduce((sum, c) => sum + (c.km ?? 0), 0)), ...shared.light,
+        carriages: all.reduce((sum, c) => sum + (c.carriages ?? 0), 0), railKm: Math.round(all.reduce((sum, c) => sum + (c.railKm ?? 0), 0)), trains: rail.light.busy,
       };
     },
     toggle(on = !enabled) {
       enabled = on;
-      for (const cell of cells.values()) if (cell.drawn) cell.drawn.show = on;
+      showing = on;
+      show();
       return enabled;
     },
     destroy() {
