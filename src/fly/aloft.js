@@ -38,6 +38,9 @@ export const ALOFT_LEVELS = [
   [150, 13608],
   [100, 16180],
 ];
+// And where airliners cruise, how cold and how damp it is: that decides
+// whether they leave a trail and how long it stays (contrails.js).
+const TRAIL_HPA = [400, 300, 250, 200, 150];
 
 // The model makes a new hour every hour and the wind at height changes over
 // hundreds of kilometres, not tens: an airliner crosses eighty in about six
@@ -60,13 +63,15 @@ const metres = (a, b) => {
 export const aloftUrl = (lat, lon) =>
   `${ALOFT_API}?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=` +
   ALOFT_LEVELS.map(([hpa]) => `wind_speed_${hpa}hPa,wind_direction_${hpa}hPa`).join(',') +
+  TRAIL_HPA.map((hpa) => `,temperature_${hpa}hPa,relative_humidity_${hpa}hPa`).join('') +
   '&wind_speed_unit=kn';
 
 /**
  * The service's answer as a profile: one entry per level that has a wind,
  * lowest first, as the velocity of the air (north and east, in knots — the
  * same sign as weather.js's `vector`, so a wind *from* the west has a
- * positive east). Null when fewer than two levels came back, because one
+ * positive east). The levels airliners cruise at also have `tempC` and `rh`
+ * (over water, 0 to 1), null where the answer lacks them. Null when fewer than two levels came back, because one
  * level is not a profile.
  */
 export function profileFrom(data) {
@@ -77,7 +82,11 @@ export function profileFrom(data) {
     const kt = num(current[`wind_speed_${hpa}hPa`]);
     const deg = num(current[`wind_direction_${hpa}hPa`]);
     if (kt === null || deg === null || kt < 0) continue;
-    levels.push({ hpa, altM, north: -Math.cos(deg * DEG) * kt, east: -Math.sin(deg * DEG) * kt });
+    const damp = num(current[`relative_humidity_${hpa}hPa`]);
+    levels.push({
+      hpa, altM, north: -Math.cos(deg * DEG) * kt, east: -Math.sin(deg * DEG) * kt,
+      tempC: num(current[`temperature_${hpa}hPa`]), rh: damp === null ? null : damp / 100,
+    });
   }
   return levels.length >= 2 ? levels : null;
 }

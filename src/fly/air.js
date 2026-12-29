@@ -103,6 +103,9 @@ export function sunlight(elevationDeg, heightM = 0, haze = 0.05) {
     set * Math.exp(-(r * 8e-3 * thin + o * 1.5e-2 + haze * thin) * mass));
 }
 
+// As many trails as the shader has room for.
+export const TRAILS = 16;
+
 const COMMON = `
 precision highp float;
 precision highp sampler3D;
@@ -460,7 +463,59 @@ uniform vec2 u_airSize;
 uniform vec3 u_sunDisc;
 uniform vec3 u_shade;     // strength of a cloud shadow, unused, daylight
 uniform vec3 u_warm;      // colour of the light on the ground
+uniform float u_trails;   // how many condensation trails
+uniform vec4 u_trailHead[${TRAILS}]; // metres east, north and up of the eye; age in s
+uniform vec4 u_trailTail[${TRAILS}];
+uniform vec4 u_trailLook[${TRAILS}]; // life in s, strength, metres flown, unused
+uniform vec3 u_trailSun;  // the sun at eleven kilometres
+uniform vec3 u_skyColor;
 in vec2 v_textureCoordinates;
+
+// Condensation trails, each a tube of ice from a point behind the aeroplane
+// to where it has gone or has not formed yet. Here and not as something in
+// the scene, because ice in front of the sky has no depth of its own to give,
+// and what has none is behind the sky; and at the full size of the picture,
+// because a fresh one is three pixels wide.
+vec3 trails(vec3 c, vec3 dir, float far, float clear) {
+  float mu = dot(dir, u_sun);
+  float glare = 0.4375 / (12.566 * pow(max(1.5625 - 1.5 * mu, 1e-4), 1.5));
+  vec3 lit = u_trailSun * (glare * 1.7 + 0.46) + u_skyColor * 0.5;
+  float pixel = 2.0 * u_tan.y / czm_viewport.w;
+  for (int i = 0; i < ${TRAILS}; i++) {
+    if (float(i) >= u_trails) break;
+    vec3 head = u_trailHead[i].xyz;
+    vec3 run = u_trailTail[i].xyz - head;
+    float len = max(length(run), 1.0);
+    vec3 e = run / len;
+    // Where along the trail this ray passes it closest.
+    float b = dot(e, dir);
+    float across = max(1.0 - b * b, 1e-6);
+    float s = clamp((b * dot(head, dir) - dot(head, e)) / across, 0.0, len);
+    // It follows the earth and the line between its ends does not.
+    vec3 p = head + e * s + vec3(0.0, 0.0, s * (len - s) / (2.0 * R));
+    float t = dot(p, dir);
+    if (t <= 0.0 || t >= far) continue;
+    vec3 off = p - dir * t;
+    float age = mix(u_trailHead[i].w, u_trailTail[i].w, s / len);
+    float wide = 12.0 + 0.3 * age;
+    // Never thinner than a pixel, but then as much fainter.
+    float drawn = sqrt(wide * wide + 0.36 * pixel * pixel * t * t);
+    float near = dot(off, off) / (drawn * drawn);
+    if (near > 12.0) continue;
+    float depth = 0.9 * sqrt(12.0 / wide) * (wide / drawn) * exp(-0.5 * near) / max(sqrt(across), 0.12);
+    depth *= 1.0 - smoothstep(0.45, 1.0, age / u_trailLook[i].x);
+    // The older, the more it has come apart into tufts.
+    float tuft = textureLod(u_noise, vec3((u_trailLook[i].z - s) / 6000.0, 0.37, float(i % 7) / 7.0), 0.0).r;
+    depth *= mix(1.0, smoothstep(0.25, 0.65, tuft) * 1.5, smoothstep(15.0, 150.0, age));
+    float a = (1.0 - exp(-depth)) * u_trailLook[i].y;
+    // Looking up at one, the cloud and the air in the ray are in front of it.
+    // Looking down on one they are behind it.
+    float higher = smoothstep(-300.0, 0.0, p.z + t * t / (2.0 * R));
+    a *= mix(1.0, clear, higher);
+    c = c * (1.0 - a * mix(1.0, 0.5, higher)) + lit * a;
+  }
+  return c;
+}
 
 vec3 shoulder(vec3 c) {
   // Untouched to 0.5, then bending towards white. Rational rather than
@@ -548,7 +603,9 @@ void main() {
     float disc = smoothstep(0.9999885, 0.9999925, mu);
     scene += u_sunDisc * disc * 12.0;
   }
-  vec3 c = shoulder(scene * air.a + air.rgb);
+  vec3 c = scene * air.a + air.rgb;
+  if (u_trails > 0.5) c = trails(c, dir, far, air.a);
+  c = shoulder(c);
   c = pow(c, vec3(1.0 / 2.2));
   // A little of what a camera does to a hazy day: blacks down, colour up.
   // By day only; at night there is nothing to spare at the dark end.
@@ -600,7 +657,11 @@ export function createAir(viewer) {
     groundColor: new Cartesian3(0.1, 0.1, 0.1), haze: v4(),
     disc: new Cartesian3(), shade: new Cartesian3(), warm: new Cartesian3(1, 1, 1),
     size: new Cartesian2(1, 1), lid: new Cartesian2(1e6, 0),
+    trails: 0, trailSun: new Cartesian3(),
+    heads: Array.from({ length: TRAILS }, v4), tails: Array.from({ length: TRAILS }, v4), looks: Array.from({ length: TRAILS }, v4),
   };
+  // Both ends of each trail in earth-fixed metres; relative to the eye in sync().
+  const ends = Array.from({ length: TRAILS }, () => [new Cartesian3(), new Cartesian3()]);
   let noise = null;
   let texture = null;
   let stage = null;
@@ -713,6 +774,8 @@ export function createAir(viewer) {
         u_air: 'opengeo_air_soft',
         u_airSize: airSize,
         u_sunDisc: () => u.disc, u_shade: () => u.shade, u_warm: () => u.warm,
+        u_trails: () => u.trails, u_trailHead: () => u.heads, u_trailTail: () => u.tails, u_trailLook: () => u.looks,
+        u_trailSun: () => u.trailSun, u_skyColor: () => u.skyColor,
       },
     });
     stage = new PostProcessStageComposite({
@@ -791,6 +854,16 @@ export function createAir(viewer) {
     });
     Cartesian3.fromElements(...local, u.sun);
 
+    for (let i = 0; i < u.trails; i += 1) {
+      for (const [k, to] of [u.heads[i], u.tails[i]].entries()) {
+        const from = Cartesian3.subtract(ends[i][k], camera.positionWC, scratch);
+        // The first three columns of `frame` are east, north and up.
+        to.x = from.x * frame[0] + from.y * frame[1] + from.z * frame[2];
+        to.y = from.x * frame[4] + from.y * frame[5] + from.z * frame[6];
+        to.z = from.x * frame[8] + from.y * frame[9] + from.z * frame[10];
+      }
+    }
+
     const { frustum } = camera;
     const tanY = Math.tan(frustum.fovy / 2);
     u.tan.x = tanY * frustum.aspectRatio;
@@ -807,7 +880,7 @@ export function createAir(viewer) {
     get state() {
       return {
         on: enabled && Boolean(stage?.ready), layers: laid.map(({ band, cover, base, top }) => ({ band, cover, base, top })),
-        cirrus: u.cirrus.y, level: Math.round(level * 100) / 100, steps, scale: builtFor, software,
+        cirrus: u.cirrus.y, trails: u.trails, level: Math.round(level * 100) / 100, steps, scale: builtFor, software,
       };
     },
     /** The sky's colour overhead and at the horizon, for the sea to mirror. */
@@ -819,6 +892,23 @@ export function createAir(viewer) {
       enabled = on ?? !enabled;
       if (stage) stage.enabled = enabled;
       return enabled;
+    },
+
+    /**
+     * The condensation trails to draw from now on, at most TRAILS of them.
+     * @param {object[]} list  contrails.js' `trailOf`, each with `weight` 0 to 1
+     */
+    trails(list) {
+      u.trails = Math.min(TRAILS, list.length);
+      for (let i = 0; i < u.trails; i += 1) {
+        const { head, tail, life, phase, weight } = list[i];
+        Cartesian3.fromDegrees(head.lon, head.lat, head.alt, undefined, ends[i][0]);
+        Cartesian3.fromDegrees(tail.lon, tail.lat, tail.alt, undefined, ends[i][1]);
+        u.heads[i].w = head.age;
+        u.tails[i].w = tail.age;
+        // The noise repeats every 6 km of it, and a float has seven digits.
+        Cartesian4.fromElements(life, weight, phase % 6000, 0, u.looks[i]);
+      }
     },
 
     /**
@@ -866,6 +956,9 @@ export function createAir(viewer) {
       const day = sunlight(sunDeg, 1500, 0.04 + 0.05 * damp);
       const gain = 1 + 1.4 * smooth(8, -4, sunDeg);
       Cartesian3.fromElements(day[0] * 0.98 * gain, day[1] * 0.98 * gain, day[2] * 0.98 * gain, u.sunColor);
+      // Eleven kilometres up it is still day when the ground is in the dusk.
+      const high = sunlight(sunDeg, 11000, 0.02);
+      Cartesian3.fromElements(high[0] * gain, high[1] * gain, high[2] * gain, u.trailSun);
       const sky = smooth(-9, 22, sunDeg);
       const dusk = smooth(-8, 0, sunDeg) * (1 - smooth(0, 14, sunDeg));
       const dim = 1 - 0.25 * under;

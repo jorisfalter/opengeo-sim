@@ -23,6 +23,7 @@ import {
 } from 'cesium';
 import { asset, fetchData } from '../base.js';
 import { HIDDEN, PROP, propScale } from './airframes.js';
+import { HIGH_FT, trailOf, weights } from './contrails.js';
 import { offset, piston } from './aerodrome.js';
 import { FAR_KM, NEAR_KM, drawnAs, liveryOf, sharedLiveries } from './livery.js';
 import { along, distanceKm, flightState, flightsOn, hash, kindOf, progressAt, routeSchedule } from './movements.js';
@@ -38,6 +39,12 @@ const RELOAD_MS = 60000;
 // Rescan the route table when the aeroplane has moved this far, or this long.
 const RESCAN_KM = 15;
 const RESCAN_MS = 20000;
+// Standing still, the same routes pass; this far is worth asking again.
+const RESCAN_LEAST_KM = 1;
+// Over Europe that is a third of a second of work, so it is done this much
+// at a time: so many milliseconds a frame, or this share of a slow one.
+const SCAN_SLICE_MS = 3;
+const SCAN_SHARE = 0.15;
 // How often to ask which flights exist; their positions move every frame.
 const CENSUS_MS = 500;
 
@@ -83,8 +90,12 @@ const RUNWAY_POINTS = 5;
  *   known yet. Without it nothing is flown inside 26 km of a field.
  * @param {() => object|null} [o.report]  the wind, for which runway is in use
  * @param {() => string|null} [o.own]     the field the tower is flying, which is left to it
+ * @param {number} [o.trails]  the most condensation trails at once. With the
+ *   traffic off the aeroplanes high enough to leave one are flown all the
+ *   same, as many as that, once the tower has fetched the route table: they
+ *   are what the sky looks like. They are not on the map. 0 for none.
  */
-export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false, fieldOf = null, report = () => null, own = () => null } = {}) {
+export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false, fieldOf = null, report = () => null, own = () => null, trails: mostTrails = 0 } = {}) {
   const SPECK = asset('fly/airliner.glb');
   // How many to draw at once. A phone is drawing the world as well.
   const MAX_LIVE = max;
@@ -96,9 +107,15 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   // and the route table that decides where those pixels go is half a megabyte
   // fetched before the first frame. So it is behind the T key, and the half
   // megabyte is not fetched until somebody presses it.
+  // (The ones that draw a line across the sky are the exception: `trails`.)
   let enabled = on;
   let nearby = []; // routes worth asking about
   let scannedAt = null;
+  let scanning = null; // a scan under way
+  let tidiedAt = -Infinity;
+  let updatedAt = Infinity; // no frame yet: the first scan gets the least, not a whole second's share
+  let reach = RANGE_KM; // as far as the ones being flown go
+  let trails = []; // the condensation trails behind the ones up there
   let census = null;
   let live = []; // { id, body, flight }, one per aeroplane for as long as it is drawn
   const pool = []; // specks nobody is using: { entity, gear, shade (their scales), uri }
@@ -308,10 +325,14 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     return [(first - 1) / steps, (last + 1) / steps];
   }
 
-  /** Narrows forty-eight thousand routes down to the ones passing nearby. */
-  function scan(lat, lon) {
+  /**
+   * Narrows forty-eight thousand routes down to the ones passing nearby.
+   * Stops for breath every so many; the answer is what it returns.
+   */
+  function* scan(lat, lon) {
     const out = [];
     for (let i = 0; i < table.routes.length; i += 1) {
+      if (i % 50 === 49) yield;
       const route = table.routes[i];
       const mid = table.mid[i];
       const reach = route[4] / 2 + RANGE_KM;
@@ -361,6 +382,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
       return lit;
     },
 
+    /** The condensation trails as air.js draws them, for the air last given to `update`. */
+    get trails() {
+      return trails;
+    },
+
     /** Which model each is drawn in, and from which file: for the page test. */
     get drawn() {
       return live.map((slot) => ({ id: slot.id, model: slot.model, uri: slot.body?.uri ?? null, airline: slot.sign?.airline[0] ?? null }));
@@ -382,11 +408,9 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         live = [];
         list = [];
         lit = [];
-      } else {
-        load();
-        scannedAt = null;
-        census = null;
-      }
+        trails = [];
+      } else load();
+      census = null;
       onNotice?.(enabled ? 'Traffic on' : 'Traffic off');
       return enabled;
     },
@@ -396,21 +420,37 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
      * @param seconds  the clock the traffic flies on, in UTC seconds: the
      *   scene's time of day, so that everyone at the same time shares it, and
      *   it runs at whatever rate the simulator's own time is running at.
+     * @param lives    contrails.js' `trailAir` for the air here; without it no trails
      */
-    update(aircraft, seconds) {
-      if (!enabled) return;
+    update(aircraft, seconds, lives = null) {
+      if (!enabled && !mostTrails) return;
       if (!table) {
-        load();
+        if (enabled) load();
         return;
       }
       const now = performance.now();
-      if (
-        !scannedAt ||
-        now - scannedAt.at > RESCAN_MS ||
-        distanceKm(aircraft.lat, aircraft.lon, scannedAt.lat, scannedAt.lon) > RESCAN_KM
-      ) {
+      const slice = Math.max(SCAN_SLICE_MS, Math.min(1000, now - updatedAt) * SCAN_SHARE);
+      updatedAt = now;
+      const moved = scannedAt ? distanceKm(aircraft.lat, aircraft.lon, scannedAt.lat, scannedAt.lon) : Infinity;
+      // Put down somewhere else: what passed there does not pass here, and a
+      // scan under way is of the wrong place.
+      const elsewhere = moved > RANGE_KM;
+      if (elsewhere) nearby = [];
+      if (elsewhere || (!scanning && (moved > RESCAN_KM || (moved > RESCAN_LEAST_KM && now - scannedAt.at > RESCAN_MS)))) {
         scannedAt = { lat: aircraft.lat, lon: aircraft.lon, at: now };
-        nearby = scan(aircraft.lat, aircraft.lon);
+        scanning = scan(aircraft.lat, aircraft.lon);
+      }
+      if (scanning) {
+        let step;
+        do step = scanning.next(); while (!step.done && performance.now() - now < slice);
+        if (step.done) {
+          nearby = step.value;
+          scanning = null;
+          census = null;
+        }
+      }
+      if (now - tidiedAt > RESCAN_MS) {
+        tidiedAt = now;
         terminal?.tidy(seconds);
       }
 
@@ -422,6 +462,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
       if (!census || now - census > CENSUS_MS) {
         census = now;
         const found = [];
+        // With the traffic off, only the high ones; but one you are flying
+        // beside does not vanish because it starts down.
+        const drawn = enabled ? null : new Set(live.map((slot) => slot.id));
+        const shown = (flight, where, away) => enabled || where.ft > HIGH_FT
+          || (away < 30 && drawn.has(`s${flight.index}/${flight.n}`));
         // A field's last 26 km is flown here unless it is the tower's, or
         // the one you are standing on or low over with the tower off: an
         // aeroplane that cannot see you is not sent down your runway.
@@ -432,10 +477,10 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           for (const flight of flightsOn(table, entry, seconds)) {
             const where = state(flight);
             const away = distanceKm(aircraft.lat, aircraft.lon, where.lat, where.lon);
-            if (away > RANGE_KM) continue;
+            if (away > RANGE_KM || !shown(flight, where, away)) continue;
             found.push({ flight, away });
           }
-          if (!entry.near || !terminal) continue;
+          if (!enabled || !entry.near || !terminal) continue;
           const ends = {
             from: entry.near.from && !mine(table.airports[entry.route[1]]),
             to: entry.near.to && !mine(table.airports[entry.route[2]]),
@@ -462,7 +507,10 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         }
         // Nearest first, because the cut at forty should drop the specks.
         found.sort((a, b) => a.away - b.away);
-        found.length = Math.min(found.length, MAX_LIVE);
+        const room = enabled ? MAX_LIVE : Math.min(MAX_LIVE, mostTrails);
+        // Where there is no more room, for the trails to fade towards.
+        reach = found[room]?.away ?? RANGE_KM;
+        found.length = Math.min(found.length, room);
         // Each aeroplane keeps the entity it had. These used to be handed out
         // in order of distance, so two that changed places swapped bodies,
         // which cost nothing while every body was the same model and costs a
@@ -484,7 +532,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
       }
 
       lit = [];
-      list = live.map((slot) => {
+      const all = live.map((slot) => {
         const flight = slot.flight;
         let where;
         if (flight.end) where = terminal ? terminalState(flight, seconds) : null;
@@ -534,7 +582,8 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         showNode(body, 'gear', slot.model === 'light' || (flight.end && agl < (flight.arrival ? GEAR_DOWN_M : GEAR_UP_M)));
         showNode(body, 'shade', Boolean(where.onGround) || (flight.end && agl < 1.5));
         // Small near the ground, where it is seen against a runway.
-        const pixels = Math.round(LOW_PIXELS + (HIGH_PIXELS - LOW_PIXELS)
+        // And with the traffic off a dot at the head of its trail, as it is.
+        const pixels = !enabled ? LOW_PIXELS : Math.round(LOW_PIXELS + (HIGH_PIXELS - LOW_PIXELS)
           * Math.min(1, Math.max(0, ((where.agl ?? HIGH_M) - LOW_M) / (HIGH_M - LOW_M))));
         if (slot.pixels !== pixels) {
           slot.pixels = pixels;
@@ -580,7 +629,19 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           // Metres above the ellipsoid, under the wheels when it is on them.
           alt: where.alt,
         };
-      }).filter(Boolean);
+      });
+      list = enabled ? all.filter(Boolean) : [];
+
+      const up = [];
+      if (lives && mostTrails) {
+        live.forEach((slot, i) => {
+          const trail = all[i] && !slot.flight.end ? trailOf(table, slot.flight, seconds, lives) : null;
+          if (trail) up.push({ ...trail, away: all[i].away });
+        });
+        up.sort((a, b) => a.away - b.away);
+      }
+      const strength = weights(up.map((t) => t.away), mostTrails, reach);
+      trails = strength.map((weight, i) => ({ ...up[i], weight }));
     },
   };
 }

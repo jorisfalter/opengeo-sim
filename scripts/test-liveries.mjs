@@ -264,6 +264,32 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
       check('wheels up in the cruise', gear === 0, `${gear} with them down`);
       traffic.toggle(false);
       check('switched off, nothing is left in the sky', entities.values.every((e) => !e.show));
+
+      // Switched off with trails to draw (contrails.js): only what is high up
+      // is flown. The clock here moves 0.1 ms each time it is read, so what it
+      // moves in one update is how long that frame was allowed to search.
+      const { trailAir, HIGH_FT } = await vite.ssrLoadModule('/src/fly/contrails.js');
+      const lives = trailAir(null);
+      const high = new EntityCollection();
+      const quiet = createTraffic({ entities: high }, { trails: 16 });
+      await quiet.load();
+      performance.now = () => { ms += 0.1; return ms; };
+      const noon = Date.UTC(2026, 11, 28, 11) / 1000;
+      let longest = 0; let trails = 0; let planes = 0; let low = 0; let map = 0;
+      for (let i = 0; i < 1500; i += 1) {
+        ms += 16;
+        const before = ms;
+        quiet.update({ lat: 45.64, lon: 5.88, alt: 300 }, noon + i / 60, lives);
+        longest = Math.max(longest, ms - before);
+        trails = Math.max(trails, quiet.trails.length);
+        planes = Math.max(planes, quiet.lit.length);
+        low += quiet.lit.filter((p) => p.alt < HIGH_FT * 0.3048 - 100).length;
+        map += quiet.list.length;
+      }
+      check('looking for routes never takes more than a few ms of a frame, the first included', longest < 6, `${longest.toFixed(1)} ms at most`);
+      check('traffic off: only the high ones, with their trails, and not on the map', trails > 0 && trails <= 16 && planes <= 16 && low === 0 && map === 0, `${planes} aeroplanes, ${trails} trails, ${low} low, ${map} on the map`);
+      quiet.toggle(true); quiet.toggle(false);
+      check('on and off again: none left behind, and no trail without its aeroplane', high.values.every((e) => !e.show) && quiet.trails.length === 0);
     } finally { performance.now = real; }
 
     // And the field: tower.js at one where every other flight is a turboprop,

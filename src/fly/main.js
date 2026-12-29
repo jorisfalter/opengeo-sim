@@ -81,6 +81,7 @@ import {
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createCraftLights } from './craftlights.js';
+import { MOST, MOST_TOUCH, trailAir } from './contrails.js';
 import { createWindsocks } from './windsocks.js';
 import { createControlTowers } from './controltowers.js';
 import { createNightscape } from './nightscape.js';
@@ -1510,7 +1511,22 @@ async function main() {
     fieldOf: (ident, lat, lon) => (airportsReady() ? nearestAirports(lat, lon, 6, 4).find((f) => f.ident === ident) ?? null : undefined),
     report: () => (windOn ? weather.report : null),
     own: () => tower.field?.ident ?? null,
+    // The lines they leave across the sky, traffic on or off. `?contrails=0`
+    // leaves the high sky empty, as does a sky without air.js to draw them.
+    trails: params.get('contrails') === '0' || params.get('air') === '0' ? 0 : smallScreen ? MOST_TOUCH : MOST,
   });
+  // How cold and damp it is up there, for those lines: made anew only when
+  // the forecast is.
+  let trailLives = null;
+  let trailsFor;
+  const trailLivesNow = () => {
+    const profile = windOn ? aloft.profile : null;
+    if (!trailLives || profile !== trailsFor) {
+      trailsFor = profile;
+      trailLives = trailAir(profile);
+    }
+    return trailLives;
+  };
   // The aeroplanes at the field itself, and the controller they and you are
   // talking to. On unless `?tower=0`: this is not scenery three miles off but
   // the thing in front of you at the holding point.
@@ -4411,7 +4427,8 @@ async function main() {
     });
     if (called) sound.say(called);
     trafficClock += delta;
-    traffic.update(aircraft, trafficClock);
+    traffic.update(aircraft, trafficClock, trailLivesNow());
+    sky.air?.trails(traffic.trails);
     tower.update(delta, towerMe(), {
       going: dest.field,
       atHold: taxi.parked && taxi.kind === 'runway',
