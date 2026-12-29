@@ -1891,6 +1891,7 @@ async function main() {
       skyline.toggle(false);
       pylons.toggle(false);
       parked.toggle(false);
+      ships.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
