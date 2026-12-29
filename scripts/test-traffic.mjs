@@ -449,5 +449,95 @@ console.log('\nInto the ground');
   if (run.status !== 0) bad += 1;
 }
 
+// --- Which routes pass a place: the quick way against the old one ----------
+// traffic.js asks it of every route each time you have moved 15 km. The old
+// way is kept here as it stood in traffic.js: a midpoint per route, a
+// latitude test, a haversine, then up to 65 great-circle points a route.
+console.log('\nWhich routes pass a place');
+{
+  const RANGE_KM = 130;
+  const oldWindow = (from, to, km, lat, lon) => {
+    const steps = Math.max(8, Math.min(64, Math.ceil(km / 60)));
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i <= steps; i += 1) {
+      const [pLat, pLon] = M.along(from[1], from[2], to[1], to[2], i / steps);
+      if (M.distanceKm(lat, lon, pLat, pLon) > RANGE_KM) continue;
+      if (first < 0) first = i;
+      last = i;
+    }
+    return first < 0 ? null : [(first - 1) / steps, (last + 1) / steps];
+  };
+  let at = performance.now();
+  const mid = table.routes.map((route) => {
+    const from = table.airports[route[1]];
+    const to = table.airports[route[2]];
+    return M.along(from[1], from[2], to[1], to[2], 0.5);
+  });
+  const midMs = performance.now() - at;
+  const oldScan = (lat, lon) => {
+    const out = [];
+    for (let i = 0; i < table.routes.length; i += 1) {
+      const route = table.routes[i];
+      const reach = route[4] / 2 + RANGE_KM;
+      if (Math.abs(mid[i][0] - lat) * 111 > reach) continue;
+      if (M.distanceKm(lat, lon, mid[i][0], mid[i][1]) > reach) continue;
+      const window = oldWindow(table.airports[route[1]], table.airports[route[2]], route[4], lat, lon);
+      if (window) out.push([i, ...window]);
+    }
+    return out;
+  };
+  const newScan = (lat, lon) => {
+    const eye = M.lookout(lat, lon, RANGE_KM);
+    const out = [];
+    for (let i = 0; i < table.routes.length; i += 1) {
+      const window = M.routeWindow(table, i, eye);
+      if (window) out.push([i, ...window]);
+    }
+    return out;
+  };
+  // Hubs, a quiet island, the poles, the date line, mid-ocean, and sixty
+  // places wherever the dice fall.
+  const random = seeded(117);
+  const places = [
+    ['Schiphol', 52.31, 4.76], ['Chambéry', 45.64, 5.88], ['New York', 40.64, -73.78], ['Hong Kong', 22.31, 113.91],
+    ['Queenstown', -45.02, 168.74], ['Fiji, on the date line', -17.76, 179.99], ['North Pole', 89.9, 0], ['South Pole', -90, 0],
+    ['mid-Atlantic', 45, -35], ['on the equator at Greenwich', 0, 0],
+    ...Array.from({ length: 60 }, (_, i) => [`place ${i}`, Math.asin(2 * random() - 1) * 180 / Math.PI, 360 * random() - 180]),
+    // And at the fields themselves, where a route begins exactly here.
+    ...Array.from({ length: 30 }, () => table.airports[Math.floor(random() * table.airports.length)]).map((a) => [a[0], a[1], a[2]]),
+  ];
+  M.routeWindow(table, 0, M.lookout(0, 0, RANGE_KM)); // the fields as points, once per table
+  let oldMs = 0;
+  let newMs = 0;
+  let passing = 0;
+  const differ = [];
+  const shown = [];
+  for (const [name, lat, lon] of places) {
+    at = performance.now();
+    const was = oldScan(lat, lon);
+    const between = performance.now();
+    const is = newScan(lat, lon);
+    const after = performance.now();
+    oldMs += between - at;
+    newMs += after - between;
+    passing += was.length;
+    if (shown.length < 5) shown.push(`${name} ${was.length} routes, ${(between - at).toFixed(0)} → ${(after - between).toFixed(1)} ms`);
+    const same = was.length === is.length
+      && was.every((row, i) => row[0] === is[i][0] && Math.abs(row[1] - is[i][1]) < 1e-12 && Math.abs(row[2] - is[i][2]) < 1e-12);
+    if (!same) differ.push(name);
+  }
+  console.log(`  ${shown.join('; ')}`);
+  check(`the same routes and the same stretch of each, at ${places.length} places round the world`, differ.length === 0,
+    differ.length ? `differs at ${differ.slice(0, 5).join(', ')}` : `${passing} routes in range, all told`);
+  check('some of those places are busy and some are empty', passing > 10000 && places.some(([, lat, lon]) => oldScan(lat, lon).length === 0));
+  // A ratio, not milliseconds: this runs on whatever machine is free. It is
+  // five to six; two leaves room for a busy one and still catches the old way.
+  check('at least twice as quick as the old way', newMs * 2 < oldMs,
+    `${oldMs.toFixed(0)} → ${newMs.toFixed(0)} ms for all of them, and no ${midMs.toFixed(0)} ms of midpoints when the table arrives`);
+  // The table is not written on: traffic.js hands the same one to tower.js.
+  check('nothing is added to the route table', !('mid' in table) && !('points' in table), Object.keys(table).join(' '));
+}
+
 console.log(bad ? `\n${bad} wrong` : '\nall good');
 process.exit(bad ? 1 : 0);
