@@ -1,5 +1,15 @@
 # TODO
 
+## Bruggen staan overeind (2026-12-29)
+
+- [x] **Bruggen zijn nu een dek op pijlers, wereldwijd** (2026-12-29)
+  Een brug was verf op de grond en boven water niets: auto's reden over de golven. Uit dezelfde OpenFreeMap-tegel als de auto's (`brunnel=bridge`), geen extra download: `bridgetiles.js` (welke, hoe hoog, het net), `bridges.js` (tekenen), in de cellen van `cars.js`; auto's en treinen rijden over het dek. `?bridges=0`. `node scripts/test-bridges.mjs` (via `test-cars.mjs` in `test:veld`), `docs/bridges.md`. Review 2026-12-29: rebase op #195 zonder conflict; hersteld: een viaduct zakte tot op de grond waar zijn `layer` wisselt (tien echte tegels: 294 uiteinden → 17), een brug met zijn eind net over een tegelrand was een muur (Lagos 546 % → 12 %), en auto's doken bij de tegelrand van het dek. Build, alle node-tests uit CI en `test-bridges-sky.mjs` (Lagos, software) groen.
+- [ ] **Joris kijkt**: `?lat=6.511&lon=3.405&alt=300&hdg=0` (Lagos) en `?lat=34.69&lon=135.5&alt=300&hdg=0` (Osaka, viaducten door de stad; niet in beeld bekeken): geloofwaardig? Soepel op de tablet (niet gemeten)?
+- [ ] Korte viaducten op vlak land zijn een bult (het terrein kent geen taluds); een vrachtwagen eronder rijdt door het dek. Een afrit die maar 20 m als brug op de kaart staat, valt in die 20 m naar de grond.
+- [ ] Een lang viaduct over een diep dal zakt op een tegelrand tot 6,5 m boven de dalbodem.
+- [ ] Geen bogen, kabels of torens; bruggen verschijnen pas op 3,5 km (1,5 km op touch) en niet boven 1.800 m.
+- [ ] Lantaarns blijven onder het dek op de grond; schepen en vliegtuigen gaan door een brug heen.
+- [ ] `test-bridges-sky.mjs` in `package.json` en in de `sky`-job van CI (`.github/`, wacht op Joris).
 ## Wachten voor de baan, op elk veld (2026-12-29)
 
 - [x] **Taxiënd verkeer stak op grote velden de baan over vóór een lander of starter** (2026-12-29)
@@ -94,7 +104,7 @@
 - [x] **Parkeerterreinen hebben nu asfalt en geparkeerde auto's, wereldwijd** (2026-12-28)
   Steekproef van 48 verharde velden: 38 hebben een parkeerterrein binnen 2,5 km, geen enkel werd getekend. Uit dezelfde Overture-tegel als de masten (geen extra download), `parktiles.js`/`parkedcars.js`, `?parked=0`, `docs/parked.md`. Niet onder een nationale luchtfoto. Vakken tegenover getelde vakken: mediaan 1,05 (41 terreinen). Review 2026-12-28: rebase op #163 zonder conflict; `test:parked -- --live` gaf dezelfde tabel; in Googles 3D-wereld bleven de auto's staan, nu uit; build, `test:pylons`, `test:approach`, `test:fdm`, `test:roads`, `test:groundpaint`, `test:veld` groen; beeld niet gezien.
 - [ ] **Joris kijkt**: `?start=EGKK`, `?start=LGAV`, `?start=FACT`: staan de auto's goed op het asfalt, en blijft het soepel op de tablet (niet gemeten)?
-- [ ] Bruggen liggen nog plat op het water: 27 van de 48 velden hebben er een langer dan 60 m, 14 een langer dan 150 m.
+- [x] Bruggen liggen nog plat op het water (2026-12-29): zie "Bruggen staan overeind".
 - [ ] Een weg door een parkeerterrein wordt niet vrijgehouden: er kan een auto op staan.
 - [ ] `test:parked` in de `build`-job en `test:parked:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 ## Grote velden drukker, en de toren maakt plaats voor jou (2026-12-28)

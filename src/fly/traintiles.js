@@ -24,6 +24,8 @@ import { decodeLines, tileToLonLat } from './vectortile.js';
 
 const EARTH = 40075016.686;
 const PIECE_M = 90;
+// On a bridge a piece is short, so that it follows the curve of the deck (bridgetiles.js).
+const DECK_PIECE_M = 30;
 
 /** Metres a second along the axis: 115 km/h. */
 export const TRAIN_SPEED = 32;
@@ -55,7 +57,7 @@ export function trainsAt(hour) {
 }
 
 /** The part of a segment inside [0, extent)², or null. */
-function clip(a, b, extent) {
+export function clip(a, b, extent) {
   let [t0, t1] = [0, 1];
   for (const k of [0, 1]) {
     const d = b[k] - a[k];
@@ -73,13 +75,14 @@ function clip(a, b, extent) {
 /**
  * The tracks of one tile as pieces that can carry a train.
  *
- * @returns {{points: Float64Array, runs: Float32Array, km: number, tracks: number[]}}
+ * @returns {{points: Float64Array, runs: Float32Array, decks: Uint8Array, km: number, tracks: number[]}}
  *   a piece is four numbers of `points` (lat, lon of the end with the lower
  *   coordinate, lat, lon of the other) and four of `runs`: the axis
  *   coordinate of the first end within the round, how much of the axis the
  *   piece covers, which way trains go on it (1 up the axis, -1 down), and a
  *   number that keeps the trains of one kind of track apart. `tracks` is how
- *   many kilometres are single, left, right and left empty.
+ *   many kilometres are single, left, right and left empty; `decks` says of
+ *   each end of each piece whether it is on a bridge.
  */
 export function railPieces(bytes, z, x, y) {
   const world = EARTH / 2 ** z;
@@ -94,6 +97,7 @@ export function railPieces(bytes, z, x, y) {
   for (const { props, extent, lines: found } of decodeLines(bytes, ['transportation'])) {
     if (props.class !== 'rail' || props.brunnel === 'tunnel' || props.service) continue;
     if (props.subclass && props.subclass !== 'rail' && props.subclass !== 'narrow_gauge') continue;
+    const deck = props.brunnel === 'bridge';
     const metre = (p) => [((x + p[0] / extent) * world - EARTH / 2) * scale, (EARTH / 2 - (y + p[1] / extent) * world) * scale];
     for (const line of found) {
       const run = [];
@@ -103,9 +107,9 @@ export function railPieces(bytes, z, x, y) {
         segments.push([a, b]);
         const inside = clip(line[i - 1], line[i], extent);
         if (inside) run.push(inside.map(metre));
-        else if (run.length) { lines.push(run.splice(0)); }
+        else if (run.length) { lines.push(Object.assign(run.splice(0), { deck })); }
       }
-      if (run.length) lines.push(run);
+      if (run.length) lines.push(Object.assign(run, { deck }));
     }
   }
 
@@ -146,6 +150,7 @@ export function railPieces(bytes, z, x, y) {
 
   const points = [];
   const runs = [];
+  const decks = [];
   const tracks = [0, 0, 0, 0];
   const hold = Math.cos((HOLD_DEG * Math.PI) / 180);
   const lonLat = ([mx, my]) => tileToLonLat(z, x, y, ((mx / scale + EARTH / 2) / world - x), ((EARTH / 2 - my / scale) / world - y), 1);
@@ -160,7 +165,7 @@ export function railPieces(bytes, z, x, y) {
       const [from, to] = dx * ax + dy * ay >= 0 ? [a, b] : [b, a];
       const [wx, wy] = [to[0] - from[0], to[1] - from[1]];
       const length = Math.hypot(wx, wy);
-      const n = Math.max(1, Math.ceil(length / PIECE_M));
+      const n = Math.max(1, Math.ceil(length / (run.deck ? DECK_PIECE_M : PIECE_M)));
       for (let k = 0; k < n; k += 1) {
         const p = [from[0] + (wx * k) / n, from[1] + (wy * k) / n];
         const q = [from[0] + (wx * (k + 1)) / n, from[1] + (wy * (k + 1)) / n];
@@ -172,11 +177,12 @@ export function railPieces(bytes, z, x, y) {
         const [lon0, lat0] = lonLat(p);
         const [lon1, lat1] = lonLat(q);
         points.push(lat0, lon0, lat1, lon1);
+        decks.push(run.deck ? 1 : 0, run.deck ? 1 : 0);
         runs.push(((u % ROUND_M) + ROUND_M) % ROUND_M, (q[0] - p[0]) * ax + (q[1] - p[1]) * ay, kind === 2 ? 1 : -1, axis * 3 + kind);
       }
     }
   }
-  return { points: new Float64Array(points), runs: new Float32Array(runs), km: tracks[0] + tracks[1] + tracks[2] + tracks[3], tracks };
+  return { points: new Float64Array(points), runs: new Float32Array(runs), decks: new Uint8Array(decks), km: tracks[0] + tracks[1] + tracks[2] + tracks[3], tracks };
 }
 
 /**
