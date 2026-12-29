@@ -1,5 +1,25 @@
 # TODO
 
+## Grondverkeer als Overpass niet antwoordt (2026-12-29)
+
+- [x] **Een vliegveld had een leeg platform en geen taxiënd verkeer als Overpass traag of plat was** (2026-12-29)
+  3 van 8 velden kregen niets (kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 10 s of bij een fout (`groundtiles.js`): kruisingen worden knopen, een gate wordt een opstelplaats 28 m voor de deur. Een laat antwoord van Overpass wint op de kaart en het platform; de dobbelsteen vraagt geen tegels. `npm run test:groundtiles` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-29: rebase op #175 zonder conflict; hersteld: aan een pier stonden toestellen soms verkeerd om (KATL 8 van 201) en vond het verkeer de taxibaan niet, nu krijgt die een knoop recht voor elke gate (bruikbare plaatsen KDEN 25 → 51, VHHH 7 → 13, EHAM 41 → 48); wachttijd 6 → 10 s. Build en node-tests groen, browsertests aan CI, beeld niet bekeken. Tweede review 2026-12-29: rebase op #186, conflicten in `package.json` en `TODO.md` met beide kanten opgelost; live tegels zonder Overpass: KDEN 177 plaatsen, EHAM 140, VHHH 90, NZAA 56, LFLB 0 (alleen taxibanen); geen gemaakte plaats binnen 10 m van een taxibaan of 100 m van een baan. Build, `test:groundtiles`, `test:veld`, `test:paving`, `test:approach` groen. Derde review 2026-12-29: rebase op #188, conflicten in `package.json` en `TODO.md` met beide kanten opgelost; `groundAt` met Overpass uit, echte tegels: EDDM 165 plaatsen in 2,0 s, KDEN 177 in 1,4 s, SBRF 25, LFLB 0; tweede vraag 0 ms uit het geheugen. Geen gekopieerde module geraakt (`vendor-sync.mjs`). Build, `test:groundtiles`, `test:veld`, `test:paving`, `test:approach` groen.
+- [ ] **Joris kijkt**: `?start=VHHH`, `?start=KDEN`, `?start=NZAA` in een privévenster: staan de toestellen vóór de terminal (niet erin, niet op een taxibaan) en rijdt er iets? `__fly.fieldGround.standIn` zegt of de tegels insprongen.
+- [ ] De toren houdt de plaatsvervanger voor dat bezoek, ook als Overpass later wel antwoordt.
+- [ ] De tegels reiken 4,5 km: op Hongkong ligt de startbaan verder. Tegels langs de banen uit de index erbij vragen.
+- [ ] Decoderen en knopen leggen op de hoofdthread (0,2 tot 0,5 s in Node voor een hub, met de graaf erbij): op een tablet meten, anders naar een worker.
+- [ ] De wind zet je op gras terwijl er asfalt ligt: PC-24 1,6 % van de gevallen, A320 0,22 % (o.a. SLLP, UTTT). Verhard eerst in `windRunways`.
+- [ ] Een link met een decimale komma (`?lat=47,26&lon=11,25`) geeft NaN aan het vluchtmodel.
+
+## Regels op het glas door elkaar (2026-12-29)
+
+- [x] **"ground · brake" stond bij elke start door de wind heen gedrukt** (2026-12-29)
+  De regel "gear · flaps 1 · ground · brake" liep over de wind (`347/02`) op dezelfde rij, bij elke start en elke uitrol, op elk apparaat. Nu twee regels (`configLines` in `panel.js`): "gear · flaps 1" naast de wind, "ground · brake · spoilers" op de onderste rij; stuurwet en g een rij omhoog, trim naast de invoer. Op de grond heet het altijd `spoilers`. `npm run test:glass` (in `test:veld`), één controle in `test:sky`, `docs/flight-view.md`. Review 2026-12-29: al op #173, geen conflict; het echte paneel met `fly.css` in Chrome, zonder 3D, op 1280, 1180, 844 en 667 px breed: de oude regel op zijn langst liep over de wind én het koersgetal, de nieuwe raakt niets; build en alle node-tests uit CI groen, `test:sky` aan CI gelaten. Tweede review 2026-12-29: rebase op #186, conflicten in `package.json`, `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; de nieuwe MAG/TRU naast de koers staat rechts van de wind, raakt de regels niet; build, `test:glass`, `test:veld`, `test:approach` groen.
+- [ ] **Joris kijkt**: `?start=lflb`, linksonder op het glas: vier nette rijen, en staat de wind links van de koers vrij?
+- [ ] Bovenbalk op touch: knoppen maar 30 px hoog (gemeten door de schrijver). Naar 44 px verschuift de coachregel, de veldkaart en de kaart eronder: eigen ronde.
+- [ ] Startmenu: bij openen staat de focus op `body`; geen `role="dialog"`, geen `aria-pressed`; pijl-omlaag vanuit het zoekveld doet niets (`start.js`).
+- [ ] Het glas zegt "keyboard" op een tablet tot de eerste duim; de × van de coach is 40 × 40 px op touch.
+
 ## Eén taxibaan naar het midden van de baan (2026-12-29)
 
 - [x] **Vertrekkers begonnen hun start halverwege de baan en kwamen los voorbij het einde** (2026-12-29)
@@ -184,7 +204,7 @@
 - [x] **Een vliegveld had alleen een baan als Overpass traag of plat was** (2026-12-28)
   Taxibanen en platforms kwamen buiten de gebakken velden alleen van Overpass: 3 van 7 willekeurige velden kregen niets (na 11 tot 50 s; kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 3 s of bij een fout (`pavingtiles.js`, `follow` in `osmpaving.js`); een laat antwoord van Overpass vervangt ze, de tegels gaan niet op de plank. `npm run test:paving`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #156; bij 62 velden met echte tegels bleek een gras- of grindbaan soms asfalt te worden (SSXD, SJOU), dus een veld zonder verharde baan krijgt nu niets uit de tegels, en een onbekende baannaam op een veld met ook gras evenmin. Tweede review 2026-12-28: rebase op #164; 32 velden met echte tegels en zonder Overpass: 31 krijgen verharding in 0,05 tot 0,85 s, banen op SCLD en KHDO gelijk aan die van Overpass; een tegel die nooit antwoordt wordt na 20 s losgelaten.
 - [ ] **Joris kijkt**: `?start=FALE`, `?start=SBRF` in een privévenster: liggen er binnen een paar tellen taxibanen en een platform naast de baan?
-- [ ] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hangen nog alleen aan Overpass.
+- [x] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hingen nog alleen aan Overpass (2026-12-29, zie Grondverkeer als Overpass niet antwoordt).
 - [ ] Een grastaxibaan op een veld met een verharde baan wordt asfalt tot Overpass antwoordt (tegels hebben geen `surface`).
 - [ ] Spiegels nalopen: private.coffee gaf 504 op alles, openstreetmap.fr 405 op de taxivraag.
 - [ ] Zürich: van een platform in delen (`relation` met meer `outer`s) houdt `surfacesFromOverpass` alleen het eerste: 30 in plaats van 60 ha.
@@ -1462,4 +1482,16 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **Plan (R) opent de kaart**, de lijst zit achter *As a list*; onderweg opent Plan de lijst van wat je vliegt, met hoogtes in voet (2026-12-29)
 - [x] **Een veld zonder toren zegt dat** ("No tower here: go when the runway is clear") (2026-12-29)
-- [ ] Zeggen wanneer je moet dalen: het daalpunt op de kaart en in het plan, en approach die "descend" zegt (Joris vroeg ernaar, 2026-12-29)
+- [x] Zeggen wanneer je moet dalen: in de lijst van het plan, en de verkeersleider zegt "when ready descend" (2026-12-29)
+- [ ] Het daalpunt ook als punt op de kaart
+
+## Vlucht Zwartberg-Melun (2026-12-29)
+
+- [x] **Te laat dalen**: NAV rekende pas op het laatste stuk, na het laatste baken. Nu over de hele route (`test-descent.mjs <type> beacon`).
+- [x] **Geen ATC onderweg**: `src/fly/enroute.js` en `areas.js`: gebiedsleiding na vertrek, over de grens de volgende, dan approach en toren. `npm run test:enroute`.
+- [x] **Startklaring na de landing**: je geldt nu als geland tot je van de baan af bent.
+- [x] **Pushback van een klein vliegtuig** is nu "request taxi".
+- [x] Plan en toren gebruiken dezelfde baan.
+- [ ] Waarom Melun bij Joris bij de landing zweeg is niet zeker; de toren geeft nu ook landingsklaring als het veldverkeer nog niet klaar is.
+- [ ] De grenzen tussen gebieden zijn benaderd en hebben geen frequentie; echte sectoren kunnen met openAIP.
+- [ ] De PC-24 daalt met NAV vroeg (van FL270 zo'n 240 km voor het veld); `apSink` nakijken tegen echte cijfers.

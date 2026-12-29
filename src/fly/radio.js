@@ -22,6 +22,7 @@ export function spoken(text) {
     .replace(/\bstand ([A-Z]{0,2})(\d+)([A-Z]?)\b/g, (_, a, n, b) => `stand ${[...a].map((c) => ALPHA[c]).join(' ')} ${digits(n)} ${[...b].map((c) => ALPHA[c]).join(' ')}`.replace(/\s+/g, ' ').trim())
     .replace(/\bQNH (\d+)/g, (_, n) => `Q N H ${digits(n)}`)
     .replace(/(\d{3})°/g, (_, n) => `${digits(n)} degrees`)
+    .replace(/\b(\d{1,2})(\d)00 feet/g, (_, t, h) => `${digits(t)} thousand${h === '0' ? '' : ` ${digits(h)} hundred`} feet`)
     .replace(/(\d+) kt/g, (_, n) => `${digits(n)} knots`)
     .replace(/(\d+) mile/g, (_, n) => `${n.length > 1 ? n : digits(n)} mile`)
     .replace(/\b\d{2,}\b/g, (n) => digits(n));
@@ -65,9 +66,12 @@ export function phrase(kind, o) {
     case 'freeToGo': return [atc('frequency change approved, good day'), pilot('Good day')];
     case 'checkIn': return [{ from: 'pilot', text: `${o.to.name}, ${sign}, ${o.text}` }];
     case 'identified': return [atc(`identified, ${o.text}`), pilot(o.back ?? 'Wilco')];
+    case 'instruct': return [atc(o.text), pilot(o.back)];
+    // Nobody pushes a light aeroplane back.
+    case 'taxiOut': return [pilot(`${stand ? `Stand ${stand}, ` : ''}request taxi`)];
     case 'welcome': return [atc('taxi to the apron, follow the line'), pilot('To the apron')];
     case 'holdShort': return [atc(`hold short of ${rwy}, ${o.why ?? 'traffic on final'}`), pilot(`Holding short ${rwy}`)];
-    case 'joinFinal': return [atc(`${rwy} in use, ${wind}${qnh ? `, QNH ${qnh}` : ''}, join final${o.ahead ? `, number ${o.ahead + 1}` : ''}, report established`), pilot(`Join final ${rwy}, wilco`)];
+    case 'joinFinal': return [atc(`${o.down ? `descend ${o.down}, ` : ''}${rwy} in use, ${wind}${qnh ? `, QNH ${qnh}` : ''}, join final${o.ahead ? `, number ${o.ahead + 1}` : ''}, report established`), pilot(`Join final ${rwy}, wilco`)];
     case 'continue': return [atc(`continue approach, ${o.why ?? 'traffic on the runway'}`), pilot('Continue approach')];
     case 'noClearance': return [atc(`be advised, you departed ${rwy} without a clearance`)];
     case 'say': return [atc(o.text)];

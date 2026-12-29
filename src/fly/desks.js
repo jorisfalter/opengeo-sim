@@ -61,6 +61,8 @@ export function createDesks({ table = () => null, say }) {
       return move;
     },
     send(field, unit) { send(deskAt(table(), field, unit)); },
+    /** To a desk that is not a field's: areas.js. */
+    hand(to) { send(to); },
     /** Off the ground: from the tower to departure, if there is one. */
     airborne(field) {
       left = field.ident; landed = false;
@@ -97,7 +99,7 @@ export function createDesks({ table = () => null, say }) {
         else send(deskAt(table(), field, 'tower'));
       } else if (field && desk && desk.field.ident !== field.ident && field.ident === going?.ident) {
         send(deskAt(table(), field, 'approach'));
-      } else if (desk && !due && metres(me, desk.field) > (desk.field.ident === left ? TUNE_M * 0.6 : TUNE_M)) {
+      } else if (desk && desk.unit !== 'control' && !due && metres(me, desk.field) > (desk.field.ident === left ? TUNE_M * 0.6 : TUNE_M)) {
         say('leaving', desk, {});
         desk = null;
       }

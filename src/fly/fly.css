@@ -2925,3 +2925,9 @@ body.is-film > :not(#scene):not(.fly-film):not(script) { display: none !importan
 /* The volume, beside the Sound button (main.js). */
 .fly-hud__volume { width: 84px; margin: 0 4px; align-self: center; accent-color: var(--fly-accent); cursor: pointer; pointer-events: auto; }
 .fly-hud__volume[hidden] { display: none; }
+
+.fly-plan__down { margin: -4px 0 14px; color: #a9f5cd; font-size: 13px; }
+/* Somebody to call: seen, and then quiet. */
+.fly-radio__call:not([hidden]) { animation: fly-call 1.1s ease-in-out 6; }
+@keyframes fly-call { 50% { box-shadow: 0 0 0 4px rgba(122, 240, 176, 0.55); } }
+@media (prefers-reduced-motion: reduce) { .fly-radio__call:not([hidden]) { animation: none; } }

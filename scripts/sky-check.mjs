@@ -469,6 +469,41 @@ for (let i = 0; i < 60 && !firstScreen; i += 1) {
   })()`);
   if (!firstScreen) await new Promise((r) => setTimeout(r, 500));
 }
+// And the glass on that first screen. The line that says how the aeroplane is
+// set ("gear · flaps 1 · ground · brake") ran through the wind readout beside
+// it, on every start and every landing roll. Measured as drawn, with the
+// longest each text gets, written and read in one go so that no frame comes
+// between: does any of them lie over another, or over the heading tape?
+const glassText = (await evaluate(`(() => {
+  const glass = document.querySelector('.fly-glass');
+  const longest = {
+    config: 'clean · flaps FULL', state: 'ground · brake · spoilers', wind: '347/12G25',
+    law: 'assisted', gload: '-1.0 g', input: 'keyboard', trim: 'trim -100', hdg: '347',
+  };
+  const boxes = Object.entries(longest).map(([name, value]) => {
+    const node = glass?.querySelector('[data-el="' + name + '"]');
+    if (!node) return { name, box: null };
+    const was = node.textContent;
+    node.textContent = value;
+    const box = node.getBoundingClientRect();
+    node.textContent = was;
+    return { name, box };
+  });
+  const tape = glass?.querySelector('[data-el="hdgTape"]')?.closest('g[clip-path]')?.previousElementSibling;
+  boxes.push({ name: 'tape', box: tape?.getBoundingClientRect() ?? null });
+  const missing = boxes.filter((entry) => !entry.box || !entry.box.width).map((entry) => entry.name);
+  const over = [];
+  for (const [i, a] of boxes.entries()) {
+    for (const b of boxes.slice(i + 1)) {
+      if (!a.box || !b.box) continue;
+      const w = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+      const h = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+      if (w > 0 && h > 0) over.push(a.name + ' × ' + b.name + ' ' + Math.round(w) + '×' + Math.round(h) + ' px');
+    }
+  }
+  const state = glass?.querySelector('[data-el="state"]');
+  return { missing, over, now: (glass?.querySelector('[data-el="config"]')?.textContent ?? '') + ' / ' + (state?.textContent ?? '') };
+})()`)) ?? { missing: ['het glas'], over: [], now: '' };
 // What the early request must not become is a second one: the engine and the
 // aeroplane asked for when the page opens are the ones the flight uses.
 const fetched = await evaluate(`(() => {
@@ -654,6 +689,9 @@ check('overdag wordt de sterrenhemel niet opgehaald', stars.day.files === 0 && s
   `${stars.day.files} bestanden, zon ${stars.day.sunDeg}°`);
 check('en om middernacht wel, alle zes vlakken', stars.night.files === 6 && stars.night.said === true,
   `${stars.night.files} bestanden, zon ${stars.night.sunDeg}°`);
+check('op het glas ligt geen regel over een andere', glassText.missing.length === 0 && glassText.over.length === 0,
+  `nu "${glassText.now}"${glassText.missing.length ? `, niet gevonden: ${glassText.missing.join(', ')}` : ''}` +
+  `${glassText.over.length ? `, over elkaar: ${glassText.over.join('; ')}` : ''}`);
 if (!firstScreen) {
   check('de veldkaart en de eerste startstap staan samen op het scherm', false, 'niet allebei gezien');
 } else {
