@@ -28,6 +28,7 @@
     "test:crash:page": "node scripts/test-crash-page.mjs",
     "test:routeplan": "node scripts/test-routeplan.mjs",
     "test:routeplan:page": "node scripts/test-routeplan-page.mjs",
+    "test:background": "node scripts/test-background.mjs",
     "test:own": "node scripts/test-own.mjs",
     "test:stuur": "node scripts/test-steer.mjs",
     "test:keys": "node scripts/test-keys.mjs",

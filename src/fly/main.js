@@ -48,6 +48,7 @@ import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
 import { createDescent } from './descent.js';
 import { createPlan, distanceBetween } from './plan.js';
+import { keepLoading } from './background.js';
 import { createPlanMap } from './planmap.js';
 import { createArrival } from './arrival.js';
 import { createScenery } from './scenery.js';
@@ -3776,17 +3777,21 @@ async function main() {
   }
 
   // ---- the loop -----------------------------------------------------------
-  function frame(now) {
+  let hiddenLoad = null;
+  // `unseen`: drawn in a hidden tab, only to fetch the world (background.js).
+  // The clock stands still, nothing makes a sound, and the next picture is not
+  // this one's to ask for.
+  function frame(now, unseen = false) {
     // Two clocks. The simulation step is clamped, so one slow frame cannot
     // launch the aeroplane across a valley; the controls run on the real
     // elapsed time, so the throttle lever takes two seconds to travel whether
     // the machine is managing sixty frames a second or six.
-    const wall = Math.min(0.5, (now - last) / 1000);
+    const wall = unseen ? 0 : Math.max(0, Math.min(0.5, (now - last) / 1000));
     const real = Math.min(0.1, wall);
     last = now;
-    if (film.playing) {
+    if (film.playing && !unseen) {
       filmFrame(real, wall);
-      requestAnimationFrame(frame);
+      requestAnimationFrame(seen);
       return;
     }
     // The rate you asked for, and the rate you get: near the ground it is held
@@ -4412,7 +4417,7 @@ async function main() {
               : '',
     });
     // Rain on the glass is heard from the same rate the glass is wetted by.
-    sound.update(aircraft, {
+    if (!unseen) sound.update(aircraft, {
       rainMmH: rainForced ?? weather.report?.precipMmH ?? 0,
       frozen: rainForced === null && Boolean(weather.report?.frozen),
     });
@@ -4435,7 +4440,7 @@ async function main() {
       throttle: aircraft.throttle ?? axes.throttle ?? 0,
       seconds: flightClock,
     });
-    if (called) sound.say(called);
+    if (called && !unseen) sound.say(called);
     trafficClock += delta;
     traffic.update(aircraft, trafficClock, trailLivesNow());
     sky.air?.trails(traffic.trails);
@@ -4446,7 +4451,7 @@ async function main() {
     craftLights.update(tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit, sky.state ?? null);
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
-    recorder.update(aircraft, {
+    if (!unseen) recorder.update(aircraft, {
       altFt: altFtMsl,
       aglFt: aircraft.agl !== undefined ? aircraft.agl / FT : (aircraft.alt - ground) / FT,
       groundM: Number.isFinite(ground) ? ground : null,
@@ -4468,8 +4473,10 @@ async function main() {
       ground: fieldGround,
       taxi: taxiState?.points ?? null,
     });
-    requestAnimationFrame(frame);
+    if (!unseen) requestAnimationFrame(seen);
   }
+  // requestAnimationFrame hands over a time and nothing else.
+  const seen = (now) => frame(now);
 
   // ---- buttons ------------------------------------------------------------
   // Steering is held, not clicked, so the rudder buttons work on press and
@@ -4869,6 +4876,7 @@ async function main() {
     lookahead,
     plan,
     planMap,
+    get hiddenLoad() { return hiddenLoad; },
     armPlan,
     scene,
     sim,
@@ -4960,7 +4968,16 @@ async function main() {
     });
   fetchWorld(30000);
   starting = false;
-  requestAnimationFrame(frame);
+  requestAnimationFrame(seen);
+  hiddenLoad = keepLoading({
+    draw: () => {
+      if (film.playing) return;
+      viewer.resize();
+      viewer.render();
+      frame(performance.now(), true);
+    },
+    loaded: () => scene.globe.tilesLoaded,
+  });
 }
 
 main().catch((error) => {
