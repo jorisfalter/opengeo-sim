@@ -21,6 +21,7 @@
 // the aim is what an orthophoto shows, not a map.
 //
 // No Cesium and no DOM in here, so scripts/test-roads.mjs runs it in node.
+import { retryImagery } from './imageryretry.js';
 import { decodeLines, readTile } from './vectortile.js';
 
 export const ROADS_TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -291,9 +292,14 @@ const EMPTY = { extent: 4096, groups: [], lines: 0 };
  * answer is one promise, shared. The last `keep` decoded tiles stay, which
  * at a few thousand points each is a megabyte or two. A tile that is not
  * there (open sea) is empty, and so is one that failed — but a failure is
- * forgotten after `retryMs`, and three in a row stop the asking for that
- * long, so a service that is down costs one request a minute and not one
- * per tile.
+ * not kept, and three in a row stop the asking for `retryMs`, so a service
+ * that is down costs a few requests a minute and not one per tile.
+ *
+ * `onBack` is called when tiles failed and the service answers again. The
+ * globe asks for a picture once, so without it one dropped request is a town
+ * without roads for as long as that ground stays loaded. How often is asked
+ * in the meantime, and when `onBack` is due, is imageryretry.js, handed the
+ * vector tiles here in place of pictures.
  *
  * `read` is what fetches and decodes one tile, given its URL. Left out, that
  * is done here; roaddrape.js hands in one that has it done in a worker
@@ -302,7 +308,7 @@ const EMPTY = { extent: 4096, groups: [], lines: 0 };
  */
 export function createRoadSource({
   fetchImpl = (...a) => fetch(...a), template = null, keep = 96, retryMs = 60000, now = () => Date.now(),
-  read = (url) => readTile(fetchImpl, url, decodeRoads),
+  read = (url) => readTile(fetchImpl, url, decodeRoads), onBack = null,
 } = {}) {
   let found = template ? Promise.resolve(template) : null;
   const tiles = new Map(); // key -> promise of decoded roads, oldest first
@@ -312,36 +318,32 @@ export function createRoadSource({
   let bytes = 0;
   let fetched = 0;
 
-  // Empty for now, and asked again once `retryMs` has passed.
-  const later = (key) => {
-    const timer = setTimeout(() => tiles.delete(key), retryMs);
-    timer.unref?.();
-    return EMPTY;
-  };
-  const failed = (key) => {
-    failures += 1;
-    if (failures >= 3) quietUntil = now() + retryMs;
-    return later(key);
-  };
-
-  async function load(z, x, y, key) {
-    if (now() < quietUntil) return later(key);
-    if (!found) {
-      found = findRoadTiles(fetchImpl);
-      found.catch(() => { found = null; });
-    }
+  // `request` is what tells an ordinary question from one of the retry's own
+  // (imageryretry.js sends those without): there is one of them at a time, so
+  // it is let through while the rest are held, and its answer ends the hold.
+  async function load(z, x, y, request) {
+    if (request && now() < quietUntil) throw new Error('road tiles not reachable');
     try {
+      if (!found) {
+        found = findRoadTiles(fetchImpl);
+        found.catch(() => { found = null; });
+      }
       const url = (await found).replace('{z}', z).replace('{x}', x).replace('{y}', y);
       const got = await read(url);
-      if (got.none) return EMPTY;
       failures = 0;
+      quietUntil = 0;
+      if (got.none) return EMPTY;
       bytes += got.bytes;
       fetched += 1;
       return got.decoded ?? EMPTY;
-    } catch {
-      return failed(key);
+    } catch (error) {
+      failures += 1;
+      if (failures >= 3) quietUntil = now() + retryMs;
+      throw error;
     }
   }
+  const asker = { requestImage: (x, y, z, request) => load(z, x, y, request) };
+  if (onBack) retryImagery(asker, { reload: onBack });
 
   return {
     /** Requests on the wire right now; roaddrape.js holds back above a few. */
@@ -359,7 +361,10 @@ export function createRoadSource({
         return kept;
       }
       pending += 1;
-      const promise = load(z, x, y, key).finally(() => { pending -= 1; });
+      const promise = asker.requestImage(x, y, z, {}).catch(() => {
+        if (tiles.get(key) === promise) tiles.delete(key);
+        return EMPTY;
+      }).finally(() => { pending -= 1; });
       tiles.set(key, promise);
       if (tiles.size > keep) tiles.delete(tiles.keys().next().value);
       return promise;

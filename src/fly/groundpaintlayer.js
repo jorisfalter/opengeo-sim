@@ -25,7 +25,7 @@ export function createGroundPaint(viewer, {
 } = {}) {
   // Tiles are fetched and decoded in a worker (roadread.js); what is left
   // for this thread is the painting.
-  const source = createStrokeSource({ read: offThread('paint') });
+  const source = createStrokeSource({ read: offThread('paint'), onBack: () => provider._reload?.() });
   const state = { painted: 0, blank: 0, failed: 0, capped: 0, skipped: 0 };
   let said = false;
 
