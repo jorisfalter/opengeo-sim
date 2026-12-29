@@ -1,5 +1,13 @@
 # TODO
 
+## Kaarttegels na een haperende verbinding (2026-12-28)
+
+- [x] **Eén gemist verzoek kostte een stad twee minuten zijn huizen, bomen of auto's** (2026-12-28)
+  Overture en OpenFreeMap werden per verzoek maar één keer gevraagd. Nu `steadyfetch.js` onder huizen, bomen, lampen, auto's, skyline, masten en windzakken: opnieuw na 0,4 / 1,2 / 3,6 / 10 s, 30 s stilte telt als mislukt, 429 en 404 zijn een antwoord. `npm run test:steadyfetch`, `docs/loading.md`. Tweede review 2026-12-29: rebase op #174; de geschilderde wegen er weer uitgehaald, want die herstelt #173 al en een wegtegel die 15 s wacht houdt de grond eronder zo lang leeg (de test bewaakt dat); build en node-tests groen, browsertests aan CI.
+- [ ] **Joris kijkt**: tablet of telefoon met slecht bereik, `?start=DGSI`: vullen huizen, bomen en auto's zich binnen seconden?
+- [ ] Storing langer dan ~15 s bij het opvragen van de lijst: nog steeds twee minuten rust.
+- [ ] `test:steadyfetch` in de `build`-job van CI (`.github/`, wacht op Joris).
+
 ## Koersen op het kompas (2026-12-28)
 
 - [x] **Alle koersen op het glas waren ware koersen, geen kompaskoersen** (2026-12-28)
@@ -15,7 +23,7 @@
   Beide wegenlagen vragen een gemiste vectortegel nu opnieuw (`imageryretry.js`, na 1 tot 30 s, één tegelijk) en leggen de laag opnieuw zodra de dienst antwoordt. `npm run test:roads` (nu met `test:groundpaint` in `test:veld`), `npm run test:roads:sky`, `docs/streets.md`. Review 2026-12-28: rebase op #162 zonder conflict; de zes nieuwe gevallen falen op de oude code en slagen hier; build, `test:approach`, `test:fdm`, `test:veld`, `test:detail`, `test:roads:sky` groen. Tweede review 2026-12-29: rebase op #172, conflicten in `package.json` (`test:veld` houdt beide kanten) en `TODO.md` opgelost; zelfde tests opnieuw groen.
 - [ ] **Joris kijkt**: `?start=HKJK`, wifi uit tijdens het laden en weer aan: komen de straten vanzelf?
 - [ ] `test:roads:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
-- [ ] Een verzoek dat blijft hangen (geen fout, geen antwoord) heeft nog geen tijdslimiet: straten, gebouwen, bomen.
+- [ ] Een verzoek dat blijft hangen (geen fout, geen antwoord) heeft bij de geschilderde straten nog geen tijdslimiet (gebouwen en bomen wel, `steadyfetch.js`).
 
 ## Propellervliegtuigen (2026-12-28)
 

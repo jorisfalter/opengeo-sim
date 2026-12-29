@@ -91,6 +91,7 @@
     "test:beeld": "node scripts/test-imagery-retry.mjs",
     "test:beeld:sky": "node scripts/test-imagery.mjs",
     "test:data": "node scripts/test-fetchdata.mjs",
+    "test:steadyfetch": "node scripts/test-steadyfetch.mjs",
     "test:lucht": "node scripts/test-air.mjs",
     "test:callouts": "node scripts/test-callouts.mjs",
     "test:callouts:sky": "node scripts/test-callouts-sky.mjs",

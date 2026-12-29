@@ -36,6 +36,7 @@
 import { decodeLines, decodeTile, tileBounds, tileToLonLat } from './vectortile.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
 import { CANOPY_MIN_M, canopyHeight, canopyReader } from './canopy.js';
+import { steadyFetch } from './steadyfetch.js';
 
 export const TREE_ZOOM = 13;
 export const CHUNKS = 8;
@@ -389,7 +390,7 @@ const EMPTY = () => ({ chunks: [], count: 0 });
  * in Node) unless the request says `canopy: false`. It never fails a tile:
  * without it the mapped woods are planted, as they were before it existed.
  */
-export function createTreeLoader({ fetchImpl = (...a) => fetch(...a), template = null, canopy = canopyReader({ fetchImpl }) } = {}) {
+export function createTreeLoader({ fetchImpl = steadyFetch, template = null, canopy = canopyReader({ fetchImpl }) } = {}) {
   let found = template ? Promise.resolve(template) : null;
   return {
     async load({ z, x, y, spacing = TREE_SPACING_M, boxes = [], strips = [], canopy: measured = true }, signal) {

@@ -242,6 +242,37 @@ than 60 degrees of longitude from the start. In software the old page did not al
 past level 0 in the time these take, so a pass does not prove much on its
 own; a failure does.
 
+## A map tile that did not arrive
+
+Houses, trees, street lamps, cars, skylines, pylons and the
+ground for the windsocks are read on demand from Overture and OpenFreeMap, and
+every one of those requests was made once. The first thing each layer asks for
+is the list of what the service has, and a layer that does not get it takes the
+service for down and rests for two minutes. So one lost packet at the start was
+a town without houses, or woods without trees, for two minutes; a lost tile was
+a hole for half a minute; and a request nobody ever answered kept
+one of the layer's two or three places for good.
+
+`steadyfetch.js` stands in for `fetch` in all of those readers: a connection
+that fails, is cut off halfway or is silent for 30 s, and a 408 or 5xx, are
+asked again after 0.4, 1.2, 3.6 and 10 s. Any other status is an answer, 429
+included. When all five tries fail the layers rest as they did before, so a
+service that is really down is not asked for ever.
+
+The six built workers, asked for Kumasi (6.71 N 1.59 W) from the live services
+with the very first request dropped: before, all six answered that the service
+was down; now they answer with their tile after 0.5 to 2.8 s.
+
+`npm run test:steadyfetch` drops the first request for the list, and then for
+the tile, under each of the seven readers; before this all seven lost it.
+Not covered: an outage of more than 15 s still ends in the two minutes' rest.
+
+The roads painted on the ground deliberately keep the plain `fetch`: Cesium
+does not draw a piece of ground while one of its pictures is on its way, so
+waiting 15 s for a road would take the ground with it. A road tile fails at
+once and `imageryretry.js` lays it later (`docs/streets.md`). The test holds
+them to one request.
+
 ## Still on the list
 
 - **The start menu before the engine**: it needs none of Cesium itself, but it

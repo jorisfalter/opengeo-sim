@@ -14,6 +14,7 @@
 // Both are written from their published specifications rather than pulled
 // in as packages, because the project does not add dependencies lightly and
 // what is needed of each is about a hundred lines.
+import { steadyFetch } from './steadyfetch.js';
 
 // ---------------------------------------------------------------- protobuf
 
@@ -435,7 +436,7 @@ function findEntry(entries, id) {
  * flight reads one or two of them); tiles are not, that is the caller's job.
  * `fetchImpl` is there so a test can count the requests.
  */
-export function openPMTiles(url, { fetchImpl = (...a) => fetch(...a), maxLeaves = 8 } = {}) {
+export function openPMTiles(url, { fetchImpl = steadyFetch, maxLeaves = 8 } = {}) {
   let header = null;
   const leaves = new Map();
   const range = async (offset, length, signal) => {

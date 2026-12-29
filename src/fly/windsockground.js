@@ -7,6 +7,7 @@
 import { choices } from './windsock.js';
 import { STREET_ZOOM, findStreetTiles, tileUrl } from './streettiles.js';
 import { decodeLines, decodeTile, tileAt, tileToLonLat } from './vectortile.js';
+import { steadyFetch } from './steadyfetch.js';
 
 const M = 111320;
 // Metres to keep from the middle of a line, and from the edge of a surface.
@@ -76,7 +77,7 @@ export function takenIn(bytes, { z, x, y }, spots) {
 }
 
 /** Asks the tiles round a field, and answers with `taken(lat, lon)` for `socksFor`. */
-export function createSockGround({ fetchImpl = (...a) => fetch(...a) } = {}) {
+export function createSockGround({ fetchImpl = steadyFetch } = {}) {
   let found = null;
   return async (airport) => {
     if (!found) {

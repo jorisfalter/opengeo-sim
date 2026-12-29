@@ -25,6 +25,7 @@
 import { clipRing, decodeTile, ringArea, tileAt, tileBounds, tileToLonLat } from './vectortile.js';
 import { distanceToBox, inNetherlands, tileOwned } from './buildingtiles.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
+import { steadyFetch } from './steadyfetch.js';
 
 export const SKYLINE_CREDIT = 'Skyline: OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors';
 export const SKYLINE_ZOOM = 14;
@@ -136,7 +137,7 @@ const insideAny = (boxes, lat, lon) => boxes.some(([s, w, n, e]) => lat >= s && 
  * the Netherlands, where every building already stands at its height, is
  * not fetched.
  */
-export function createSkylineLoader({ fetchImpl = (...a) => fetch(...a), template = null } = {}) {
+export function createSkylineLoader({ fetchImpl = steadyFetch, template = null } = {}) {
   let found = template ? Promise.resolve(template) : null;
   return {
     async load({ z, x, y, cap, boxes = [], netherlands = false }, signal) {
