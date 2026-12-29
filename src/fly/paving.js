@@ -678,9 +678,10 @@ function offsetLine(points, offsetM) {
 function insideRing(ring, x, y) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    // Indexed, not destructured: this runs a million times at a big field.
+    const p = ring[i];
+    const q = ring[j];
+    if ((p[1] > y) !== (q[1] > y) && x < ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]) + p[0]) inside = !inside;
   }
   return inside;
 }
@@ -723,23 +724,39 @@ export function sideStripes(xy, widthM, over = []) {
   const covered = (x, y) => others.some(({ ring, box }) => x > box[0] && y > box[1] && x < box[2] && y < box[3]
     && insideRing(ring, x, y));
   const out = [];
+  // The runway every two metres, walked once and used for both sides
+  // rather than looked up from the start for every sample.
+  const samples = [];
+  if (others.length) {
+    const steps = Math.ceil(total / SIDE_STEP_M);
+    let i = 1;
+    let done = 0;
+    let leg = Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]);
+    for (let k = 0; k <= steps; k += 1) {
+      const s = Math.min(total, k * SIDE_STEP_M);
+      while (s - done > leg && i < points.length - 1) {
+        done += leg;
+        i += 1;
+        leg = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+      }
+      const dx = (points[i][0] - points[i - 1][0]) / leg;
+      const dy = (points[i][1] - points[i - 1][1]) / leg;
+      const m = Math.min(leg, s - done);
+      samples.push({ s, x: points[i - 1][0] + dx * m, y: points[i - 1][1] + dy * m, dx, dy });
+    }
+  }
   for (const side of [1, -1]) {
     const middle = side * (half - stripe / 2);
     // The stretches of this side that are clear, sampled every two metres
     // along the runway at the middle of the stripe.
     const runs = [];
     let from = others.length ? null : 0;
-    if (others.length) {
-      const steps = Math.ceil(total / SIDE_STEP_M);
-      for (let k = 0; k <= steps; k += 1) {
-        const s = Math.min(total, k * SIDE_STEP_M);
-        const at = alongLine(points, s);
-        const blocked = covered(at.x - at.dy * middle, at.y + at.dx * middle);
-        if (!blocked && from === null) from = k === 0 ? 0 : s - SIDE_STEP_M / 2;
-        if (blocked && from !== null) {
-          runs.push([from, s - SIDE_STEP_M / 2]);
-          from = null;
-        }
+    for (const at of samples) {
+      const blocked = covered(at.x - at.dy * middle, at.y + at.dx * middle);
+      if (!blocked && from === null) from = Math.max(0, at.s - SIDE_STEP_M / 2);
+      if (blocked && from !== null) {
+        runs.push([from, at.s - SIDE_STEP_M / 2]);
+        from = null;
       }
     }
     if (from !== null) runs.push([from, total]);
