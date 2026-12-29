@@ -10,8 +10,9 @@
 //
 // What this cannot check is how it reads in the dark. That is a pair of
 // eyes: `fly.html?start=EHAM&time=22:00`.
+import { PROP } from '../src/fly/airframes.js';
 import {
-  LAMPS, LIGHT_LAMPS, NAV_ARC, LANDING_ARC, FLASH_PERIOD_MS, REACH_M,
+  LAMPS, LIGHT_LAMPS, PROP_LAMPS, NAV_ARC, LANDING_ARC, FLASH_PERIOD_MS, REACH_M,
   arc, burn, carried, fixed, flashing, frameOf, lampAt, lampsNow, seenFrom, switchedOn,
 } from '../src/fly/craftlamps.js';
 
@@ -112,6 +113,15 @@ console.log('On a light aircraft');
   const tip = lampAt(body, body.lamps[1]);
   const d = Math.hypot(...tip.map((v, i) => v - body.origin[i]));
   check(d < 6, 'its green lamp is at its own wingtip, not a liner\'s', `${d.toFixed(2)} m from the middle`);
+}
+
+console.log('On a propeller airliner');
+{
+  const xs = PROP_LAMPS.map((l) => l.at[0]);
+  check(PROP_LAMPS.length === LAMPS.length && PROP_LAMPS.every((l, i) => l.kind === LAMPS[i].kind && l.colour === LAMPS[i].colour), 'the same nine lamps, in the same order');
+  check(near(Math.max(...xs) - Math.min(...xs), PROP.span, 0.6), 'tip to tip as the model', `${(Math.max(...xs) - Math.min(...xs)).toFixed(1)} m`);
+  const body = frameOf({ lat: 60, lon: 5, alt: 10, size: 0.76, prop: true });
+  check(body.lamps === PROP_LAMPS && body.size === 0.76, 'on its own airframe, as big as that is drawn');
 }
 
 console.log('Seen from the cockpit');

@@ -16,7 +16,8 @@
 import { readFileSync } from 'node:fs';
 
 const M = await import('../src/fly/movements.js');
-const { createAerodrome, offset } = await import('../src/fly/aerodrome.js');
+const { createAerodrome, handling, offset, piston, spanOf } = await import('../src/fly/aerodrome.js');
+const { PROP, propScale } = await import('../src/fly/airframes.js');
 const { windRunways } = await import('../src/fly/approach.js');
 const { metres } = await import('../src/fly/ground.js');
 
@@ -348,18 +349,46 @@ for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 
 // in pixels, can never be more than (origin to wheels) x minimumPixelSize /
 // (bounding diameter), however far away it is. That is computed here from the
 // models and the numbers the code draws them with.
+console.log('\nPropellers');
+{
+  // Every type in the timetable that has a propeller, by hand from the IATA
+  // list. All of them were drawn as jets, and nineteen of them flew like one:
+  // a Metroliner at 460 knots.
+  const props = 'DH4 DH3 AT7 DH8 DHT ATR AT5 BE1 BEH AN4 AT4 SF3 L4T EM2 F50 SWM S20 YN7 D28 DH7 BEC EMB I14 BE9 A40 YN2 ATP DH1 DH2 J41 J32 J31 PL2 BNI BNT'.split(' ');
+  const drawn = table.equipment.filter((t) => propScale(t));
+  check('the types drawn with propellers are the ones that have them', drawn.slice().sort().join() === props.slice().sort().join(), `${drawn.length} types`);
+  const fast = table.equipment.filter((t) => (propScale(t) || piston(t)) && !['turboprop', 'light'].includes(M.kindOf(t)));
+  check('and none of them, nor a Cessna, flies like a jet', fast.length === 0, fast.join(' '));
+  check('nor does one approach like a jet', props.every((t) => handling(t).scale < 0.9));
+  const spans = { AT7: 27.1, DH4: 28.4, AT4: 24.6, DH3: 27.4, DH8: 25.9, SF3: 21.4, DHT: 19.8, BE1: 17.6, SWM: 17.4 };
+  const off = Object.entries(spans).map(([t, m]) => [t, spanOf(t) / m - 1]);
+  check('each within a tenth of its real span', off.every(([, e]) => Math.abs(e) < 0.1), off.map(([t, e]) => `${t} ${(100 * e).toFixed(0)} %`).join(', '));
+  // How much that is, by flights a day.
+  const at = table.airports.map(() => [0, 0]); let all = 0; let some = 0;
+  table.routes.forEach((r, i) => {
+    const n = M.routeDaily(table, i); const p = propScale(table.equipment[r[3]]) ? n : 0;
+    all += n; some += p;
+    for (const a of [r[1], r[2]]) { at[a][0] += n; at[a][1] += p; }
+  });
+  const flown = at.filter(([n]) => n); const mostly = flown.filter(([n, p]) => p > n / 2).length;
+  check('one flight in nine has them, and at three airline fields in ten most do', some / all > 0.1 && mostly / flown.length > 0.28,
+    `${(100 * some / all).toFixed(1)} % of flights; most at ${mostly} of ${flown.length} fields, some at ${flown.filter(([, p]) => p).length} (all were drawn as jets)`);
+}
+
 console.log('\nInto the ground');
 {
   const box = (file) => {
     const b = readFileSync(file);
     const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
     const min = [Infinity, Infinity, Infinity]; const max = [-Infinity, -Infinity, -Infinity];
+    const ends = json.meshes.filter((m) => m.name === 'body').flatMap((m) => m.primitives).map((p) => json.accessors[p.attributes.POSITION]);
+    const length = Math.max(...ends.map((a) => a.max[2])) - Math.min(...ends.map((a) => a.min[2]));
     for (const mesh of json.meshes) for (const prim of mesh.primitives) {
       const a = json.accessors[prim.attributes.POSITION];
       for (let i = 0; i < 3; i += 1) { min[i] = Math.min(min[i], a.min[i]); max[i] = Math.max(max[i], a.max[i]); }
     }
     // What Cesium's ModelSceneGraph takes as the radius: half the diagonal of the box.
-    return { wheels: -min[1], radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 };
+    return { length, wheels: -min[1], radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 };
   };
   const number = (file, pattern) => Number(readFileSync(file, 'utf8').match(pattern)?.[1]);
   const liner = box('public/fly/liners/0.glb');
@@ -374,6 +403,11 @@ console.log('\nInto the ground');
   const smallPx = number('src/fly/tower.js', /light\/[^\n]*minimumPixelSize: ([\d.]+)/);
   check('a light aircraft stands on its own wheels too', Math.abs(smallWheels - small.wheels) < 0.05, `LIGHT_WHEELS ${smallWheels} m, model ${small.wheels.toFixed(2)} m`);
   check('and sinks less than half a pixel when enlarged', (smallWheels * smallPx) / (2 * small.radius) < 0.5, `at most ${((smallWheels * smallPx) / (2 * small.radius)).toFixed(2)} px (radius ${small.radius.toFixed(1)} m)`);
+  // And so is the propeller airliner of build-liners.mjs: airframes.js says how it stands.
+  const prop = box('public/fly/props/0.glb');
+  check('the propeller airliner is as airframes.js has it', Math.abs(PROP.wheels - prop.wheels) < 0.05 && Math.abs(PROP.radius - prop.radius) < 0.2 && Math.abs(PROP.length - prop.length) < 0.1,
+    `wheels ${PROP.wheels} m, model ${prop.wheels.toFixed(2)} m; radius ${PROP.radius} m, model ${prop.radius.toFixed(1)} m; length ${PROP.length} m, model ${prop.length.toFixed(1)} m`);
+  check('and sinks less than half a pixel when enlarged', (PROP.wheels * linerPx) / (2 * prop.radius) < 0.5);
   const sky = box('public/fly/airliner.glb');
   const skyPx = number('src/fly/traffic.js', /minimumPixelSize: ([\d.]+)/);
   console.log(`       in the sky between fields at most ${((sky.wheels * skyPx) / (2 * sky.radius)).toFixed(2)} px of a ${skyPx} px aeroplane, and only if it is that low`);

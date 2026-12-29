@@ -22,6 +22,7 @@ import {
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset, fetchData } from '../base.js';
+import { HIDDEN, PROP, propScale } from './airframes.js';
 import { offset, piston } from './aerodrome.js';
 import { FAR_KM, NEAR_KM, drawnAs, liveryOf, sharedLiveries } from './livery.js';
 import { along, distanceKm, flightState, flightsOn, hash, kindOf, progressAt, routeSchedule } from './movements.js';
@@ -41,15 +42,15 @@ const RESCAN_MS = 20000;
 const CENSUS_MS = 500;
 
 // How big to draw it, against the 37 m airframe the model actually is. There
-// is one airliner and it is a narrowbody, so the rest is scale: a Dash 8 is two
-// thirds of it and a 747 half again.
-const SIZE = { light: 0.46, turboprop: 0.65, regional: 0.8, narrowbody: 1, widebody: 1.65 };
-const sizeOf = (type) => SIZE[kindOf(type)];
-// Three models, and which one is a question of how near it is. Far off it is
+// is one airliner and it is a narrowbody, so the rest is scale: a Dash 8 is
+// seven tenths of it, by its span, and a 747 half again.
+const SIZE = { light: 0.46, regional: 0.8, narrowbody: 1, widebody: 1.65 };
+const sizeOf = (type) => (propScale(type) ? (propScale(type) * PROP.span) / 36 : SIZE[kindOf(type)]);
+// Four models, and which one is a question of how near it is. Far off it is
 // airliner.glb, a hundred and forty triangles, because at three miles an
 // aeroplane is a speck and there may be forty of them. Within NEAR_KM it is
-// the field's own airliner (tower.js), in its airline's colours where they are
-// known, with wheels that come down for the runway; back to the speck beyond
+// the field's own airliner (tower.js), the jet or the one with propellers, in
+// its airline's colours where they are known, with wheels that come down for the runway; back to the speck beyond
 // FAR_KM, the gap between the two so that one flying along the line does not
 // change model every census. A Cessna is a Cessna at every distance: its model
 // is small enough, and a Cessna drawn as a tiny airliner is what this was.
@@ -58,6 +59,7 @@ const MODEL = {
   // Where its wheels are under its middle, and its bounding sphere, at scale 1.
   sky: { wheels: 3.85, radius: 26.3 },
   liner: { wheels: 3.95, radius: 29.4, schemes: 8 },
+  prop: PROP,
   light: { wheels: 1.25, radius: 8.1, schemes: 4 },
 };
 // Gear down this low over the runway's threshold on the way in, and up this
@@ -102,6 +104,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   const pool = []; // specks nobody is using: { entity, gear, shade (their scales), uri }
   // The airline's paint, from the same models the field's traffic is drawn in.
   const liveries = sharedLiveries(asset('fly/liners/0.glb'));
+  const propLiveries = sharedLiveries(asset('fly/props/0.glb'));
   let list = []; // what the map is shown
   let lit = []; // what craftlights.js hangs the lamps on
   let told = false; // "No traffic data" has been said
@@ -161,11 +164,12 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   function modelFor(slot, away) {
     const icao = slot.sign.airline[0];
     // Only asked for when it is near: far off nobody needs the paint mixed.
-    const near = !slot.light && away < (slot.model === 'liner' ? FAR_KM : NEAR_KM);
-    const paint = near ? liveries.url(icao) : null;
-    const model = drawnAs({ light: slot.light, now: slot.model, km: away, paint });
+    const near = !slot.light && away < (slot.model === 'liner' || slot.model === 'prop' ? FAR_KM : NEAR_KM);
+    const paint = near ? (slot.prop ? propLiveries : liveries).url(icao) : null;
+    const model = drawnAs({ light: slot.light, prop: slot.prop > 0, now: slot.model, km: away, paint });
     if (model === 'light') return { model, uri: asset(`fly/light/${Math.min(MODEL.light.schemes - 1, Math.floor(hash('m', icao, slot.id) * MODEL.light.schemes))}.glb`), scale: 1 };
     if (model === 'liner') return { model, uri: paint ?? asset(`fly/liners/${Math.min(MODEL.liner.schemes - 1, Math.floor(hash('m', icao) * MODEL.liner.schemes))}.glb`), scale: slot.size };
+    if (model === 'prop') return { model, uri: paint ?? asset(`fly/props/${Math.min(PROP.schemes - 1, Math.floor(hash('m', icao) * PROP.schemes))}.glb`), scale: slot.prop };
     if (model === 'sky') return { model, uri: SPECK, scale: slot.size };
     return null;
   }
@@ -247,7 +251,11 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         minimumPixelSize: 24,
         maximumScale: 120,
         color: Color.WHITE,
-        nodeTransformations: { gear: new TranslationRotationScale(), shade: new TranslationRotationScale() },
+        nodeTransformations: {
+          gear: new TranslationRotationScale(), shade: new TranslationRotationScale(),
+          // In the air propellers turn: the disc, without the blades.
+          still: new TranslationRotationScale(undefined, undefined, HIDDEN),
+        },
       },
       position: Cartesian3.ZERO,
       orientation: Quaternion.IDENTITY,
@@ -500,6 +508,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           const type = table.equipment[flight.route[3]];
           slot.size = sizeOf(type);
           slot.light = piston(type);
+          slot.prop = propScale(type);
           slot.model = null;
           slot.pixels = null;
         }
@@ -518,7 +527,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         const { body } = slot;
         const { entity } = body;
         const model = MODEL[slot.model];
-        const scale = slot.model === 'light' ? 1 : slot.size;
+        const scale = slot.model === 'light' ? 1 : slot.model === 'prop' ? slot.prop : slot.size;
         // Wheels down for the runway (a Cessna's never go up), and the shadow
         // under them on it.
         const agl = where.agl ?? Infinity;
@@ -545,6 +554,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           id: key, lat: where.lat, lon: where.lon, alt: where.alt + lift,
           heading: where.heading / DEG, pitch: where.pitch / DEG, bank: (where.roll ?? 0) / DEG, size: scale,
           light: slot.model === 'light',
+          prop: slot.model === 'prop',
           phase: 'air',
           // As the model is drawn (take()), enlarged far off.
           radius: model.radius, pixels: slot.pixels, most: 120,

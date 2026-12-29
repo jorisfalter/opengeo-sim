@@ -1,5 +1,14 @@
 # TODO
 
+## Propellervliegtuigen (2026-12-28)
+
+- [x] **Elk propellervliegtuig was een kleine straaljager** (2026-12-28)
+  11,2 % van de vluchten, meer dan de helft op 848 van de 2.681 lijnvelden. Eigen model `public/fly/props/` (`npm run build:liners`) in de kleuren van de maatschappij: bladen stil op de plaats, een schijf zodra het beweegt. Eén lijst van typen in `airframes.js` in plaats van drie; 19 van de 35 typen vlogen ook 460 kt. `test:traffic`, `test:craftlights`, `docs/flight-view.md`. Review 2026-12-28: rebase op #161 en #162; hersteld: `lengthOf` uit #162 riep de weggehaalde `drawnSize` aan (elk veld met plaatsen brak) en kent nu de lengte van het propellermodel, gecontroleerd in `test-taxistand.mjs`. Build, `test:veld`, `test:craftlights`, `test:approach`, `test:fdm` en de andere node-tests uit CI groen; `test:sky` aan CI gelaten. Tweede review 2026-12-29: rebase op #170, conflict met de lichte toestellen (#164) in `tower.js` met beide kanten opgelost; modelbestanden komen byte voor byte uit het script, alle ramen naar buiten gericht; zelfde tests en `test-liveries.mjs` groen, beeld niet bekeken.
+- [ ] **Joris kijkt**: `?start=ENBO`: propellertoestellen op het platform, bladen stil op de plaats en een waas bij het taxiën, ramen donker?
+- [ ] Toestellen met motoren achterop en een T-staart (CRJ, ERJ, MD-80, 717) en viermotorige hebben nog de A320-vorm.
+- [ ] Lage vleugel voor Saab 340, Beech 1900 en Jetstream.
+- [ ] In het straaljagermodel (`build-liners.mjs`) staan de ramen nog binnenstebuiten (180 van 192 driehoeken): mogelijk te licht.
+
 ## De eerste klim (2026-12-28)
 
 - [x] **De eerste klim sprak zichzelf tegen** (2026-12-28)
@@ -26,6 +35,7 @@
 - [ ] Waar daken plat zijn (`REGIONS` in `roofs.js`) is algemene kennis, geen meting.
 - [ ] De verre ring (vanaf ~1,5 km) en huizen op een tegelrand houden platte daken.
 - [ ] **randomlander: `scenery.js` en `facade.js` vragen nu `roofs.js` en `roofmesh.js`** (staan in vendor-sync); `scene.js` heeft `scene3DOnly`. Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+
 ## Knoppenrij onderin op een smalle telefoon (2026-12-28)
 
 - [x] **Tilt en Sound vielen op een telefoon op zijn kant buiten beeld** (2026-12-28)
@@ -355,7 +365,7 @@
 - [ ] **Joris kijkt**: `?start=EHAM&traffic=1` langs een pier: neuzen voor de gevel, niet erin?
 - [ ] Je eigen toestel op een plaats (`?from=stand`, einde taxiroute) staat nog met zijn referentiepunt op de neuswielstop.
 - [ ] Rechte inrijlijnen over het platform lopen soms langs de buren (LSGG, LEBL): de OSM-standlijn volgen.
-- [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
+- [x] De maatklassen stonden twee keer; nu één `jetSize` in `aerodrome.js` en `propScale` in `airframes.js` (2026-12-28).
 - [x] **Jouw taxiroute eindigde op een bezette plaats** (2026-12-27)
   `taxiStand()` in `ground.js` (was `pickStand` in `taxi.js`): een plaats waar niemand staat of heen gaat (`tower.occupied()`), vleugeltip minstens 1 m van de buren, ongeveer jouw maat (`spanM` in `fleet.js`), daarvan de dichtstbijzijnde. De plaats blijft van jou (`reserve` in `aerodrome.js`). Stilstaande buren blijven staan; alleen wie echt door je vleugel staat verdwijnt. Op of tegen een bezette plaats, 20 landingen: EHAM 14–19 → 0, EGLL 8 → 0, LSGG 7 → 0, EHEH 10–12 → 0, KDEN 12 → 0. Review 2026-12-27: rebase op #114 (`package.json`), build, `test:veld` (met nieuwe `test-taxistand.mjs`), `test:approach` groen; EHEH en LSGG zelf nagemeten (12 en 7 → 0).
 - [ ] Taxiroute: niet in een browser gezien; `?from=stand` kiest nog zonder bezetting; "alles vol" niet in de torenmelding; maat van een plaats is grillig (Denver: A320 740 m verder, PC-24 op Schiphol ~700 m verder naar een klein platform).

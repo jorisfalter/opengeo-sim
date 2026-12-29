@@ -12,7 +12,8 @@ import {
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
-import { LEAD_IN_S, STRIP_M, TOWER_M, createAerodrome, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
+import { LEAD_IN_S, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
+import { HIDDEN, PROP, SHOWN, propScale } from './airframes.js';
 import {
   fieldTraffic, hash as unit, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
 } from './movements.js';
@@ -80,6 +81,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let runwayHeights = null;
   // Each airline in its own colours, repainted from one of the models here.
   const liveries = sharedLiveries(asset('fly/liners/0.glb'));
+  const propLiveries = sharedLiveries(asset('fly/props/0.glb'));
   // A strip with no tower: its aeroplanes fly, and nobody speaks. What such a
   // field should sound like on the radio is not decided, so it sounds as it
   // did before there was anything on it.
@@ -274,24 +276,35 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // The airline's own paint where it is known; nobody's, by a hash, where
     // it is not. Not there yet means not drawn yet, for a frame or two.
     const small = piston(craft.type);
-    const own = small ? null : liveries.url(craft.airline);
+    const prop = propScale(craft.type);
+    const own = small ? null : (prop ? propLiveries : liveries).url(craft.airline);
     if (own === undefined) return null;
     const livery = hash(craft.airline ?? craft.id) % LIVERIES;
-    const size = /^(7[4-8]|33|34|35|38)/.test(craft.type ?? '') ? 1.55 : /^(CNJ|CN|BE)/.test(craft.type ?? '') ? 0.46
-      : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
+    const size = prop || jetSize(craft.type);
     // How far its wheels are under its middle, as drawn.
-    craft.wheels = small ? LIGHT_WHEELS : WHEELS * size;
+    craft.wheels = small ? LIGHT_WHEELS : (prop ? PROP.wheels : WHEELS) * size;
     // For its lamps (craftlights.js): which airframe they hang on, and how big.
     craft.light = small;
+    craft.prop = prop > 0;
     craft.size = small ? 1 : size;
     craft.gearNode = new TranslationRotationScale();
     craft.shadeNode = new TranslationRotationScale();
+    // Propellers stand still on the stand and are a disc everywhere else.
+    const turning = craft.prop && craft.phase !== 'parked';
+    craft.turning = turning;
     entity = viewer.entities.add({
       model: {
         ...(small
           ? { uri: asset(`fly/light/${livery % LIGHT_LIVERIES}.glb`), minimumPixelSize: 5, maximumScale: 6 }
+          : prop ? { uri: own ?? asset(`fly/props/${livery % PROP.schemes}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size }
           : { uri: own ?? asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size }),
-        nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
+        nodeTransformations: {
+          gear: craft.gearNode, shade: craft.shadeNode,
+          ...(prop && {
+            still: new TranslationRotationScale(undefined, undefined, turning ? HIDDEN : SHOWN),
+            spin: new TranslationRotationScale(undefined, undefined, turning ? SHOWN : HIDDEN),
+          }),
+        },
       },
       position: Cartesian3.ZERO,
     });
@@ -332,11 +345,16 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       if (c.gearNode.scale.x !== up) entity.model.nodeTransformations.gear.scale = c.gearNode.scale = new Cartesian3(up, up, up);
       const under = c.alt < 1.5 ? 1 : 0.001;
       if (c.shadeNode.scale.x !== under) entity.model.nodeTransformations.shade.scale = c.shadeNode.scale = new Cartesian3(under, under, under);
+      if (c.prop && c.turning !== (c.phase !== 'parked')) {
+        c.turning = !c.turning;
+        entity.model.nodeTransformations.still.scale = c.turning ? HIDDEN : SHOWN;
+        entity.model.nodeTransformations.spin.scale = c.turning ? SHOWN : HIDDEN;
+      }
       // Landing lights: seen from far off long before the aeroplane is.
       lit.push({
         id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + c.wheels + 0.06,
-        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, light: c.light, phase: c.phase,
-        radius: c.light ? LIGHT_RADIUS : LINER_RADIUS, pixels: 5, most: 6 * c.size,
+        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, light: c.light, prop: c.prop, phase: c.phase,
+        radius: c.light ? LIGHT_RADIUS : c.prop ? PROP.radius : LINER_RADIUS, pixels: 5, most: 6 * c.size,
         landing: ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000,
       });
     }

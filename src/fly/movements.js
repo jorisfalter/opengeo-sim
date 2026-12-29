@@ -21,6 +21,8 @@
 //
 // No Cesium, so the test can count a day of the world in a second.
 
+import { propScale } from './airframes.js';
+
 const DEG = Math.PI / 180;
 const EARTH_KM = 6371;
 
@@ -321,13 +323,12 @@ export function profileFt(fromKm, toKm, top, fromFt = 0, toFt = 0) {
 }
 
 /** The kind of aeroplane an IATA type code is, as far as three miles of air can tell. */
-const TURBOPROP = /^(DH[1-8]|AT[0-9]|ATR|SF3|JS[0-9]|EM2|BE[0-9]|D[HC]8|CNA|C(2|4|5|6)[0-9]|SH[0-9]|F50|DHT|DHC)/;
 const REGIONAL = /^(CR[0-9A-Z]|ER[0-9A-Z]|E7[0-9]|E9[0-9]|EM[0-9]|RJ[0-9]|F[0-9]{2}|AR[0-9]|SU9)/;
 const WIDEBODY = /^(7[4-8][0-9A-Z]|L10|D10|M11|3[3-5][0-9A-Z]|38[0-9A-Z]|IL9)/;
 export function kindOf(type) {
   const t = String(type ?? '');
-  if (/^(CNA|CNJ)$/.test(t)) return 'light';
-  if (TURBOPROP.test(t)) return 'turboprop';
+  if (/^(CN|PA|BN)/.test(t)) return 'light';
+  if (propScale(t)) return 'turboprop';
   if (REGIONAL.test(t)) return 'regional';
   if (WIDEBODY.test(t)) return 'widebody';
   return 'narrowbody';
