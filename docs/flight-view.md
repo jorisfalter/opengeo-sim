@@ -7832,3 +7832,36 @@ have no side stripes, and nothing open records which; the simulator paints
 the full precision set on every paved runway anyway, side stripes now
 included. A runway wider than 60 m has its stripes 30 m from the centreline
 in Annex 14; here they stay on the edge.
+
+## The first climb contradicted itself (2026-12-28)
+
+The take-off coach said "Climbing. Press G to raise the gear", and doing so lit
+a red `GEAR` on the glass until 700 ft: that warning only looked at height.
+Flown by a script that does exactly what the coach says, in the browser's own
+flight model with full power and the nose left where it was
+(`npm run test:firstclimb`):
+
+| Seconds of red `GEAR` after a correct gear-up | PC-24 | A320 | A380 | Concorde |
+| --- | --- | --- | --- | --- |
+| before | 16 | 19 | 37 | 21 |
+| now | 0 | 0 | 0 | 0 |
+
+`warningsFor` in `panel.js` now leaves it out above 200 ft/min of climb. Level
+or descending below 700 ft with the wheels up it lights as before.
+
+The flaps were the other half. Every start has them out and the coach never
+said so, so the first level flight at full power ended in `FLAP SPEED · 200
+MAX` (50 of 90 seconds in the PC-24). There is now a fifth step, and *when* it
+is asked is the whole of it. Two things were tried and thrown out in the model:
+
+- straight after the gear: the A380 sank at 1,300 ft/min;
+- "lower the nose to 10° and let the speed build" first: the A380 flew into
+  the ground.
+
+So after the gear the coach says "You are flying", steps aside, and comes back
+at 80 % of the speed the flaps may be out at and above 300 m (1,000 ft). Wheels
+down again, or a landing, and it goes without a word: that is an approach.
+Concorde has no flaps and keeps four steps.
+
+`F` still goes round through the bigger settings on its way to none, which in
+the airliners flashes `FLAP SPEED` for a second or so.

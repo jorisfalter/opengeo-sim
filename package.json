@@ -23,6 +23,7 @@
     "test:descent:page": "node scripts/test-descent-page.mjs",
     "test:approach": "node scripts/test-approach.mjs",
     "test:coach": "node scripts/test-coach.mjs",
+    "test:firstclimb": "node scripts/test-firstclimb.mjs",
     "test:crash": "node scripts/test-crash.mjs",
     "test:crash:page": "node scripts/test-crash-page.mjs",
     "test:routeplan": "node scripts/test-routeplan.mjs",

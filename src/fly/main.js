@@ -4259,6 +4259,8 @@ async function main() {
       lever: axes.throttle,
       kias: aircraft.kias,
       gear: aircraft.gear,
+      flaps: aircraft.flaps,
+      flapLimit: type.vfe?.[aircraft.flaps],
       source: axes.source,
     });
     // The glass reads what the subscale is set to; everything that is
