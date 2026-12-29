@@ -3,10 +3,11 @@
 ## Propellervliegtuigen (2026-12-28)
 
 - [x] **Elk propellervliegtuig was een kleine straaljager** (2026-12-28)
-  11,2 % van de vluchten, meer dan de helft op 848 van de 2.681 lijnvelden. Eigen model `public/fly/props/` (`npm run build:liners`) in de kleuren van de maatschappij: bladen stil op de plaats, een schijf zodra het beweegt. Eén lijst van typen in `airframes.js` in plaats van drie; 19 van de 35 typen vlogen ook 460 kt. `test:traffic`, `test:craftlights`, `docs/flight-view.md`. Review 2026-12-28: rebase op #161 en #162; hersteld: `lengthOf` uit #162 riep de weggehaalde `drawnSize` aan (elk veld met plaatsen brak) en kent nu de lengte van het propellermodel, gecontroleerd in `test-taxistand.mjs`. Build, `test:veld`, `test:craftlights`, `test:approach`, `test:fdm` en de andere node-tests uit CI groen; `test:sky` aan CI gelaten.
+  11,2 % van de vluchten, meer dan de helft op 848 van de 2.681 lijnvelden. Eigen model `public/fly/props/` (`npm run build:liners`) in de kleuren van de maatschappij: bladen stil op de plaats, een schijf zodra het beweegt. Eén lijst van typen in `airframes.js` in plaats van drie; 19 van de 35 typen vlogen ook 460 kt. `test:traffic`, `test:craftlights`, `docs/flight-view.md`. Review 2026-12-28: rebase op #161 en #162; hersteld: `lengthOf` uit #162 riep de weggehaalde `drawnSize` aan (elk veld met plaatsen brak) en kent nu de lengte van het propellermodel, gecontroleerd in `test-taxistand.mjs`. Build, `test:veld`, `test:craftlights`, `test:approach`, `test:fdm` en de andere node-tests uit CI groen; `test:sky` aan CI gelaten. Tweede review 2026-12-29: rebase op #170, conflict met de lichte toestellen (#164) in `tower.js` met beide kanten opgelost; modelbestanden komen byte voor byte uit het script, alle ramen naar buiten gericht; zelfde tests en `test-liveries.mjs` groen, beeld niet bekeken.
 - [ ] **Joris kijkt**: `?start=ENBO`: propellertoestellen op het platform, bladen stil op de plaats en een waas bij het taxiën, ramen donker?
 - [ ] Toestellen met motoren achterop en een T-staart (CRJ, ERJ, MD-80, 717) en viermotorige hebben nog de A320-vorm.
 - [ ] Lage vleugel voor Saab 340, Beech 1900 en Jetstream.
+- [ ] In het straaljagermodel (`build-liners.mjs`) staan de ramen nog binnenstebuiten (180 van 192 driehoeken): mogelijk te licht.
 
 ## De eerste klim (2026-12-28)
 
