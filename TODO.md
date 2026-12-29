@@ -107,7 +107,11 @@
   Beide wegenlagen vragen een gemiste vectortegel nu opnieuw (`imageryretry.js`, na 1 tot 30 s, één tegelijk) en leggen de laag opnieuw zodra de dienst antwoordt. `npm run test:roads` (nu met `test:groundpaint` in `test:veld`), `npm run test:roads:sky`, `docs/streets.md`. Review 2026-12-28: rebase op #162 zonder conflict; de zes nieuwe gevallen falen op de oude code en slagen hier; build, `test:approach`, `test:fdm`, `test:veld`, `test:detail`, `test:roads:sky` groen. Tweede review 2026-12-29: rebase op #172, conflicten in `package.json` (`test:veld` houdt beide kanten) en `TODO.md` opgelost; zelfde tests opnieuw groen.
 - [ ] **Joris kijkt**: `?start=HKJK`, wifi uit tijdens het laden en weer aan: komen de straten vanzelf?
 - [ ] `test:roads:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
-- [ ] Een verzoek dat blijft hangen (geen fout, geen antwoord) heeft bij de geschilderde straten nog geen tijdslimiet (gebouwen en bomen wel, `steadyfetch.js`).
+- [x] **Een verzoek dat nooit antwoord kreeg kostte de geschilderde straten voor de rest van het bezoek** (2026-12-29)
+  Zo'n wegtegel kwam niet en mislukte niet: de zes plaatsen van `roaddrape.js` bleven bezet, en zonder TileJSON wachtte elke wegtegel. Nu `promptFetch` (`steadyfetch.js`): één poging, opgegeven na 8 s stilte, daarna legt `imageryretry.js` de straten opnieuw. `npm run test:roads`, `npm run test:roads:sky -- --hang`, `docs/streets.md`. Review 2026-12-29: rebase op #191 zonder conflict; de vier nieuwe gevallen falen op de oude code; op een afgeknepen lijn naar de echte dienst (20 stadstegels tegelijk) was de langste stilte 1,8 s bij 3 Mbit/s en 5,3 s bij 1 Mbit/s, dus een trage lijn verliest geen straten.
+- [ ] Luchtfoto en terrein: een verzoek zonder antwoord heeft daar nog geen tijdslimiet (Cesium's eigen laders).
+- [ ] Een paar velden (o.a. BIKR) hebben de baaneinden omgekeerd in de index: het glas zegt "18", het toestel staat naar het noorden.
+- [ ] `nearestAirports` rekent niet door over 180° lengte (Taveuni, NFNM).
 
 ## Propellervliegtuigen (2026-12-28)
 

@@ -22,6 +22,7 @@
 //
 // No Cesium and no DOM in here, so scripts/test-roads.mjs runs it in node.
 import { retryImagery } from './imageryretry.js';
+import { promptFetch } from './steadyfetch.js';
 import { decodeLines, readTile } from './vectortile.js';
 
 export const ROADS_TILEJSON = 'https://tiles.openfreemap.org/planet';
@@ -273,7 +274,7 @@ export function roadsWanted(lat, lon, sharp) {
  * Read rather than written down: the path carries the build date, and an
  * old build stops being served.
  */
-export async function findRoadTiles(fetchImpl = (...a) => fetch(...a)) {
+export async function findRoadTiles(fetchImpl = promptFetch) {
   const res = await fetchImpl(ROADS_TILEJSON);
   if (!res.ok) throw new Error(`TileJSON HTTP ${res.status}`);
   const json = await res.json();
@@ -307,7 +308,7 @@ const EMPTY = { extent: 4096, groups: [], lines: 0 };
  * desktop and a view over a city is thirty of them.
  */
 export function createRoadSource({
-  fetchImpl = (...a) => fetch(...a), template = null, keep = 96, retryMs = 60000, now = () => Date.now(),
+  fetchImpl = promptFetch, template = null, keep = 96, retryMs = 60000, now = () => Date.now(),
   read = (url) => readTile(fetchImpl, url, decodeRoads), onBack = null,
 } = {}) {
   let found = template ? Promise.resolve(template) : null;

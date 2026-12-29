@@ -17,7 +17,8 @@
 //
 // Not for the roads painted on the ground: Cesium does not draw a piece of
 // ground while one of its pictures is still on its way, so a road tile has to
-// fail at once. imageryretry.js asks for those again.
+// fail at once. imageryretry.js asks for those again. They get `promptFetch`
+// below: one try, and no more than PROMPT_SILENT_MS of silence.
 //
 // base.js does this for our own files, terrainretry.js for the ground and
 // imageryretry.js for the photograph. This one is a drop-in for `fetch`, so
@@ -114,3 +115,23 @@ export function createSteadyFetch({
 
 /** The one the tile readers use. */
 export const steadyFetch = createSteadyFetch();
+
+// How long a painted road may be silent. Short, because its picture on the
+// ground waits as long; long enough for a phone on a slow line, where the
+// first byte of a tile that does come takes a second or three. Counted from
+// the last byte, like SILENT_MS.
+export const PROMPT_SILENT_MS = 8000;
+
+/**
+ * `fetch` for the roads painted on the ground: asked once, so a failure is
+ * known at once, and given up on ("no answer") after PROMPT_SILENT_MS of
+ * silence.
+ *
+ * Plain `fetch` has no such limit, and a request nobody answers is how a
+ * connection dies on a phone. Such a tile neither came nor failed, so nothing
+ * asked for it again; six of them were all the places roaddrape.js has, and
+ * the TileJSON unanswered was every road tile of the visit, also after the
+ * connection was back. A request given up on is a failure like any other,
+ * and imageryretry.js lays the roads when the service answers again.
+ */
+export const promptFetch = createSteadyFetch({ waits: [], silentMs: PROMPT_SILENT_MS });

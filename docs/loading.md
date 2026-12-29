@@ -267,11 +267,13 @@ was down; now they answer with their tile after 0.5 to 2.8 s.
 the tile, under each of the seven readers; before this all seven lost it.
 Not covered: an outage of more than 15 s still ends in the two minutes' rest.
 
-The roads painted on the ground deliberately keep the plain `fetch`: Cesium
+The roads painted on the ground are deliberately not asked again: Cesium
 does not draw a piece of ground while one of its pictures is on its way, so
 waiting 15 s for a road would take the ground with it. A road tile fails at
 once and `imageryretry.js` lays it later (`docs/streets.md`). The test holds
-them to one request.
+them to one request. What they do share with the rest is a limit on silence,
+8 s instead of 30 (`promptFetch`): without one, a request nobody answered was
+a road tile that neither came nor failed, for as long as the page stayed open.
 
 ## Which routes pass you (29 December 2026)
 
