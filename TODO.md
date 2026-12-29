@@ -1414,3 +1414,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] Beeldtijd op een tablet niet gemeten; elke toren heeft dezelfde vorm en is nog geen obstakel.
 - [ ] `test:towers` in de `build`-job en `test:towers:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Volgende kandidaten uit dezelfde steekproef van 48 velden: auto's op parkeerplaatsen (41), bruggen als echt dek (30), watertorens (16), opslagtanks (13), veerboten (7).
+
+## Laden in een tabblad dat je niet ziet (2026-12-29)
+
+- [x] **De wereld laadde pas als het tabblad openstond** (2026-12-29)
+  Een browser stopt `requestAnimationFrame` in een verborgen tabblad en Cesium vraagt zijn tegels tijdens het tekenen: 1 beeld in 82 s in het logboek. Nu slaat een worker de maat (`src/fly/background.js`) tot de wereld er is, hooguit vier minuten; vliegtuig, geluid en logboek staan dan stil. `npm run test:background`, met `--page` in Chrome.
+- [ ] Duurt het laden met het tabblad open nog steeds een minuut op Joris' Mac? Dan meten waar die zit.
+- [ ] Safari remt misschien ook timers in een worker; niet geprobeerd.
