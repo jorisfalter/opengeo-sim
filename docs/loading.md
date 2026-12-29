@@ -275,6 +275,59 @@ them to one request. What they do share with the rest is a limit on silence,
 8 s instead of 30 (`promptFetch`): without one, a request nobody answered was
 a road tile that neither came nor failed, for as long as the page stayed open.
 
+## Which routes pass you (29 December 2026)
+
+The other aeroplanes in the sky, and the condensation trails that are drawn
+with the traffic off, come from the route table: 47,099 routes between 2,681
+fields. Each time you have flown fifteen kilometres `traffic.js` asks all of
+them whether the line from A to B comes within 130 km, and along which
+stretch. `npm run measure:load -- "fly.html?start=EHAM" --wait 70 --profile
+20` put that question at the top of the page's own script time: 590 of the
+3,777 ms of script in those twenty seconds were two functions, the
+great-circle interpolation and the haversine.
+
+It was asked in latitudes and longitudes. A midpoint for every route when the
+table arrived, in one piece; then, for each route whose midpoint was near
+enough, up to 65 points along it, each an interpolation and a distance, some
+twenty sines, cosines and arctangents a point.
+
+On the unit sphere it is arithmetic (`lookout` and `routeWindow` in
+`movements.js`). A field is a point, worked out once per table. "Within
+range" is a dot product against the cosine of the range. A point a fraction f
+along the arc is sin((1-f)d)·A + sin(fd)·B over sin d, so its distance to you
+is two sines, with A·P and B·P worked out once per route. And most routes
+never get that far: one that passes is within half its length plus the range
+of its own middle, which is two square roots and no midpoint to keep.
+
+Timed in Node (the same V8 as a Chrome tab) on a busy server, the old way
+beside the new one, the same routes and the same stretch of each:
+
+| where | routes in range | before | now |
+|---|---|---|---|
+| Schiphol | 1,720 | 190–280 ms | 19–47 ms |
+| Chambéry | 1,784 | 165–240 ms | 17–22 ms |
+| New York | 1,662 | 90–130 ms | 11–16 ms |
+| Hong Kong | 1,507 | 67–145 ms | 10 ms |
+| Queenstown | 11 | 5–9 ms | 3–5 ms |
+| when the table arrives, in one piece | | 36–107 ms | 0 |
+
+The scan was already cut into pieces of 3 ms a frame, or 15 % of a slow one,
+so it never froze the page; it made every frame that much longer until it was
+done, which over Europe on a tablet three or four times slower than this
+server is several seconds out of every minute or two at jet speed. It is now
+done in a tenth of the frames. The midpoints were not cut up: that was one
+long task shortly after the start, a few tenths of a second on a tablet.
+
+In the same profile afterwards neither function is among the first ten; the
+frames of a software renderer on a shared server are too uneven to put a
+per-frame figure beside the 590 ms.
+
+`npm run test:traffic` (part of `test:veld`) keeps the old way beside the new
+one at a hundred places: hubs, both poles, the date line, mid-ocean, sixty
+places wherever the dice fall and thirty of the table's own fields. Every
+route and both ends of every stretch must be the same, and the new way at
+least twice as quick (it is five to six times, all places together).
+
 ## Still on the list
 
 - **The start menu before the engine**: it needs none of Cesium itself, but it

@@ -1,5 +1,14 @@
 # TODO
 
+## Snelheid: welke routes komen langs (2026-12-29)
+
+- [x] **Zoeken welke lijntoestellen langskomen kostte boven Europa 190–280 ms per 15 km, plus 36–107 ms in één stuk bij het laden** (2026-12-29)
+  Nu op de eenheidsbol (`lookout`, `routeWindow` in `movements.js`): Schiphol 19–47 ms, geen middelpunten meer. Zelfde routes, zelfde stuk van elk; `test-traffic.mjs` (in `test:veld`) houdt de oude manier ernaast op 100 plaatsen. `docs/loading.md`. Review 2026-12-29: rebase op #191 zonder conflict; met een eigen script op 400 andere plaatsen nul verschillen in 54.629 routes, 5,6× sneller; de snelheidseis in de test van 3× naar 2×, zodat een drukke CI-machine hem niet laat vallen. Build en alle node-tests uit CI groen, browsertests aan CI.
+- [ ] Niet gemeten op een echte tablet.
+- [ ] Geprobeerd en teruggedraaid: vliegmodel en veldenindex al vragen bij het openen. Ze delen dan de lijn met de motor en het startmenu komt 0,7–1,2 s later (10 Mbit/s). Kan wel als de server verzoeken na elkaar stuurt: meten op de echte site.
+- [ ] Acht lijnvliegtuigmodellen (`public/fly/liners/*.glb`, 312 kB elk) verschillen 98 bytes: één model met acht kleurstellingen scheelt geheugen en downloads.
+- [ ] `runwayfixes.json` (0,20 MB gzip per start) bij het inpakken in `index.pack.json` verwerken.
+
 ## Grondverkeer als Overpass niet antwoordt (2026-12-29)
 
 - [x] **Een vliegveld had een leeg platform en geen taxiënd verkeer als Overpass traag of plat was** (2026-12-29)
