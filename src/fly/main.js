@@ -81,6 +81,7 @@ import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createCraftLights } from './craftlights.js';
 import { createWindsocks } from './windsocks.js';
+import { createControlTowers } from './controltowers.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
@@ -1599,6 +1600,10 @@ async function main() {
   // there (windsock.js has where they stand). `?windsocks=0` leaves them out.
   const windsocks = createWindsocks(viewer, terrain);
   if (params.get('windsocks') === '0') windsocks.toggle(false);
+  // And the control tower, at every field that has one (controltower.js).
+  // `?towers=0` leaves them out.
+  const controlTowers = createControlTowers(viewer, terrain);
+  if (params.get('towers') === '0') controlTowers.toggle(false);
   // And the rest of the field after dark: blue taxiways, red stop bars, the
   // floodlit apron, the terminal. Nothing is fetched or built by day.
   // `?field=0` keeps the aerodrome dark.
@@ -1843,6 +1848,7 @@ async function main() {
       landmarks.toggle(false);
       monuments.toggle(false);
       windsocks.toggle(false);
+      controlTowers.toggle(false);
       skyline.toggle(false);
       pylons.toggle(false);
       nightscape.toggle(false);
@@ -3630,6 +3636,7 @@ async function main() {
     windsocks.update(aircraft, {
       report: reportAt, seconds: flightClock, night: sky.state?.night ?? 0, light: sky.gloom,
     });
+    controlTowers.update(aircraft, { night: sky.state?.night ?? 0, light: sky.gloom });
     // The concrete's grain is measured from the camera, so it has to be told
     // where the camera is before the frame is drawn, every frame.
     pavement.aim();
@@ -4693,6 +4700,7 @@ async function main() {
     craftLights,
     landingLight,
     windsocks,
+    controlTowers,
     radio,
     recorder,
     papi,
