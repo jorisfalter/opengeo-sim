@@ -370,6 +370,93 @@ export function along(aLat, aLon, bLat, bLon, f) {
   return [Math.atan2(z, Math.hypot(x, y)) / DEG, Math.atan2(y, x) / DEG];
 }
 
+// --- Which routes pass a place ---------------------------------------------
+//
+// traffic.js asks this of all forty-seven thousand routes each time the
+// aeroplane has moved fifteen kilometres: does the line from A to B come
+// within range, and along which stretch of it. It used to be asked in
+// latitudes and longitudes: a midpoint per route worked out when the table
+// arrived (one piece of work of a tenth of a second on a laptop, with the
+// page standing still), and then up to sixty-five points along every route
+// that might pass, each a great-circle interpolation and a haversine — some
+// twenty sines, cosines and arctangents a point. A quarter of a second over
+// Europe on a laptop, and a tablet is three or four times slower.
+//
+// On the unit sphere the same question is arithmetic. A field is a point
+// (worked out once per table, 2,681 of them), "within range" is a dot product
+// against the cosine of the range, and a point a fraction f along the arc is
+// sin((1-f)d)·A + sin(fd)·B over sin d — so its distance to us takes two
+// sines, with A·P and B·P worked out once per route. Most routes never get
+// that far: one that passes is within half its length plus the range of its
+// own middle, and that is two square roots.
+//
+// The answer is the old one, sample for sample (scripts/test-traffic.mjs
+// keeps the old way beside it and compares them round the world).
+
+const onSphere = (lat, lon) => {
+  const c = Math.cos(lat * DEG);
+  return [c * Math.cos(lon * DEG), c * Math.sin(lon * DEG), Math.sin(lat * DEG)];
+};
+
+const fieldPoints = new WeakMap();
+/** The table's airports as points on the unit sphere, three numbers each. */
+function pointsOf(table) {
+  let points = fieldPoints.get(table);
+  if (!points) {
+    points = new Float64Array(table.airports.length * 3);
+    table.airports.forEach((airport, i) => points.set(onSphere(airport[1], airport[2]), i * 3));
+    fieldPoints.set(table, points);
+  }
+  return points;
+}
+
+/** Where `routeWindow` is asked from, and how far it looks. */
+export function lookout(lat, lon, rangeKm) {
+  const [x, y, z] = onSphere(lat, lon);
+  return { x, y, z, cos: Math.cos(rangeKm / EARTH_KM), sin: Math.sin(rangeKm / EARTH_KM) };
+}
+
+/**
+ * The stretch of route `index` that is within range of `eye` (a `lookout`),
+ * as two fractions of its length, or null when it does not come near.
+ *
+ * Sampled every sixty kilometres or so, 8 to 64 steps, and one step added
+ * either side because the samples are coarser than the arc: so the stretch
+ * may begin before 0 and end after 1.
+ */
+export function routeWindow(table, index, eye) {
+  const route = table.routes[index];
+  const points = pointsOf(table);
+  const a = route[1] * 3;
+  const b = route[2] * 3;
+  const ab = Math.max(-1, Math.min(1,
+    points[a] * points[b] + points[a + 1] * points[b + 1] + points[a + 2] * points[b + 2]));
+  const ap = points[a] * eye.x + points[a + 1] * eye.y + points[a + 2] * eye.z;
+  const bp = points[b] * eye.x + points[b + 1] * eye.y + points[b + 2] * eye.z;
+  // Further from the route's middle than half its length plus the range:
+  // P·(A+B) < |A+B| cos(d/2 + r), with |A+B| = 2 cos(d/2). The hair's breadth
+  // is for the rounding, so that this never refuses what the samples accept.
+  const cosHalf = Math.sqrt((1 + ab) / 2);
+  const sinHalf = Math.sqrt((1 - ab) / 2);
+  if (ap + bp < 2 * cosHalf * (cosHalf * eye.cos - sinHalf * eye.sin) - 1e-9) return null;
+  const steps = Math.max(8, Math.min(64, Math.ceil(route[4] / 60)));
+  const sinD = Math.sqrt(1 - ab * ab);
+  // Two fields in one place: every sample is that place.
+  if (sinD < 1e-9) return ap >= eye.cos ? [-1 / steps, (steps + 1) / steps] : null;
+  const d = Math.atan2(sinD, ab);
+  const edge = eye.cos * sinD;
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i <= steps; i += 1) {
+    const f = i / steps;
+    if (Math.sin((1 - f) * d) * ap + Math.sin(f * d) * bp < edge) continue;
+    if (first < 0) first = i;
+    last = i;
+  }
+  if (first < 0) return null;
+  return [(first - 1) / steps, (last + 1) / steps];
+}
+
 /**
  * Everything a route needs to be flown, worked out once: how often, how long
  * each flight takes, and which way it is going for the semicircle rule.
