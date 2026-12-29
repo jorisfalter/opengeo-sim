@@ -17,6 +17,7 @@
 // without copying a point.
 import { strokesOf } from './groundpaint.js';
 import { decodeRoads } from './roadtiles.js';
+import { promptFetch } from './steadyfetch.js';
 import { readTile } from './vectortile.js';
 
 /** Groups of lines as three arrays; `field` is what a line calls its points. */
@@ -85,7 +86,7 @@ export const unpackRoads = (kind, packed) => KINDS[kind].unpack(packed);
  * place when a worker cannot be had: `load({url, kind})` answers as
  * `readTile` does, with the decoded tile packed.
  */
-export function createRoadReader({ fetchImpl = (...a) => fetch(...a) } = {}) {
+export function createRoadReader({ fetchImpl = promptFetch } = {}) {
   return {
     load({ url, kind }) {
       const { decode, pack } = KINDS[kind];

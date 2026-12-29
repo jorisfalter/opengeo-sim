@@ -242,6 +242,33 @@ Nairobi (HKJK), a minute after the outage, both layers together:
 | pictures of streets on the ground | 0 | 46 |
 | pictures given up on, though the service has them | 46 | 0 |
 
+## A request nobody answers
+
+A connection that dies on a phone does not refuse a request, it stops
+answering it, and plain `fetch` waits for as long as the page is open. Such a
+tile neither came nor failed, so none of the above ever started: its place in
+the source stayed taken (the six of `roaddrape.js` were soon all taken, and it
+asked for nothing more), and with the TileJSON unanswered every tile of both
+layers waited on it, also after the connection was back.
+
+Both layers, and the worker that reads for them, now ask through `promptFetch`
+(`steadyfetch.js`): still one try, and given up on after 8 s without a byte.
+That is a failure like any other, and the rest is as above.
+`npm run test:roads` has it on the clock turned by hand, and
+`npm run test:roads:sky -- --hang` in the real page: OpenFreeMap answers
+nothing until tiles of both layers have failed and 15 s more, then answers
+again.
+
+Nairobi (HKJK), software rendering, a minute after the service answers again:
+
+| | before | after |
+|---|---|---|
+| tiles that failed during the outage (drape, paint) | 0, 0 | 6, 17 |
+| pictures of streets on the ground (drape, paint) | 0, 0 | 15, 31 |
+| pieces of ground drawn during the outage | 120 | 112 |
+
+The ground itself was drawn in both: this costs and returns the streets only.
+
 ## Known limits
 
 - OSM's roads are where the paint is; where OSM has no streets (much of
