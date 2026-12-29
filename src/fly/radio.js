@@ -6,6 +6,8 @@
 // `createRadio` is the set in the cockpit: one transmission at a time,
 // because it is one frequency, a line on the screen, and the browser's own
 // voices behind it. Every speaker keeps the voice they started with.
+import { voicesOf } from './accents.js';
+
 const DIGITS = { 0: 'zero', 1: 'one', 2: 'two', 3: 'tree', 4: 'four', 5: 'fife', 6: 'six', 7: 'seven', 8: 'eight', 9: 'niner' };
 const LETTERS = { L: 'left', R: 'right', C: 'centre' };
 const ALPHA = { A: 'alfa', B: 'bravo', C: 'charlie', D: 'delta', E: 'echo', F: 'foxtrot', G: 'golf', H: 'hotel', I: 'india', J: 'juliett', K: 'kilo', L: 'lima', M: 'mike', N: 'november', O: 'oscar', P: 'papa', Q: 'quebec', R: 'romeo', S: 'sierra', T: 'tango', U: 'uniform', V: 'victor', W: 'whiskey', X: 'x-ray', Y: 'yankee', Z: 'zulu' };
@@ -91,7 +93,18 @@ export function pickVoices(all) {
   return decent.length ? decent : english;
 }
 
-export function createRadio(root, { audible = () => true, volume = () => 1, onCall, onTune, onTalk } = {}) {
+/**
+ * The voices one speaker is chosen from: their country's, or the English ones.
+ * `foreign` when they are reading a language that is not their own.
+ */
+export function voicesFor(all, land) {
+  const local = voicesOf(all.filter((v) => !JOKES.test(v.name)), land, GOOD);
+  return local.length
+    ? { list: local, foreign: !/^en/i.test(local[0].lang) }
+    : { list: pickVoices(all), foreign: false };
+}
+
+export function createRadio(root, { accents = true, audible = () => true, volume = () => 1, onCall, onTune, onTalk } = {}) {
   const box = document.createElement('div');
   box.className = 'fly-radio';
   box.innerHTML = '<ol class="fly-radio__log" aria-live="polite"></ol>'
@@ -112,7 +125,7 @@ export function createRadio(root, { audible = () => true, volume = () => 1, onCa
   let on = true;
   let sound = null;
   const synth = window.speechSynthesis ?? null;
-  const voices = () => pickVoices(synth?.getVoices() ?? []);
+  const voices = (land) => voicesFor(synth?.getVoices() ?? [], accents ? land : null);
 
   const hash = (text) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
@@ -164,7 +177,7 @@ export function createRadio(root, { audible = () => true, volume = () => 1, onCa
       if (!queue.length) onTalk?.(false);
       setTimeout(next, 350);
     };
-    const list = voices();
+    const { list, foreign } = voices(item.land);
     if (synth && list.length && audible()) {
       onTalk?.(true);
       const u = new SpeechSynthesisUtterance(words);
@@ -173,7 +186,8 @@ export function createRadio(root, { audible = () => true, volume = () => 1, onCa
       u.lang = u.voice.lang;
       // A little either way: bending the pitch further is what makes a good
       // voice sound like a machine.
-      u.rate = 1.05 + ((h >>> 8) % 11) / 100;
+      // And a foreign one a little slower, or the words run together.
+      u.rate = (foreign ? 0.95 : 1.05) + ((h >>> 8) % 11) / 100;
       u.pitch = 0.94 + ((h >>> 16) % 13) / 100;
       u.volume = volume();
       u.onend = done; u.onerror = done;
@@ -216,11 +230,11 @@ export function createRadio(root, { audible = () => true, volume = () => 1, onCa
       tune.hidden = !text;
     },
     /** An exchange. Yours jumps the queue; other people's wait or are lost. */
-    transmit(lines, { station, sign, mine = false, urgent = false }) {
+    transmit(lines, { station, sign, land = null, craftLand = null, mine = false, urgent = false }) {
       if (!on) return;
       const items = lines.map((line) => ({
         who: line.from === 'atc' ? station : sign, voice: line.from === 'atc' ? station : sign,
-        text: line.text, mine, urgent, at: performance.now(),
+        land: line.from === 'atc' ? land : craftLand, text: line.text, mine, urgent, at: performance.now(),
       }));
       if (mine || urgent) {
         const first = queue.findIndex((item) => !item.mine && !item.urgent);

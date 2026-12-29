@@ -1545,6 +1545,8 @@ async function main() {
   // the thing in front of you at the holding point.
   const CALLSIGNS = { pc24: 'PILATUS 24', a320: 'AIRBUS 320', a380: 'AIRBUS 380 HEAVY', concorde: 'CONCORDE 001' };
   const radio = createRadio(document.querySelector('#hud'), {
+    // Everybody with the voice of where they come from: accents.js.
+    accents: params.get('accents') !== '0',
     audible: () => sound.enabled && sound.volume > 0,
     volume: () => voiceLoudness(sound.volume),
     onTalk: (yes) => sound.duck(yes),
