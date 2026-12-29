@@ -62,6 +62,13 @@ const LINED_UP_S = 30; // what lining up takes where the way on is at the end: L
 const PUSH_LOOK_M = 700; // how far ahead of a taxiing aeroplane a push is held for it
 const PUSH_CLEAR_M = 60; // and how close to the push counts as in the way
 const PUSH_S = 90; // about how long a push takes, tug off included
+// A taxiway that crosses a runway is on it for its width, or three times that
+// at a slant. A way that stays on it for longer than this runs along it.
+const CROSSING_M = 300;
+// With you standing on a runway, nobody crosses it this near to you; and
+// nobody anywhere on it once you are faster than a taxi.
+const CROSS_YOU_M = 1500;
+const CROSS_YOU_SPEED = 10;
 // What you find round you when a field begins: nobody on your final or your
 // runway for this long, nobody in the air this near, nor on the ground.
 const YOURS_S = 240;
@@ -657,6 +664,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   let nextDeparture = typeof perHour === 'function' ? gap(random()) : 20 + random() * 30;
   let playerOn = null; // 'runway' | 'final' | 'against' | null
   let playerOut = Infinity; // metres to the threshold, if on final
+  let playerAt = null; // on a runway: which, how far along it and how fast
   // 'against': on final for the other end of a runway in use, towards the
   // ones that land on it or take off from it. This is that end.
   let playerAgainst = null;
@@ -1043,10 +1051,19 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
    * of it for a landing or a take-off that has still to come by, for
    * somebody half a minute from the threshold, and for a backtrack. Taxiways
    * used to cross a runway as if it were another taxiway.
+   *
+   * At every field, not only where the runway is the taxiway: at eighteen
+   * hubs one landing or take-off in sixteen had somebody driving across in
+   * front of it. Where the taxiways go round the runway only a crossing is
+   * waited for. A way that runs along a runway there for longer (Frankfurt's
+   * 18, Madrid's 18L) is left as it was: holding everybody for the minutes
+   * that takes stopped those fields altogether.
    */
   function holdShort(c) {
     for (const end of same ? [landing] : [landing, departing]) {
-      if (upon(end, c)) continue;
+      // On it already; or just off it, on the exit it landed by, which bends
+      // back towards the edge of the runway it is leaving.
+      if (upon(end, c) || (c.phase === 'taxiIn' && end.pair === landing.pair && onStrip(c))) continue;
       let at = null; let first = 0;
       for (const d of [25, 50, 75]) {
         if (c.s + d > c.path.length) break;
@@ -1059,14 +1076,22 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       let run = 25;
       while (run < 4000 && c.s + first + run <= c.path.length && upon(end, on(c.path, c.s + first + run))) run += 25;
       const need = 45 + run / 6;
-      const along = run > 150;
-      if (playerOn === 'runway' || ((same || end === landing) && playerOn === 'final' && playerOut < need * 70)) return true;
+      const along = run > (narrow ? 150 : CROSSING_M);
+      if (along && !narrow) continue;
+      // You, on that runway: lined up a mile away you may stand there for
+      // minutes, and the field goes on behind you until you move.
+      const you = playerOn === 'runway' && (narrow || (playerAt.end.pair === end.pair
+        && (playerAt.speed > CROSS_YOU_SPEED || Math.abs(place(end, playerAt).along - at) < CROSS_YOU_M)));
+      if (you || ((same || end === landing) && playerOn === 'final' && playerOut < need * 70)) return true;
       const busy = crafts.some((o) => {
         if (o === c) return false;
         // Along the runway to the holding point they go one at a time: a
         // queue for it would stand on the runway, and then nobody goes.
-        if (along && c.phase === 'taxiOut' && (o.phase === 'hold' || (o.phase === 'taxiOut' && o.path.length - o.s < c.path.length - c.s))) return true;
-        if (o.phase === 'final') return (same || end === landing) && eta(o.out, o.scale) < need;
+        if (narrow && along && c.phase === 'taxiOut' && (o.phase === 'hold' || (o.phase === 'taxiOut' && o.path.length - o.s < c.path.length - c.s))) return true;
+        // Half a minute from the threshold, and then as long again to a crossing
+        // two kilometres down the runway: without that, eighty seconds between
+        // two arrivals never has a gap in it.
+        if (o.phase === 'final') return (same || end === landing) && eta(o.out, o.scale) + (narrow ? 0 : Math.max(0, at) / 75) < need;
         if (o.phase === 'landing') return (same || end === landing) && (along || o.at < at + 80);
         if (!same && o.end?.pair !== end.pair) return false;
         if (o.phase === 'lineup') return true;
@@ -1272,7 +1297,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       // stretch beyond the runway is not kept for it meanwhile. Whoever has
       // just landed and left by that stretch would stand waiting for it, in
       // its way.
-      c.short = narrow && holdShort(c);
+      c.short = holdShort(c);
       if (c.short) {
         want = 0;
         if (next && next.at > c.s) c.claim = null;
@@ -1590,12 +1615,12 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   /** Where you are, for everybody else: on a runway in use, on final, or neither. */
   function see(me) {
     player = me && me.onGround ? { lat: me.lat, lon: me.lon, alt: 0, heading: me.heading, speed: me.speed ?? 0, phase: 'player' } : null;
-    playerOn = null; playerOut = Infinity; playerAgainst = null;
+    playerOn = null; playerOut = Infinity; playerAgainst = null; playerAt = null;
     if (!me) return;
     for (const end of same ? [landing] : [landing, departing]) {
       const p = place(end, me);
       const strip = p.along > -80 && p.along < end.lengthM + 80 && Math.abs(p.right) < end.widthM / 2 + 12;
-      if (strip && (me.aglM ?? 0) < 60) playerOn = 'runway';
+      if (strip && (me.aglM ?? 0) < 60) { playerOn = 'runway'; playerAt = { end, lat: me.lat, lon: me.lon, speed: me.speed ?? 0 }; }
     }
     const p = place(landing, me);
     if (!me.onGround && !playerOn && p.along < 0 && p.along > -30000 && Math.abs(p.right) < 400 - p.along * 0.22
