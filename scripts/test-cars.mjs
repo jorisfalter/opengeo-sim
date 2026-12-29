@@ -48,4 +48,6 @@ if (process.argv[2]) {
 }
 // The trains ride in the same cells, off the same tile.
 await import('./test-trains.mjs');
+// And the bridges both cross stand in them.
+await import('./test-bridges.mjs');
 console.log('Alles goed.');

@@ -14,10 +14,16 @@
 //
 // The railways of the same tile carry trains (trains.js), laid on the same
 // terrain in the same cells; `?trains=0` leaves those out.
+//
+// Where a road or a railway is a bridge, its deck stands here too
+// (bridges.js), and the cars and trains on it are put on the deck instead of
+// on the water under it; `?bridges=0` leaves the decks out.
 import {
   BoundingSphere, Buffer, BufferUsage, Cartesian3, Cartographic, ComponentDatatype, DrawCommand, IndexDatatype,
   Matrix4, Pass, PrimitiveType, RenderState, ShaderProgram, Transforms, VertexArray, sampleTerrain, sampleTerrainMostDetailed,
 } from 'cesium';
+import { DeckCell } from './bridges.js';
+import { RAIL, ROAD, deckMesh, layDecks, liftOnto } from './bridgetiles.js';
 import { plan } from './buildingtiles.js';
 import { CAR_ZOOM, busyAt, carPlaces, createCarLoader, drivesLeft } from './cartiles.js';
 import { startLoader } from './tileworker.js';
@@ -211,7 +217,10 @@ export class CarCell {
   }
 }
 
-export function createCars(viewer, { onStatus, loader = null, trains = true } = {}) {
+/** `?bridges=0`, read here: nothing else in the page has to know of the decks. */
+const bridgesWanted = () => typeof location === 'undefined' || new URLSearchParams(location.search).get('bridges') !== '0';
+
+export function createCars(viewer, { onStatus, loader = null, trains = true, bridges = bridgesWanted() } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const budget = phone ? { reach: 1500, maxCells: 3, cap: 2500, rail: 1500 } : { reach: 3500, maxCells: 8, cap: 7000, rail: 4000 };
   const cells = new Map();
@@ -228,19 +237,20 @@ export function createCars(viewer, { onStatus, loader = null, trains = true } = 
 
   const drop = (cell) => {
     cell.control?.abort();
-    for (const drawn of [cell.drawn, cell.trains]) if (drawn && !viewer.isDestroyed?.()) viewer.scene.primitives.remove(drawn);
+    for (const drawn of [cell.drawn, cell.trains, cell.decks]) if (drawn && !viewer.isDestroyed?.()) viewer.scene.primitives.remove(drawn);
     cells.delete(cell.key);
   };
 
   const show = () => {
-    for (const cell of cells.values()) for (const drawn of [cell.drawn, cell.trains]) if (drawn) drawn.show = showing;
+    for (const cell of cells.values()) for (const drawn of [cell.drawn, cell.trains, cell.decks]) if (drawn) drawn.show = showing;
   };
 
   async function lay(cell, roads) {
     const tracks = trains && roads.rails?.points.length ? roads.rails : null;
     const of = (points) => Array.from({ length: points.length / 2 }, (_, i) => Cartographic.fromDegrees(points[i * 2 + 1], points[i * 2]));
-    // The roads first, then two ends to each piece of track.
-    const spots = [...of(roads.points), ...(tracks ? of(tracks.points) : [])];
+    const spans = bridges && roads.bridges?.points.length ? roads.bridges : null;
+    // The roads first, then two ends to each piece of track, then the bridges.
+    const spots = [...of(roads.points), ...(tracks ? of(tracks.points) : []), ...(spans ? of(spans.points) : [])];
     const count = spots.length;
     if (!count) return;
     const cars = roads.points.length / 2;
@@ -267,7 +277,23 @@ export function createCars(viewer, { onStatus, loader = null, trains = true } = 
       local[i * 3] = at.x; local[i * 3 + 1] = at.y; local[i * 3 + 2] = at.z;
       radius = Math.max(radius, Cartesian3.magnitude(at));
     }
-    const sphere = new BoundingSphere(centre, radius + 20);
+    // Room over the samples for what stands on them: a deck is up to four levels high.
+    const sphere = new BoundingSphere(centre, radius + 40);
+    if (spans) {
+      // The decks, and what drives over them put on top.
+      const railsAt = cars + (tracks ? tracks.points.length / 2 : 0);
+      const decks = layDecks(spans, local.subarray(railsAt * 3));
+      if (roads.decks) liftOnto(decks, local.subarray(0, cars * 3), roads.decks, ROAD);
+      if (tracks?.decks) liftOnto(decks, local.subarray(cars * 3, railsAt * 3), tracks.decks, RAIL);
+      const mesh = deckMesh(decks);
+      if (mesh.indices.length) {
+        cell.bridges = spans.starts.length - 1;
+        cell.piers = mesh.piers;
+        cell.decks = new DeckCell(mesh, frame, sphere, shared.light);
+        cell.decks.show = showing;
+        viewer.scene.primitives.add(cell.decks);
+      }
+    }
     const { data, count: places } = carPlaces(roads, local, budget.cap);
     if (places) {
       cell.places = places;
@@ -297,6 +323,7 @@ export function createCars(viewer, { onStatus, loader = null, trains = true } = 
       .then(async (roads) => {
         cell.km = roads.km;
         cell.railKm = trains ? roads.rails?.km ?? 0 : 0;
+        cell.bridgeKm = bridges ? roads.bridges?.km ?? 0 : 0;
         await lay(cell, roads);
         cell.status = 'built';
       })
@@ -353,6 +380,8 @@ export function createCars(viewer, { onStatus, loader = null, trains = true } = 
         cells: all.length, built: all.filter((c) => c.status === 'built').length, failed: all.filter((c) => c.status === 'failed').length,
         places: all.reduce((sum, c) => sum + (c.places ?? 0), 0), km: Math.round(all.reduce((sum, c) => sum + (c.km ?? 0), 0)), ...shared.light,
         carriages: all.reduce((sum, c) => sum + (c.carriages ?? 0), 0), railKm: Math.round(all.reduce((sum, c) => sum + (c.railKm ?? 0), 0)), trains: rail.light.busy,
+        bridges: all.reduce((sum, c) => sum + (c.bridges ?? 0), 0), piers: all.reduce((sum, c) => sum + (c.piers ?? 0), 0),
+        bridgeKm: Math.round(all.reduce((sum, c) => sum + (c.bridgeKm ?? 0), 0) * 10) / 10,
       };
     },
     toggle(on = !enabled) {
