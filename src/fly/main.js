@@ -99,6 +99,7 @@ import { createCityLights } from './citylights.js';
 import { createSky, cloudName } from './sky.js';
 import { createSnow, SNOW_CREDIT } from './snow.js';
 import { createRain } from './rain.js';
+import { createSnowfall } from './snowfall.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
 import { createPavingTiles } from './pavingtiles.js';
@@ -107,7 +108,8 @@ import { createMonuments } from './monuments.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
 import { createLandingLight } from './landinglight.js';
-import { switchedOn as landingLamp } from './landingbeam.js';
+import { axisENU as landingAxis, switchedOn as landingLamp } from './landingbeam.js';
+import { NO_DECK_TOP_M } from './snowflakes.js';
 import { GROUPS, PLACES, findPlace, groupsOf, placeFor } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
@@ -1731,6 +1733,11 @@ async function main() {
   const reportSeen = () => (cloudForced.length
     ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
     : weather.report);
+  // Snow in the air, when that is what the observation says is falling
+  // (snowfall.js). Made before the rain, so the drops on the glass are in
+  // front of it. `?snowfall=2` is two millimetres an hour of it anywhere,
+  // `?snowfall=0` none.
+  const snowfall = createSnowfall(viewer);
   // Water on the windscreen, from the same observation. `?rain=4` puts four
   // millimetres an hour on the glass whatever the weather says, which is the
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
@@ -1994,6 +2001,9 @@ async function main() {
   });
   let rainForced = params.has('rain') ? Number(params.get('rain')) : null;
   if (rainForced === 0) rain.toggle(false);
+  let snowfallForced = params.has('snowfall') ? Number(params.get('snowfall')) : null;
+  if (!Number.isFinite(snowfallForced)) snowfallForced = null;
+  if (snowfallForced === 0) snowfall.toggle(false);
   // A cloud base is feet above the station that reported it; this view works
   // in metres above the ellipsoid, and `datum` is the difference between the
   // two for wherever we are.
@@ -2708,6 +2718,7 @@ async function main() {
               }`
             : 'sky off',
           sky.state.inCloud ? 'in cloud' : sky.state.ceilingFt ? `ceiling ${sky.state.ceilingFt} ft` : null,
+          snowfall.state.on ? 'snow in the air' : null,
           rain.state.on ? 'water on the glass' : null,
           windOn && roughKt() > 0.4
             ? `${roughKt() > 2.6 ? 'moderate' : 'light'} turbulence`
@@ -4408,6 +4419,20 @@ async function main() {
       aircraft.kias ?? 0,
       sky.state.inCloud,
     );
+    // And what is in front of the glass. Forced by hand it falls from a
+    // clear sky too; otherwise only under the cloud it comes out of, and
+    // with the sky switched off there is no weather to see at all.
+    snowfall.set({
+      mmH: snowfallForced ?? (sky.enabled && rainForced === null ? weather.report?.precipMmH ?? 0 : 0),
+      frozen: snowfallForced !== null || Boolean(weather.report?.frozen),
+      altM: aircraft.alt,
+      topM: snowfallForced !== null ? null : sky.state.precipTopM ?? cloudHeight(NO_DECK_TOP_M / FT),
+      wind: windOn && weather.report?.windKt ? { dir: weather.report.windDeg ?? 0, kt: weather.report.windKt } : null,
+      night: sky.state.night ?? 0,
+      lamp: view === 'cockpit' ? landingLamp(aircraft) : 0,
+      beam: landingAxis(aircraft.heading, aircraft.pitch, aircraft.bank),
+      paused,
+    });
     coach?.update({
       onGround: aircraft.onGround,
       agl: aircraft.agl ?? aircraft.alt - ground,
@@ -4900,6 +4925,13 @@ async function main() {
       rainForced = mmH === null || mmH === undefined ? null : Number(mmH);
       return rainForced;
     },
+    /** The same for snow in the air: `__fly.setSnowfall(2)`, `null` to give it back. */
+    setSnowfall: (mmH) => {
+      snowfallForced = mmH === null || mmH === undefined ? null : Number(mmH);
+      snowfall.toggle(snowfallForced !== 0);
+      return snowfallForced;
+    },
+    snowfall,
     minimap,
     weather,
     // The queue of surprise fields, and what is on the shelf for them.

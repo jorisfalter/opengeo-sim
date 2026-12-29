@@ -933,9 +933,19 @@ export function createSky(viewer) {
       let veil = false;
       let shade = 0;
       let ceilingFt = null;
+      // The top of what precipitation falls out of: the lowest deck, and
+      // whatever lies on it with less than a kilometre of clear air between;
+      // with no deck, the lowest layer there is. Above it the air is dry: a
+      // sheet of cirrus six kilometres higher is not where the snow is from.
+      let deckTopM = null;
+      let anyTopM = null;
       for (const layer of layers) {
         const band = BANDS[layer.band];
         const top = layer.height + THICKNESS[layer.cover] * band.thick;
+        anyTopM ??= top;
+        if (deckTopM === null) {
+          if ((DENSITY[layer.cover] ?? 0) >= SHEET_FROM) deckTopM = top;
+        } else if (layer.height - deckTopM < 1000) deckTopM = Math.max(deckTopM, top);
         const inside = aircraft.alt > layer.height - 30 && aircraft.alt < top;
         // Where the cloud has a real shape, `air` is asked below and this
         // band is not: it starts 30 m under the base and has its own idea of
@@ -1218,6 +1228,7 @@ export function createSky(viewer) {
         damp: Math.round((tint?.damp ?? 0) * 100) / 100,
         inCloud,
         veil,
+        precipTopM: deckTopM ?? anyTopM,
         layers: layers.length,
         volume: volume.state,
         // Which etages are up there, lowest first, for the glass and for the
