@@ -7997,3 +7997,84 @@ longest wait at the hold               389 s      114 s
 The columns before are three seeds, after is one. Still one landing and one
 departure runway: Atlanta lands on three. `npm run test:veld` flies a drawn
 hub and measures the spacing, the rate and your own turn.
+
+## One taxiway to the middle of the runway (2026-12-29)
+
+Most small airports with an airline have one taxiway, from the apron to
+somewhere along the runway, and no other. An aeroplane leaving such a field
+turns towards the threshold, taxis back down the runway, turns round at the
+end and takes off with all of it. Ours went from where the taxiway met the
+runway. Measured on the real taxiways of eighteen such fields, both
+directions of each, four hours at eight movements an hour, every aeroplane a
+737 (`node scripts/measure-backtrack.mjs`):
+
+- In 16 of the 36 directions the wheels left the ground beyond the end of the
+  runway: Vágar began its roll 1,262 m down 1,800 m and flew at 2,563 m, La
+  Gomera 1,190 m down 1,500 m and flew at 2,286 m, Svolvær 753 m down 946 m.
+  Queenstown, Calvi, Mykonos, Flores, Nuuk, Sumburgh, Kirkwall, Bora Bora and
+  Hammerfest the same in one direction or both.
+- In 2 directions (Svalbard 09, Bora Bora 29) nobody was on the ground at all:
+  the holding point was looked for in the first half of the runway only, so
+  with the wind the other way the field had arrivals that vanished at the end
+  of their roll and nothing else. In a third (Vágar 12) nobody could land,
+  because every way off the runway was behind them by the time they had
+  slowed down.
+
+Now 0 of 36 past the end and 0 without ground traffic. What changed, all in
+`aerodrome.js`:
+
+**The backtrack.** `backtrackFrom()` decides: when going from the intersection
+would leave less than 2,000 m, or less than 85 % of a shorter runway (the
+take-off in `handling()` is fitted to the whole length), and the intersection
+is more than 240 m in. Lilongwe 32, with 2,400 m left from its taxiway, still
+goes from there, as the real ones do. The line-up is then the way back along
+the centreline at 11 m/s, a half circle as wide as the runway has
+(`turnRound()`, at a walk) and seventy metres to straighten up; the tower says
+"backtrack and line up runway 09". A departure lines up only when the next
+arrival is further away by as long as that takes.
+
+**Landing with the taxiway behind you.** With no way off ahead, an arrival
+stops at about six tenths of the runway, turns round on the spot and goes back
+to the last way off it passed. It has the runway until it is off it: that
+used to end 400 m down its way in whatever that way ran along, so the next
+arrival landed over one still taxiing back along the runway (Svalbard 27: 97 s
+in four hours with a landing or a take-off and another aeroplane on the runway,
+now 0).
+
+**One at a time.** A field where the runway is somebody's taxiway (back to the
+threshold, back to the way off, or along it to the holding point) is `narrow`,
+and is run the way a strip with one way in already was: nobody is sent in
+while a departure is on its way out, nobody is pushed while somebody is coming
+in, and whoever has to drive on to the runway waits short of it (`holdShort()`)
+for a landing or a take-off that has still to come by. It says so in what it
+can be asked for: twelve movements an hour (`most`) instead of forty-four.
+Asked for twenty, the thirty narrow directions land and send off eight an hour
+each, with nobody stuck and one go-around in 120 hours; a first version
+without this rule gridlocked five of them at that rate, each in its own way.
+At eight asked they do six: over all eighteen fields 85 % of the departures
+asked for became 75 %, which is the price of the runway being one
+aeroplane's.
+
+Every one of those rules is for narrow fields alone. Geneva, Eindhoven,
+Schiphol, Heathrow and LaGuardia, both directions at 36 an hour for four
+hours, give the same landings, departures, go-arounds and longest wait as
+before to the last digit, which is how it was checked that nothing else moved.
+
+What it does not do. A taxiway that crosses a runway in use at an airport
+that is not narrow is still crossed as if it were a taxiway (Geneva and
+Schiphol have such routes; holding short there cost Geneva two thirds of its
+landings in a first attempt, so that needs its own look). Paro has a parking
+place that the dead-end rule puts on the runway, and at Bonaire and Pico the
+index has the runway 150 m from where OpenStreetMap has it, so nothing
+connects; all three were like that before. Your own taxi route (`taxi.js`)
+does not backtrack. And 737s were flown everywhere to compare like with like:
+at Hammerfest and Svolvær, 930 m, what really comes is a Dash 8, which lifts
+off earlier than the 870 to 905 m measured here.
+
+`node scripts/test-aerodrome.mjs` (in `npm run test:veld`) draws such a field
+and flies it both ways: every roll begins within 160 m of the threshold and is
+off the ground before the end, the turn is made nose first without sliding,
+nobody lands or takes off with another on the runway in front of it, and asked
+for three times what it can do the field has no go-arounds and nobody stuck.
+On the code before, the field has no departure at all one way, and the other
+way no landing and a roll that begins 615 m down the runway.

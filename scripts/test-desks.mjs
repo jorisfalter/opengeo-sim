@@ -62,4 +62,6 @@ assert.ok(out.is(EBCI, 'tower')); assert.equal(heard.length, n);
 
 assert.match(spoken('contact Charleroi Approach on 133.125'), /on one tree tree decimal one two fife$/);
 assert.match(phrase('contact', { sign: 'OO-ABC', to: { name: 'Charleroi Tower', mhz: 121.3 } })[0].text, /contact Charleroi Tower on 121\.3/);
+assert.match(phrase('lineUp', { sign: 'SAS 4414', runway: '09', backtrack: true })[0].text, /^SAS 4414, backtrack and line up runway 09$/);
+assert.match(phrase('lineUp', { sign: 'SAS 4414', runway: '09' })[0].text, /runway 09, line up and wait$/);
 console.log('Alles goed.');

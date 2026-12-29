@@ -50,7 +50,9 @@ export function phrase(kind, o) {
     case 'vacated': return [atc(`${stand ? `taxi to stand ${stand}` : 'taxi to the apron'}`), pilot(stand ? `Stand ${stand}` : 'Taxi to the apron')];
     case 'push': return [pilot(`${stand ? `Stand ${stand}, ` : ''}request pushback`), atc(`pushback approved, ${rwy} in use`)];
     case 'taxi': return [atc(`taxi to holding point ${rwy}${qnh ? `, QNH ${qnh}` : ''}`), pilot(`Holding point ${rwy}`)];
-    case 'lineUp': return [atc(`${rwy}, line up and wait`), pilot(`Line up and wait ${rwy}`)];
+    // Where the way on is far down the runway, back along it to the threshold first.
+    case 'lineUp': return o.backtrack ? [atc(`backtrack and line up ${rwy}`), pilot(`Backtrack and line up ${rwy}`)]
+      : [atc(`${rwy}, line up and wait`), pilot(`Line up and wait ${rwy}`)];
     case 'clearedTakeoff': return [atc(`${wind}, ${rwy}, cleared for take-off`), pilot(`Cleared for take-off ${rwy}`)];
     case 'goAround': return [atc('go around, I say again, go around, runway occupied'), pilot('Going around')];
     case 'breakOff': return [atc(`break off approach, turn ${o.side} and climb, traffic on final`), pilot(`Turning ${o.side}`)];
