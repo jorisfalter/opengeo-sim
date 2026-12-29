@@ -73,7 +73,7 @@ import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
 import { homeField } from './aerodrome.js';
-import { createSound, kitFor } from './sound.js';
+import { createSound, kitFor, voiceLoudness } from './sound.js';
 import { createCallouts } from './callouts.js';
 import {
   approachEnds, departureEnd, deviation, landableField, linedUp, pickEnd, windRunways,
@@ -1401,6 +1401,16 @@ async function main() {
     // in the PC-24, no flaps in the Concorde. See kitFor in sound.js.
     kit: kitFor(type),
   });
+  // The volume, beside the button and only while there is sound. It lets go of
+  // the keyboard once moved: a slider with the focus eats the arrow keys, and
+  // those fly the aeroplane.
+  const volumeSlider = document.querySelector('[data-volume]');
+  if (volumeSlider) {
+    volumeSlider.value = sound.volume;
+    volumeSlider.addEventListener('input', () => { sound.volume = volumeSlider.value; });
+    volumeSlider.addEventListener('change', () => volumeSlider.blur());
+    volumeSlider.addEventListener('pointerup', () => volumeSlider.blur());
+  }
   // The radio altimeter's voice on the way down: "five hundred … fifty,
   // forty, thirty, twenty, ten". Which word when is callouts.js; it is
   // followed whether or not the sound is on, so that switching sound on at
@@ -1535,7 +1545,8 @@ async function main() {
   // the thing in front of you at the holding point.
   const CALLSIGNS = { pc24: 'PILATUS 24', a320: 'AIRBUS 320', a380: 'AIRBUS 380 HEAVY', concorde: 'CONCORDE 001' };
   const radio = createRadio(document.querySelector('#hud'), {
-    audible: () => sound.enabled,
+    audible: () => sound.enabled && sound.volume > 0,
+    volume: () => voiceLoudness(sound.volume),
     onTalk: (yes) => sound.duck(yes),
     onCall: () => callTower(),
     onTune: () => changeTower(),
