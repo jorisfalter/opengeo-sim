@@ -81,6 +81,50 @@ export function warningsFor(a, extra = {}, limits = {}) {
   return warnings;
 }
 
+/**
+ * The two lines that say how the aeroplane is set, as the glass writes them:
+ * what you chose (wheels, flaps) and what follows from where you are (on the
+ * ground, brake set, spoilers out).
+ *
+ * They were one line, and that line was as long as its longest moment:
+ * "gear · flaps 1 · ground · brake" is what every flight opens with, and it
+ * ran into the wind readout standing to the right of it on the same row —
+ * "brake" printed through "347/02" on the first screen a visitor sees, and
+ * "ground · spoilers" through it on every landing. The second line has a row
+ * of its own, with nothing to its right before the heading tape.
+ *
+ * On the ground the panels are called spoilers whoever raised them: that is
+ * what they are doing there, and it keeps the line short of the heading tape.
+ */
+export function configLines(a, extra = {}) {
+  const out = a.groundSpoilers || extra.speedbrake;
+  return {
+    config: `${a.gear ? 'gear' : 'clean'} · flaps ${a.flapLabel ?? a.flaps ?? 0}`,
+    state: [
+      a.onGround ? 'ground' : '',
+      extra.brakes ? 'brake' : '',
+      out ? (a.onGround || a.groundSpoilers ? 'spoilers' : 'speedbrake') : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
+/**
+ * Where those lines stand in the glass's own units (the viewBox is 1000 wide),
+ * and what stands to the right of each: the wind readout beside the first, the
+ * box of the heading tape beside the second. `charPx` is one letter of the
+ * 16 px label face with its spacing, in a monospace of the usual 0.6 em.
+ * `scripts/test-glass.mjs` holds the longest lines against these, and
+ * `npm run test:sky` measures the drawn text.
+ */
+export const GLASS_TEXT = {
+  left: 40,
+  charPx: 16 * (0.6 + 0.04),
+  windX: 330,
+  tapeX: 310,
+};
+
 export function createPanel(root, { title, attribution, limits = {} }) {
   root.innerHTML = `
     <div class="fly-hud">
@@ -352,7 +396,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
              anything together: 360/09 beside a heading of 270 is nine knots
              of crosswind from the right and that is the whole story of the
              landing. Blank when the weather is switched off. -->
-        <text x="330" y="532" class="g-label" data-el="wind"></text>
+        <text x="${GLASS_TEXT.windX}" y="532" class="g-label" data-el="wind"></text>
         <!-- Where the destination lies, on the tape that says where the nose
              is pointing: the gap between the two is the turn you still owe. -->
         <g data-el="destBug" class="g-dest is-off">
@@ -371,11 +415,16 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         <text x="40" y="440" class="g-taxi" data-el="taxi"></text>
         <text x="40" y="468" class="g-dest-label" data-el="dest"></text>
         <text x="40" y="500" class="g-mid" data-el="power">N1 0%</text>
-        <text x="40" y="526" class="g-label" data-el="config">gear · flaps 0</text>
-        <text x="40" y="548" class="g-label" data-el="trim">trim 0</text>
-        <text x="40" y="570" class="g-label" data-el="law">assisted</text>
-        <text x="40" y="592" class="g-label" data-el="input">keyboard</text>
-        <text x="200" y="570" class="g-label" data-el="gload">1.0 g</text>
+        <!-- Five rows, and only the first has a neighbour: the wind readout
+             begins at x = 330 on its row, so that row holds the short line.
+             The one that grows (ground · brake · spoilers) is the last, with
+             nothing to its right until the heading tape. See configLines. -->
+        <text x="${GLASS_TEXT.left}" y="526" class="g-label" data-el="config">gear · flaps 0</text>
+        <text x="${GLASS_TEXT.left}" y="548" class="g-label" data-el="law">assisted</text>
+        <text x="200" y="548" class="g-label" data-el="gload">1.0 g</text>
+        <text x="${GLASS_TEXT.left}" y="570" class="g-label" data-el="input">keyboard</text>
+        <text x="200" y="570" class="g-label" data-el="trim">trim 0</text>
+        <text x="${GLASS_TEXT.left}" y="592" class="g-label" data-el="state"></text>
         <text x="500" y="110" class="g-warn" text-anchor="middle" data-el="warn"></text>
         <rect x="300" y="86" width="400" height="34" fill="transparent" data-el="warnHit"/>
         <text x="500" y="86" class="g-mid" text-anchor="middle" data-el="ap"></text>
@@ -803,11 +852,9 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       nodes.flapsButton.textContent = `Flaps ${a.flapLabel ?? a.flaps ?? 0}`;
       nodes.flapsButton.classList.toggle('is-on', (a.flaps ?? 0) > 0);
       nodes.apButton.classList.toggle('is-on', Boolean(extra.ap) && !extra.ap.startsWith('PAUSED'));
-      text(
-        'config',
-        `${a.gear ? 'gear' : 'clean'} · flaps ${a.flapLabel ?? a.flaps ?? 0}${a.onGround ? ' · ground' : ''}` +
-          `${extra.brakes ? ' · brake' : ''}${a.groundSpoilers ? ' · spoilers' : extra.speedbrake ? ' · speedbrake' : ''}`,
-      );
+      const lines = configLines(a, extra);
+      text('config', lines.config);
+      text('state', lines.state);
       text('trim', `trim ${((extra.trim ?? 0) * 100).toFixed(0)}`);
       text('gload', `${(a.gLoad ?? 1).toFixed(1)} g`);
       text('law', extra.law === 'direct' ? 'direct' : 'assisted');

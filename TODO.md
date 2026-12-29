@@ -1,5 +1,14 @@
 # TODO
 
+## Regels op het glas door elkaar (2026-12-29)
+
+- [x] **"ground · brake" stond bij elke start door de wind heen gedrukt** (2026-12-29)
+  De regel "gear · flaps 1 · ground · brake" liep over de wind (`347/02`) op dezelfde rij, bij elke start en elke uitrol, op elk apparaat. Nu twee regels (`configLines` in `panel.js`): "gear · flaps 1" naast de wind, "ground · brake · spoilers" op de onderste rij; stuurwet en g een rij omhoog, trim naast de invoer. Op de grond heet het altijd `spoilers`. `npm run test:glass` (in `test:veld`), één controle in `test:sky`, `docs/flight-view.md`. Review 2026-12-29: al op #173, geen conflict; het echte paneel met `fly.css` in Chrome, zonder 3D, op 1280, 1180, 844 en 667 px breed: de oude regel op zijn langst liep over de wind én het koersgetal, de nieuwe raakt niets; build en alle node-tests uit CI groen, `test:sky` aan CI gelaten. Tweede review 2026-12-29: rebase op #186, conflicten in `package.json`, `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; de nieuwe MAG/TRU naast de koers staat rechts van de wind, raakt de regels niet; build, `test:glass`, `test:veld`, `test:approach` groen.
+- [ ] **Joris kijkt**: `?start=lflb`, linksonder op het glas: vier nette rijen, en staat de wind links van de koers vrij?
+- [ ] Bovenbalk op touch: knoppen maar 30 px hoog (gemeten door de schrijver). Naar 44 px verschuift de coachregel, de veldkaart en de kaart eronder: eigen ronde.
+- [ ] Startmenu: bij openen staat de focus op `body`; geen `role="dialog"`, geen `aria-pressed`; pijl-omlaag vanuit het zoekveld doet niets (`start.js`).
+- [ ] Het glas zegt "keyboard" op een tablet tot de eerste duim; de × van de coach is 40 × 40 px op touch.
+
 ## Eén taxibaan naar het midden van de baan (2026-12-29)
 
 - [x] **Vertrekkers begonnen hun start halverwege de baan en kwamen los voorbij het einde** (2026-12-29)
