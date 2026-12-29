@@ -132,9 +132,25 @@ void main() {
   out_FragColor = vec4(mix(colour, mix(u_sky.rgb, colour, a), sky), mix(a, 1.0, sky));
 }`;
 
+/** The tiles, read in a worker that is started at the first one asked for. */
+export function pylonSource() {
+  let source = null;
+  return {
+    load(request, signal) {
+      source ??= startLoader(
+        () => new Worker(new URL('./pylonworker.js', import.meta.url), { type: 'module' }),
+        createPylonLoader,
+      );
+      return source.load(request, signal);
+    },
+    stop: () => source?.stop(),
+  };
+}
+
 /**
  * @param {object} viewer
- * @param {{ready?: Promise<unknown>, loader?: object}} [options]  `loader` is for the test
+ * @param {{ready?: Promise<unknown>, loader?: object}} [options]  `loader` is a
+ *   `pylonSource` shared with parkedcars.js, or the test's
  */
 export function createPylons(viewer, { ready = Promise.resolve(), loader = null } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
@@ -348,10 +364,7 @@ export function createPylons(viewer, { ready = Promise.resolve(), loader = null 
     cell.status = 'loading';
     cell.control = new AbortController();
     const { signal } = cell.control;
-    source ??= loader ?? startLoader(
-      () => new Worker(new URL('./pylonworker.js', import.meta.url), { type: 'module' }),
-      createPylonLoader,
-    );
+    source ??= loader ?? pylonSource();
     source.load({ x: cell.x, y: cell.y }, signal)
       .then(async (found) => {
         if (signal.aborted || gone) return;

@@ -57,7 +57,7 @@ import { SKYLINE_CREDIT } from './skylinetiles.js';
 import { createRoadDrape } from './roaddrape.js';
 import { ROADS_CREDIT } from './roadtiles.js';
 import { createTreeStream } from './treestream.js';
-import { createPylons } from './pylons.js';
+import { createPylons, pylonSource } from './pylons.js';
 import { PYLONS_CREDIT } from './pylontiles.js';
 import { clearways } from './treetiles.js';
 import { CANOPY_CREDIT } from './canopy.js';
@@ -65,6 +65,8 @@ import { BUILDINGS_CREDIT, runwayStrips } from './buildingtiles.js';
 import { buildField, checkRunways, fixRunways, osmRunways } from './field.js';
 import { buildStrip } from './strip.js';
 import { createAloft, createEase } from './aloft.js';
+import { createBumps } from './bumps.js';
+import { byCompass, compassText, createCompass } from './compass.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
 import { createRadio } from './radio.js';
@@ -80,9 +82,11 @@ import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createCraftLights } from './craftlights.js';
 import { createWindsocks } from './windsocks.js';
+import { createControlTowers } from './controltowers.js';
 import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
+import { createParkedCars } from './parkedcars.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
@@ -92,10 +96,13 @@ import { createSnow, SNOW_CREDIT } from './snow.js';
 import { createRain } from './rain.js';
 import { createOptics, shakeAt } from './optics.js';
 import { createPavement } from './pavement.js';
+import { createPavingTiles } from './pavingtiles.js';
 import { createLandmarks } from './landmarks.js';
 import { createMonuments } from './monuments.js';
 import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
+import { createLandingLight } from './landinglight.js';
+import { switchedOn as landingLamp } from './landingbeam.js';
 import { GROUPS, PLACES, findPlace, groupsOf, placeFor } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
@@ -1053,11 +1060,24 @@ async function main() {
   // - `airAt`   — the last report pressure and temperature were handed to
   //               JSBSim for, so that goes in once per observation rather
   //               than sixty times a second.
-  const weather = createWeather({ onNotice: (message) => panel.notice(message) });
+  //
+  // The numbers a pilot reads are by the compass, the rest of this file is in
+  // true ones: compass.js. A wind is turned at the last moment before it is
+  // shown, because what is worked out with it is worked out in true.
+  const compass = createCompass();
+  compass.moved(aircraft.lat, aircraft.lon);
+  const magnetic = (report) => byCompass(report, aircraft.lat, aircraft.lon);
+  const weather = createWeather({
+    onNotice: (message) => panel.notice(message),
+    say: (report) => windText(magnetic(report)),
+  });
   // The wind above the boundary layer, from the forecast model: see aloft.js.
   // `windNow` is the wind the flight model was last given, for the glass.
   const aloft = createAloft();
   const ease = createEase();
+  // Thermals and the inside of a cloud: see bumps.js.
+  const bumps = createBumps();
+  let whiteGround = 0;
   let windNow = null;
   let windOn = windWanted;
   let baroStd = false;
@@ -1129,7 +1149,22 @@ async function main() {
     if (asking) aloft.refresh(aircraft.lat, aircraft.lon);
     const wind = weather.vector(aircraft.agl ?? 300, seconds, { dt, aloft: aloft.at(aircraft.alt - datum) });
     windNow = ease.apply(wind, dt, aircraft.onGround);
-    sim.setWind?.(windNow);
+    // The bumps go to the aeroplane and not to the glass, which shows the wind.
+    const rough = aircraft.onGround ? null : bumps.step({
+      dt,
+      aglM: aircraft.agl ?? 300,
+      groundM: aircraft.alt - (aircraft.agl ?? 300),
+      mslM: aircraft.alt - datum,
+      speedMs: aircraft.speed ?? 0,
+      report: reportSeen(),
+      sunDeg: sky.state?.sunDeg ?? 0,
+      // Only a cloud you can see: with the sky off there is none.
+      inCloud: sky.enabled && sky.state?.inCloud === true,
+      snow: whiteGround,
+    });
+    sim.setWind?.(rough
+      ? { north: windNow.north + rough.north, east: windNow.east + rough.east, down: windNow.down + rough.down }
+      : windNow);
   }
 
   /**
@@ -1139,10 +1174,11 @@ async function main() {
    * thousand feet up is already another one and at cruise has nothing to do
    * with any windsock — to the nearest five degrees, so it does not flicker.
    */
+  const windIsStations = () => !windNow || windNow.deg === null || aircraft.onGround || !((aircraft.agl ?? 0) > 15);
   const windShown = () => {
     if (!windOn) return null;
-    if (!windNow || windNow.deg === null || aircraft.onGround || !((aircraft.agl ?? 0) > 15)) return weather.report;
-    return { windDeg: (Math.round(windNow.deg / 5) * 5) % 360 || 360, windKt: windNow.kt, gustKt: null };
+    if (windIsStations()) return magnetic(weather.report);
+    return { windDeg: (Math.round((windNow.deg - compass.variation + 360) / 5) * 5) % 360 || 360, windKt: windNow.kt, gustKt: null };
   };
 
   /**
@@ -1442,7 +1478,8 @@ async function main() {
   // And the high-voltage lines, the wind turbines and the radio masts, which
   // nothing else here draws (pylons.js). They wait for the boxes only so that
   // the towns go first. `?pylons=0` leaves them out.
-  const pylons = createPylons(viewer, { ready: boxesReady });
+  const things = pylonSource(); // one worker and one download for these and the car parks
+  const pylons = createPylons(viewer, { ready: boxesReady, loader: things });
   if (params.get('pylons') === '0') pylons.toggle(false);
 
   // The roads everywhere the photograph is too coarse to show them
@@ -1577,6 +1614,10 @@ async function main() {
   // there (windsock.js has where they stand). `?windsocks=0` leaves them out.
   const windsocks = createWindsocks(viewer, terrain);
   if (params.get('windsocks') === '0') windsocks.toggle(false);
+  // And the control tower, at every field that has one (controltower.js).
+  // `?towers=0` leaves them out.
+  const controlTowers = createControlTowers(viewer, terrain);
+  if (params.get('towers') === '0') controlTowers.toggle(false);
   // And the rest of the field after dark: blue taxiways, red stop bars, the
   // floodlit apron, the terminal. Nothing is fetched or built by day.
   // `?field=0` keeps the aerodrome dark.
@@ -1603,6 +1644,10 @@ async function main() {
   // Cars on the same roads, day and night. `?cars=0` leaves them out.
   const cars = createCars(viewer, { onStatus: (message) => panel.notice(message) });
   if (params.get('cars') === '0') cars.toggle(false);
+  // And the ones that stand still: car parks with their asphalt, where no
+  // sharp photograph shows them already (parkedcars.js). `?parked=0`.
+  const parked = createParkedCars(viewer, { ready: boxesReady, loader: things, photographed: roads.photographed });
+  if (params.get('parked') === '0') parked.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
   // from the lamps that are placed one by one. `?glow=0` turns it off.
@@ -1639,6 +1684,14 @@ async function main() {
   // above the field: three digits as a METAR writes them (`OVC013` is 1,300
   // ft), four or more as plain feet (`SCT2500`).
   const cloudForced = cloudsFromParam(params.get('cloud'));
+  // Your own landing light on the ground after dark, from the cockpit.
+  // Before the water on the glass and the optics, so that the ground is lit
+  // before the windscreen and the eye see it. `?landinglight=0` turns it off.
+  const landingLight = createLandingLight(viewer, { enabled: params.get('landinglight') !== '0' });
+  /** The weather with the clouds that are drawn, which `?cloud=` may have set. */
+  const reportSeen = () => (cloudForced.length
+    ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
+    : weather.report);
   // Water on the windscreen, from the same observation. `?rain=4` puts four
   // millimetres an hour on the glass whatever the weather says, which is the
   // only way to look at it on a dry day; `?rain=0` is the dry windscreen this
@@ -1654,7 +1707,8 @@ async function main() {
   //
   // Every other field gets its concrete the same way, fetched: the baked
   // file when there is one, else OpenStreetMap's answer to the same
-  // question (kept in the browser for a month), and until that arrives, or
+  // question (kept in the browser for a month), or the same map's vector
+  // tiles when that server is busy, and until that arrives, or
   // where OpenStreetMap has none, the index's paved runways drawn on their
   // published line. `?paving=baked` is the old behaviour: baked files only.
   const pavingSource = createPavingSource({
@@ -1663,6 +1717,7 @@ async function main() {
       return response.ok ? response.json() : null;
     },
     ask: (query) => askOverpass(query),
+    tiles: createPavingTiles(),
     shelf: idbShelf(),
   });
   // Low enough for the concrete to matter. Higher up the drawn runway is
@@ -1697,8 +1752,11 @@ async function main() {
       await new Promise((done) => setTimeout(done, 5000));
       if (pavement.state.icao !== icao) return;
     }
-    const data = await pavingSource.get(airport);
-    if (data.surfaces.length || !drawn.length) draw(data);
+    // Overpass's answer, and the vector tiles' while it is slow or when it
+    // does not come at all.
+    await pavingSource.follow(airport, (data) => {
+      if (data.surfaces.length || !drawn.length) draw(data);
+    });
   };
   const pavement = createPavement(viewer, {
     source: params.get('paving') === 'baked' ? null : pavingFrom,
@@ -1808,8 +1866,10 @@ async function main() {
       landmarks.toggle(false);
       monuments.toggle(false);
       windsocks.toggle(false);
+      controlTowers.toggle(false);
       skyline.toggle(false);
       pylons.toggle(false);
+      parked.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -2365,10 +2425,18 @@ async function main() {
           Above about three thousand feet over the ground it is the forecast
           model's wind for that height — the jet stream included — and the
           figure beside the compass is the wind where the aeroplane is.
+          Under the sun the air is bumpy up to the base of the clouds, more so
+          inside them, and smooth above and over the sea.
           Where more than one aerodrome is reporting, <strong>Weather from</strong>
           lists them and the weather comes from whichever one you press — the
           title at the top of this panel is the field whose runways are listed
           below, which is a different thing and is not always the same place.
+        </p>
+        <p>
+          Directions are by the compass, as in any cockpit, so a runway's
+          course is close to its number and a wind can be read against it. The
+          map has true north up. In the far north and in Antarctica a compass
+          is no use, and there the figures are true and the glass says TRU.
         </p>
         <p>
           <strong>Wind: off</strong> gives you the still air this simulator used
@@ -2446,14 +2514,17 @@ async function main() {
     return windRunways(field, windOn ? report : null, (type.minRunwayFt ?? 0) * FT);
   }
 
+  /** Up and down, from the wind over the ground and from bumps.js together. */
+  const roughKt = () => Math.hypot(weather.turbulenceKt * 0.65, aircraft.onGround ? 0 : bumps.kt);
+
   /**
    * The wind where the aeroplane is, under the station's own in the panel:
    * in the air the two are different winds and the panel is where they can
    * stand next to each other. Nothing on the ground, where they are one.
    */
   function windHereRow() {
-    const shown = windShown();
-    if (!shown || shown === weather.report) return '';
+    const shown = windIsStations() ? null : windShown();
+    if (!shown) return '';
     const where = `${(Math.round((aircraft.alt - datum) / FT / 100) * 100).toLocaleString('en')} ft`;
     return `<div><dt>Wind here</dt><dd>${windText(shown)} at ${where}${
       aloft.profile ? '' : ' — no forecast for this height yet'
@@ -2547,7 +2618,7 @@ async function main() {
         }${age === null ? '' : `, ${age < 1 ? 'just now' : `${age} min old`}`}</p>
         ${stations}
         <dl>
-          <div><dt>Wind</dt><dd>${windText(report)}</dd></div>
+          <div><dt>Wind</dt><dd>${windText(magnetic(report))}</dd></div>
           ${windHereRow()}
           <div><dt>QNH</dt><dd>${report.qnhHpa === null ? '—' : `${Math.round(report.qnhHpa)} hPa`}</dd></div>
           <div><dt>Temp</dt><dd>${report.tempC === null ? '—' : `${Math.round(report.tempC)} °C`}${
@@ -2574,8 +2645,8 @@ async function main() {
             : 'sky off',
           sky.state.inCloud ? 'in cloud' : sky.state.ceilingFt ? `ceiling ${sky.state.ceilingFt} ft` : null,
           rain.state.on ? 'water on the glass' : null,
-          windOn && weather.turbulenceKt > 0.6
-            ? `${weather.turbulenceKt > 4 ? 'moderate' : 'light'} turbulence`
+          windOn && roughKt() > 0.4
+            ? `${roughKt() > 2.6 ? 'moderate' : 'light'} turbulence`
             : null,
         ]
           .filter(Boolean)
@@ -2605,7 +2676,7 @@ async function main() {
         }${short ? ' is-short' : ''}">
           <button type="button" data-runway="${end.runway}" data-ident="${field.ident}">
             <strong>${end.runway}</strong>
-            <span class="fly-atc__course">${String(Math.round(end.course)).padStart(3, '0')}°</span>
+            <span class="fly-atc__course">${compassText(end.course, end)}°</span>
             <span class="fly-atc__len">${Math.round(end.lengthM)} m${end.lighted ? ' · lit' : ''}</span>
             <span class="fly-atc__wind">${wind}</span>
             ${i === 0 && head > -3 && usable ? '<span class="fly-atc__best">best</span>' : ''}
@@ -2687,7 +2758,7 @@ async function main() {
         weather.useField(field, { lat: aircraft.lat, lon: aircraft.lon }).then((picked) => {
           if (picked) {
             panel.notice(
-              `Weather for ${field.ident} — ${picked.source === 'metar' ? picked.station : 'forecast model'}, ${windText(picked)}`,
+              `Weather for ${field.ident} — ${picked.source === 'metar' ? picked.station : 'forecast model'}, ${windText(magnetic(picked))}`,
             );
           }
           renderAtc();
@@ -2704,7 +2775,7 @@ async function main() {
         panel.notice('Weather from the nearest station again');
       } else {
         const picked = weather.use(station);
-        if (picked) panel.notice(`Weather from ${picked.station} — ${windText(picked)}`);
+        if (picked) panel.notice(`Weather from ${picked.station} — ${windText(magnetic(picked))}`);
       }
       renderAtc();
       return;
@@ -3136,6 +3207,13 @@ async function main() {
 
   const controls = createControls(viewer.canvas, {
     onNotice: (message) => panel.notice(message),
+    // In Free look a drag moves the camera, and a sheet, the crash card or the
+    // film has buttons that want a pointer. Nor while the autopilot has the
+    // stick: a stray click in the cruise would hide the pointer, and the next
+    // move of the mouse would switch it out.
+    mouseFlies: () => view !== 'free'
+      && (autoMode === 'off' || (autoMode === 'hold' && !apArm.hdg && !apArm.alt))
+      && !document.querySelector('.fly-picker.is-open, body.is-film'),
     onAction: (code) => {
       switch (code) {
         case 'KeyG':
@@ -3163,6 +3241,9 @@ async function main() {
           break;
         case 'KeyP':
           cycleAutopilot();
+          // The mouse stays where it was left, and off centre that is a hand
+          // on the stick: the autopilot would drop out in the same frame.
+          if (autoMode !== 'off') controls.releaseYoke(null);
           break;
         case 'Space':
           // A flight that ended in the ground does not resume from there.
@@ -3327,7 +3408,7 @@ async function main() {
     // Said once you are on your way, and again if the wind turns it round.
     if (dest.end && dest.head >= 1 && !aircraft.onGround && dest.told !== dest.end.runway) {
       dest.told = dest.end.runway;
-      const wind = dest.report ? ` · ${windText(dest.report)}` : '';
+      const wind = dest.report ? ` · ${windText(byCompass(dest.report, dest.field.lat, dest.field.lon))}` : '';
       panel.notice(`${dest.field.ident}: runway ${dest.end.runway} in use${wind}`);
     }
   }
@@ -3406,7 +3487,7 @@ async function main() {
    * the other two away from you.
    */
   const apTarget = () => ({
-    heading: apArm.hdg ? ((((apSel.hdg % 360) + 360) % 360) * DEG) : null,
+    heading: apArm.hdg ? (((((apSel.hdg + compass.variation) % 360) + 360) % 360) * DEG) : null,
     alt: apArm.alt ? apSel.alt * FT + datum : null,
     speed: apArm.spd ? apSel.spd : null,
     free: true,
@@ -3416,7 +3497,7 @@ async function main() {
   function seedAp(force = false) {
     if (apSeeded && !force) return;
     apSeeded = true;
-    const now = apSeed(aircraft, type, datum);
+    const now = apSeed(aircraft, type, datum, compass.variation);
     apSel.hdg = now.hdg;
     apSel.alt = clampAlt(now.altFt);
     apSel.spd = clampSpd(now.spd);
@@ -3551,6 +3632,9 @@ async function main() {
       cars.update(aircraft.lat, aircraft.lon, delta, {
         night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
+      parked.update(aircraft.lat, aircraft.lon, {
+        night: sky.state?.night ?? 0, light: sky.gloom ?? 1, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
+      });
       streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
         sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       // Beyond the streets, the towns: 0.9 so the two overlap by a street
@@ -3580,6 +3664,7 @@ async function main() {
     windsocks.update(aircraft, {
       report: reportAt, seconds: flightClock, night: sky.state?.night ?? 0, light: sky.gloom,
     });
+    controlTowers.update(aircraft, { night: sky.state?.night ?? 0, light: sky.gloom });
     // The concrete's grain is measured from the camera, so it has to be told
     // where the camera is before the frame is drawn, every frame.
     pavement.aim();
@@ -3601,13 +3686,13 @@ async function main() {
     );
     // The snow under the aeroplane, before the sky writes this frame's
     // light to the photographs it lies on.
-    sky.snow(snow.update(aircraft.lat, aircraft.lon));
+    const white = snow.update(aircraft.lat, aircraft.lon);
+    whiteGround = white.cover;
+    sky.snow(white);
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.
-    const reported = cloudForced.length
-      ? { ...weather.report, cloudsFt: cloudForced, cover: cloudForced[0].cover }
-      : weather.report;
+    const reported = reportSeen();
     sky.update(
       !reported ? reported : {
         ...reported,
@@ -3712,6 +3797,13 @@ async function main() {
         ? groundSteer(axes.roll, axes.pitch, (aircraft.groundSpeed ?? 0) / KT)
         : 0;
     const pedals = clamp(axes.yaw + buttonYaw + tiller, -1, 1);
+    const swung = compass.moved(aircraft.lat, aircraft.lon);
+    if (swung) {
+      // Over the line where headings go over to true north: the autopilot
+      // keeps the way it was flying and the number in the box follows.
+      apSel.hdg = (Math.round(apSel.hdg + swung) + 720) % 360;
+      showAp();
+    }
     if (delta > 0) {
       // Taking the controls switches the autopilot out, the way it would —
       // but only the controls it was holding. With the speed armed on its own
@@ -4057,6 +4149,17 @@ async function main() {
     } else if (view === 'top') {
       topCamera(position, aircraft);
     }
+    // Your landing light on the ground ahead, after dark. From the cockpit
+    // only: see landinglight.js for why not from outside.
+    landingLight.update({
+      position,
+      heading: aircraft.heading,
+      pitch: aircraft.pitch,
+      bank: aircraft.bank,
+      lamp: view === 'cockpit' ? landingLamp(aircraft) : 0,
+      night: sky.state?.night ?? 0,
+      gloom: sky.gloom,
+    });
 
     const ground = groundHeight(aircraft.lat, aircraft.lon);
     // Where you are going, whether or not anything is flying you there. The
@@ -4198,6 +4301,8 @@ async function main() {
       lever: axes.throttle,
       kias: aircraft.kias,
       gear: aircraft.gear,
+      flaps: aircraft.flaps,
+      flapLimit: type.vfe?.[aircraft.flaps],
       source: axes.source,
     });
     // The glass reads what the subscale is set to; everything that is
@@ -4221,6 +4326,8 @@ async function main() {
       // is set to. Both are blank when the weather is switched off, which is
       // the honest reading: there is then no wind rather than no information.
       wind: windShown(),
+      variation: compass.variation,
+      trueNorth: compass.trueNorth,
       qnh: windOn ? qnhNow() : null,
       baroStd,
       tilting: controls.tilting,
@@ -4243,7 +4350,7 @@ async function main() {
       dest: target
         ? `${autoMode === 'nav' ? 'NAV' : 'DIRECT'} ${target.ft ? `${dest.ident} ${target.name} · ${target.ft} ft` : shortName(target.name)} · ` +
           `${targetKm < 10 ? targetKm.toFixed(1) : Math.round(targetKm)} km · ` +
-          `${String(Math.round(target.bearing) % 360).padStart(3, '0')}° · ` +
+          `${compassText(target.bearing, aircraft)}° · ` +
           // Standing on the apron there is no time to arrive: the plan's
           // forty-metre-a-second floor would otherwise promise an hour and
           // eighteen minutes to Dusseldorf to an aeroplane that is parked.
@@ -4628,7 +4735,9 @@ async function main() {
     taxi,
     tower,
     craftLights,
+    landingLight,
     windsocks,
+    controlTowers,
     radio,
     recorder,
     papi,
@@ -4636,6 +4745,7 @@ async function main() {
     nightscape,
     streets,
     cars,
+    parked,
     film,
     trees,
     pylons,

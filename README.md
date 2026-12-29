@@ -188,8 +188,10 @@ the form a session working here will read them.
 | `docs/ride-view.md` | How the cab ride is built, and what it gets wrong |
 | `docs/flight-view.md` | The same for the flight view, the JSBSim model and its validation |
 | `docs/cabride-demo-plan.md` | The research behind the rail side (in Dutch) |
+| `docs/controltowers.md` | Where the control towers stand, mapped or by the rule, and how they are drawn |
 | `docs/windsocks.md` | Where the windsocks stand at every field, and how they hang |
 | `docs/pylons.md` | Power lines, wind turbines and masts: where they come from and how they are drawn |
+| `docs/parked.md` | Car parks and the cars in them: where they come from and how they are laid out |
 | `docs/licensing.md` | Code is MIT, data keeps its own licence; the full reasoning |
 | `ATTRIBUTION.md` | Every source, its licence, and what it requires |
 

@@ -16,7 +16,7 @@ import {
   Matrix4, Pass, PrimitiveType, RenderState, ShaderProgram, Transforms, VertexArray, sampleTerrain, sampleTerrainMostDetailed,
 } from 'cesium';
 import { plan } from './buildingtiles.js';
-import { CAR_ZOOM, PLACE_FLOATS, busyAt, carPlaces, createCarLoader, drivesLeft } from './cartiles.js';
+import { CAR_ZOOM, busyAt, carPlaces, createCarLoader, drivesLeft } from './cartiles.js';
 import { startLoader } from './tileworker.js';
 
 const TICK_MS = 250;
@@ -26,7 +26,7 @@ const HIGH_AGL_M = 1800;
 const ROUND_S = 3600;
 
 /** A body and a cabin on it: position in half-lengths, and which part it is. */
-function shape() {
+export function shape() {
   const v = [];
   const index = [];
   const face = (corners, normal, part) => {
@@ -51,7 +51,14 @@ function shape() {
   return { vertices: new Float32Array(v), indices: new Uint16Array(index) };
 }
 
-const VS = `
+/** The colours cars are sold in, by a number from 0 to 1. */
+export const PAINTS = `
+vec3 paintOf(float k) {
+  return k < 0.24 ? vec3(0.78) : k < 0.44 ? vec3(0.10) : k < 0.64 ? vec3(0.42, 0.43, 0.45) : k < 0.76 ? vec3(0.62, 0.64, 0.66)
+    : k < 0.86 ? vec3(0.10, 0.17, 0.34) : k < 0.94 ? vec3(0.45, 0.06, 0.05) : vec3(0.18, 0.26, 0.20);
+}`;
+
+const VS = `${PAINTS}
 in vec3 corner; in vec3 facing; in float part;
 in vec3 from; in vec3 to; in vec4 run; in float seed;
 uniform float u_time; uniform float u_busy; uniform float u_side;
@@ -87,8 +94,7 @@ void main() {
   gl_Position = czm_projection * e;
   v_normal = right * facing.x + ahead * facing.y + up * facing.z;
   float k = roll(n, 4.0);
-  vec3 paint = k < 0.24 ? vec3(0.78) : k < 0.44 ? vec3(0.10) : k < 0.64 ? vec3(0.42, 0.43, 0.45) : k < 0.76 ? vec3(0.62, 0.64, 0.66)
-    : k < 0.86 ? vec3(0.10, 0.17, 0.34) : k < 0.94 ? vec3(0.45, 0.06, 0.05) : vec3(0.18, 0.26, 0.20);
+  vec3 paint = paintOf(k);
   v_paint = lorry > 0.5 ? mix(vec3(0.75), paint, 0.35) : paint;
   if (part == 1.0 && lorry < 0.5) v_paint = vec3(0.07, 0.09, 0.11);
   v_far = grow;
@@ -107,14 +113,29 @@ void main() {
   out_FragColor = vec4(colour, 1.0);
 }`;
 
-/** One cell: its places, drawn in one call. */
-class CarCell {
+// What an instance carries, in order: the name in the shader and how many numbers.
+const PLACE = [['from', 3], ['to', 3], ['run', 4], ['seed', 1]];
+
+/**
+ * One cell: its places, drawn in one call. `shared.vs` and `shared.place` are
+ * for cars that do not drive (parkedcars.js); they need no other shader for
+ * the paint.
+ */
+export class CarCell {
   constructor(data, count, frame, sphere, shared) {
     Object.assign(this, { data, count, frame, sphere, shared, show: true, command: null, buffers: [] });
   }
 
   build(context) {
-    const { mesh } = this.shared;
+    const { mesh, vs = VS, place = PLACE } = this.shared;
+    const stride = place.reduce((sum, [, size]) => sum + size, 0);
+    const attributeLocations = { corner: 0, facing: 1, part: 2 };
+    let offset = 0;
+    const perPlace = place.map(([name, size], i) => {
+      attributeLocations[name] = 3 + i;
+      offset += size;
+      return [3 + i, size, offset - size];
+    });
     const vertices = Buffer.createVertexBuffer({ context, typedArray: mesh.vertices, usage: BufferUsage.STATIC_DRAW });
     const places = Buffer.createVertexBuffer({ context, typedArray: this.data, usage: BufferUsage.STATIC_DRAW });
     const indexBuffer = Buffer.createIndexBuffer({
@@ -129,13 +150,11 @@ class CarCell {
       indexBuffer,
       attributes: [
         of(0, vertices, 3, 0, 7), of(1, vertices, 3, 3, 7), of(2, vertices, 1, 6, 7),
-        of(3, places, 3, 0, PLACE_FLOATS, 1), of(4, places, 3, 3, PLACE_FLOATS, 1),
-        of(5, places, 4, 6, PLACE_FLOATS, 1), of(6, places, 1, 10, PLACE_FLOATS, 1),
+        ...perPlace.map(([index, size, at]) => of(index, places, size, at, stride, 1)),
       ],
     });
     this.program = ShaderProgram.fromCache({
-      context, vertexShaderSource: VS, fragmentShaderSource: FS,
-      attributeLocations: { corner: 0, facing: 1, part: 2, from: 3, to: 4, run: 5, seed: 6 },
+      context, vertexShaderSource: vs, fragmentShaderSource: FS, attributeLocations,
     });
     const { light } = this.shared;
     const sun = new Cartesian3();
@@ -153,6 +172,7 @@ class CarCell {
         u_time: () => light.time,
         u_busy: () => light.busy,
         u_side: () => this.side,
+        u_reach: () => light.reach,
         u_night: () => light.night,
         u_sun: () => Matrix4.multiplyByPointAsVector(this.inverse, light.sun, sun),
       },
@@ -169,6 +189,12 @@ class CarCell {
     // The sun in the world's own axes, from the frame itself.
     Cartesian3.clone(frameState.context.uniformState.sunDirectionWC, this.shared.light.sun);
     frameState.commandList.push(this.command);
+  }
+
+  /** Draw the first `count` places only. */
+  instances(count) {
+    this.count = count;
+    if (this.command) this.command.instanceCount = count;
   }
 
   isDestroyed() { return false; }

@@ -8,16 +8,19 @@
 // browser, for whichever field is next, and the answer is turned into the
 // same shape and kept in the browser for a month.
 //
-// Three sources, best first:
+// Four sources, best first:
 //
 //   1. the baked file, when there is one. It is the same query, so the
 //      answer is the same, and it costs nobody's Overpass server anything;
 //   2. the Overpass answer, from IndexedDB if it was fetched before and from
 //      the network if not;
-//   3. the runways in the index, drawn: a ribbon on the line OurAirports
+//   3. the same lines from the vector tiles (pavingtiles.js), when Overpass
+//      is slow or does not answer: no widths and no surfaces, but the
+//      taxiways and aprons are there;
+//   4. the runways in the index, drawn: a ribbon on the line OurAirports
 //      gives, the published width, the designators painted on. That is
-//      what shows while (2) is still on its way, and it stays at a field
-//      OpenStreetMap has not traced — and runways the tracing has missed are
+//      what shows while the others are still on their way, and it stays at
+//      a field OpenStreetMap has not traced — and runways the tracing has missed are
 //      added to it, because a paved runway in the index that the map leaves out
 //      still has to be drawn.
 //
@@ -26,7 +29,7 @@
 // agreement. Nothing in this file needs Cesium; scripts/test-paving.mjs runs
 // it in node.
 import { plainLine, runwayLine } from './airports.js';
-import { endName, unpaved } from './paving.js';
+import { endName, frameAt, runwaysOf, unpaved } from './paving.js';
 
 const M_PER_DEG = 111320;
 const FT = 0.3048;
@@ -390,6 +393,27 @@ export function pavingGrade(surfaces) {
   return runway ? 'runways' : 'ground';
 }
 
+/**
+ * The surfaces of the vector tiles, less the runways nobody can say are paved.
+ *
+ * A tile does not carry the surface. A runway with a name has the index to say
+ * so; one without is as often the gliding club's grass beside the asphalt,
+ * and stays only where it lies in line with a named one, which is how the
+ * displaced ends are mapped. A name the index does not have (runways are
+ * renumbered) says nothing either at a field that also has grass or gravel.
+ * A paved runway left out here is drawn from the index by `withDrawnRunways`.
+ */
+export function withoutDoubtfulRunways(surfaces, field) {
+  if (!surfaces.length) return surfaces;
+  const soft = (field?.runways ?? []).some((rw) => rw.surface === 'soft');
+  const known = surfaces.filter((s) => s.kind !== 'runway' || !s.ref || !soft
+    || indexRunways(field, s.ref).length > 0);
+  const { to } = frameAt(...surfaces[0].points[0]);
+  const { runways } = runwaysOf(known.filter((s) => !unpaved(s)), to);
+  const inLine = new Set([...runways.values()].flatMap((rw) => rw.ends.pieces ?? []));
+  return known.filter((s) => s.kind !== 'runway' || s.ref || inLine.has(s));
+}
+
 // ---- fetching and keeping ------------------------------------------------
 
 // A taxiway does not move, but OpenStreetMap is edited every day. The same
@@ -403,6 +427,9 @@ const EMPTY_AGE = 7 * 24 * 3600 * 1000;
 // will time out again, and the drawn runway is already there.
 const RETRY_MS = 120000;
 const MAX_TRIES = 2;
+// How long Overpass has before the tiles are asked as well. It answers a
+// field in about a second when it is well.
+const STAND_IN_MS = 3000;
 // A hard ceiling on how often one page asks Overpass for pavement, prefetch
 // and all. A two-hour cross-country passes perhaps a dozen fields.
 const PAGE_BUDGET = 24;
@@ -492,16 +519,18 @@ export const worthAsking = (airport) => (airport.runways ?? [])
  * @param {object} deps
  * @param {(icao: string) => Promise<object|null>} deps.baked  the baked file, or null
  * @param {(query: string) => Promise<object>} deps.ask        an Overpass answer
+ * @param {((box: number[]) => Promise<object>)|null} [deps.tiles]  the same
+ *   answer from the vector tiles, for when `ask` fails or is slow
  * @param {object|null} [deps.shelf]                           get/put store, or null
  * @param {() => number} [deps.now]
  */
-export function createPavingSource({ baked, ask, shelf = null, now = () => Date.now() }) {
+export function createPavingSource({ baked, ask, tiles = null, shelf = null, now = () => Date.now() }) {
   const memory = new Map();
   const failed = new Map();
   const tries = new Map();
   let busy = null;
   let issued = 0;
-  const stats = { baked: 0, shelf: 0, network: 0, failed: 0 };
+  const stats = { baked: 0, shelf: 0, network: 0, tiles: 0, failed: 0 };
 
   /** The baked file, else a fresh answer on the shelf, else null. */
   async function nearby(airport) {
@@ -550,12 +579,37 @@ export function createPavingSource({ baked, ask, shelf = null, now = () => Date.
     }
   }
 
+  const standIns = new Map();
+  /**
+   * The field from the vector tiles; rejects where they have nothing either.
+   * Kept for the page and not on the shelf: next time Overpass is asked again.
+   */
+  function standIn(airport) {
+    const icao = airport.ident.toUpperCase();
+    if (!standIns.has(icao)) {
+      const job = (async () => {
+        // Where the index has no paved runway the taxiways are grass or gravel
+        // as well, and a tile would have them all drawn as asphalt.
+        if (!tiles || !(airport.runways ?? []).some(paved)) throw new Error('no tiles');
+        const box = pavingBox(airport);
+        const surfaces = withoutDoubtfulRunways(surfacesFromOverpass(await tiles(box), airport), airport);
+        if (!surfaces.length) throw new Error('not in the tiles');
+        stats.tiles += 1;
+        return { ...pavingPayload(icao, surfaces, box), from: 'tiles' };
+      })();
+      standIns.set(icao, job);
+      job.catch(() => standIns.delete(icao));
+    }
+    return standIns.get(icao);
+  }
+
   const refused = (icao) => (tries.get(icao) ?? 0) >= MAX_TRIES
     || now() - (failed.get(icao) ?? -Infinity) < RETRY_MS;
 
   /**
    * The best payload there is for a field, OpenStreetMap's or baked, without
-   * the drawn runways — or a rejection when neither can be had right now.
+   * the drawn runways — or a rejection when none can be had right now. When
+   * Overpass fails that is the tiles' answer, `from: 'tiles'`.
    *
    * With `network: false` only what costs nobody anything is looked at, the
    * baked file and the shelf, and a field that would need a question
@@ -573,7 +627,7 @@ export function createPavingSource({ baked, ask, shelf = null, now = () => Date.
         error.deferred = true;
         throw error;
       }
-      return network(airport);
+      return network(airport).catch((error) => standIn(airport).catch(() => { throw error; }));
     })();
     memory.set(icao, job);
     job.catch((error) => {
@@ -586,8 +640,35 @@ export function createPavingSource({ baked, ask, shelf = null, now = () => Date.
     return job;
   }
 
+  /**
+   * `get`, for somebody who is looking at the field: when the answer is not
+   * there after `waitMs`, `draw` is given the tiles' in the meantime, and
+   * then the real one when it comes. Resolves when there is nothing more to
+   * come, and rejects like `get`.
+   */
+  async function follow(airport, draw, waitMs = STAND_IN_MS) {
+    let over = false;
+    let early = false;
+    const timer = setTimeout(() => {
+      standIn(airport).then((payload) => {
+        if (over) return;
+        early = true;
+        draw(payload);
+      }, () => {});
+    }, waitMs);
+    let data;
+    try {
+      data = await get(airport);
+    } finally {
+      over = true;
+      clearTimeout(timer);
+    }
+    if (!(early && data.from === 'tiles')) draw(data);
+  }
+
   return {
     get,
+    follow,
     /**
      * Fetch a field ahead of arriving there. Does nothing while another
      * question is out, so a prefetch never queues behind or in front of the

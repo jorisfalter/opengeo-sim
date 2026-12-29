@@ -8,6 +8,7 @@ import { loadAirportNames, loadAirports, nearestAirports, searchAirports } from 
 import { approachEnds, departureEnd, windRunways } from './approach.js';
 import { bearingBetween, distanceBetween } from './plan.js';
 import { cruiseFor, dispatch, routeAlong, routeLength } from './routeplan.js';
+import { byCompass, compassText } from './compass.js';
 import { components, observationNear, windText } from './weather.js';
 
 const FT = 0.3048;
@@ -120,7 +121,7 @@ export function createPlanMap({ type, here, weather = () => true, onUse, onNotic
     if (!end) return null;
     const { head } = components(report, end.course);
     return {
-      ident: place.ident, runway: end.runway, report,
+      ident: place.ident, runway: end.runway, report, wind: byCompass(report, place.lat, place.lon),
       // You may take off over the part before a displaced threshold, and not land on it.
       metres: side === 'from' ? end.lengthM : end.lengthM - (end.displacedM ?? 0),
       elevM: (Number.isFinite(end.elevFt) ? end.elevFt : place.field.elevationFt ?? 0) * FT,
@@ -168,7 +169,7 @@ export function createPlanMap({ type, here, weather = () => true, onUse, onNotic
     const states = result.lines.map((l) => l.state);
     result.go = states.includes('no') ? 'no' : states.includes('tight') ? 'tight' : 'yes';
     const title = { yes: 'Good to go', tight: 'It fits, with little to spare', no: 'Not like this' }[result.go];
-    const wind = [leaves, lands].filter((r) => r?.report).map((r) => `${r.ident} ${windText(r.report)}, ${Math.round(r.tempC ?? 15)} °C`).join(' · ');
+    const wind = [leaves, lands].filter((r) => r?.report).map((r) => `${r.ident} ${windText(r.wind)}, ${Math.round(r.tempC ?? 15)} °C`).join(' · ');
     el('answer').innerHTML = `
       <section class="fly-route__verdict is-${result.go}">
         <h3>${title}</h3>
@@ -185,7 +186,7 @@ export function createPlanMap({ type, here, weather = () => true, onUse, onNotic
     el('fuelText').textContent = `${Math.round(result.fuel).toLocaleString('en-GB')} kg · ${Math.round((result.fuel / perf.tankKg) * 100)}%${flying ? ' on board' : fuelKg === null ? ' (advised)' : ' (yours)'}`;
     const all = line();
     el('legs').innerHTML = all.map((p, i) => {
-      const leg = i ? `${String(Math.round((bearingBetween(all[i - 1], p) / DEG + 360) % 360)).padStart(3, '0')}° · ${Math.round(distanceBetween(all[i - 1], p) / 1000)} km` : '';
+      const leg = i ? `${compassText(bearingBetween(all[i - 1], p) / DEG, all[i - 1])}° · ${Math.round(distanceBetween(all[i - 1], p) / 1000)} km` : '';
       const mine = i > 0 && i < all.length - 1;
       return `<li><strong>${safe(p.ident)}</strong> <span>${safe(p.name ?? '')}${p.mhz ? ` ${p.mhz.toFixed(2)}` : ''}</span><em>${leg}</em>${mine ? `<button type="button" data-drop="${i - 1}" title="Leave it out">×</button>` : ''}</li>`;
     }).join('');

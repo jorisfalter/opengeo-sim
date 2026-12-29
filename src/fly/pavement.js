@@ -53,8 +53,7 @@ import {
   jointsFor,
   paintRibbons,
   ribbon,
-  paintLines,
-  runwayPaint,
+  runwayMarks,
   runwaysOf,
   shadeFor,
   sortSurfaces,
@@ -331,12 +330,10 @@ export function createPavement(viewer, { source = null } = {}) {
       // and half a threshold came out yellow, seen at LIRF 16L.
       const paint = [];
       const taxiPaint = [];
-      // A runway is painted once, from end to end, whatever pieces it is in.
-      const { lines, painted } = paintLines(runways, surfaces.filter((s) => !unpaved(s)), to);
-      for (const line of lines) {
-        for (const mark of runwayPaint(line.xy, line.width, line.ref, line.before)) {
-          paint.push(instance(ringToPositions(mark, from), PAINT));
-        }
+      // A runway is painted once, from end to end, whatever pieces it is in;
+      // a piece that is not in one line with the others on its own.
+      for (const mark of runwayMarks(runways, surfaces, to)) {
+        paint.push(instance(ringToPositions(mark, from), PAINT));
       }
       for (const kind of LAYERS) {
         // One primitive per runway and one per material, rather than one per
@@ -404,11 +401,6 @@ export function createPavement(viewer, { source = null } = {}) {
             if (kind === 'taxiway' || kind === 'taxilane') {
               for (const line of paintRibbons(xy, TAXI_LINE_M)) {
                 taxiPaint.push(instance(ringToPositions(line, from), TAXI_PAINT));
-              }
-            }
-            if (kind === 'runway' && !painted.has(surface)) {
-              for (const mark of runwayPaint(xy, widthOf(surface), surface.ref)) {
-                paint.push(instance(ringToPositions(mark, from), PAINT));
               }
             }
           }

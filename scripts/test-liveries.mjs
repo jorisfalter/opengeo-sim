@@ -2,7 +2,7 @@
 //
 //   node scripts/test-liveries.mjs          (also run by npm run test:traffic)
 //
-// No network and no browser. Three things, counted:
+// No network and no browser. Counted:
 //
 //  - how much of what flies is in its own colours: over the world, and at a
 //    handful of fields that are nothing alike, weighted by how often each
@@ -11,6 +11,8 @@
 //    only the four paint materials changed, a valid binary glTF;
 //  - that the sky's traffic (traffic.js) is drawn in the same colours when
 //    it is near, and a Cessna as a Cessna;
+//  - that a turboprop has propellers, in the sky and at the field (tower.js),
+//    which turn when it does anything but stand on its stand;
 //  - that the gear and the shadow are hidden in a way Cesium hears;
 //  - that the airlines the route file filed under a defunct namesake are
 //    under their own name: Barcelona's first airline is Vueling.
@@ -18,6 +20,7 @@ import { readFileSync } from 'node:fs';
 
 const M = await import('../src/fly/movements.js');
 const { FAR_KM, NEAR_KM, createLiveries, drawnAs, liveryOf, painted, repaint, sharedLiveries } = await import('../src/fly/livery.js');
+const { PROP, propScale } = await import('../src/fly/airframes.js');
 const { piston } = await import('../src/fly/aerodrome.js');
 const { AIRLINE_FIXES, DEFUNCT, SUCCESSORS, AIRPORT_MOVES } = await import('./build-routes.mjs');
 
@@ -159,6 +162,8 @@ console.log('\nIn the sky between fields');
   check('a light aircraft is a light aircraft, near or far', ['liner', 'sky', null].every((now) => drawnAs({ light: true, now, km: 3 }) === 'light' && drawnAs({ light: true, now, km: 80 }) === 'light'));
   check('far off an airliner is the speck', drawnAs({ km: 40, paint: 'blob:klm' }) === 'sky' && drawnAs({ now: 'liner', km: FAR_KM + 0.1, paint: 'blob:klm' }) === 'sky');
   check('near, the field\'s airliner, painted or in one of the eight', drawnAs({ now: 'sky', km: NEAR_KM - 0.1, paint: 'blob:klm' }) === 'liner' && drawnAs({ km: 2, paint: null }) === 'liner');
+  check('a propeller airliner is one near, and the speck far off', drawnAs({ prop: true, km: 2, paint: null }) === 'prop'
+    && drawnAs({ prop: true, now: 'prop', km: (NEAR_KM + FAR_KM) / 2, paint: 'blob:klm' }) === 'prop' && drawnAs({ prop: true, now: 'prop', km: 40, paint: null }) === 'sky');
   check('between the two distances it stays what it was', drawnAs({ now: 'sky', km: (NEAR_KM + FAR_KM) / 2, paint: 'blob:klm' }) === 'sky'
     && drawnAs({ now: 'liner', km: (NEAR_KM + FAR_KM) / 2, paint: 'blob:klm' }) === 'liner');
   check('while its paint is mixed it stays as it is, and a new one is the speck meanwhile', drawnAs({ now: 'sky', km: 3, paint: undefined }) === null
@@ -203,7 +208,7 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
   // file changes while the first is still loading leaves both in the scene,
   // one of them standing still for ever, so none may ever change file.
   const { createServer } = await import('vite');
-  const { EntityCollection, JulianDate } = await import('cesium');
+  const { Cartesian3, EntityCollection, JulianDate } = await import('cesium');
   const vite = await createServer({ configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, ssr: { external: ['cesium'] } });
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => new Response(readFileSync(`public${new URL(url, 'http://x').pathname}`));
@@ -213,7 +218,7 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
     const traffic = createTraffic({ entities }, { enabled: true });
     await traffic.load();
     const time = JulianDate.now();
-    const files = new Map(); const seen = { liner: 0, sky: 0, light: 0 };
+    const files = new Map(); const seen = { liner: 0, prop: 0, sky: 0, light: 0 };
     let changed = 0; let wrong = 0; let most = 0; let painted_ = 0; let gear = 0;
     const real = performance.now; let ms = real.call(performance);
     performance.now = () => ms;
@@ -235,6 +240,24 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
         gear += visible.filter((e) => e.model.nodeTransformations.getValue(time).gear.scale.x === 1).length;
       }
       check('airliners near, specks far, some in their own paint', seen.liner > 0 && seen.sky > 0 && painted_ > 0, `${JSON.stringify(seen)}, ${painted_} painted`);
+      // And beside a turboprop on its way, three kilometres off, for two minutes.
+      let beside = null; let clock = 36000;
+      for (let i = 0; i < table.routes.length && !beside; i += 1) {
+        const type = table.equipment[table.routes[i][3]];
+        if (!/^(AT7|DH4)$/.test(type)) continue;
+        beside = M.flightsOn(table, M.routeSchedule(table, i), clock).find((f) => f.progress > 0.3 && f.progress < 0.6);
+      }
+      let props = 0; let blades = 0; let far = 0;
+      for (let i = 0; i <= 120; i += 1, clock += 1) {
+        ms += 600;
+        const at = M.flightState(table, { ...beside, progress: M.progressAt(beside, clock - (beside.offset + beside.n * beside.period)) });
+        traffic.update({ lat: at.lat + 0.027, lon: at.lon, alt: at.alt }, clock);
+        if (i % 20 === 0) await new Promise((r) => setTimeout(r, 5));
+        const it = traffic.drawn.find((d) => d.id === `s${beside.index}/${beside.n}`);
+        if (it?.model === 'prop') props += 1; else far += 1;
+        blades += entities.values.filter((e) => e.show && e.model.nodeTransformations.getValue(time).still.scale.x === 1).length;
+      }
+      check('a turboprop beside you has propellers, and in the air they turn', props > 110 && blades === 0, `${props} of ${props + far} frames, ${blades} blades standing still`);
       check('no entity ever changes its file', changed === 0, `${files.size} entities, ${changed} changes`);
       check('as many visible as there are aeroplanes, every frame', wrong === 0, `${wrong} frames wrong`);
       check('and none pile up', most <= 80, `${most} at most, for 40 drawn`);
@@ -242,6 +265,48 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
       traffic.toggle(false);
       check('switched off, nothing is left in the sky', entities.values.every((e) => !e.show));
     } finally { performance.now = real; }
+
+    // And the field: tower.js at one where every other flight is a turboprop,
+    // on flat ground, with a map that has a runway and nothing else.
+    console.log('\nThe field itself');
+    const { createTower } = await vite.ssrLoadModule('/src/fly/tower.js');
+    const { EllipsoidTerrainProvider } = await import('cesium');
+    const file = globalThis.fetch;
+    globalThis.fetch = async (url, o) => (String(url).startsWith('http') ? new Response('{"elements":[]}') : file(url, o));
+    const terrainProvider = new EllipsoidTerrainProvider();
+    Object.defineProperty(terrainProvider, 'availability', { value: { computeMaximumLevelAtPosition: () => 0 } });
+    const bodo = { ident: 'ENBO', name: 'Bodo', country: 'NO', lat: 67.2692, lon: 14.3653, elevFt: 0,
+      runways: [{ surface: 'hard', lengthFt: 11138, widthFt: 148, leId: '07', leLat: 67.2646, leLon: 14.3296, heId: '25', heLat: 67.2738, heLon: 14.4042 }] };
+    const field = new EntityCollection();
+    const radio = new Proxy({}, { get: () => () => {} });
+    const tower = createTower({ entities: field, terrainProvider }, {
+      radio, traffic, nearest: () => bodo, report: () => ({ windKt: 0, windDeg: 70 }), qnh: () => 1013, sign: () => 'TEST', when: () => 36000,
+    });
+    const me = { lat: 67.29, lon: 14.37, aglM: 900, onGround: false, altFt: 3000, heading: 70, speed: 80, span: 17 };
+    const until = Date.now() + 40000;
+    while (!tower.sim && Date.now() < until) { tower.update(0, me); await new Promise((r) => setTimeout(r, 50)); }
+    check('the field opens', Boolean(tower.sim));
+    let blades = 0; let discs = 0; let jets = 0; let odd = 0; let size = 0;
+    for (let i = 0; tower.sim && i < 1800; i += 1) {
+      tower.update(1, me);
+      if (i % 60 === 0) await new Promise((r) => setTimeout(r, 5)); // the paint arrives
+      if (i % 10) continue;
+      const crafts = new Map(tower.sim.crafts.map((c) => [c.id, c]));
+      for (const l of tower.lit) {
+        const c = crafts.get(l.id);
+        const at = Cartesian3.fromDegrees(l.lon, l.lat, l.alt);
+        const { model } = field.values.find((e) => Cartesian3.equalsEpsilon(e.position.getValue(time), at, 0, 1e-3));
+        const { still, spin } = model.nodeTransformations.getValue(time);
+        if (!propScale(c.type)) { jets += 1; if (spin) odd += 1; continue; }
+        const parked = c.phase === 'parked';
+        if ((still.scale.x === 1) !== parked || (spin.scale.x === 1) === parked) odd += 1;
+        if (parked) blades += 1; else discs += 1;
+        if (model.scale.getValue(time) !== propScale(c.type) || c.wheels !== PROP.wheels * propScale(c.type)) size += 1;
+      }
+    }
+    check('a turboprop has blades on its stand and a disc once it moves, a jet neither', blades > 0 && discs > 0 && jets > 0 && odd === 0, `${blades} with blades, ${discs} with a disc, ${jets} jets, ${odd} wrong, looked at every ten seconds for half an hour`);
+    check('and stands on its own wheels, at its own size', size === 0);
+    tower.toggle(false);
   } finally { globalThis.fetch = realFetch; await vite.close(); }
 }
 

@@ -28,6 +28,7 @@
 import { clipRing, decodeTile, openPMTiles, ringArea, tileAt, tileBounds, tileToLonLat } from './vectortile.js';
 import { PHOTO_MAX_ZOOM, photoReader, roofColours } from './roofcolour.js';
 import { roofOf } from './roofs.js';
+import { steadyFetch } from './steadyfetch.js';
 
 export const BUILDINGS_CREDIT = '© Overture Maps Foundation, buildings ODbL (OpenStreetMap, Google Open Buildings, Microsoft)';
 
@@ -42,7 +43,7 @@ export const archiveFor = (release, theme = 'buildings') => `https://tiles.overt
  * existing within two months; that is a page that silently loses every
  * building in the world on a date nobody remembers.
  */
-export async function findArchives(fetchImpl = (...a) => fetch(...a), theme = 'buildings') {
+export async function findArchives(fetchImpl = steadyFetch, theme = 'buildings') {
   const res = await fetchImpl(STAC_CATALOG);
   if (!res.ok) throw new Error(`STAC HTTP ${res.status}`);
   const catalog = await res.json();
@@ -446,7 +447,7 @@ export function tileOwned(z, x, y, { boxes = [], netherlands = false } = {}) {
  * leaves the buildings without one. `open` is `openPMTiles`, replaceable
  * by a test.
  */
-export function createLoader({ fetchImpl = (...a) => fetch(...a), archives = null, photo = photoReader({ fetchImpl }), open = openPMTiles } = {}) {
+export function createLoader({ fetchImpl = steadyFetch, archives = null, photo = photoReader({ fetchImpl }), open = openPMTiles } = {}) {
   let reader = null;
   const source = () => {
     if (!reader) {

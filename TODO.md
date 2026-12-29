@@ -1,5 +1,65 @@
 # TODO
 
+## Parkeerterreinen (2026-12-28)
+
+- [x] **Parkeerterreinen hebben nu asfalt en geparkeerde auto's, wereldwijd** (2026-12-28)
+  Steekproef van 48 verharde velden: 38 hebben een parkeerterrein binnen 2,5 km, geen enkel werd getekend. Uit dezelfde Overture-tegel als de masten (geen extra download), `parktiles.js`/`parkedcars.js`, `?parked=0`, `docs/parked.md`. Niet onder een nationale luchtfoto. Vakken tegenover getelde vakken: mediaan 1,05 (41 terreinen). Review 2026-12-28: rebase op #163 zonder conflict; `test:parked -- --live` gaf dezelfde tabel; in Googles 3D-wereld bleven de auto's staan, nu uit; build, `test:pylons`, `test:approach`, `test:fdm`, `test:roads`, `test:groundpaint`, `test:veld` groen; beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=EGKK`, `?start=LGAV`, `?start=FACT`: staan de auto's goed op het asfalt, en blijft het soepel op de tablet (niet gemeten)?
+- [ ] Bruggen liggen nog plat op het water: 27 van de 48 velden hebben er een langer dan 60 m, 14 een langer dan 150 m.
+- [ ] Een weg door een parkeerterrein wordt niet vrijgehouden: er kan een auto op staan.
+- [ ] `test:parked` in de `build`-job en `test:parked:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+## Grote velden drukker, en de toren maakt plaats voor jou (2026-12-28)
+
+- [x] **Elke hub bleef op 44 bewegingen per uur, en je eigen landing werd vaak afgebroken** (2026-12-28)
+  Nu tot 64 per uur op twee banen (`most` in `aerodrome.js`), landers 80 s uit elkaar in plaats van 110, of wat de afrit nodig heeft (`close`). Wie nog op de baan zou zijn als jij komt, draait eerder weg (`giveYouRoom`); aan de wachtplaats ben jij de volgende (`wait`). `test:veld`, `docs/flight-view.md`. Review 2026-12-28: rebase op #163 zonder conflict; nagemeten op echte taxibanen (één uur, één seed): landingen per uur Schiphol 22 → 32, Heathrow 21 → 32, Denver 21 → 31, Genève en LaGuardia gelijk; 80 eigen naderingen op die vijf velden, snel en langzaam: 36 → 1 keer weggestuurd. De nieuwe hubtest slaagde ook op de oude code en vraagt nu wat het veld aankan, zoals `tower.js`. Build, `test:veld`, `test:approach`, `test:fdm` en de andere tests zonder browser groen; browsertests aan CI gelaten. Tweede review 2026-12-29: rebase op #175, conflicten in `tower.js`, `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; opnieuw nagemeten met 5 % lichte toestellen (#164) ertussen: Schiphol 22 → 33, Heathrow 23 → 31, Denver 22 → 31 landingen, 45 eigen naderingen daar 26 → 0 keer weggestuurd; build en tests zonder browser groen.
+- [ ] **Joris kijkt**: `?start=EHAM` of `?start=EGLL` overdag: een rij van ongeveer vijf op de nadering? En bij je eigen landing: is de baan vrij?
+- [ ] Beeldtijd op een tablet bij een drukke hub meten.
+- [ ] Tweede landingsbaan bij hubs met drie of meer parallelle banen (Atlanta, Denver, Parijs).
+- [ ] Genève: wie langzaam aanvliegt en daarna wil vertrekken, wachtte in de meting nog tot 560 s (was 1500 s of meer).
+
+## Kaarttegels na een haperende verbinding (2026-12-28)
+
+- [x] **Eén gemist verzoek kostte een stad twee minuten zijn huizen, bomen of auto's** (2026-12-28)
+  Overture en OpenFreeMap werden per verzoek maar één keer gevraagd. Nu `steadyfetch.js` onder huizen, bomen, lampen, auto's, skyline, masten en windzakken: opnieuw na 0,4 / 1,2 / 3,6 / 10 s, 30 s stilte telt als mislukt, 429 en 404 zijn een antwoord. `npm run test:steadyfetch`, `docs/loading.md`. Tweede review 2026-12-29: rebase op #174; de geschilderde wegen er weer uitgehaald, want die herstelt #173 al en een wegtegel die 15 s wacht houdt de grond eronder zo lang leeg (de test bewaakt dat); build en node-tests groen, browsertests aan CI.
+- [ ] **Joris kijkt**: tablet of telefoon met slecht bereik, `?start=DGSI`: vullen huizen, bomen en auto's zich binnen seconden?
+- [ ] Storing langer dan ~15 s bij het opvragen van de lijst: nog steeds twee minuten rust.
+- [ ] `test:steadyfetch` in de `build`-job van CI (`.github/`, wacht op Joris).
+
+## Koersen op het kompas (2026-12-28)
+
+- [x] **Alle koersen op het glas waren ware koersen, geen kompaskoersen** (2026-12-28)
+  Op KSFO 28R stond er 298, een kompas zegt 285. Nu `src/fly/compass.js` (op het WMM van `magvar.js`): koersband, HDG, baanlijst, bestemming, routekaart en wind (glas, ATC, toren) magnetisch; van binnen blijft alles waar. Over 30.708 ingemeten baaneinden meer dan 10° naast het baannummer: 28,4 % → 3,7 %. MAG of TRU (arctisch Canada, Antarctica, boven 82° N) staat naast de koers. `npm run test:compass`, `test:paneel`. Review 2026-12-28: telling nagemeten, geen conflict met `main`; build, `test:compass` (46), `test:approach`, `test:autopilot`, `test:fdm`, `test:veld` goed. Tweede review 2026-12-29: rebase op #173, conflicten in `main.js`, `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; build, node-tests en `test:paneel` (EHAM, KSFO) groen, overige browsertests aan CI.
+- [ ] **Joris kijkt**: `?start=KSEA`, `?start=KSFO`: past de koers bij het baannummer, en staat MAG niet in de weg?
+- [ ] `test:compass` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] **randomlander: `weather.js` en `magvar.js` zijn veranderd** (achterwaarts compatibel: `say` in `createWeather`, exports `variation` en `trueNorthAt`). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+- [ ] `test-liveries.mjs` (in `test:veld`) loot zonder vaste reeks en faalt soms als er toevallig geen propeller- of straalvliegtuig bij is (ook op `main`: zo'n 7 % van de runs): vaste reeks geven.
+
+## Straten na een haperende verbinding (2026-12-28)
+
+- [x] **Eén gemist verzoek kostte alle geschilderde straten zolang je er bleef** (2026-12-28)
+  Beide wegenlagen vragen een gemiste vectortegel nu opnieuw (`imageryretry.js`, na 1 tot 30 s, één tegelijk) en leggen de laag opnieuw zodra de dienst antwoordt. `npm run test:roads` (nu met `test:groundpaint` in `test:veld`), `npm run test:roads:sky`, `docs/streets.md`. Review 2026-12-28: rebase op #162 zonder conflict; de zes nieuwe gevallen falen op de oude code en slagen hier; build, `test:approach`, `test:fdm`, `test:veld`, `test:detail`, `test:roads:sky` groen. Tweede review 2026-12-29: rebase op #172, conflicten in `package.json` (`test:veld` houdt beide kanten) en `TODO.md` opgelost; zelfde tests opnieuw groen.
+- [ ] **Joris kijkt**: `?start=HKJK`, wifi uit tijdens het laden en weer aan: komen de straten vanzelf?
+- [ ] `test:roads:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Een verzoek dat blijft hangen (geen fout, geen antwoord) heeft bij de geschilderde straten nog geen tijdslimiet (gebouwen en bomen wel, `steadyfetch.js`).
+
+## Propellervliegtuigen (2026-12-28)
+
+- [x] **Elk propellervliegtuig was een kleine straaljager** (2026-12-28)
+  11,2 % van de vluchten, meer dan de helft op 848 van de 2.681 lijnvelden. Eigen model `public/fly/props/` (`npm run build:liners`) in de kleuren van de maatschappij: bladen stil op de plaats, een schijf zodra het beweegt. Eén lijst van typen in `airframes.js` in plaats van drie; 19 van de 35 typen vlogen ook 460 kt. `test:traffic`, `test:craftlights`, `docs/flight-view.md`. Review 2026-12-28: rebase op #161 en #162; hersteld: `lengthOf` uit #162 riep de weggehaalde `drawnSize` aan (elk veld met plaatsen brak) en kent nu de lengte van het propellermodel, gecontroleerd in `test-taxistand.mjs`. Build, `test:veld`, `test:craftlights`, `test:approach`, `test:fdm` en de andere node-tests uit CI groen; `test:sky` aan CI gelaten. Tweede review 2026-12-29: rebase op #170, conflict met de lichte toestellen (#164) in `tower.js` met beide kanten opgelost; modelbestanden komen byte voor byte uit het script, alle ramen naar buiten gericht; zelfde tests en `test-liveries.mjs` groen, beeld niet bekeken.
+- [ ] **Joris kijkt**: `?start=ENBO`: propellertoestellen op het platform, bladen stil op de plaats en een waas bij het taxiën, ramen donker?
+- [ ] Toestellen met motoren achterop en een T-staart (CRJ, ERJ, MD-80, 717) en viermotorige hebben nog de A320-vorm.
+- [ ] Lage vleugel voor Saab 340, Beech 1900 en Jetstream.
+- [ ] In het straaljagermodel (`build-liners.mjs`) staan de ramen nog binnenstebuiten (180 van 192 driehoeken): mogelijk te licht.
+
+## De eerste klim (2026-12-28)
+
+- [x] **De eerste klim sprak zichzelf tegen** (2026-12-28)
+  "Wielen in" gaf 16–37 s een rood `GEAR`; nu stil zolang je klimt (`warningsFor` in `panel.js`). De coach vraagt als vijfde stap de kleppen, pas bij 80 % van de kleplimiet en boven 1.000 ft (`coach.js`). `npm run test:firstclimb`, `npm run test:coach`, `docs/flight-view.md`. Review 2026-12-28: rebase op #160, conflict in `docs/flight-view.md` opgelost met beide kanten; de coach kwam bij het uitklappen van de wielen voor de landing terug met "You are flying", nu gaat hij stil weg (met test); oude gedrag nagemeten (16,1 / 18,8 / 37,2 / 21,2 s rood `GEAR`, nu 0); build, `test:approach`, `test:fdm`, `test:veld` groen. Tweede review 2026-12-29: rebase op #169; de muis als stuur (#166) had geen tekst voor de kleppenstap en had daar de pagina laten vastlopen, nu wel (`test:coach` dekt het); zelfde tests opnieuw groen.
+- [ ] **Joris kijkt**: `?start=lflb&coach=1`: geen rood `GEAR` na G, en komt de kleppenregel op een goed moment?
+- [ ] `test:firstclimb` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] `F` loopt door vol kleppen naar 0 (kort rood `FLAP SPEED` in de A320 en A380): een aparte toets of knop voor "kleppen in".
+- [ ] Coach: "nu" zeggen zodra de rotatiesnelheid er is.
+
 ## Lichte toestellen op lijnvelden (2026-12-28)
 
 - [x] **Een veld met een lijndienst had geen enkel licht toestel** (2026-12-28)
@@ -23,6 +83,7 @@
 - [ ] Waar daken plat zijn (`REGIONS` in `roofs.js`) is algemene kennis, geen meting.
 - [ ] De verre ring (vanaf ~1,5 km) en huizen op een tegelrand houden platte daken.
 - [ ] **randomlander: `scenery.js` en `facade.js` vragen nu `roofs.js` en `roofmesh.js`** (staan in vendor-sync); `scene.js` heeft `scene3DOnly`. Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+
 ## Knoppenrij onderin op een smalle telefoon (2026-12-28)
 
 - [x] **Tilt en Sound vielen op een telefoon op zijn kant buiten beeld** (2026-12-28)
@@ -30,6 +91,16 @@
 - [ ] **Joris kijkt**: telefoon op zijn kant, `?start=lflb`: alle zes knoppen onderin in beeld en leesbaar?
 - [ ] Het bronnenpilletje linksonder ("ⓘ © IGN, …") ligt op aanraakschermen grotendeels onder de knoppenrij (gemeld door de schrijver). Licentievoorwaarde: pilletje of rij verplaatsen, keuze Joris.
 - [ ] Open kaart op een smalle telefoon ligt over de bovenkant van de rechterknoppen, en op 568 px over Map/Traffic in de bovenbalk.
+
+## Eigen landingslicht op de baan (2026-12-28)
+
+- [x] **'s Nachts was de baan voor de cockpit zwart tot aan de wielen** (2026-12-28)
+  `landinglight.js` (nabewerking op de diepte van de globe, zoals `detail.js`) + `landingbeam.js` (rekenwerk): bundel 6° onder de neus, aan met de wielen uit, taxilicht 0,45 op de grond, alleen in de cockpit, overdag en boven 1.000 m boven de grond uit. Op 50 ft: hartlijn ×3,7 op 100 m, gras 150 m opzij ×1,0. `?landinglight=0`. `test-landinglight.mjs` (in `test:detail`), `npm run test:landinglight:sky`, `docs/flight-view.md`. Review 2026-12-28: rebase op #154; de zachte rand van een lamp in de bundel werd feller dan zijn midden (donkere ring), nu een plafond in plaats van een drempel. Tweede review: rebase op #160. Derde review 2026-12-29: rebase op #166, conflicten in `TODO.md` en `flight-view.md` met beide kanten opgelost.
+- [ ] **Joris kijkt**: `?start=final&time=22:00` en `?start=EHAM&time=22:00` in de cockpit, met en zonder `&landinglight=0`: lichtvlek op de baan, niet te fel, blauwe en rode lampen niet wit? Knoppen: `LIT`, `FALLOFF_M`, `TAXI` in `landingbeam.js`.
+- [ ] Beeldtijd 's nachts op een tablet meten (één extra schermvullende pas).
+- [ ] Buitenaanzicht heeft geen lichtvlek (vraagt de diepte van de hele scène).
+- [ ] `test:landinglight:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+
 ## Hoogspanningsmasten, windmolens en zendmasten (2026-12-28)
 
 - [x] **Hoogspanningslijnen, windmolens en zendmasten staan nu overal ter wereld** (2026-12-28)
@@ -49,6 +120,17 @@
 - [ ] De overgang 250 kt → kruis is een sprong waar het profiel 10.000 ft passeert, geen versnelling van een minuut.
 - [ ] Verkeer in de lucht voelt de wind niet (grondsnelheid = luchtsnelheid).
 
+## Zijstrepen op elke baan (2026-12-28)
+
+- [x] **Geen enkele verharde baan uit de open data had zijstrepen** (2026-12-28)
+  `sideStripes` in `paving.js`: witte lijn langs beide randen, 0,9 m vanaf 30 m breed, 0,45 m smaller, over de hele lengte; bij een kruising stopt de kortere baan. `runwayMarks` legt alle witte baanverf (pagina en test hetzelfde). `npm run test:paving`, `docs/flight-view.md`. Review 2026-12-28 (rebase op #160): op 27 andere willekeurige velden (seed 77) plus de 16 gebakken ligt geen streep naast het asfalt en is alle oude verf gelijk gebleven; SASQ 18/36 (omtrek als lijn gemapt) krijgt geen strepen; build, `test:paving`, `test:approach`, `test:lights`, `test:night`, `test:veld`, `test:buildings`, `test:fdm` groen; browsertests aan CI gelaten. Tweede review 2026-12-29 (rebase op #167): op de 16 gebakken velden opnieuw nagerekend, zelfde uitkomst; het uitrekenen van de strepen ongeveer twee keer zo snel gemaakt (Brussel ~60 → 30-50 ms, eenmalig bij het laden; een gewoon veld onder 1 ms).
+- [ ] **Joris kijkt**: `?start=EDLE`, `?start=MMRX`, `?start=EBBR` (kruising): liggen de randlijnen op de rand, flikkeren ze niet van een paar km af? Te dun: `SIDE_STRIPE_M`/`SIDE_STRIPE_NARROW_M` in `paving.js`.
+- [ ] **randomlander: `paving.js` en `pavement.js` samen meenemen** (`pavement.js` importeert nu `runwayMarks`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+- [ ] Gele wachtpositie (hold short) waar een taxibaan de baan raakt, en rode stopbalken 's nachts ook buiten de gebakken velden.
+- [ ] Verkeerstorens zijn een laag blok (Overture kent geen klasse "control tower"): hoogte uit OSM nodig.
+- [ ] Korte Amerikaanse VFR-banen hebben in werkelijkheid vaak geen zijstrepen; niets open zegt welke.
+- [ ] Le Bourget 03/21: het zuideinde (260 m) is 60 m breed gemapt en de baan 45 m, daar liggen de strepen 7,5 m binnen de rand.
+
 ## Luchtfoto van de VS meteen (2026-12-28)
 
 - [x] **De Amerikaanse grond was een halve minuut Sentinel-2 (10 m) voordat NAIP kwam** (2026-12-28)
@@ -58,6 +140,22 @@
 - [ ] Alaska: de cache is daar 10 m SPOT; geen open scherpe bron gevonden.
 - [ ] **randomlander: `providers.js`, `scene.js` en `outlines.js` samen meenemen** (nieuwe exports `usCachedLayers`, `US_CACHE_BOXES`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 - [ ] `test:usimagery` in de `build`-job van CI (`.github/`, wacht op Joris).
+
+## Taxibanen als Overpass niet antwoordt (2026-12-28)
+
+- [x] **Een vliegveld had alleen een baan als Overpass traag of plat was** (2026-12-28)
+  Taxibanen en platforms kwamen buiten de gebakken velden alleen van Overpass: 3 van 7 willekeurige velden kregen niets (na 11 tot 50 s; kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 3 s of bij een fout (`pavingtiles.js`, `follow` in `osmpaving.js`); een laat antwoord van Overpass vervangt ze, de tegels gaan niet op de plank. `npm run test:paving`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #156; bij 62 velden met echte tegels bleek een gras- of grindbaan soms asfalt te worden (SSXD, SJOU), dus een veld zonder verharde baan krijgt nu niets uit de tegels, en een onbekende baannaam op een veld met ook gras evenmin. Tweede review 2026-12-28: rebase op #164; 32 velden met echte tegels en zonder Overpass: 31 krijgen verharding in 0,05 tot 0,85 s, banen op SCLD en KHDO gelijk aan die van Overpass; een tegel die nooit antwoordt wordt na 20 s losgelaten.
+- [ ] **Joris kijkt**: `?start=FALE`, `?start=SBRF` in een privévenster: liggen er binnen een paar tellen taxibanen en een platform naast de baan?
+- [ ] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hangen nog alleen aan Overpass.
+- [ ] Een grastaxibaan op een veld met een verharde baan wordt asfalt tot Overpass antwoordt (tegels hebben geen `surface`).
+- [ ] Spiegels nalopen: private.coffee gaf 504 op alles, openstreetmap.fr 405 op de taxivraag.
+- [ ] Zürich: van een platform in delen (`relation` met meer `outer`s) houdt `surfacesFromOverpass` alleen het eerste: 30 in plaats van 60 ha.
+
+## Sturen met de muis (2026-12-28)
+
+- [x] **Klikken op het beeld gaf de muis nooit het stuur** (2026-12-28)
+  De toetsenlijst belooft het, maar Cesium annuleert elke `pointerdown` op het canvas en dan stuurt de browser geen `mousedown`. `controls.js` luistert nu naar pointer events (ook voor rondkijken met de rechterknop). Naar je toe = neus omhoog; een pijltje, Esc, P, een menu, de crashkaart en Free look geven de aanwijzer terug. `npm run test:keys`, en `npm run test:sky` klikt echt. Review: P laat de muis los, een klik in de film of met de autopiloot aan (koers of hoogte) pakt de aanwijzer niet, 4 % dode zone rond het midden; op 2026-12-29 met echte klikken in Chrome nagemeten.
+- [ ] **Joris**: `?start=lflb&coach=1` met een muis: klik op het beeld en start. Te gevoelig of te traag? (`scale` in `onMouseMove`, `controls.js`.)
 
 ## Ander verkeer in eigen kleuren (2026-12-28)
 
@@ -315,7 +413,7 @@
 - [ ] **Joris kijkt**: `?start=EHAM&traffic=1` langs een pier: neuzen voor de gevel, niet erin?
 - [ ] Je eigen toestel op een plaats (`?from=stand`, einde taxiroute) staat nog met zijn referentiepunt op de neuswielstop.
 - [ ] Rechte inrijlijnen over het platform lopen soms langs de buren (LSGG, LEBL): de OSM-standlijn volgen.
-- [ ] De maatklassen staan twee keer: `drawnSize` in `aerodrome.js` en de regex in `tower.js` `entityFor`. Samenvoegen.
+- [x] De maatklassen stonden twee keer; nu één `jetSize` in `aerodrome.js` en `propScale` in `airframes.js` (2026-12-28).
 - [x] **Jouw taxiroute eindigde op een bezette plaats** (2026-12-27)
   `taxiStand()` in `ground.js` (was `pickStand` in `taxi.js`): een plaats waar niemand staat of heen gaat (`tower.occupied()`), vleugeltip minstens 1 m van de buren, ongeveer jouw maat (`spanM` in `fleet.js`), daarvan de dichtstbijzijnde. De plaats blijft van jou (`reserve` in `aerodrome.js`). Stilstaande buren blijven staan; alleen wie echt door je vleugel staat verdwijnt. Op of tegen een bezette plaats, 20 landingen: EHAM 14–19 → 0, EGLL 8 → 0, LSGG 7 → 0, EHEH 10–12 → 0, KDEN 12 → 0. Review 2026-12-27: rebase op #114 (`package.json`), build, `test:veld` (met nieuwe `test-taxistand.mjs`), `test:approach` groen; EHEH en LSGG zelf nagemeten (12 en 7 → 0).
 - [ ] Taxiroute: niet in een browser gezien; `?from=stand` kiest nog zonder bezetting; "alles vol" niet in de torenmelding; maat van een plaats is grillig (Denver: A320 740 m verder, PC-24 op Schiphol ~700 m verder naar een klein platform).
@@ -580,8 +678,7 @@
 - [ ] **randomlander: `nightfield.js` en `windowspots.js` meenemen** — de gepubliceerde `nightscape.js` en `scenery.js` importeren ze nu; ze staan in vendor-sync. `npm run check:vendor ../randomlander` draaien en randomlander melden (`bot-msg`), nog niet gedaan.
 - [x] **Auto's op de gestreamde wegen** (2026-12-26, `cars.js`, `cartiles.js`, `?cars=0`). Niet gemeten op een echte videokaart.
 - [ ] **Straatlantaarns en ramen op een tablet meten** — tot ~35k extra punten 's nachts op desktop, niet op echte hardware gemeten.
-- [ ] **Landingslicht op de baan** (overgenomen 2026-12-27 uit PR #79, die gesloten is omdat #73 de rest al deed; geen haast)
-  De baan is 's nachts overal even donker. Idee: een lichtvlek voor de neus, aan als het gestel uit is, vol binnen 9° en weg buiten 36°, afnemend met 1/(1+(d/70 m)²). Bouwen bovenop `pavement.light(sky.gloom)` en `field.light()`, niet ernaast. Eerst op een tablet meten wat het kost.
+- [x] **Landingslicht op de baan** (2026-12-28): zie "Eigen landingslicht op de baan" bovenaan.
 
 ## Startmenu (2026-12-25)
 
@@ -1292,3 +1389,19 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] De wind onderweg en een uitwijkhaven tellen niet mee in de brandstof; de helling van de baan niet in de startafstand.
 - [ ] `test:routeplan` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] De planner vanuit het startmenu openen (nu: eerst een vlucht beginnen, dan R).
+
+## Thermiek en ruwe lucht in wolken (2026-12-28)
+
+- [x] **De lucht was doodstil op een zonnige middag en midden in een wolk** (2026-12-28)
+  `bumps.js`: thermiek uit zonshoogte, bewolking, sneeuw en wolkenbasis (niet 's nachts, niet boven water, niet boven de basis) en turbulentie in de wolk die getekend is. PC-24 bij 8 kt wind: 0,011 g rms, nu 0,090 in thermiek en 0,132 in een cumulus. `npm run test:bumps` (PC-24 ook in `test:veld`, dus in CI), `docs/flight-view.md`.
+- [ ] **Joris kijkt**: `?start=LFLB&cloud=SCT045` overdag: voelbaar maar niet vervelend? In wolken te sterk of te zwak: `IN_CLOUD_KT` in `bumps.js`.
+- [ ] Nog niet: turbulentie bij de straalstroom, golven achter bergen, ijsafzetting.
+
+## Verkeerstorens (2026-12-28)
+
+- [x] **Vliegvelden hebben nu hun verkeerstoren, wereldwijd** (2026-12-28)
+  1.749 velden op de plek uit OSM (`controltowers.json`); 1.862 met een torenfrequentie maar zonder toren in OSM via een regel, achter het grootste platform (op 79 bekende velden 64 aan de goede kant van de baan, mediaan 527 m ernaast; 69 van 80 onbekende velden krijgen er een). `controltower.js`, `controltowers.js`, `?towers=0`, `docs/controltowers.md`, `npm run test:towers`, `test:towers:sky`.
+- [ ] **Joris kijkt** (live): `?start=GMMX`, `?start=VOCB`, `?start=EHAM&time=22:00`: staat de toren er goed bij, ook tussen de gebouwen?
+- [ ] Beeldtijd op een tablet niet gemeten; elke toren heeft dezelfde vorm en is nog geen obstakel.
+- [ ] `test:towers` in de `build`-job en `test:towers:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Volgende kandidaten uit dezelfde steekproef van 48 velden: auto's op parkeerplaatsen (41), bruggen als echt dek (30), watertorens (16), opslagtanks (13), veerboten (7).
