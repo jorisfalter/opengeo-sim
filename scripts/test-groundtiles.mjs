@@ -71,6 +71,16 @@ const data = stitch(field());
   const [stop, lead] = a2.nodes.map((id) => nodes.get(id));
   check(Math.abs(metres(stop, at(1200, 430)) - 28) < 0.5 && metres(stop, at(1200, 330)) < 72.5, 'het neuswiel stopt 28 m voor de deur, naar de taxibaan toe', metres(stop, at(1200, 430)).toFixed(1));
   check(metres(lead, at(1200, 430)) > metres(stop, at(1200, 430)) + 15, 'en de lijn loopt van daar naar buiten');
+  // A pier: a long straight taxiway in front of it without a node for 900 m,
+  // and behind the building one that has a node close by.
+  const pier = stitch({ elements: [
+    way('taxiway', [[-900, 0], [900, 0]], 'V'),
+    way('taxiway', [[-60, 260], [0, 250], [60, 260]], 'W'),
+    gate(0, 100, 'P1'),
+  ] });
+  const spots = new Map(pier.elements.filter((e) => e.type === 'node').map((e) => [e.id, e]));
+  const front = pier.elements.find((e) => e.tags?.ref === 'V').nodes.map((id) => spots.get(id));
+  check(front.some((p) => metres(p, at(0, 0)) < 0.5), 'de taxibaan voor een gate krijgt daar een knoop, om naartoe te staan en over weg te rijden', `${front.length} knopen`);
   const far = data.elements.filter((e) => e.type === 'node' && e.tags?.aeroway === 'gate');
   check(far.length === 1 && far[0].tags.ref === 'Z9', 'een gate zonder taxibaan binnen 500 m blijft een punt');
   check(data.standIn === true && stitch({ elements: [] }).elements.length === 0, 'niets erin is niets eruit');
@@ -201,6 +211,18 @@ const overpassAnswer = () => {
   await wait(10);
   const second = await groundAt(AT.lat, AT.lon);
   check(!second.standIn && second.stands.some((s) => s.ref === 'R1') && overpassAsked === 1 && !groundBusy(AT.lat, AT.lon), 'wie daarna vraagt krijgt het antwoord van Overpass');
+
+  // The same pier through ground.js: which way the aeroplane faces.
+  reset({ overpass: down, tiles: async () => stitch({ elements: [
+    way('taxiway', [[-900, 0], [900, 0]], 'V'), way('taxiway', [[-60, 160], [0, 150], [60, 160]], 'W'), gate(0, 70, 'P1'),
+  ] }) });
+  const [p1] = (await groundAt(AT.lat, AT.lon)).stands;
+  check(Math.abs(p1.heading - 180) < 1, 'aan een pier wijst de weg naar buiten naar de taxibaan ervoor, niet naar die erachter', `${p1.heading}`);
+
+  // A gate 35 m from the line onto its stand: still clear of the door, and nose in.
+  reset({ overpass: down, tiles: async () => stitch({ elements: [way('taxiway', [[-900, 0], [900, 0]], 'V'), gate(0, 35, 'P2')] }) });
+  const [p2] = (await groundAt(AT.lat, AT.lon)).stands;
+  check(metres(p2, at(0, 35)) > 27 && Math.abs(p2.heading - 180) < 1, 'dicht op de taxibaan blijft de neus ook uit de deur', `${metres(p2, at(0, 35)).toFixed(1)} m, ${p2.heading}`);
 
   // Neither answers.
   reset({ overpass: down, tiles: async () => { tilesAsked += 1; throw new Error('offline'); } });

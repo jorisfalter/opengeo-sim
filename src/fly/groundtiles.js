@@ -149,6 +149,41 @@ export function stitch(data) {
     }
   });
 
+  // Where each gate looks out on a taxiway: the point of the nearest one,
+  // which runs along the apron in front of the terminal. That taxiway gets a
+  // node there. ground.js and aerodrome.js go by nodes, for which way a stand
+  // faces and for the way off it, and a tile keeps none on a straight
+  // stretch: the nearest could be hundreds of metres along, or on the other
+  // side of the pier with the building in between.
+  const taxi = lines.filter((line) => line.way.tags.aeroway === 'taxiway');
+  const feet = gates.map((gate) => {
+    const p = flat(gate);
+    // No arrays made in here: a hub has two hundred gates and four thousand
+    // stretches of taxiway, and this runs while the page draws.
+    let off = Infinity;
+    let on = null;
+    let at = 0;
+    let t = 0;
+    for (const line of taxi) {
+      const { points } = line;
+      for (let s = 1; s < points.length; s += 1) {
+        const c = points[s - 1];
+        const sx = points[s][0] - c[0];
+        const sy = points[s][1] - c[1];
+        const len = sx * sx + sy * sy;
+        const v = len ? Math.max(0, Math.min(1, ((p[0] - c[0]) * sx + (p[1] - c[1]) * sy) / len)) : 0;
+        const d = Math.hypot(c[0] + sx * v - p[0], c[1] + sy * v - p[1]);
+        if (d < off) { off = d; on = line; at = s; t = v; }
+      }
+    }
+    if (!on || off < GATE_NEAR_M || off > GATE_FAR_M) return null;
+    const c = on.points[at - 1];
+    const d = on.points[at];
+    const q = [c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t];
+    if (t > 0 && t < 1) on.extra[at].push({ t, at: q });
+    return { off, p, q };
+  });
+
   // One node for every place, whichever line it was read from.
   const nodes = [];
   const byCell = new Map();
@@ -190,39 +225,23 @@ export function stitch(data) {
   // it stands with its nose through the wall; where it really stops is out
   // on the apron in front of that door. So each becomes a parking position
   // drawn the way OpenStreetMap draws one, a short line from where the nose
-  // wheel stops towards the taxiway — the nearest one, which runs along the
-  // apron in front of the terminal. A gate with no taxiway in reach, or one
+  // wheel stops towards the taxiway. A gate with no taxiway in reach, or one
   // that is all but on it, stays the point it was.
-  const taxi = lines.filter((line) => line.way.tags.aeroway === 'taxiway');
-  for (const gate of gates) {
-    const p = flat(gate);
-    // No arrays made in here: a hub has two hundred gates and four thousand
-    // stretches of taxiway, and this runs while the page draws.
-    let off = Infinity;
-    let qx = 0;
-    let qy = 0;
-    for (const { points } of taxi) {
-      for (let s = 1; s < points.length; s += 1) {
-        const c = points[s - 1];
-        const sx = points[s][0] - c[0];
-        const sy = points[s][1] - c[1];
-        const len = sx * sx + sy * sy;
-        const v = len ? Math.max(0, Math.min(1, ((p[0] - c[0]) * sx + (p[1] - c[1]) * sy) / len)) : 0;
-        const d = Math.hypot(c[0] + sx * v - p[0], c[1] + sy * v - p[1]);
-        if (d < off) { off = d; qx = c[0] + sx * v; qy = c[1] + sy * v; }
-      }
-    }
-    const foot = Number.isFinite(off) ? { off, q: [qx, qy] } : null;
+  gates.forEach((gate, i) => {
+    const foot = feet[i];
     const ref = gate.tags.ref ? { ref: gate.tags.ref } : {};
-    if (!foot || foot.off < GATE_NEAR_M || foot.off > GATE_FAR_M) {
+    if (!foot) {
       elements.push({ type: 'node', id: elements.length + 1, lat: gate.lat, lon: gate.lon, tags: { aeroway: 'gate', ...ref } });
-      continue;
+      return;
     }
-    const towards = (m) => unflat([p[0] + ((foot.q[0] - p[0]) * m) / foot.off, p[1] + ((foot.q[1] - p[1]) * m) / foot.off]);
-    const stop = { type: 'node', id: elements.length + 1, ...towards(Math.min(NOSE_STOP_M, foot.off * 0.45)) };
-    const lead = { type: 'node', id: elements.length + 2, ...towards(Math.min(NOSE_STOP_M + 20, foot.off * 0.8)) };
+    const { off, p, q } = foot;
+    const towards = (m) => unflat([p[0] + ((q[0] - p[0]) * m) / off, p[1] + ((q[1] - p[1]) * m) / off]);
+    // Never short of that where there is room for it: a line this near a door
+    // is the way onto the stand, and nearer the door the nose is through it.
+    const stop = { type: 'node', id: elements.length + 1, ...towards(Math.min(NOSE_STOP_M, off - 2)) };
+    const lead = { type: 'node', id: elements.length + 2, ...towards(Math.min(NOSE_STOP_M + 20, off)) };
     elements.push(stop, lead, { type: 'way', id: elements.length + 3, nodes: [stop.id, lead.id], tags: { aeroway: 'parking_position', ...ref } });
-  }
+  });
   return { elements, standIn: true };
 }
 

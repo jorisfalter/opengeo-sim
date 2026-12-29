@@ -7755,6 +7755,10 @@ makes Overpass's answer out of them:
   is the door in the terminal; the aeroplane stops in front of it. So a gate
   becomes a parking position 28 m from the door towards the nearest taxiway,
   drawn as the short line OpenStreetMap draws, which also gives the way out.
+  That taxiway gets a node straight in front of the gate. `ground.js` and
+  `aerodrome.js` go by nodes, and a tile keeps none on a straight stretch:
+  without it 8 of Atlanta's 201 stands faced the terminal, and 127 had no
+  node within the 130 m the traffic looks for one (now 0 and 1).
   A gate with no taxiway within 500 m, or one within 25 m of it, stays a point.
 - **Not there:** holding points, the lanes between stands at fields that tag
   them `taxilane`, and stands that have no gate (remote stands, cargo,
@@ -7768,23 +7772,23 @@ Asked of the real tiles, with Overpass switched off:
 | field | time | taxiways | stands | one net | stands the traffic can use | with Overpass |
 |-------|------|----------|--------|---------|----------------------------|---------------|
 | EDDM  | 1.4 s | 606 | 165 | 100 % | 39 | 58 (of 239) |
-| KDEN  | 0.6 s | 391 | 177 | 100 % | 25 | 36 (of 263) |
+| KDEN  | 0.6 s | 391 | 177 | 100 % | 51 | 36 (of 263) |
 | HKJK  | 0.1 s | 68  | 27  | 100 % | 14 | 51 (of 62)  |
-| SBRF  | 0.1 s | 72  | 25  | 100 % | 14 | 29 (of 89)  |
-| VHHH  | 0.7 s | 645 | 90  | 100 % | 7  | no answer   |
-| NZAA  | 0.2 s | 148 | 57  | 100 % | 25 | no answer   |
-| EHAM  | 0.8 s | 488 | 140 | 100 % | 41 | no answer   |
-| FALE  | 0.1 s | 45  | 18  | 99 %  | 9  | no answer   |
+| SBRF  | 0.1 s | 72  | 25  | 100 % | 17 | 29 (of 89)  |
+| VHHH  | 0.7 s | 645 | 90  | 100 % | 13 | no answer   |
+| NZAA  | 0.2 s | 148 | 57  | 100 % | 27 | no answer   |
+| EHAM  | 0.8 s | 488 | 140 | 100 % | 48 | no answer   |
+| FALE  | 0.1 s | 45  | 18  | 99 %  | 16 | no answer   |
 | LFLB  | 0.1 s | 33  | 0   | 100 % | (taxiway ends) | — |
 
 "One net" is the share of the nodes in the largest connected piece. A made
 stand lies a median 18 to 25 m from the nearest parking position Overpass
 has (p90 29 to 77 m) at the four fields where both answered. Hong Kong's
-seven is the departure runway being further than the tiles reach.
+thirteen is the departure runway being further than the tiles reach.
 
 Who is asked when: Overpass first, always. The tiles only when it has failed
-or has said nothing for six seconds (its honest answers come in under two, or
-after eight to fifty), so a field Overpass answers at once costs no tile. A
+or has said nothing for ten seconds (its honest answers come in under two, or
+after eight to fifty, and the second server is asked after seven), so a field Overpass answers at once costs no tile. A
 late answer of Overpass is kept and shelved as before, and whoever asks next
 gets it; the page swaps the map and the platform over when it has come in
 (`standIn` in `main.js`), the tower keeps what it built for that visit. A

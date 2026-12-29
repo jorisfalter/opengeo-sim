@@ -635,10 +635,12 @@ const pending = new Map();
 const standIns = new Map();
 // Who is asked, and how patiently. Overpass answers in a second or two when
 // it answers at once (measured: 0.9 to 1.5 s at four of five airports), and
-// otherwise after anything up to fifty; six seconds tells the two apart. The
+// otherwise after anything up to fifty. Ten seconds also lets in the second
+// server, asked after seven, and a slow hub (Istanbul: 8.2 s): whoever is
+// given the stand-in keeps it for the visit, and it is the lesser field. The
 // tiles are only asked for then, or when Overpass has failed: they are a few
 // megabytes for a large airport, and mostly the paving has them already.
-const sources = { overpass: askOverpass, tiles: null, waitMs: 6000, againMs: 300000, now: () => Date.now() };
+const sources = { overpass: askOverpass, tiles: null, waitMs: 10000, againMs: 300000, now: () => Date.now() };
 
 /** For scripts/: other sources and other patience. Forgets what this page had. */
 export function groundSources(other = {}) {
