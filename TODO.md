@@ -14,7 +14,7 @@
 ## Sneeuw in de lucht (2026-12-29)
 
 - [x] **Waar het sneeuwt vallen er nu vlokken, in plaats van alleen regendruppels op het glas** (2026-12-29)
-  170 van 5.073 stations meldden sneeuw (233 regen, 6 onweer); overal alleen water op de ruit. Nu `snowflakes.js`/`snowfall.js` (één nabewerkingspas, uit als het niet sneeuwt): stilstaand vallen ze en hellen ze met de wind, in de vlucht zijn het strepen uit het punt waar je heen vliegt. Alleen onder de wolk (`precipTopM` in `sky.js`). 319 vlokken op 1280×720 bij gewone sneeuw, 224 strepen op 140 kt. `?snowfall=2` / `?snowfall=0`, `npm run test:snowfall` (in `test:veld`), `npm run test:snowfall:sky`, `docs/snow.md`.
+  170 van 5.073 stations meldden sneeuw (233 regen, 6 onweer); overal alleen water op de ruit. Nu `snowflakes.js`/`snowfall.js` (één nabewerkingspas, uit als het niet sneeuwt): stilstaand vallen ze en hellen ze met de wind, in de vlucht zijn het strepen uit het punt waar je heen vliegt. Alleen onder de wolk (`precipTopM` in `sky.js`). 319 vlokken op 1280×720 bij gewone sneeuw, 224 strepen op 140 kt. `?snowfall=2` / `?snowfall=0`, `npm run test:snowfall` (in `test:veld`), `npm run test:snowfall:sky`, `docs/snow.md`. Review: hagel (GR/GS) geeft geen vlokken, en in pauze draaien ze goed mee als je rondkijkt.
 - [ ] **Joris kijkt**: `?start=ENBO&snowfall=2`, stilstaan en dan starten; ook `&time=22:00` met de wielen uit. Lijken de strepen in de vlucht op sneeuw of op krassen (`LONGEST`, `STREAK_FADE`, `amountOf` in `snowflakes.js`)? Blijft het soepel op de tablet (niet gemeten)?
 - [ ] De druppels op het glas blijven ook bij sneeuw; sneeuw blijft nergens liggen en de baan remt niet slechter.
 - [ ] Vlokken zwaaien mee als de vliegrichting draait, en staan in het buitenaanzicht ook vóór het toestel.

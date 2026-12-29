@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import {
   FALL_MS, FLAKE_M, FULLEST, JUMP_MS, LAYERS, LEAST_PX, LEAST_RAD, LONGEST, MARGIN, ROWS,
   STREAK_FADE, STREAK_FILL, WIDEST,
-  amountOf, belowTop, carry, cellOf, flakeLight, follow, scroll, streakOf, throughAir,
+  amountOf, belowTop, carry, cellOf, flakeLight, follow, isSnow, scroll, streakOf, throughAir,
 } from '../src/fly/snowflakes.js';
 import { FS } from '../src/fly/snowfall.js';
 
@@ -139,6 +139,9 @@ check(belowTop(500, 2000) === 1 && belowTop(2100, 2000) === 0, 'onder de wolk we
 check(belowTop(9000, null) === 1 && belowTop(9000, undefined) === 1, 'geen top bekend: niet weggelaten');
 check(flakeLight(0) > 0.85 && flakeLight(1) < 0.15 && flakeLight(1) > 0, 'overdag wit, in het donker grijs', `${flakeLight(0).toFixed(2)} / ${flakeLight(1).toFixed(2)}`);
 
+check(isSnow({ frozen: true, wx: '-SN' }) && isSnow({ frozen: true, wx: '' }) && isSnow({ frozen: true, wx: 'SHSNGS' }), 'sneeuw is sneeuw, ook uit het weermodel (zonder code)');
+check(!isSnow({ frozen: true, wx: '+TSRAGR' }) && !isSnow({ frozen: true, wx: 'SHGS' }) && !isSnow({ frozen: false, wx: 'RA' }) && !isSnow(null), 'hagel en regen niet');
+
 console.log('Hoe de lucht langs de camera gaat');
 {
   const still = throughAir([0, 0, 0], null);
@@ -161,6 +164,7 @@ console.log('Hoe de lucht langs de camera gaat');
   check(Math.abs(vel[1] - 70) < 0.1, 'de snelheid van de camera volgt uit waar hij was', `${vel[1].toFixed(2)} m/s na 5 s`);
   follow(vel, [0, 50000, 0], 1 / 60);
   check(Math.abs(vel[1] - 70) < 0.1, 'een sprong naar een ander veld is geen snelheid', `${JUMP_MS} m/s is de grens`);
+  follow(vel, [NaN, 0, 0], 1 / 60);
   follow(vel, [0, 30, 0], 2);
   follow(vel, [0, 0, 0], 0);
   const settled = [0, 0, 0];

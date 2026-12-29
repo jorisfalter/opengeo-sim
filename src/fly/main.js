@@ -109,7 +109,7 @@ import { createWindows } from './windows.js';
 import { createDetail } from './detail.js';
 import { createLandingLight } from './landinglight.js';
 import { axisENU as landingAxis, switchedOn as landingLamp } from './landingbeam.js';
-import { NO_DECK_TOP_M } from './snowflakes.js';
+import { NO_DECK_TOP_M, isSnow } from './snowflakes.js';
 import { GROUPS, PLACES, findPlace, groupsOf, placeFor } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
@@ -4424,7 +4424,7 @@ async function main() {
     // with the sky switched off there is no weather to see at all.
     snowfall.set({
       mmH: snowfallForced ?? (sky.enabled && rainForced === null ? weather.report?.precipMmH ?? 0 : 0),
-      frozen: snowfallForced !== null || Boolean(weather.report?.frozen),
+      frozen: snowfallForced !== null || isSnow(weather.report),
       altM: aircraft.alt,
       topM: snowfallForced !== null ? null : sky.state.precipTopM ?? cloudHeight(NO_DECK_TOP_M / FT),
       wind: windOn && weather.report?.windKt ? { dir: weather.report.windDeg ?? 0, kt: weather.report.windKt } : null,

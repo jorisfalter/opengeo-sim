@@ -224,7 +224,21 @@ export function createSnowfall(viewer, { enabled: start = true } = {}) {
         follow(vel, [step.x, step.y, step.z], paused ? 0 : elapsed);
       }
       was = Cartesian3.clone(here, was ?? new Cartesian3());
-      if (!stage.enabled || paused) return;
+      if (!stage.enabled) return;
+
+      // Paused, the flakes hang, but you can still look around among them.
+      Matrix4.multiplyByPointAsVector(toLocal, camera.rightWC, right);
+      Matrix4.multiplyByPointAsVector(toLocal, camera.upWC, up);
+      Matrix4.multiplyByPointAsVector(toLocal, camera.directionWC, ahead);
+      const frustum = camera.frustum;
+      const tanY = Math.tan((frustum.fovy ?? 0.6) / 2);
+      tanHalf.x = tanY * (frustum.aspectRatio ?? 1.6);
+      tanHalf.y = tanY;
+
+      light = flakeLight(night);
+      lamp = lampAxis ? Math.max(0, lampOn) * Math.min(1, Math.max(0, night)) : 0;
+      if (lampAxis) Cartesian3.fromElements(lampAxis[0], lampAxis[1], lampAxis[2], beam);
+      if (paused) return;
 
       const air = throughAir(vel, wind);
       const speed = Math.hypot(...air);
@@ -238,18 +252,6 @@ export function createSnowfall(viewer, { enabled: start = true } = {}) {
       streak = streakOf(speed);
       scroll(scrolled, speed, streak, dt);
       Cartesian4.fromElements(scrolled[0], scrolled[1], scrolled[2], scrolled[3], phase);
-
-      Matrix4.multiplyByPointAsVector(toLocal, camera.rightWC, right);
-      Matrix4.multiplyByPointAsVector(toLocal, camera.upWC, up);
-      Matrix4.multiplyByPointAsVector(toLocal, camera.directionWC, ahead);
-      const frustum = camera.frustum;
-      const tanY = Math.tan((frustum.fovy ?? 0.6) / 2);
-      tanHalf.x = tanY * (frustum.aspectRatio ?? 1.6);
-      tanHalf.y = tanY;
-
-      light = flakeLight(night);
-      lamp = lampAxis ? Math.max(0, lampOn) * Math.min(1, Math.max(0, night)) : 0;
-      if (lampAxis) Cartesian3.fromElements(lampAxis[0], lampAxis[1], lampAxis[2], beam);
     },
 
     destroy() {

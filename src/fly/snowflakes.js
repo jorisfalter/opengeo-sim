@@ -116,6 +116,16 @@ export function amountOf(mmH) {
   return Math.min(0.4, 0.16 * (mmH / 1.2) ** 0.6);
 }
 
+/**
+ * Whether what a report says is falling is snow. `frozen` is also true for
+ * hail (GR, GS), which falls from a summer thunderstorm and is no flake.
+ */
+export function isSnow(report) {
+  if (!report?.frozen) return false;
+  const wx = String(report.wx ?? '');
+  return !/GR|GS/.test(wx) || /SN|SG|IC|PL/.test(wx);
+}
+
 /** 1 under the top of the cloud the snow falls from, 0 above it. */
 export function belowTop(altM, topM) {
   if (!Number.isFinite(topM)) return 1;
@@ -204,7 +214,7 @@ export function flakeLight(night) {
 export function follow(vel, moved, dt) {
   if (!(dt > 0) || dt > 0.5) return vel;
   const raw = moved.map((m) => m / dt);
-  if (Math.hypot(...raw) > JUMP_MS) return vel;
+  if (!(Math.hypot(...raw) <= JUMP_MS)) return vel;
   // Slowly: on the stand the snow falls at a metre a second, and an
   // aeroplane settling on its gear at a tenth of that would otherwise swing
   // every flake in the picture.

@@ -211,14 +211,15 @@ As many looking at the horizon (319) as 45° up (310) and nearly straight up
 at where they come from (301); no flake appears in one step; no seam round
 the axis or where the grid repeats.
 
-- It snows only when the observation says the precipitation is frozen, and
-  only under the top of the cloud it falls from (`precipTopM` in the sky's
+- It snows only when the observation says the precipitation is snow, snow
+  grains, ice crystals or ice pellets (hail is frozen too, and is no
+  flake: `isSnow`), and only under the top of the cloud it falls from (`precipTopM` in the sky's
   state: the lowest broken or overcast layer and what lies close on it; with no layer reported, 2,500 m
   above the station), fading out over the last 300 m.
 - By day a flake is 0.92 white, so it shows against the ground and all but
   disappears against an overcast, as it does. At night it is a dark grey,
   except in the cone of your own landing light, from the cockpit.
-- Paused, the flakes hang where they are.
+- Paused, the flakes hang where they are, also when you look around.
 - `?snowfall=2` is two millimetres an hour of it anywhere, from a clear sky
   too; `?snowfall=0` switches it off. `__fly.setSnowfall()` does the same
   from the console.
