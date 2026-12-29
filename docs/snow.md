@@ -164,3 +164,82 @@ is there in the data and costs nothing but asking for it.
   against `&snow=0`): the Nordkette white above the line with its sunlit
   faces lighter, the city in the valley untouched; through 8 km of haze,
   so the edge of the line itself was not judged.
+
+## Snow in the air (2026-12-29)
+
+All of the above is snow that lies. Snow that falls was drawn as rain: a
+field reporting `-SN` got drops of water running up the windscreen and
+nothing in front of it. Counted on one snapshot of every METAR in the
+world (aviationweather.gov's cache file, 29 December 2026, 09:40 UTC):
+
+| | stations | of 5,073 |
+|---|---|---|
+| snow, snow grains, ice pellets | 170 | 3.4 % (159 of the 2,389 north of 40° N: 6.7 %) |
+| rain or drizzle | 233 | 4.6 % |
+| thunderstorm | 6 | 0.1 % |
+
+So in winter the picture was wrong nearly as often as it was right.
+
+`snowflakes.js` (the arithmetic) and `snowfall.js` (a post-processing pass,
+added before the rain so the drops on the glass are in front of it) draw
+the flakes. The only input is how the camera moves through the air the
+flakes hang in: its own speed, measured from where it was drawn a frame
+ago, plus the reported wind, plus 1.1 m/s of fall. From that one vector:
+
+- **On the stand** they come down past the nose and lean with the wind.
+  The nearest layer (1.2 m) crosses the view at 53° a second, the furthest
+  (10 m) at 6°.
+- **Rolling** they start to come at you, and from 3 m/s they begin to
+  draw out into lines; from 12 m/s a line is as long as the flake travels
+  in 25 ms.
+- **In flight** they are lines out of the point the aeroplane is going to
+  through the air, which with 15 kt across at 140 kt is 6° beside the nose.
+
+How it is laid out is in `snowflakes.js`: a Mercator map of the sky with
+its poles on that line, on which everything at one distance scrolls at one
+rate, four layers of it. What `npm run test:snowfall` counts, by doing in
+JavaScript what the shader does (1280 x 720, 60° across):
+
+| | flakes on the screen | of the picture |
+|---|---|---|
+| light (`-SN`, 0.4 mm/h) | 153 | 0.13 % |
+| ordinary (`SN`, 1.2 mm/h) | 319 | 0.28 % |
+| heavy (5 mm/h) | 747 | 0.63 % |
+| ordinary, at 140 kt | 224 lines | 1.22 % |
+
+As many looking at the horizon (319) as 45° up (310) and nearly straight up
+at where they come from (301); no flake appears in one step; no seam round
+the axis or where the grid repeats.
+
+- It snows only when the observation says the precipitation is snow, snow
+  grains, ice crystals or ice pellets (hail is frozen too, and is no
+  flake: `isSnow`), and only under the top of the cloud it falls from (`precipTopM` in the sky's
+  state: the lowest broken or overcast layer and what lies close on it; with no layer reported, 2,500 m
+  above the station), fading out over the last 300 m.
+- By day a flake is 0.92 white, so it shows against the ground and all but
+  disappears against an overcast, as it does. At night it is a dark grey,
+  except in the cone of your own landing light, from the cockpit.
+- Paused, the flakes hang where they are, also when you look around.
+- `?snowfall=2` is two millimetres an hour of it anywhere, from a clear sky
+  too; `?snowfall=0` switches it off. `__fly.setSnowfall()` does the same
+  from the console.
+- The pass is off whenever it is not snowing. In snow it is four cell
+  lookups per pixel and no texture but the picture.
+
+`npm run test:snowfall` (seconds, in `test:veld`) and
+`npm run test:snowfall:sky` (the page, in software: the shader compiles,
+the pass is off without snow, about 1,100 pixels of the ground are flake with it
+and none without, they fall, and paused they hang).
+
+### What it does not do
+
+- The drops stay on the glass in snow as well (a heated windscreen melts
+  it), at the rate the observation gives.
+- A flake does not keep its place when the direction of flight changes; it
+  swings with it. Nothing hides a flake: from the chase camera they are in
+  front of the aeroplane too.
+- Snow does not settle on anything, and the runway is no more slippery.
+- Lightning in a thunderstorm (6 stations of 5,073) is still not drawn.
+- Not seen on a GPU. Two software frames on the runway at Bodø are all
+  that was looked at: round soft flakes of three sizes over the runway,
+  nothing else changed. The lines in flight have not been seen at all.
