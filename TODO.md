@@ -1,5 +1,14 @@
 # TODO
 
+## Eén taxibaan naar het midden van de baan (2026-12-29)
+
+- [x] **Vertrekkers begonnen hun start halverwege de baan en kwamen los voorbij het einde** (2026-12-29)
+  Op velden waar geen taxibaan tot bij de drempel komt: op 16 van 36 gemeten richtingen (18 velden) los voorbij het baaneinde, nu 0. Een vertrekker rijdt terug over de baan, keert en start met de hele baan (`backtrackFrom`, `turnRound`, `onlyWay` in `aerodrome.js`); zo'n veld draait één toestel tegelijk, hoogstens 12 per uur. `node scripts/measure-backtrack.mjs`, `test:veld`, `docs/flight-view.md`. Review 2026-12-29: rebase op #178 zonder conflict; de eerste versie zette ook Boston, Madrid, Manchester, Venetië en Zürich 28 op 12 per uur en liet Schiphol van 18R vertrekken; nu alleen nog waar de baan echt de enige weg is, met twee tests die op de eerste versie falen. 49 grotere velden (224 richtingen) gelijk aan `main`; build en tests zonder browser groen, browsertests aan CI; beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=EKVG` of `?start=GCGM` overdag naast de baan: rijdt een vertrekker terug over de baan, keert hij netjes aan het einde, en komt hij ruim voor het einde los?
+- [ ] Taxiroutes die op grote velden een baan in gebruik kruisen (Genève, Schiphol) steken nog over alsof het een taxibaan is.
+- [ ] Paro (VQPR): een opstelplaats ligt op de baan zelf. Bonaire (TNCB) en Pico (LPPI): de baan in de index ligt ~150 m naast die van OpenStreetMap, dus geen grondverkeer.
+- [ ] Je eigen taxiroute (`taxi.js`) rijdt nog niet terug over de baan.
+
 ## Parkeerterreinen (2026-12-28)
 
 - [x] **Parkeerterreinen hebben nu asfalt en geparkeerde auto's, wereldwijd** (2026-12-28)

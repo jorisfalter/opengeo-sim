@@ -665,11 +665,15 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   const used = new Set(); // every point somebody may roll over
   let departing = departures[0] ?? landing;
   let routes = null;
-  for (const end of graph?.taxiways ? departures : []) {
-    departing = end;
-    routes = plan();
-    if (routes) break;
-    used.clear();
+  // Every end that can be taxied to first; only then one that takes a backtrack
+  // from the far half of it, or Schiphol would leave from 18R after all.
+  for (const back of [false, true]) {
+    for (const end of graph?.taxiways && !routes ? departures : []) {
+      departing = end;
+      routes = plan(back);
+      if (routes) break;
+      used.clear();
+    }
   }
   if (!routes) departing = departures[0] ?? landing;
   // On a strip, taxiways that do not get an arrival from the runway to a
@@ -740,8 +744,28 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     return most;
   }
 
+  /**
+   * Whether the runway is the only way to its own threshold: one runway for
+   * everybody, and no taxiway from any stand to near enough its beginning.
+   * Everything about backtracking is for such a field alone. A hub whose map
+   * has a holding point or an exit in an odd place (Boston, Madrid, Zurich)
+   * would otherwise be run one aeroplane at a time.
+   */
+  function onlyWay(mappedStands) {
+    if (graph.made || landing.pair !== departing.pair) return false;
+    const seen = new Set();
+    for (const id of graph.onRunway) {
+      const p = place(departing, graph.nodes.get(id));
+      if (Math.abs(p.right) > 40 || p.along < -60 || p.along > departing.lengthM || backtrackFrom(departing, p.along)) continue;
+      for (const e of graph.adj.get(id) ?? []) if (!graph.onRunway.has(e.to)) seen.add(e.to);
+    }
+    for (const id of seen) for (const e of graph.adj.get(id) ?? []) if (!graph.onRunway.has(e.to)) seen.add(e.to);
+    const reached = [...seen].map((id) => graph.nodes.get(id));
+    return !mappedStands.some((stand) => seen.has(stand.id) || reached.some((p) => metres(p, stand) < 130));
+  }
+
   /** Every way in and out, once: from the hold to each stand and back. */
-  function plan() {
+  function plan(far = false) {
     // Taxiing down the runway is legal in the graph and wrong on a busy
     // field, so that is made expensive rather than impossible: some small
     // fields have no other way.
@@ -762,6 +786,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     if (!taxi.length) return null;
     // Where nobody mapped a stand, the ends of the taxiways are the stands.
     const mappedStands = graph.stands?.length ? graph.stands : deadEnds(graph, departing.lengthM < TOWER_M);
+    const lone = onlyWay(mappedStands);
     // Forty-two metres between two that are used, for airliners; what stands
     // on a strip is half the size.
     const pitch = graph.pitch ?? (departing.lengthM < TOWER_M ? 22 : graph.stands?.length ? 43 : 31);
@@ -781,7 +806,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     // And where the only way on is in the far half: that one, and back down
     // the runway from it. Half the wind directions at a field with one
     // taxiway used to have nobody on the ground at all.
-    const hold = holds[0] ?? near(start, clearOf) ?? near(start, taxi.filter((id) => {
+    const hold = holds[0] ?? near(start, clearOf) ?? near(start, !far || !lone ? [] : taxi.filter((id) => {
       const p = place(departing, graph.nodes.get(id));
       return Math.abs(p.right) > clear && Math.abs(p.right) < 480 && p.along >= departing.lengthM / 2 && p.along < departing.lengthM + 200;
     }));
@@ -856,7 +881,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       return { id: last.id, along, stop: offset(landing, along) };
     };
     const exit = graph.exit ? { id: graph.exit, along: place(landing, graph.nodes.get(graph.exit)).along }
-      : exits.find((e) => e.along > Math.min(1500, landing.lengthM * 0.6)) ?? exits[exits.length - 1] ?? behind();
+      : exits.find((e) => e.along > Math.min(1500, landing.lengthM * 0.6)) ?? exits[exits.length - 1] ?? (lone ? behind() : null);
     let leave = 0; // the longest way off the runway
     let rollBack = 0; // and the longest way back along it first
     // On a runway in use, that is: another one is a taxiway today.
@@ -873,8 +898,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         // With no way off ahead of it an arrival goes back down the runway
         // to one: this far, and the runway is its own until then.
         stand.backM = 0;
-        // (An apron laid out here has its own reckoning of that, in `apart`.)
-        for (let i = 1, d = 0; !graph.made && i < path.length && onIt.has(path[i]); i += 1) { d += metres(path[i - 1], path[i]); stand.backM = d + 40; }
+        for (let i = 1, d = 0; lone && i < path.length && onIt.has(path[i]); i += 1) { d += metres(path[i - 1], path[i]); stand.backM = d + 40; }
         rollBack = Math.max(rollBack, stand.backM);
         stand.canArrive = true;
       }
@@ -922,7 +946,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     // Ninety metres to straighten up in, where the runway has them to give.
     const from = place(departing, graph.nodes.get(hold.id));
     const joins = Math.min(departing.lengthM - 30, Math.max(30, from.along));
-    const back = backtrackFrom(departing, joins);
+    const back = lone && backtrackFrom(departing, joins);
     const entry = [graph.nodes.get(hold.id), offset(departing, joins),
       ...(back ? turnRound(departing, from.right < 0 ? -1 : 1) : [offset(departing, joins + Math.min(90, departing.lengthM * 0.07))])];
     entry.forEach((p) => used.add(p));
@@ -944,7 +968,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     // And so has an airport where the runway is somebody's taxiway: back down
     // it to the threshold, back along it to the way off, or along it to the
     // holding point. Whoever is on it that long is in the way of everybody.
-    const narrow = !graph.made && (back || rollBack > 0 || outRun > 150);
+    const narrow = lone && (back || rollBack > 0 || outRun > 150);
     const tight = narrow || (departing.lengthM < TOWER_M && drawn.some((d) => d.key === 'in' && d.points.some((p) => metres(p, graph.nodes.get(hold.id)) < 45)));
     return {
       stands, exit, leave, rollBack, tight, narrow, back, crawl, get lineUp() { return (lined ??= track(entry)); },

@@ -8037,9 +8037,17 @@ arrival is further away by as long as that takes.
 stops at about six tenths of the runway, turns round on the spot and goes back
 to the last way off it passed. It has the runway until it is off it: that
 used to end 400 m down its way in whatever that way ran along, so the next
-arrival landed over one still taxiing back along the runway (Svalbard 27: 97 s
-in four hours with a landing or a take-off and another aeroplane on the runway,
-now 0).
+arrival landed over one still taxiing back along the runway.
+
+**Which fields.** `onlyWay()`: one runway for everybody, and no taxiway from
+any stand to near enough its threshold. Every rule here is for such a field
+alone, and decided for each direction. The first version looked only at the
+way the simulator had chosen, and a map with its holding point or an exit in
+an odd place then made a hub a one-taxiway field: Boston, Madrid, Manchester,
+Venice and Zurich 28 fell from 44 or 64 movements an hour to twelve, and
+Schiphol left from 18R by a backtrack. Where a taxiway does reach the
+threshold the field is run as it was, also when somebody still taxis along
+its runway (Svalbard 27, Seychelles, Paro).
 
 **One at a time.** A field where the runway is somebody's taxiway (back to the
 threshold, back to the way off, or along it to the holding point) is `narrow`,
@@ -8048,17 +8056,16 @@ while a departure is on its way out, nobody is pushed while somebody is coming
 in, and whoever has to drive on to the runway waits short of it (`holdShort()`)
 for a landing or a take-off that has still to come by. It says so in what it
 can be asked for: twelve movements an hour (`most`) instead of forty-four.
-Asked for twenty, the thirty narrow directions land and send off eight an hour
-each, with nobody stuck and one go-around in 120 hours; a first version
-without this rule gridlocked five of them at that rate, each in its own way.
-At eight asked they do six: over all eighteen fields 85 % of the departures
-asked for became 75 %, which is the price of the runway being one
-aeroplane's.
+At eight asked, the twenty-two narrow directions of the eighteen fields land
+290 and send off 250 of the 352 of each, with nobody sent round and never two
+on the runway: the price of the runway being one aeroplane's.
 
-Every one of those rules is for narrow fields alone. Geneva, Eindhoven,
-Schiphol, Heathrow and LaGuardia, both directions at 36 an hour for four
-hours, give the same landings, departures, go-arounds and longest wait as
-before to the last digit, which is how it was checked that nothing else moved.
+Checked that nothing else moved: 49 larger airports in all 224 directions
+get the same runways, stands and rate as before, and Boston, Schiphol,
+Zurich, Manchester, Charleroi and Madrid, 42 directions at 30 an hour for two
+hours, the same landings, departures and go-arounds to the last one. Of
+fourteen mid-sized fields after that, Corfu 34, Kos 32, Zakynthos and
+Newcastle 25 are narrow; from the first two nobody had ever departed.
 
 What it does not do. A taxiway that crosses a runway in use at an airport
 that is not narrow is still crossed as if it were a taxiway (Geneva and

@@ -180,7 +180,7 @@ function overlaps(list, others = []) {
 // lands with the taxiway behind it turns round and goes back to it; and the
 // runway is one aeroplane's all that time.
 {
-  const one = (course, stubAt, crossing = false) => {
+  const one = (course, stubAt, crossing = false, beside = false) => {
     const low = { ident: 'STUB', runway: '09', pair: 0, lat: 50, lon: 5, course: 90, lengthM: 2000, widthM: 45, elevFt: 0 };
     const far = offset(low, 2000);
     const end = course === 90 ? low : { ...low, runway: '27', lat: far.lat, lon: far.lon, course: 270 };
@@ -202,6 +202,12 @@ function overlaps(list, others = []) {
       // then by a taxiway of its own to the threshold.
       put('x', stubAt, -85); put('y', stubAt, -200); join('rm', 'x'); join('x', 'y');
       put('z', 60, -200); put('w', 60, -85); onRunway.add(put('rw', 60, 0)); join('y', 'z'); join('z', 'w'); join('w', 'rw'); join('r0', 'rw');
+    }
+    if (beside) {
+      // Or a taxiway from the apron to the threshold, and the only holding
+      // point on the map the one half way: what Boston and Zurich look like.
+      put('t', 60, 200); put('u', 60, 85); onRunway.add(put('rw', 60, 0)); join('a', 't'); join('t', 'u'); join('u', 'rw'); join('r0', 'rw');
+      return { end, graph: { nodes, adj, onRunway, stands, holds: [{ id: 'h', ...nodes.get('h'), runways: ['09'] }], taxiways: 2 } };
     }
     return { end, graph: { nodes, adj, onRunway, stands, holds: crossing ? [{ id: 'w', ...nodes.get('w'), runways: ['09'] }] : [], taxiways: 2 } };
   };
@@ -266,6 +272,15 @@ function overlaps(list, others = []) {
   const cross = fly(one(90, 1200, true), 16);
   check('met een taxibaan naar de drempel rijdt niemand terug over de baan', cross.rolls.length >= 30 && most(cross.rolls) < 200 && !cross.sim.crafts.some((c) => c.phase === 'lineup' && place(cross.sim.departing, c).along > 400), `${cross.rolls.length} starts`);
   check('en het veld blijft landen en vertrekken als voorheen', cross.sim.most === 44 && !cross.sim.backtrack && cross.stuck === 0 && cross.said.vacated >= 36 && cross.said.airborne >= 36, `${cross.said.vacated} geland, ${cross.said.airborne} vertrokken van 48 gevraagd`);
+  // A hub is not run one aeroplane at a time because its map has the holding
+  // point in an odd place: with a taxiway to the threshold nothing changes.
+  const hub = fly(one(90, 1200, false, true), 16, 3);
+  check('een taxibaan naar de drempel, ook met de wachtplaats halverwege: geen dozijn per uur', hub.sim.most === 44 && !hub.sim.backtrack && hub.said.airborne >= 12, `${hub.sim.most} per uur, ${hub.said.airborne} vertrokken`);
+  // Nor is a parallel runway chosen that takes a backtrack while the one landed on can be taxied to.
+  const main = one(90, 1200, false, true);
+  const lost = { ...main.end, ...offset(main.end, -1200, 500), pair: 9, runway: '09Z' };
+  const both = createAerodrome({ landing: main.end, departures: [lost, main.end], graph: main.graph, perHour: 8, random: seeded(3), name: () => ({ sign: 'P', type: '738' }) });
+  check('en geen parallelle baan die alleen met terugrijden te halen is', both.departing.pair === main.end.pair && both.most === 44, `vertrek van ${both.departing.runway}`);
   // What decides it: how much runway the intersection leaves.
   const long = { lengthM: 3600 }; const short = { lengthM: 1500 };
   check('terugrijden alleen waar de kruising te weinig baan laat', !backtrackFrom(long, 1100) && backtrackFrom(long, 1700) && backtrackFrom(short, 400) && !backtrackFrom(short, 200) && !backtrackFrom(long, 150));
