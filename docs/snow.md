@@ -227,7 +227,7 @@ the axis or where the grid repeats.
 
 `npm run test:snowfall` (seconds, in `test:veld`) and
 `npm run test:snowfall:sky` (the page, in software: the shader compiles,
-the pass is off without snow, 1,147 pixels of the ground are flake with it
+the pass is off without snow, about 1,100 pixels of the ground are flake with it
 and none without, they fall, and paused they hang).
 
 ### What it does not do
