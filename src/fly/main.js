@@ -2055,7 +2055,7 @@ async function main() {
   planSheet.innerHTML = `
     <div class="fly-picker__sheet">
       <h2>Flight plan</h2>
-      <button type="button" class="fly-plan__route" data-action="plan-map">Plan a route on the map
+      <button type="button" class="fly-plan__route" data-action="plan-map">Plan a route on the map →
         <span>Beacons, runway length and fuel, worked out for the ${type.name}</span></button>
       <ul class="fly-plan__legs" data-el="legs"></ul>
       <form data-el="planfind">
@@ -2077,7 +2077,7 @@ async function main() {
           once the autopilot has it.
         </p>
         <p>
-          Altitudes are metres above sea level and you can type over them. The
+          Heights are feet above sea level, as on the altimeter, and you can type over them. The
           autopilot turns early, cuts back onto the line if you drift, and hands
           the aeroplane back to the height hold at the last waypoint.
         </p>
@@ -2119,7 +2119,7 @@ async function main() {
           <strong>${point.name}</strong>
           <span class="fly-plan__km">${km < 10 ? km.toFixed(1) : Math.round(km)} km</span>
           <input class="fly-plan__alt" data-alt="${i}" inputmode="numeric"
-                 value="${point.alt === null ? '' : Math.round(point.alt)}" placeholder="keep">
+                 value="${point.alt === null ? '' : Math.round((point.alt - datum) / FT / 10) * 10}" placeholder="keep" title="Height over this point, in feet"><small>ft</small>
           <button type="button" data-drop="${i}" title="Remove">×</button>
         </li>`;
       })
@@ -2191,6 +2191,9 @@ async function main() {
   // that is where the tanker is.
   const planMap = createPlanMap({
     type,
+    // Where the plan goes now, for a map opened with nowhere to go.
+    going: () => plan.points.at(-1)?.name.split(' ')[0] ?? null,
+    onList: () => showPlan(true),
     here: () => aircraft,
     weather: () => windOn,
     onNotice: (message) => panel.notice(message),
@@ -2213,6 +2216,16 @@ async function main() {
     },
   });
 
+  // **Plan** and R open the map. The list behind it is for the plan point by
+  // point: until 2026-12-29 it was the other way round, and Joris looked for
+  // *From* and *To* on the list.
+  const togglePlan = () => {
+    if (planSheet.classList.contains('is-open')) showPlan(false);
+    else if (planMap.open) planMap.show(false);
+    // Under way the question is what you are flying, and not what else you could.
+    else if (!aircraft.onGround && plan.points.length) showPlan(true);
+    else planMap.show(true);
+  };
   const showPlan = (open) => {
     planSheet.classList.toggle('is-open', open);
     if (!open) return;
@@ -2264,7 +2277,8 @@ async function main() {
     const i = event.target.dataset?.alt;
     if (i === undefined) return;
     const value = Number(event.target.value);
-    plan.points[Number(i)].alt = Number.isFinite(value) && event.target.value !== '' ? value : null;
+    // Feet above the sea, as on the glass; the plan keeps its own metres.
+    plan.points[Number(i)].alt = Number.isFinite(value) && event.target.value !== '' ? value * FT + datum : null;
   });
 
   planSheet.querySelector('[data-el="planfind"]').addEventListener('submit', (e) => e.preventDefault());
@@ -3301,7 +3315,7 @@ async function main() {
           showPicker(!picker.classList.contains('is-open'));
           break;
         case 'KeyR':
-          showPlan(!planSheet.classList.contains('is-open'));
+          togglePlan();
           break;
         case 'KeyN':
           minimap.toggle();
@@ -4604,7 +4618,7 @@ async function main() {
         askTaxi();
         break;
       case 'plan':
-        showPlan(true);
+        togglePlan();
         break;
       case 'thr-up':
         controls.nudgeThrottle(0.1);

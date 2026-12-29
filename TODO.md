@@ -1445,3 +1445,9 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   `src/fly/accents.js`: een stem uit het land zelf leest het Engels voor. Verkeersleider: land van het veld; lijnvlucht: land van de maatschappij (168 van 369); klein vliegtuig: land van het veld. Uit met `?accents=0`. `npm run test:accents`.
 - [ ] Joris laten luisteren: verstaanbaar? Welke stemmen klinken te robotachtig (dan in JOKES)?
 - [ ] Grieks, Russisch, Japans, Chinees, Arabisch: nu Engelse stemmen; eerst horen of die stemmen Latijnse letters goed lezen.
+
+## De planner vooraan (2026-12-29)
+
+- [x] **Plan (R) opent de kaart**, de lijst zit achter *As a list*; onderweg opent Plan de lijst van wat je vliegt, met hoogtes in voet (2026-12-29)
+- [x] **Een veld zonder toren zegt dat** ("No tower here: go when the runway is clear") (2026-12-29)
+- [ ] Zeggen wanneer je moet dalen: het daalpunt op de kaart en in het plan, en approach die "descend" zegt (Joris vroeg ernaar, 2026-12-29)

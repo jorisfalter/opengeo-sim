@@ -609,7 +609,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       radio.station(desk ? label(desk) : building && !me.onGround ? 'Changing…' : talk && !me.onGround ? 'No frequency' : null, !me.onGround);
       if (!talk) {
         lastOffer = null;
-        radio.offer(due && `Contact ${label(due)}`); radio.status(null);
+        radio.offer(due && `Contact ${label(due)}`);
+        // Said, or it looks as if the radio has forgotten you (Joris at Zwartberg, 2026-12-29).
+        radio.status(sim && me.onGround && !due ? 'No tower here: go when the runway is clear' : null);
         return;
       }
 

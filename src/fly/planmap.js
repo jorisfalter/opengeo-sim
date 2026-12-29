@@ -39,9 +39,11 @@ const clock = (seconds) => {
  * @param o.here      () => the aircraft as the flight model reports it
  * @param o.minRunway metres, what the runway choice prefers
  * @param o.weather   whether the wind counts
+ * @param o.going     () => the code of the field the plan ends at, or null
+ * @param o.onList    opens the plan as a list
  * @param o.onUse     ({ from, to, points, altM, fuelKg, move }) => void
  */
-export function createPlanMap({ type, here, weather = () => true, onUse, onNotice }) {
+export function createPlanMap({ type, here, weather = () => true, going = () => null, onList, onUse, onNotice }) {
   const root = document.createElement('div');
   root.className = 'fly-route';
   root.innerHTML = `
@@ -55,7 +57,7 @@ export function createPlanMap({ type, here, weather = () => true, onUse, onNotic
       <p class="fly-route__credit">Sentinel-2 cloudless by EOX · beacons: OurAirports</p>
     </div>
     <div class="fly-route__side">
-      <header><h2>Plan a route</h2><button type="button" data-do="close" title="Close">×</button></header>
+      <header><h2>Plan a route</h2><button type="button" class="fly-route__list" data-do="list" title="The plan point by point, with heights to type over">As a list</button><button type="button" data-do="close" title="Close">×</button></header>
       <div class="fly-route__ends">
         <label>From <input data-end="from" autocomplete="off" placeholder="Code or name"></label>
         <label>To <input data-end="to" autocomplete="off" placeholder="Code or name, e.g. Melun"></label>
@@ -483,6 +485,7 @@ export function createPlanMap({ type, here, weather = () => true, onUse, onNotic
     }
     if (drop !== undefined) { points.splice(Number(drop), 1); refresh(); return; }
     if (act === 'close') show(false);
+    if (act === 'list') { show(false); onList?.(); }
     if (act === 'in') zoom(1);
     if (act === 'out') zoom(-1);
     if (act === 'fit') fit();
@@ -506,6 +509,9 @@ export function createPlanMap({ type, here, weather = () => true, onUse, onNotic
       if (start && start.ident !== from?.ident) setEnd('from', start);
       else if (start && !start.field) { from = start; refresh(); }
     }
+    const goal = to ? null : going();
+    const field = goal && searchAirports(goal, 1)[0];
+    if (field?.ident === goal && goal !== from?.ident) setEnd('to', asEnd(field));
     fit();
     refresh();
     if (!to && window.matchMedia('(pointer: fine)').matches) root.querySelector('[data-end="to"]').focus();
