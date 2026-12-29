@@ -269,6 +269,10 @@ Nairobi (HKJK), software rendering, a minute after the service answers again:
 
 The ground itself was drawn in both: this costs and returns the streets only.
 
+A slow line is not a dead one. Twenty zoom-14 tiles of a city (11.4 MB) asked
+for at once over one throttled connection to the real service: the longest any
+tile was silent was 0.7 s at 8 Mbit/s, 1.8 s at 3 and 5.3 s at 1.
+
 ## Known limits
 
 - OSM's roads are where the paint is; where OSM has no streets (much of
