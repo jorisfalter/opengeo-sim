@@ -155,9 +155,10 @@ for (const until = Date.now() + WATCH * 1000; Date.now() < until;) {
 }
 note(`the picture stands still: ${calm.lighter + calm.darker} pixels changed between two frames`);
 
-// The same view with the pass off: what went dark was a flake. A few
-// pixels go lighter as well: the pass moves the anti-aliasing of the
-// runway's edges by a pixel (1,616 darker against 319 lighter, 29 Dec).
+// The same view with the pass off: what went dark was a flake. What
+// goes lighter is scenery still arriving, and on a slow machine that can
+// fail this check (965 lighter once, 29 Dec); the pass itself, on without
+// snow in a picture that stood still, changed 0 of 35,000 pixels.
 await evaluate('window.__fly.snowfall.toggle(false)');
 await evaluate(frames(3));
 state = await evaluate(snow);

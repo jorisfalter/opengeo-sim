@@ -18,7 +18,7 @@
 - [ ] **Joris kijkt**: `?start=ENBO&snowfall=2`, stilstaan en dan starten; ook `&time=22:00` met de wielen uit. Lijken de strepen in de vlucht op sneeuw of op krassen (`LONGEST`, `STREAK_FADE`, `amountOf` in `snowflakes.js`)? Blijft het soepel op de tablet (niet gemeten)?
 - [ ] De druppels op het glas blijven ook bij sneeuw; sneeuw blijft nergens liggen en de baan remt niet slechter.
 - [ ] Vlokken zwaaien mee als de vliegrichting draait, en staan in het buitenaanzicht ook vóór het toestel.
-- [ ] `test:snowfall:sky` in de `sky`-job van CI (`.github/`, wacht op Joris); eerst de wisselende beeldvergelijking stabiel maken.
+- [ ] `test:snowfall:sky` in de `sky`-job van CI (`.github/`, wacht op Joris); eerst de beeldvergelijking stabiel maken: die faalt soms door landschap dat nog binnenkomt (de pas zelf verandert zonder sneeuw 0 beeldpunten).
 - [ ] **randomlander: `sky.js` is veranderd** (nieuwe sleutel `precipTopM` in de toestand, achterwaarts compatibel). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
 
 ## Regels op het glas door elkaar (2026-12-29)
