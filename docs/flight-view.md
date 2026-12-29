@@ -7627,3 +7627,50 @@ where the map has one. They keep to daylight, so the night is as it was.
 airports, and flies six hours of both kinds on one runway. Busy business
 fields are still far short: Teterboro really has about 480 a day and has 47
 here, because one figure per kind of field knows nothing about New York.
+
+## Taxiways and aprons when Overpass does not answer (28 December 2026)
+
+An airport without a baked file has its taxiways and aprons from Overpass, a
+free and shared service. When that was busy the page asked for up to fifty
+seconds, tried once more two minutes later at best, and until then the field
+was a runway with nothing beside it. Twelve random fields with an ICAO code
+and a paved runway of more than 6,000 ft were put on the list; seven were
+asked before the time ran out: four answers in 0.8 to 1.1 s, and three
+failures after 11.5, 11.6 and 50.0 s. (One server's afternoon, and partly
+that server's own quota: a sample, not a rate.)
+
+The same OpenStreetMap lines are in the vector tiles the roads and trees come
+from, and those answered for all seven in 0.08 to 0.32 s. So
+`pavingtiles.js` reads the `aeroway` layer at zoom 14 and gives it back in
+Overpass's form. It is asked when Overpass has failed, or has not answered
+after three seconds; a late answer of Overpass still replaces it, and it is
+not kept in IndexedDB, so the next visit asks Overpass again. A field that
+Overpass answers in time asks no extra tiles. `state.from` says `tiles`.
+
+Held against the baked files, which are Overpass's own answers:
+
+| field | taxiway centrelines, Overpass | tiles | aprons, Overpass | tiles |
+|-------|-------------------------------|-------|------------------|-------|
+| EDDF  | 115.9 km | 115.9 km | 163 ha | 163 ha |
+| LSZH  | 46.0 km  | 46.0 km  | 30 ha  | 60 ha  |
+| EHAM  | 90.6 km  | 91.5 km  | 128 ha | 139 ha |
+| KLAX  | 70.2 km  | 66.6 km  | 176 ha | 179 ha |
+| KJFK  | 76.1 km  | 60.5 km  | 281 ha | 281 ha |
+| VIDP  | 102.1 km | 126.6 km | 199 ha | 199 ha |
+
+What differs: tiles have no `taxilane` (15.7 km at Kennedy), no surface and
+no taxiway width; of an apron in several parts our conversion of Overpass
+keeps the first only (Zürich). The tiles turn a closed taxiway into a surface,
+whether it is a loop round grass or the outline of the asphalt; `SLAB_M` tells
+them apart by average width, and at Delhi, where nearly all of it is
+outlines, a fifth of the length is still an outline drawn as a line. A
+runway without a name that is not in line with a named one is left out,
+because a tile does not say whether it is grass: at Innsbruck that is the
+gliders' strip. For the same reason a field without a paved runway in the
+index gets nothing from the tiles (at four of 15 such fields asked, a
+runway the index has as grass, gravel or unknown would have become asphalt), and at a field with grass as well as
+asphalt a runway whose name the index does not know is left out. The runways that stay are the same pieces at the same length.
+
+What it does not do: the taxi route, the stands and the tower's traffic
+(`ground.js`) need the joined nodes and the stands, which tiles do not have,
+and still wait for Overpass.
