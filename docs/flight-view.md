@@ -7952,6 +7952,40 @@ Concorde has no flaps and keeps four steps.
 `F` still goes round through the bigger settings on its way to none, which in
 the airliners flashes `FLAP SPEED` for a second or so.
 
+## The coach says when to lift the nose (2026-12-29)
+
+Step three of the first take-off read "At 95 kt, hold ↓ to lift the nose" and
+then stood there, the same, for the whole roll. The speed it names is on a
+tape on the glass that nothing has explained yet, and the visitor is looking
+at the runway. What being late costs, flown in the browser's own flight model
+with full power and a full pull at the given delay
+(`node scripts/measure-rotate.mjs`):
+
+| Metres of runway until the wheels leave | PC-24 | A320 | A380 | Concorde |
+| --- | --- | --- | --- | --- |
+| seconds from full power to the speed | 14 | 27 | 41 | 27 |
+| pulls at the speed | 519 | 1,145 | 1,997 | 1,869 |
+| 5 s late | 786 | 1,505 | 2,372 | 2,404 |
+| 10 s late | 1,127 | 1,902 | 2,779 | 3,015 |
+| never pulls | 1,799 | 2,235 | 4,593 | never |
+| shortest runway the dice offer the type | 838 | 1,999 | 2,987 | 3,048 |
+
+Ten seconds late the PC-24 is 290 m past the end of its shortest field and the
+others have 30 to 210 m left; nobody who waits for the aeroplane to fly itself
+off stays on the shortest runway.
+
+So the coach watches the speed (`rollProgress` in `coach.js`). During the roll
+a hairline along the bottom of the line fills from standstill to the rotation
+speed, and at that speed the line changes to "95 kt — now: hold ↓ to lift the
+nose." and lights up. It stays "now" until the wheels are off or the take-off
+is abandoned, also when the airspeed wavers back under the number. The bar is
+hidden from screen readers; the changed line is read once. With `?fdm=simple`,
+which reports no airspeed, the line is the old one.
+
+On a touch screen the step before it, "slide the throttle on the left to the
+top", ringed the small + above the slider; it rings the slider now.
+`npm run test:coach` walks all of it on paper.
+
 ## Propellers (2026-12-28)
 
 Every airliner was the same twin-jet, scaled: an ATR was a jet at four fifths,

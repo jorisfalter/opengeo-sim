@@ -39,6 +39,23 @@ const FLAPS_IN_M = 300;
 // so that the line does not come and go.
 const FLAPS_STAY = 0.65;
 
+/**
+ * How far along the take-off roll is, 0 to 1, and 1 is the moment to lift the
+ * nose. The line used to name a speed and leave the visitor to find it on the
+ * glass: fourteen seconds in the PC-24 between full power and that speed, with
+ * the picture to look at and a tape nobody has explained. Ten seconds late is
+ * 1,127 m of runway in that aeroplane, and the shortest field the dice offer
+ * it has 838 (`scripts/measure-rotate.mjs`). So the coach watches the speed
+ * itself: a bar that fills, and "now" when it is full.
+ *
+ * An aeroplane that does not report a speed (`?fdm=simple`) gives 0, and the
+ * line then stays the one it always was.
+ */
+export function rollProgress(now, type) {
+  const part = (now.kias ?? 0) / type.rotateKias;
+  return Number.isFinite(part) ? Math.max(0, Math.min(1, part)) : 0;
+}
+
 /** What is left to do once the wheels are away, from 'climb' or 'flaps'. */
 function afterGear(stage, now) {
   // Wheels out again is somebody arriving, who wants the flaps where they are.
@@ -89,11 +106,19 @@ export function deviceOf({ touch, source }) {
  * What to say for a stage: { text, target }.
  *
  * `target` is the `data-action` of the control to ring, or null when the
- * control is not a button (the arrow keys, a thumb on the glass).
+ * control is not a button (the arrow keys, a thumb on the glass). `now` is
+ * true once the speed to lift the nose at is there (see `rollProgress`), and
+ * only changes what 'rotate' says.
  */
-export function lineFor(stage, device, type) {
+export function lineFor(stage, device, type, now = false) {
   const vr = `${type.rotateKias} kt`;
   const lines = {
+    now: {
+      keys: [`${vr} — now: hold ↓ to lift the nose.`, null],
+      mouse: [`${vr} — now: pull the mouse towards you to lift the nose.`, null],
+      touch: [`${vr} — now: drag a thumb downwards on the right half of the screen.`, null],
+      gamepad: [`${vr} — now: pull the left stick back to lift the nose.`, null],
+    },
     brake: {
       keys: ['Release the parking brake: press B, or click Brake ON.', 'brakes'],
       // The pointer is gone while the mouse is the stick: nothing to click with.
@@ -134,7 +159,8 @@ export function lineFor(stage, device, type) {
   };
   // Nothing to do until there is speed for the flaps: the same words as at the
   // end, because the visitor is flying.
-  const [text, target] = lines[stage === 'climb' ? 'done' : stage][device];
+  const which = stage === 'climb' ? 'done' : stage === 'rotate' && now ? 'now' : stage;
+  const [text, target] = lines[which][device];
   return { text, target };
 }
 
@@ -171,6 +197,9 @@ export function createCoach(root, type, { touch = false } = {}) {
   box.innerHTML =
     '<b class="fly-coach__step" data-el="coachStep"></b>' +
     '<span class="fly-coach__text" data-el="coachText"></span>' +
+    // The roll towards rotation speed. A picture of the same thing the line
+    // says, so nothing for a screen reader, which would hear every knot.
+    '<i class="fly-coach__bar" data-el="coachBar" aria-hidden="true" hidden></i>' +
     '<button type="button" class="fly-coach__close" aria-label="Hide the take-off steps" title="Hide the take-off steps">×</button>';
   // After the strip when there is one, so the line sits under the controls it
   // talks about; the strip is in the document on a phone too, only hidden.
@@ -179,6 +208,7 @@ export function createCoach(root, type, { touch = false } = {}) {
   else (root.querySelector('.fly-hud') ?? root).append(box);
   const step = box.querySelector('[data-el="coachStep"]');
   const text = box.querySelector('[data-el="coachText"]');
+  const bar = box.querySelector('[data-el="coachBar"]');
 
   // The ones that ask for something, which is what is counted out. Concorde
   // has no flaps, and so one fewer.
@@ -188,13 +218,22 @@ export function createCoach(root, type, { touch = false } = {}) {
 
   let stage = 'brake';
   let shown = '';
+  // The speed to lift the nose at has been reached on this roll. Kept until
+  // the roll is over one way or the other: an airspeed that wavers round the
+  // number must not make the line say "now" and take it back.
+  let rotateNow = false;
+  let barAt = null;
   let closed = false;
   let timer = null;
 
   const ring = (target) => {
     for (const node of root.querySelectorAll('.is-coached')) node.classList.remove('is-coached');
     if (!target) return;
-    for (const node of root.querySelectorAll(`[data-action="${target}"]`)) {
+    // On a touch screen the line for the power says to slide the throttle,
+    // and the slider is not a button with an action: it is found by name, and
+    // ringed instead of the small + above it.
+    const what = touch && target === 'thr-up' ? '[data-el="touchThrottle"]' : `[data-action="${target}"]`;
+    for (const node of root.querySelectorAll(what)) {
       node.classList.add('is-coached');
     }
   };
@@ -228,14 +267,25 @@ export function createCoach(root, type, { touch = false } = {}) {
       const was = stage;
       stage = nextStage(stage, now);
       const device = deviceOf({ touch, source: now.source });
-      const line = lineFor(stage, device, type);
-      const key = `${stage}|${device}`;
+      // How far the roll has got, in whole hundredths: the bar is redrawn a
+      // hundred times in a take-off, not sixty times a second.
+      const rolling = stage === 'rotate';
+      const part = rolling ? Math.round(rollProgress(now, type) * 100) : -1;
+      rotateNow = rolling && (rotateNow || part >= 100);
+      if (part !== barAt) {
+        barAt = part;
+        bar.hidden = !rolling;
+        if (rolling) bar.style.setProperty('--fly-coach-roll', `${rotateNow ? 100 : part}%`);
+      }
+      const line = lineFor(stage, device, type, rotateNow);
+      const key = `${stage}|${device}|${rotateNow}`;
       if (key === shown) return;
       shown = key;
       const at = steps.indexOf(stage);
       step.textContent = at < 0 ? '✓' : `${at + 1}/${steps.length}`;
       text.textContent = line.text;
       box.classList.toggle('is-done', at < 0);
+      box.classList.toggle('is-now', rotateNow);
       ring(line.target);
       if (stage === was) return;
       // Stepped aside, and then nothing left to ask: gone without a word. The
