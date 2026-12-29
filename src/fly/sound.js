@@ -193,6 +193,21 @@ const decode = (ctx, data) =>
     promise?.then?.(resolve, reject);
   });
 
+const VOLUME_KEY = 'fly.volume';
+/** Where the slider stands until somebody moves it. It used to be all the way up. */
+export const DEFAULT_VOLUME = 0.55;
+/** A slider that halves the sound at half way: the ear hears ratios. */
+export const loudness = (v) => v * v;
+/** Voices go down more slowly than engines, so that a quiet cockpit is one you can hear the radio in. */
+export const voiceLoudness = (v) => (v > 0 ? Math.min(1, 0.15 + 1.05 * v) : 0);
+function storedVolume() {
+  try {
+    const kept = localStorage.getItem(VOLUME_KEY);
+    const v = kept === null ? NaN : Number(kept);
+    return v >= 0 && v <= 1 ? v : DEFAULT_VOLUME;
+  } catch { return DEFAULT_VOLUME; }
+}
+
 /**
  * @param {object} [options]
  * @param {object} [options.voice]  the engine's numbers, from fleet.js
@@ -207,6 +222,7 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
   let parts = null;
   let on = false;
   let ducked = false;
+  let volume = storedVolume();
   // Whether the wheels were down last frame, so that the moment they arrive
   // can be heard.
   let wasDown = true;
@@ -241,7 +257,14 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
     // headset's intercom does. The horn goes with them; it is still heard.
     const duck = ctx.createGain();
     duck.gain.value = ducked ? DUCK : 1;
-    master.connect(guard).connect(duck).connect(ctx.destination);
+    // The pilot's own volume, last of all, so that the mix above stays the mix.
+    const loud = ctx.createGain();
+    loud.gain.value = loudness(volume);
+    loud.connect(ctx.destination);
+    const callLoud = ctx.createGain();
+    callLoud.gain.value = voiceLoudness(volume);
+    callLoud.connect(ctx.destination);
+    master.connect(guard).connect(duck).connect(loud);
 
     const buffer = noiseBuffer(ctx);
 
@@ -352,10 +375,10 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
     // The callouts, past the limiter and the duck: see CALLOUT_LEVEL.
     const callGain = ctx.createGain();
     callGain.gain.value = CALLOUT_LEVEL;
-    callGain.connect(ctx.destination);
+    callGain.connect(callLoud);
 
     parts = {
-      callGain,
+      callGain, callLoud, loud,
       duck, master, coreGain, coreFilter, oscillators, whine, whineGain, air, airGain,
       roll, rollGain, rattle, rattleGain, shakeDepth, hornGain, recorded,
     };
@@ -474,7 +497,7 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.35, ctx.currentTime + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(parts.loud);
     osc.start();
     osc.stop(ctx.currentTime + 0.4);
   }
@@ -482,6 +505,16 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
   return {
     get enabled() {
       return on;
+    },
+
+    /** 0 to 1, as the slider has it; kept for the next flight. */
+    get volume() { return volume; },
+    set volume(to) {
+      volume = Math.min(1, Math.max(0, Number(to) || 0));
+      try { localStorage.setItem(VOLUME_KEY, String(volume)); } catch { /* private window */ }
+      if (!parts) return;
+      ramp(parts.loud.gain, loudness(volume), 0.03);
+      ramp(parts.callLoud.gain, voiceLoudness(volume), 0.03);
     },
 
     /**

@@ -97,6 +97,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
           <button data-view="top" title="Straight down on the aeroplane — scroll to zoom. Useful on the ground, where the corner map is too small to tell one stand from the next.">Top down</button>
           <button data-view="free">Free look</button>
           <button data-action="sound" data-el="soundButton">Sound</button>
+          <input type="range" class="fly-hud__volume" data-volume min="0" max="1" step="0.05" title="Volume" aria-label="Volume" hidden>
           <button data-action="map">Map</button>
           <button data-action="traffic" data-el="trafficButton">Traffic</button>
           <button data-action="plan">Plan</button>
@@ -588,6 +589,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
     tiltKeys: el('tiltKeys'),
     tiltStatus: el('tiltStatus'),
     soundButton: el('soundButton'),
+    volume: root.querySelector('[data-volume]'),
     touchSound: el('touchSound'),
     stickDraw: el('stickDraw'),
     qnh: el('qnh'),
@@ -753,6 +755,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       nodes.tiltButton.classList.toggle('is-on', Boolean(extra.tilting));
       nodes.invertButton.classList.toggle('is-on', Boolean(extra.pitchInverted));
       nodes.tiltKeys.classList.toggle('is-on', Boolean(extra.tilting));
+      if (nodes.volume) nodes.volume.hidden = !extra.sound;
       for (const node of [nodes.soundButton, nodes.touchSound]) {
         node.classList.toggle('is-on', Boolean(extra.sound));
         node.textContent = extra.sound ? 'Sound on' : 'Sound off';
