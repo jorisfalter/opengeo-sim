@@ -6,6 +6,14 @@
   "At 95 kt, hold ↓" liet de bezoeker zelf de snelheid op het glas zoeken; tien seconden te laat kost in de PC-24 1.127 m baan (kortste aangeboden veld 838 m). Nu vult een dunne balk zich tijdens de rol, en op de rotatiesnelheid wordt de regel "95 kt — now: hold ↓ to lift the nose." en licht de kaart op, in de woorden van toetsenbord, muis, duim of gamepad (`rollProgress` en `lineFor` in `coach.js`). Op touch is bij "gas" nu de schuif omrand in plaats van de +. `npm run test:coach`, `node scripts/measure-rotate.mjs`, `docs/flight-view.md`. Review 2026-12-29: rebase op #191 zonder conflict; de tabel nagemeten, zelfde getallen; build, `test:coach`, `test:firstclimb`, `test:approach`, `test:fdm`, `test:veld` groen, browsertests aan CI; beeld niet bekeken.
 - [ ] **Joris kijkt**: `?start=lflb&coach=1`, rem los, vol gas: vult de balk zich, en valt de oplichtende regel op 95 kt genoeg op (`.fly-coach.is-now` in `fly.css`)? Op de tablet: ring om de gasschuif.
 - [ ] Startmenu: de laadregel blijft op "Surveying the airfields against the terrain…" staan zolang het menu open is (bestond al, `main.js`; gemeld door de schrijver).
+## Snelheid: welke routes komen langs (2026-12-29)
+
+- [x] **Zoeken welke lijntoestellen langskomen kostte boven Europa 190–280 ms per 15 km, plus 36–107 ms in één stuk bij het laden** (2026-12-29)
+  Nu op de eenheidsbol (`lookout`, `routeWindow` in `movements.js`): Schiphol 19–47 ms, geen middelpunten meer. Zelfde routes, zelfde stuk van elk; `test-traffic.mjs` (in `test:veld`) houdt de oude manier ernaast op 100 plaatsen. `docs/loading.md`. Review 2026-12-29: rebase op #191 zonder conflict; met een eigen script op 400 andere plaatsen nul verschillen in 54.629 routes, 5,6× sneller; de snelheidseis in de test van 3× naar 2×, zodat een drukke CI-machine hem niet laat vallen. Build en alle node-tests uit CI groen, browsertests aan CI.
+- [ ] Niet gemeten op een echte tablet.
+- [ ] Geprobeerd en teruggedraaid: vliegmodel en veldenindex al vragen bij het openen. Ze delen dan de lijn met de motor en het startmenu komt 0,7–1,2 s later (10 Mbit/s). Kan wel als de server verzoeken na elkaar stuurt: meten op de echte site.
+- [ ] Acht lijnvliegtuigmodellen (`public/fly/liners/*.glb`, 312 kB elk) verschillen 98 bytes: één model met acht kleurstellingen scheelt geheugen en downloads.
+- [ ] `runwayfixes.json` (0,20 MB gzip per start) bij het inpakken in `index.pack.json` verwerken.
 
 ## Grondverkeer als Overpass niet antwoordt (2026-12-29)
 
