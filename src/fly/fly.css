@@ -2650,6 +2650,38 @@ body {
   color: #78e6a0;
 }
 
+/* The moment the line has been waiting for: the same box, lit. */
+.fly-coach.is-now {
+  border-color: #ffd166;
+  background: rgba(58, 44, 8, 0.94);
+  box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.45);
+}
+
+.fly-coach.is-now .fly-coach__text {
+  color: #fff;
+  font-weight: 600;
+}
+
+/* How far the take-off roll has got towards the speed to lift the nose at:
+   a hairline along the bottom of the box, full when the line says "now". */
+.fly-coach__bar {
+  position: absolute;
+  right: 12px;
+  bottom: 2px;
+  left: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    #ffd166 var(--fly-coach-roll, 0%),
+    rgba(255, 255, 255, 0.16) var(--fly-coach-roll, 0%)
+  );
+}
+
+.fly-coach__bar[hidden] {
+  display: none;
+}
+
 .fly-coach__close {
   flex: none;
   width: 32px;

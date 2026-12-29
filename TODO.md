@@ -1,5 +1,11 @@
 # TODO
 
+## De coach zegt wanneer je de neus optilt (2026-12-29)
+
+- [x] **Stap 3 van de eerste start bleef de hele rol dezelfde regel** (2026-12-29)
+  "At 95 kt, hold ↓" liet de bezoeker zelf de snelheid op het glas zoeken; tien seconden te laat kost in de PC-24 1.127 m baan (kortste aangeboden veld 838 m). Nu vult een dunne balk zich tijdens de rol, en op de rotatiesnelheid wordt de regel "95 kt — now: hold ↓ to lift the nose." en licht de kaart op, in de woorden van toetsenbord, muis, duim of gamepad (`rollProgress` en `lineFor` in `coach.js`). Op touch is bij "gas" nu de schuif omrand in plaats van de +. `npm run test:coach`, `node scripts/measure-rotate.mjs`, `docs/flight-view.md`. Review 2026-12-29: rebase op #191 zonder conflict; de tabel nagemeten, zelfde getallen; build, `test:coach`, `test:firstclimb`, `test:approach`, `test:fdm`, `test:veld` groen, browsertests aan CI; beeld niet bekeken.
+- [ ] **Joris kijkt**: `?start=lflb&coach=1`, rem los, vol gas: vult de balk zich, en valt de oplichtende regel op 95 kt genoeg op (`.fly-coach.is-now` in `fly.css`)? Op de tablet: ring om de gasschuif.
+- [ ] Startmenu: de laadregel blijft op "Surveying the airfields against the terrain…" staan zolang het menu open is (bestond al, `main.js`; gemeld door de schrijver).
 ## Snelheid: welke routes komen langs (2026-12-29)
 
 - [x] **Zoeken welke lijntoestellen langskomen kostte boven Europa 190–280 ms per 15 km, plus 36–107 ms in één stuk bij het laden** (2026-12-29)
@@ -125,7 +131,6 @@
 - [ ] **Joris kijkt**: `?start=lflb&coach=1`: geen rood `GEAR` na G, en komt de kleppenregel op een goed moment?
 - [ ] `test:firstclimb` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] `F` loopt door vol kleppen naar 0 (kort rood `FLAP SPEED` in de A320 en A380): een aparte toets of knop voor "kleppen in".
-- [ ] Coach: "nu" zeggen zodra de rotatiesnelheid er is.
 
 ## Lichte toestellen op lijnvelden (2026-12-28)
 
@@ -284,7 +289,6 @@
   Toetsen werden gelezen op hun plaats op een Amerikaans toetsenbord (`event.code`). Op AZERTY waren W en M dood, was Q rollen in plaats van roer en wisselde de komma de besturingswet; op QWERTZ riep Y de toren niet. Nu telt wat op de toets staat (`controlOf` in `src/fly/controls.js`), en de plaats alleen als er niets bruikbaars op staat. De Franse Z blijft gas geven. `npm run test:keys`, ook in `test:veld`. Review 2026-12-28: rebase op #141 zonder conflict; `test:keys` faalt op de oude code en slaagt nu; build, `test:approach`, `test:veld`, `test:coach`, `test:stuur` groen.
 - [ ] Op een echt AZERTY-toetsenbord proberen: `?start=lflb&coach=1`, B, dan W vasthouden.
 - [ ] Op AZERTY is de toets `;`/`.` nu roer links zonder shift en roer rechts met shift; op QWERTZ roepen Y en Z allebei de toren.
-- [ ] Coach op touch: bij "gas" wordt de schuif niet omrand.
 ## Snelheid: eerste beeld (2026-12-28)
 
 - [x] **Voorpagina en laadscherm bleven leeg tot de 3D-motor binnen was** (2026-12-28)
@@ -699,7 +703,7 @@
 - [x] **De eerste start stap voor stap** (2026-12-25)
   De enige uitleg was één melding van 2,2 s die op een aanraakscherm de toetsen B en W noemde. Nu één regel die blijft tot de stap gedaan is (rem, gas, roteren, wielen), in de woorden van toetsenbord, duim of gamepad, met de knop omrand. `src/fly/coach.js`, `npm run test:coach`. Eén keer per browser; `?coach=1` forceert, `?coach=0` nooit. `shot.mjs` zet `coach=0`. Bij de review: in de browser nagelopen (rem los → gas → roteren, rem terug → stap 1), gefotografeerd bij LFLB en LSGS overdag, LFLB en LFLY 's nachts.
 - [ ] `test:coach` staat in `package.json`, nog niet in CI (`.github/`).
-- [ ] Coach op een echte telefoon en tablet proberen; alleen met aanraak-emulatie getest. Gamepad-tekst niet met een gamepad geprobeerd. Op touch wordt bij "gas" niets omrand (de schuif heeft geen `data-action`).
+- [ ] Coach op een echte telefoon en tablet proberen; alleen met aanraak-emulatie getest. Gamepad-tekst niet met een gamepad geprobeerd.
 - [ ] "Request take-off Y", "Map off (N)": toetsnamen op een aanraakscherm. De coach noemt de toren niet.
 - [ ] "no observation through (HTTP 404)" is geen tekst voor een bezoeker.
 ## Eigen databestanden na een haperende verbinding (2026-12-25)
