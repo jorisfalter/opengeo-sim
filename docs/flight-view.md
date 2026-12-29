@@ -7936,3 +7936,53 @@ and the number in its box follows. The map still has true north up.
 
 `npm run test:compass` prints the table and the count; `npm run test:paneel`
 reads the glass in the page.
+
+## Big airports as busy as two runways can be (2026-12-28)
+
+94 airports, with 38 % of all flights in the route table, have a busiest hour
+above the 44 movements the field you are at was drawn with: Schiphol 68,
+Heathrow 74, Los Angeles 124, Atlanta 141. It was the cap that held it there,
+not the runways. Arrivals also came 110 s apart whether or not anybody took
+off between them, which leaves no slack above about sixty.
+
+On a landing runway that nobody takes off from, two airliners are now 80 s
+apart, three miles at 140 kt, or as far as the field's own exit needs
+(`close` in `aerodrome.js`): the landing roll to the exit, the taxiway until
+it is clear of the runway, and 22 s. The exit matters. At Heathrow it is
+clear after 100 m; at Denver, Haneda and Singapore a fast exit runs beside the
+runway for 260 to 345 m, and at a flat 80 s those sent 5 to 11 an hour round.
+With a light aircraft in front or behind it stays 110 s, and a field with one
+runway is as it was. The most a field is asked for is `most`: 44 on one
+runway, up to 64 on two. Above that the taxiways fill up.
+
+**And the tower makes room for you.** More traffic alone made your own flight
+worse, and it was not good: of 40 approaches flown to 4 hubs from 18 km, 18
+met somebody still on the runway and were sent round. Now whoever would be on
+it when you get there, or be on top of you before that, is turned off the
+approach in time (`giveYouRoom()`; "break off approach, turn left and climb,
+traffic on final"). While you wait at the hold nobody else lines up
+(`wait()`). At a hub there are more aeroplanes than are drawn at once, 30 or
+12 on a small screen: a parked one now counts as three times as far away, so
+that is what is left out.
+
+Real taxiways, two hours at the rate of the table's busiest hour, before → after:
+
+```
+        landings/h     take-offs/h    moving at once   sent round/h
+EHAM    21.2 -> 32.0   21.8 -> 32.0   13.4 -> 20.7     0.0 -> 0.0
+EGLL    22.5 -> 32.5   21.3 -> 32.0   10.1 -> 17.5     0.0 -> 0.0
+KATL    22.5 -> 33.5   22.2 -> 31.5   10.2 -> 15.5     0.0 -> 0.0
+LFPG    21.8 -> 32.0   22.2 -> 30.5   12.1 -> 18.0     0.0 -> 0.0
+EDDF    21.8 -> 33.0   21.8 -> 31.5   11.0 -> 17.0     0.0 -> 0.0
+RJTT    22.2 -> 32.0   21.7 -> 33.5   11.1 -> 17.0     0.0 -> 0.0
+KSFO    21.8 -> 30.0   21.7 -> 28.0    9.5 -> 13.7     0.0 -> 0.5
+KDEN    20.7 -> 26.0   19.3 -> 24.5   10.0 -> 12.1     0.2 -> 0.5
+
+you, at EHAM, EGLL, KATL and KLAX      before     after
+approaches sent round                  18 of 40   0 of 40
+longest wait at the hold               389 s      114 s
+```
+
+The columns before are three seeds, after is one. Still one landing and one
+departure runway: Atlanta lands on three. `npm run test:veld` flies a drawn
+hub and measures the spacing, the rate and your own turn.
