@@ -73,7 +73,10 @@ draws, with a table of its own per type (`OWN_LAMPS`), in metres from the
 centre of gravity. The PC-24's are where `scripts/build-pc24.mjs` paints its
 lamps on the model; the A320's, the A380's and Concorde's are read off the
 shapes in `aircraft.js`. `npm run test:craftlights` holds each table against
-the span in `fleet.js`.
+the span in `fleet.js`, and follows the line from the chase camera, the
+sides, ahead, above and below to the lamps that should show there through the
+triangles of the model itself. That is how the review found the A380's
+beacons half a metre inside its fuselage and its strobes behind the winglets.
 
 | | on the ground | on the runway, or rolling ≥ 40 kt, or flying |
 | --- | --- | --- |

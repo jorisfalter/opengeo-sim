@@ -110,32 +110,34 @@ export const PROP_LAMPS = Object.freeze([
  * tail lamp at the end of the fuselage, the beacon on the fin's bullet, the
  * taxi light on the nose leg); the others are read off the shapes in
  * aircraft.js: the wingtip, the tail cone, the crown and the belly, the nose.
- * Same order and kinds as LAMPS, each a few centimetres outside the skin.
+ * Same order and kinds as LAMPS, each a few centimetres outside the skin, and
+ * the wingtip strobes at the trailing edge: further forward the winglet stands
+ * between them and the chase camera. The test follows both on the models.
  */
 const own = (rows) => Object.freeze(rows.map((at, i) => Object.freeze({ ...LAMPS[i], at })));
 export const OWN_LAMPS = Object.freeze({
   pc24: own([
     [-8.56, 0.1, -0.08], [8.56, 0.1, -0.08], [0, -6.7, 0.33],
-    [0, -6.05, 3.5], [0, 0.5, -1.25],
+    [0, -6.05, 3.5], [0, 0.5, -1.4],
     [-8.56, -0.3, -0.05], [8.56, -0.3, -0.05], [0, -6.7, 0.42],
     [0, 6.85, -1.2],
   ]),
   a320: own([
     [-18.08, -5.3, 0.85], [18.08, -5.3, 0.85], [0, -20.7, 1.7],
     [0, 2, 2.2], [0, 2, -2.2],
-    [-18.08, -6.4, 0.95], [18.08, -6.4, 0.95], [0, -20.7, 1.88],
+    [-18.08, -7, 0.95], [18.08, -7, 0.95], [0, -20.7, 1.88],
     [0, 17.3, 0.48],
   ]),
   a380: own([
-    [-40.15, -16.3, 1.2], [40.15, -16.3, 1.2], [0, -36.85, 2.5],
-    [0, 10, 3.7], [0, 10, -3.7],
-    [-40.15, -18.6, 1.3], [40.15, -18.6, 1.3], [0, -36.85, 2.72],
+    [-40.15, -15.7, 1.2], [40.15, -15.7, 1.2], [0, -36.85, 2.5],
+    [0, 10, 4.35], [0, 10, -4.35],
+    [-40.15, -19.9, 1.3], [40.15, -19.9, 1.3], [0, -36.85, 2.72],
     [0, 36.45, 1.05],
   ]),
   concorde: own([
-    [-12.9, -18.6, -0.25], [12.9, -18.6, -0.25], [0, -32.7, 0.98],
+    [-12.9, -17.4, -0.25], [12.9, -17.4, -0.25], [0, -32.7, 0.98],
     [0, 6, 1.75], [0, 6, -1.75],
-    [-12.9, -21.5, -0.25], [12.9, -21.5, -0.25], [0, -32.7, 1.18],
+    [-12.9, -25.6, -0.25], [12.9, -25.6, -0.25], [0, -32.7, 1.18],
     [0, 29.4, -0.62],
   ]),
 });

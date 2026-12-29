@@ -10,6 +10,8 @@
 //
 // What this cannot check is how it reads in the dark. That is a pair of
 // eyes: `fly.html?start=EHAM&time=22:00`.
+import { readFileSync } from 'node:fs';
+import { SHAPES } from '../src/fly/aircraft.js';
 import { PROP } from '../src/fly/airframes.js';
 import { FLEET } from '../src/fly/fleet.js';
 import {
@@ -279,6 +281,65 @@ console.log('Your own aeroplane');
   check(placed.origin.every((v, i) => v === lifted[i]) && placed.lamps === OWN_LAMPS.pc24 && placed.size === 1, 'hung on the place the model is drawn at, at its own size');
   const day = lampsNow({ ...craft({ onGround: false }), seed: 0, twice: false }, placed, [placed.origin[0] + 60, placed.origin[1], placed.origin[2]], burn(0, 40000), 20);
   check(day && day[0] === 0 && day[5] > 0.4, 'by day: strobes, no position lamps');
+}
+
+console.log('Your own lamps against the model they hang on');
+{
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  // Metres of the line from `lamp` to `eye` before it leaves the last skin; 0 is a clear view.
+  const hidden = (triangles, eye, lamp) => {
+    const d = sub(eye, lamp); let far = 0;
+    for (const [a, b, c] of triangles) {
+      const e1 = sub(b, a); const e2 = sub(c, a); const p = cross(d, e2); const det = dot(e1, p);
+      if (Math.abs(det) < 1e-12) continue;
+      const t = sub(lamp, a); const u = dot(t, p) / det;
+      if (u < 0 || u > 1) continue;
+      const q = cross(t, e1); const v = dot(d, q) / det;
+      if (v < 0 || u + v > 1) continue;
+      const k = dot(e2, q) / det;
+      if (k > 1e-6 && k <= 1) far = Math.max(far, k * Math.hypot(...d));
+    }
+    return far;
+  };
+  /** The detailed PC-24: every triangle of the file, in metres right, forward, up. */
+  const fromGlb = (path) => {
+    const file = readFileSync(new URL(path, import.meta.url));
+    const size = file.readUInt32LE(12);
+    const json = JSON.parse(file.subarray(20, 20 + size).toString());
+    const read = (index, n) => {
+      const a = json.accessors[index]; const view = json.bufferViews[a.bufferView];
+      const [bytes, get] = { 5126: [4, 'readFloatLE'], 5125: [4, 'readUInt32LE'], 5123: [2, 'readUInt16LE'], 5121: [1, 'readUInt8'] }[a.componentType];
+      const from = 28 + size + (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
+      return Array.from({ length: a.count }, (_, i) => Array.from({ length: n }, (__, k) => file[get](from + i * (view.byteStride ?? bytes * n) + k * bytes)));
+    };
+    return json.nodes.flatMap((node) => json.meshes[node.mesh].primitives.flatMap((p) => {
+      const m = node.matrix;
+      const at = read(p.attributes.POSITION, 3).map((v) => [0, 1, 2].map((k) => m[k] * v[0] + m[4 + k] * v[1] + m[8 + k] * v[2] + m[12 + k]));
+      const ids = read(p.indices, 1);
+      return Array.from({ length: ids.length / 3 }, (_, i) => [0, 1, 2].map((k) => at[ids[3 * i + k][0]]));
+    }));
+  };
+  const fromShape = (shape) => SHAPES[shape]().flatMap(({ faces }) => faces.flatMap((face) => {
+    const f = face.map(([x, y, z]) => [-y, x, z]);
+    return f.slice(2).map((c, i) => [f[0], f[i + 1], c]);
+  }));
+  for (const [id, type] of Object.entries(FLEET)) {
+    const triangles = type.shape === 'pc24' ? fromGlb('../public/fly/own/pc24.glb') : fromShape(type.shape);
+    const far = type.spanM * 2;
+    const names = ['red', 'green', 'tail', 'top beacon', 'belly beacon', 'left strobe', 'right strobe', 'tail strobe', 'landing light'];
+    const sees = (from, eye, which) => {
+      const lost = which.map((i) => [names[i], hidden(triangles, eye, OWN_LAMPS[type.shape][i].at)]).filter(([, m]) => m > 0);
+      check(!lost.length, `${id}: ${from}, nothing of the aeroplane in front of ${which.map((i) => names[i]).join(', ')}`, lost.map(([n, m]) => `${n} hidden, ${m.toFixed(2)} m deep`).join('; '));
+    };
+    sees('from the chase camera', [0, -type.chase.back, type.chase.up], [2, 5, 6, 7]);
+    sees('from the left', [-far, 0, 4], [0, 3, 5]);
+    sees('from the right', [far, 0, 4], [1, 3, 6]);
+    sees('from ahead', [0, far, 3], [0, 1, 8]);
+    sees('from above', [0, 0, 200], [0, 1, 3, 5, 6]);
+    sees('from below', [0, 10, -200], [4]);
+  }
 }
 
 console.log(bad ? `\n${bad} check(s) failed` : '\nAll checks passed');
