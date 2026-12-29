@@ -63,6 +63,12 @@
 - [ ] Spiegels nalopen: private.coffee gaf 504 op alles, openstreetmap.fr 405 op de taxivraag.
 - [ ] Zürich: van een platform in delen (`relation` met meer `outer`s) houdt `surfacesFromOverpass` alleen het eerste: 30 in plaats van 60 ha.
 
+## Sturen met de muis (2026-12-28)
+
+- [x] **Klikken op het beeld gaf de muis nooit het stuur** (2026-12-28)
+  De toetsenlijst belooft het, maar Cesium annuleert elke `pointerdown` op het canvas en dan stuurt de browser geen `mousedown`. `controls.js` luistert nu naar pointer events (ook voor rondkijken met de rechterknop). Naar je toe = neus omhoog; een pijltje, Esc, P, een menu, de crashkaart en Free look geven de aanwijzer terug. `npm run test:keys`, en `npm run test:sky` klikt echt. Review: P laat de muis los, een klik in de film of met de autopiloot aan (koers of hoogte) pakt de aanwijzer niet, 4 % dode zone rond het midden; op 2026-12-29 met echte klikken in Chrome nagemeten.
+- [ ] **Joris**: `?start=lflb&coach=1` met een muis: klik op het beeld en start. Te gevoelig of te traag? (`scale` in `onMouseMove`, `controls.js`.)
+
 ## Ander verkeer in eigen kleuren (2026-12-28)
 
 - [x] **Ander verkeer dichtbij in de kleuren van zijn maatschappij; wielen in en schaduw weg na de start** (2026-12-28)

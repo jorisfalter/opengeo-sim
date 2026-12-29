@@ -154,7 +154,7 @@ const fpm = (ms) => (Math.round((ms / FT) * 60 / 100) * 100).toLocaleString('en-
 /**
  * What to say about it: { title, what, advice }.
  *
- * `device` is 'keys', 'touch' or 'gamepad' — the same three vocabularies the
+ * `device` is 'keys', 'mouse', 'touch' or 'gamepad' — the same vocabularies the
  * take-off steps speak (coach.js), because "hold ↓" is no use to a thumb.
  * `vref` is the approach speed for the flap that was set, in knots.
  */
@@ -167,11 +167,13 @@ export function describeCrash(verdict, device, vref) {
   const speed = `${Math.round(verdict.kias)} kt`;
   const pull = {
     keys: 'hold ↓',
+    mouse: 'pull the mouse towards you',
     touch: 'drag a thumb downwards on the right half of the screen',
     gamepad: 'pull the left stick back',
   }[device];
   const power = {
     keys: 'hold W',
+    mouse: 'hold W',
     touch: 'slide the throttle on the left upwards',
     gamepad: 'hold the right trigger',
   }[device];

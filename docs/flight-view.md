@@ -56,7 +56,7 @@ npm run dev   # then open /fly.html
 | `N` | the moving map |
 | `R` | the flight plan, and where you are going |
 | `C` `L` `space` `1` `2` | camera, start picker, pause, time rate |
-| click | the mouse becomes a yoke, `Esc` lets go |
+| click | the mouse becomes a yoke (towards you is nose up); `Esc` or an arrow key lets go |
 
 There is also a **strip of buttons** in the corner — throttle lever, brakes,
 gear, flaps, autopilot — so the aeroplane can be flown with a trackpad and
@@ -7674,3 +7674,22 @@ asphalt a runway whose name the index does not know is left out. The runways tha
 What it does not do: the taxi route, the stands and the tower's traffic
 (`ground.js`) need the joined nodes and the stands, which tiles do not have,
 and still wait for Overpass.
+
+## The mouse flies the aeroplane (2026-12-28)
+
+"Click the picture and the mouse is the stick" was in the key legend and did
+nothing. Cesium listens on the same canvas and cancels every `pointerdown`,
+and a browser then sends no `mousedown`: measured, a click gave one
+`pointerdown` and nothing after it. `controls.js` now listens to pointer
+events, which also brings back the drag with the right button to look round.
+
+Towards you is nose up; it was written the other way round, which nobody could
+notice. A pitch or roll key takes the stick back at once and frees the pointer
+(shift and an arrow is still a glance), and so do Escape, a menu, the crash
+card, the film, the autopilot (P) and Free look, where a drag moves the camera.
+While the autopilot holds the heading or the height a click does nothing, or a
+stray one in the cruise would switch it out.
+Within 4 % of the middle the mouse counts as centred: it has no spring, and a
+stick a hair off centre would keep turning the aeroplane. The take-off steps and the
+crash card speak of the mouse while it is flying. `npm run test:keys`, and
+`npm run test:sky` clicks in a real browser.

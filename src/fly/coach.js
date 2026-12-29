@@ -57,6 +57,7 @@ export function deviceOf({ touch, source }) {
   if (source === 'gamepad') return 'gamepad';
   // Tilt and a thumb are both a phone; a keyboard on a tablet is a keyboard.
   if (touch) return 'touch';
+  if (source === 'mouse') return 'mouse';
   return 'keys';
 }
 
@@ -71,26 +72,32 @@ export function lineFor(stage, device, type) {
   const lines = {
     brake: {
       keys: ['Release the parking brake: press B, or click Brake ON.', 'brakes'],
+      // The pointer is gone while the mouse is the stick: nothing to click with.
+      mouse: ['Release the parking brake: press B.', 'brakes'],
       touch: ['Release the parking brake: tap Brake ON.', 'brakes'],
       gamepad: ['Release the parking brake: press A.', 'brakes'],
     },
     power: {
       keys: ['Full power: hold W until the lever reads 100%.', 'thr-up'],
+      mouse: ['Full power: hold W until the lever reads 100%.', 'thr-up'],
       touch: ['Full power: slide the throttle on the left to the top.', 'thr-up'],
       gamepad: ['Full power: hold the right trigger.', 'thr-up'],
     },
     rotate: {
       keys: [`Keep straight with Q and E. At ${vr}, hold ↓ to lift the nose.`, null],
+      mouse: [`Keep straight with Q and E. At ${vr}, pull the mouse towards you to lift the nose.`, null],
       touch: [`At ${vr}, drag a thumb downwards on the right half of the screen to lift the nose.`, null],
       gamepad: [`At ${vr}, pull the left stick back to lift the nose.`, null],
     },
     gear: {
       keys: ['Climbing. Press G to raise the gear.', 'gear'],
+      mouse: ['Climbing. Press G to raise the gear.', 'gear'],
       touch: ['Climbing. Tap Gear DOWN to raise the gear.', 'gear'],
       gamepad: ['Climbing. Press B to raise the gear.', 'gear'],
     },
     done: {
       keys: ['You are flying. Arrows steer, W and S set the power, P is the autopilot.', null],
+      mouse: ['You are flying. The mouse steers, W and S set the power, Esc frees the pointer.', null],
       touch: ['You are flying. Drag on the right half to steer; AP flies it for you.', null],
       gamepad: ['You are flying. Left stick steers, triggers set the power.', null],
     },
