@@ -73,6 +73,21 @@ export const descentSlope = (type, groundSpeed) =>
   Math.min(GLIDE, (SINK_SHARE * (type.apSink ?? 10)) / Math.max(60, groundSpeed));
 
 /**
+ * Where the way down begins, for whoever flies it: metres still to go to the
+ * top of descent, negative once it is behind.
+ *
+ * @param o.alt    the height to come down from, model metres
+ * @param o.toGo   metres still to fly to the threshold
+ */
+export function topOfDescent(type, { end, datum = 0, alt, toGo, groundSpeed }) {
+  const joinM = joinDistance(end);
+  const joinAlt = datum + (end.elevFt + TCH_FT) * FT + joinM * GLIDE;
+  const slope = descentSlope(type, groundSpeed);
+  const needs = joinM + LEVEL_M + Math.max(0, alt - joinAlt) / slope;
+  return { needs, todIn: toGo - needs, joinFt: (joinAlt - datum) / FT, fpm: (slope * groundSpeed / FT) * 60 };
+}
+
+/**
  * @param type the aeroplane, from fleet.js
  * @param {(text: string) => void} [o.onNotice]
  */
