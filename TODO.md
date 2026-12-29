@@ -1,5 +1,14 @@
 # TODO
 
+## Schepen op zee (2026-12-28)
+
+- [x] **De zee was leeg** (2026-12-28)
+  Vrachtschepen en vissersboten op de echte vaarroutes (World Bank AIS-dichtheid, 1,07 MB gebakken), veerboten op de OSM-veerlijnen, met kielzog en 's nachts lichten. `ships.js`, `shiptracks.js`, `npm run test:ships` (in `test:veld`), `docs/ships.md`. `?ships=0` laat ze weg. Review 2026-12-28: rebase op #164 zonder conflict; hersteld: op lange rechte veerlijnen (tot 39 km, Los Angeles) voer het schip halverwege tot 30 m onder water, kielzog liep over de oever, veerboot lag half op de kade. Beeld niet gezien, browsertests aan CI. Tweede review 2026-12-29: rebase op #179, conflicten in `main.js`, `package.json`, `README.md` en `TODO.md` met beide kanten opgelost (naast de geparkeerde auto's); in Googles 3D-wereld nu ook uit, net als `parked`; build, `test:ships` (ook `--live`, 15 plaatsen), `test:veld`, `test:approach`, `test:fdm` groen.
+- [ ] **Joris kijkt**: `?lat=51.97&lon=3.95&alt=600&hdg=280`, ook met `&time=22:00`: geloofwaardig, te veel of te weinig schepen, en blijft het soepel op de tablet (niet gemeten)?
+- [ ] Aantallen zijn een schatting (`PER_KM2`, `FERRY_GAP_M` in `shiptracks.js`): te weinig vrachtschepen bij Dover, waarschijnlijk te veel veerboten bij Los Angeles.
+- [ ] Geen afgemeerde schepen, geen jachten, niets op het meer van Genève en smalle rivieren; schepen varen door bruggen en elkaar.
+- [ ] **randomlander: `vectortile.js` exporteert nu `gunzip`** (achterwaarts compatibel; alleen van belang als zij dat bestand kopiëren). Melden met `bot-msg` kon vanuit de review niet.
+
 ## Condensstrepen (2026-12-28)
 
 - [x] **Lijntoestellen hoog in de lucht trekken nu strepen, wereldwijd** (2026-12-28)

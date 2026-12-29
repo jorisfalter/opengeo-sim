@@ -88,6 +88,8 @@ import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
 import { createParkedCars } from './parkedcars.js';
+import { createShips } from './ships.js';
+import { SHIPS_CREDIT } from './shiptracks.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
@@ -1664,6 +1666,9 @@ async function main() {
   // sharp photograph shows them already (parkedcars.js). `?parked=0`.
   const parked = createParkedCars(viewer, { ready: boxesReady, loader: things, photographed: roads.photographed });
   if (params.get('parked') === '0') parked.toggle(false);
+  // Ships on the lanes and ferries on their lines. `?ships=0` leaves them out.
+  const ships = createShips(viewer);
+  if (params.get('ships') === '0') ships.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
   // from the lamps that are placed one by one. `?glow=0` turns it off.
@@ -1886,6 +1891,7 @@ async function main() {
       skyline.toggle(false);
       pylons.toggle(false);
       parked.toggle(false);
+      ships.toggle(false);
       nightscape.toggle(false);
       for (const lamps of [lights, papi]) {
         if (lamps.toggle() !== false) lamps.toggle();
@@ -1933,6 +1939,7 @@ async function main() {
   panel.attribute(PAINT_CREDIT);
   panel.attribute(SKYLINE_CREDIT);
   panel.attribute(PYLONS_CREDIT);
+  panel.attribute(SHIPS_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -3651,6 +3658,9 @@ async function main() {
       parked.update(aircraft.lat, aircraft.lon, {
         night: sky.state?.night ?? 0, light: sky.gloom ?? 1, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
+      ships.update(aircraft.lat, aircraft.lon, delta, {
+        night: sky.state?.night ?? 0, visibility: sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
+      });
       streets.update(aircraft.lat, aircraft.lon, sky.state?.night ?? 0, aircraft.agl ?? 0,
         sky.enabled ? sky.state?.visibility ?? 60000 : 60000);
       // Beyond the streets, the towns: 0.9 so the two overlap by a street
@@ -4763,6 +4773,7 @@ async function main() {
     streets,
     cars,
     parked,
+    ships,
     film,
     trees,
     pylons,
