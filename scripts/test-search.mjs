@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 
 import { cityOf, matchedAlias, nearestAirports, searchAirports, useAirports } from '../src/fly/airports.js';
 import { kmTo } from '../src/fly/gazetteer.js';
-import { allTowns, fieldsNear, foldTown, forgetTowns, loadTowns, searchRows, searchTowns, townWhere, townsReady, useTowns } from '../src/fly/towns.js';
+import { allTowns, fieldsNear, fieldsNearYou, foldTown, forgetTowns, loadTowns, searchRows, searchTowns, townWhere, townsReady, useTowns } from '../src/fly/towns.js';
 
 const read = async (path) => JSON.parse(await readFile(resolve(path), 'utf8'));
 const index = await read('public/airports/index.json');
@@ -305,6 +305,30 @@ for (const [low, high, label] of [[60, 99, 'a million and more'], [55, 60, '300,
   if (count.after / count.n < 0.93 || count.after4 / count.n < 0.9) grown = false;
 }
 ok('at least nine towns in ten find a field near them in the first four rows', grown);
+
+// "Near me": the same fields without typing. The position comes from the
+// browser, so what can be tested here is what is made of it.
+const you = (lat, lon, options) => fieldsNearYou({ lat, lon }, nearestAirports, options);
+const utrecht = you(52.09, 5.12);
+ok('near me in Utrecht: six fields at most, nearest first, and Schiphol is one of them',
+  utrecht.length > 1 && utrecht.length <= 6 && utrecht.some((row) => row.airport.ident === 'EHAM')
+  && utrecht.every((row, i) => !i || row.km >= utrecht[i - 1].km), utrecht.map((row) => row.airport.ident).join(' '));
+ok('…and each says how far and which way from you', utrecht.every((row) => /^\d+ km [NESW]+ of you$/.test(row.from)),
+  utrecht.map((row) => row.from).join(', '));
+ok('near me on the airfield itself', you(byIdent.get('LFLB').lat, byIdent.get('LFLB').lon)[0].from === 'where you are');
+const bigOnly = (airport) => airport.runways.some((runway) => (runway.lengthFt ?? 0) >= 9000 && runway.surface === 'hard');
+ok('near me in an A380 keeps to runways that will do, where there are any',
+  bigOnly(you(48.86, 2.35, { fits: bigOnly })[0].airport), you(48.86, 2.35, { fits: bigOnly }).map((row) => row.airport.ident).join(' '));
+ok('near me in the middle of the South Atlantic still finds an island', you(-30, -15).length > 0);
+let lonely = 0;
+let asked = 0;
+everyTown.forEach((each, i) => {
+  if (i % 60) return;
+  asked += 1;
+  if (!(you(each.lat, each.lon)[0]?.km <= 150)) lonely += 1;
+});
+console.log(`  near me, from ${asked} towns on every continent: ${asked - lonely} have a field within 150 km`);
+ok('near me finds a field within 150 km of 95 towns in a hundred', lonely / asked < 0.05, `${lonely} of ${asked} do not`);
 
 // And the towns have to stay a keystroke too.
 const t3 = performance.now();

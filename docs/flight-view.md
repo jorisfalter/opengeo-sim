@@ -397,6 +397,17 @@ English one ("den haag") are not found.
 What it still cannot do is a place that is not an airfield's town: "st moritz"
 finds nothing, because Samedan is where the runway is. (2026-12-25)
 
+**Near me.** The same list without typing: the button beside the search box
+asks the browser where it is (permission is only asked after the press) and
+`fieldsNearYou` in `towns.js` answers with up to six fields, by the same
+distance-against-runway rule, each with "12 km NW of you". From 531 towns
+sampled over every continent 527 have one within 150 km; where there is none
+the circle grows to 600 and then 2,500 km. The position is used in the page to
+sort the index and is not stored or sent; only the code of the field that is
+then chosen goes into the URL, as with every other start. A refusal says so
+and points at the search box; without https there is no button.
+(2026-12-28)
+
 **Four runways was a cap and Schiphol has six.** The build kept the four
 longest runways at each field, which is plenty at 33,729 of the 33,782 fields
 that have one — and at Amsterdam it quietly dropped the Zwanenburgbaan
