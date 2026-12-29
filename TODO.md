@@ -1430,3 +1430,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
   Een browser stopt `requestAnimationFrame` in een verborgen tabblad en Cesium vraagt zijn tegels tijdens het tekenen: 1 beeld in 82 s in het logboek. Nu slaat een worker de maat (`src/fly/background.js`) tot de wereld er is, hooguit vier minuten; vliegtuig, geluid en logboek staan dan stil. `npm run test:background`, met `--page` in Chrome.
 - [ ] Duurt het laden met het tabblad open nog steeds een minuut op Joris' Mac? Dan meten waar die zit.
 - [ ] Safari remt misschien ook timers in een worker; niet geprobeerd.
+
+## Accenten op de radio (2026-12-29)
+
+- [x] **Wie praat, klinkt naar waar die vandaan komt** (2026-12-29)
+  `src/fly/accents.js`: een stem uit het land zelf leest het Engels voor. Verkeersleider: land van het veld; lijnvlucht: land van de maatschappij (168 van 369); klein vliegtuig: land van het veld. Uit met `?accents=0`. `npm run test:accents`.
+- [ ] Joris laten luisteren: verstaanbaar? Welke stemmen klinken te robotachtig (dan in JOKES)?
+- [ ] Grieks, Russisch, Japans, Chinees, Arabisch: nu Engelse stemmen; eerst horen of die stemmen Latijnse letters goed lezen.

@@ -20,6 +20,7 @@ import {
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { sharedLiveries } from './livery.js';
+import { airlineLand } from './accents.js';
 import { phrase, windWords } from './radio.js';
 import { landsHere, letsGo, nextStation, wantedField } from './station.js';
 import { createDesks } from './desks.js';
@@ -103,7 +104,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     say: (kind, from, extra) => transmit(kind, from, { ...extra, bye: extra.to?.field.ident !== from.field.ident }),
   });
   const transmit = (kind, from, extra = {}, options = {}) =>
-    radio.transmit(phrase(kind, { sign: sign(), ...extra }), { station: from.name, sign: sign(), mine: true, ...options });
+    radio.transmit(phrase(kind, { sign: sign(), ...extra }), { station: from.name, sign: sign(), land: from.field?.country, mine: true, ...options });
   const windSaid = () => windWords(field ? byCompass(report(field), field.lat, field.lon) : report(field));
   const facts = (extra = {}) => ({
     sign: sign(), runway: sim?.departing.runway, wind: windSaid(), qnh: qnh(), ...extra,
@@ -265,7 +266,10 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     };
     const lines = phrase(kind, words);
     if (lines.length) {
-      radio.transmit(lines, { station: works.name, sign: craft.sign });
+      radio.transmit(lines, {
+        station: works.name, sign: craft.sign, land: field.country,
+        craftLand: String(craft.airline).startsWith('ga') ? field.country : airlineLand(craft.airline),
+      });
     }
   }
 
