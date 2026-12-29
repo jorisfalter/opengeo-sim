@@ -14,7 +14,7 @@
 // conversion (`surfacesFromOverpass`) and not two. No Cesium in here;
 // scripts/test-paving.mjs runs it in node.
 import { findStreetTiles, tileUrl } from './streettiles.js';
-import { clipRing, decodeLines, decodeTile, readTile, ringArea, tileAt, tileToLonLat } from './vectortile.js';
+import { clipRing, decodeLines, decodePoints, decodeTile, readTile, ringArea, tileAt, tileToLonLat } from './vectortile.js';
 
 // The deepest zoom there is: a tile unit is 0.6 m at the equator. Nine to
 // twenty-five tiles to an airport.
@@ -129,10 +129,14 @@ function joined(pieces) {
  * @param {Array<{x: number, y: number, z: number, bytes: Uint8Array}>} tiles
  * @param {number[]} [box]  [south, west, north, east]; what has no point in
  *   it is another field's
+ * @param {{gates?: boolean}} [more]  the gates as well, as nodes: the doors
+ *   of the terminal, which is all a tile knows about where aeroplanes stand
+ *   (groundtiles.js)
  */
-export function aerowaysFromTiles(tiles, box = null) {
+export function aerowaysFromTiles(tiles, box = null, { gates = false } = {}) {
   const pieces = [];
   const areas = [];
+  const doors = [];
   for (const { x, y, z, bytes } of tiles) {
     const name = `${x}/${y}`;
     const place = (points, extent) => points.map(([u, v]) => {
@@ -145,6 +149,13 @@ export function aerowaysFromTiles(tiles, box = null) {
         pieces.push({ kind, ref, cut: [onEdge(part[0]), onEdge(part.at(-1))], points: place(part, extent) });
       }
     };
+    if (gates) {
+      for (const { extent, props, x: u, y: v } of decodePoints(bytes, ['aeroway'])) {
+        // Inside the square only: the buffer round a tile repeats its neighbour's.
+        if (props.class !== 'gate' || u < 0 || v < 0 || u >= extent || v >= extent) continue;
+        doors.push({ ...place([[u, v]], extent)[0], ref: props.ref ?? null });
+      }
+    }
     // The middles of the taxiway centrelines, to tell the surfaces by.
     const middles = [];
     for (const { extent, props, lines } of decodeLines(bytes, ['aeroway'])) {
@@ -192,11 +203,15 @@ export function aerowaysFromTiles(tiles, box = null) {
   for (const piece of joined(pieces)) {
     if (near(piece.points)) elements.push({ type: 'way', id: elements.length + 1, tags: tagsOf(piece), geometry: piece.points });
   }
+  for (const door of doors) {
+    if (!near([door])) continue;
+    elements.push({ type: 'node', id: elements.length + 1, lat: door.lat, lon: door.lon, tags: tagsOf({ kind: 'gate', ref: door.ref }) });
+  }
   return { elements };
 }
 
 /** Asks the tiles for a box; answers like Overpass, or rejects. */
-export function createPavingTiles({ fetchImpl = patiently } = {}) {
+export function createPavingTiles({ fetchImpl = patiently, gates = false } = {}) {
   let found = null;
   return async ([south, west, north, east]) => {
     if (!found) {
@@ -213,6 +228,6 @@ export function createPavingTiles({ fetchImpl = patiently } = {}) {
       const { decoded } = await readTile(fetchImpl, tileUrl(template, tile.z, tile.x, tile.y), (bytes) => bytes);
       return decoded ? { ...tile, bytes: decoded } : null;
     }));
-    return aerowaysFromTiles(tiles.filter(Boolean), [south, west, north, east]);
+    return aerowaysFromTiles(tiles.filter(Boolean), [south, west, north, east], { gates });
   };
 }

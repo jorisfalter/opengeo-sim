@@ -1,5 +1,16 @@
 # TODO
 
+## Grondverkeer als Overpass niet antwoordt (2026-12-29)
+
+- [x] **Een vliegveld had een leeg platform en geen taxiënd verkeer als Overpass traag of plat was** (2026-12-29)
+  3 van 8 velden kregen niets (kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 10 s of bij een fout (`groundtiles.js`): kruisingen worden knopen, een gate wordt een opstelplaats 28 m voor de deur. Een laat antwoord van Overpass wint op de kaart en het platform; de dobbelsteen vraagt geen tegels. `npm run test:groundtiles` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-29: rebase op #175 zonder conflict; hersteld: aan een pier stonden toestellen soms verkeerd om (KATL 8 van 201) en vond het verkeer de taxibaan niet, nu krijgt die een knoop recht voor elke gate (bruikbare plaatsen KDEN 25 → 51, VHHH 7 → 13, EHAM 41 → 48); wachttijd 6 → 10 s. Build en node-tests groen, browsertests aan CI, beeld niet bekeken. Tweede review 2026-12-29: rebase op #186, conflicten in `package.json` en `TODO.md` met beide kanten opgelost; live tegels zonder Overpass: KDEN 177 plaatsen, EHAM 140, VHHH 90, NZAA 56, LFLB 0 (alleen taxibanen); geen gemaakte plaats binnen 10 m van een taxibaan of 100 m van een baan. Build, `test:groundtiles`, `test:veld`, `test:paving`, `test:approach` groen. Derde review 2026-12-29: rebase op #188, conflicten in `package.json` en `TODO.md` met beide kanten opgelost; `groundAt` met Overpass uit, echte tegels: EDDM 165 plaatsen in 2,0 s, KDEN 177 in 1,4 s, SBRF 25, LFLB 0; tweede vraag 0 ms uit het geheugen. Geen gekopieerde module geraakt (`vendor-sync.mjs`). Build, `test:groundtiles`, `test:veld`, `test:paving`, `test:approach` groen.
+- [ ] **Joris kijkt**: `?start=VHHH`, `?start=KDEN`, `?start=NZAA` in een privévenster: staan de toestellen vóór de terminal (niet erin, niet op een taxibaan) en rijdt er iets? `__fly.fieldGround.standIn` zegt of de tegels insprongen.
+- [ ] De toren houdt de plaatsvervanger voor dat bezoek, ook als Overpass later wel antwoordt.
+- [ ] De tegels reiken 4,5 km: op Hongkong ligt de startbaan verder. Tegels langs de banen uit de index erbij vragen.
+- [ ] Decoderen en knopen leggen op de hoofdthread (0,2 tot 0,5 s in Node voor een hub, met de graaf erbij): op een tablet meten, anders naar een worker.
+- [ ] De wind zet je op gras terwijl er asfalt ligt: PC-24 1,6 % van de gevallen, A320 0,22 % (o.a. SLLP, UTTT). Verhard eerst in `windRunways`.
+- [ ] Een link met een decimale komma (`?lat=47,26&lon=11,25`) geeft NaN aan het vluchtmodel.
+
 ## Regels op het glas door elkaar (2026-12-29)
 
 - [x] **"ground · brake" stond bij elke start door de wind heen gedrukt** (2026-12-29)
@@ -181,7 +192,7 @@
 - [x] **Een vliegveld had alleen een baan als Overpass traag of plat was** (2026-12-28)
   Taxibanen en platforms kwamen buiten de gebakken velden alleen van Overpass: 3 van 7 willekeurige velden kregen niets (na 11 tot 50 s; kleine steekproef). Nu springen de vectortegels van OpenFreeMap in na 3 s of bij een fout (`pavingtiles.js`, `follow` in `osmpaving.js`); een laat antwoord van Overpass vervangt ze, de tegels gaan niet op de plank. `npm run test:paving`, `docs/flight-view.md` (onderaan). Review 2026-12-28: rebase op #156; bij 62 velden met echte tegels bleek een gras- of grindbaan soms asfalt te worden (SSXD, SJOU), dus een veld zonder verharde baan krijgt nu niets uit de tegels, en een onbekende baannaam op een veld met ook gras evenmin. Tweede review 2026-12-28: rebase op #164; 32 velden met echte tegels en zonder Overpass: 31 krijgen verharding in 0,05 tot 0,85 s, banen op SCLD en KHDO gelijk aan die van Overpass; een tegel die nooit antwoordt wordt na 20 s losgelaten.
 - [ ] **Joris kijkt**: `?start=FALE`, `?start=SBRF` in een privévenster: liggen er binnen een paar tellen taxibanen en een platform naast de baan?
-- [ ] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hangen nog alleen aan Overpass.
+- [x] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hingen nog alleen aan Overpass (2026-12-29, zie Grondverkeer als Overpass niet antwoordt).
 - [ ] Een grastaxibaan op een veld met een verharde baan wordt asfalt tot Overpass antwoordt (tegels hebben geen `surface`).
 - [ ] Spiegels nalopen: private.coffee gaf 504 op alles, openstreetmap.fr 405 op de taxivraag.
 - [ ] Zürich: van een platform in delen (`relation` met meer `outer`s) houdt `surfacesFromOverpass` alleen het eerste: 30 in plaats van 60 ha.

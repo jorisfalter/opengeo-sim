@@ -16,6 +16,7 @@
 // there are twenty-nine thousand fields in the index and the one you want is
 // whichever one you are standing on.
 
+import { createGroundTiles } from './groundtiles.js';
 import { MIRRORS, USER_AGENT, backoff, readOverpass } from './overpass.js';
 
 const M = 111320;
@@ -628,6 +629,26 @@ export function dijkstra(graph, startId) {
 
 const cache = new Map();
 const pending = new Map();
+// What the vector tiles gave for a field Overpass did not answer about
+// (groundtiles.js), and when. Never written to the shelf and never taken for
+// "known": it stands in until Overpass can be asked again.
+const standIns = new Map();
+// Who is asked, and how patiently. Overpass answers in a second or two when
+// it answers at once (measured: 0.9 to 1.5 s at four of five airports), and
+// otherwise after anything up to fifty. Ten seconds also lets in the second
+// server, asked after seven, and a slow hub (Istanbul: 8.2 s): whoever is
+// given the stand-in keeps it for the visit, and it is the lesser field. The
+// tiles are only asked for then, or when Overpass has failed: they are a few
+// megabytes for a large airport, and mostly the paving has them already.
+const sources = { overpass: askOverpass, tiles: null, waitMs: 10000, againMs: 300000, now: () => Date.now() };
+
+/** For scripts/: other sources and other patience. Forgets what this page had. */
+export function groundSources(other = {}) {
+  Object.assign(sources, other);
+  cache.clear();
+  pending.clear();
+  standIns.clear();
+}
 // How far from where an answer was fetched it is still the right answer. The
 // fetch covers six kilometres, so anywhere within two and a half of its
 // centre has its own three kilometres of ground inside what was already
@@ -800,8 +821,14 @@ export const groundShelf = () =>
  * kilometre, and reused from a neighbouring key when one is close enough:
  * everything at one airfield shares an answer, and the next airfield gets its
  * own.
+ *
+ * The answer is Overpass's. When that does not come, it is what the vector
+ * tiles have of the same field (groundtiles.js), marked `standIn`: taxiways,
+ * runways and gates, enough for aeroplanes to taxi and park and for a route.
+ * `standIn: false` is for whoever fetches ahead and would rather have
+ * nothing than that.
  */
-export function groundAt(lat, lon, { onNotice } = {}) {
+export function groundAt(lat, lon, { onNotice, standIn: mayStandIn = true } = {}) {
   const key = keyFor(lat, lon);
   if (cache.has(key)) return Promise.resolve(cache.get(key));
   if (pending.has(key)) return pending.get(key);
@@ -822,18 +849,41 @@ export function groundAt(lat, lon, { onNotice } = {}) {
       return Promise.resolve(graph);
     }
   }
-  const job = askOverpass(QUERY(lat, lon), onNotice)
-    .then((data) => {
-      const graph = buildGraph(data);
-      cache.set(key, graph);
-      pending.delete(key);
-      writeStore(key, data);
-      return graph;
-    })
-    .catch((error) => {
-      pending.delete(key);
-      throw error;
-    });
+  // A stand-in that is still good: Overpass said no here a moment ago, and
+  // is not asked again for every aeroplane that wants to taxi.
+  const stood = standIns.get(key) ?? standIns.get(near(lat, lon, standIns.keys()));
+  if (stood && sources.now() - stood.at < sources.againMs) return Promise.resolve(stood.graph);
+  // The tiles' answer, asked for once and only when it is needed; null when
+  // they have none either, and for whoever did not want one.
+  let standIn = null;
+  const fromTiles = () => (standIn ??= !mayStandIn ? Promise.resolve(null)
+    : Promise.resolve().then(() => (sources.tiles ??= createGroundTiles())(lat, lon))
+      .then((data) => Object.assign(buildGraph(data), { standIn: true }))
+      .catch(() => null));
+  const job = new Promise((resolve, reject) => {
+    // Overpass's own answer whenever it comes in time. When it has not come
+    // after a while, or has failed, the tiles': less of a field, but a field.
+    // Overpass is left to finish, and whoever asks after that gets its answer.
+    const waiting = setTimeout(() => fromTiles().then((graph) => graph && resolve(graph)), sources.waitMs);
+    sources.overpass(QUERY(lat, lon), onNotice)
+      .then((data) => {
+        clearTimeout(waiting);
+        const graph = buildGraph(data);
+        cache.set(key, graph);
+        standIns.delete(key);
+        pending.delete(key);
+        writeStore(key, data);
+        resolve(graph);
+      })
+      .catch(async (error) => {
+        clearTimeout(waiting);
+        const graph = await fromTiles();
+        if (graph) standIns.set(key, { graph, at: sources.now() });
+        pending.delete(key);
+        if (graph) resolve(graph);
+        else reject(error);
+      });
+  });
   pending.set(key, job);
   return job;
 }

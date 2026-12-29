@@ -396,7 +396,9 @@ export function createDice() {
       asked.set(ident, { tries: (before?.tries ?? 0) + 1, at: Date.now() });
       issued += 1;
       fetching = ident;
-      groundAt(airport.lat, airport.lon)
+      // Overpass's answer or none: a field nobody has chosen yet is not
+      // worth forty tiles, and only Overpass's answer is kept for the next page.
+      groundAt(airport.lat, airport.lon, { standIn: false })
         .catch(() => {
           // Out of tries. Put it at the back of its own queue rather than
           // leaving it at the front: what the next press hands you should be
