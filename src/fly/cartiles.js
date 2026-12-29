@@ -8,11 +8,14 @@
 import { decodeLines, tileBounds, tileToLonLat } from './vectortile.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
 import { steadyFetch } from './steadyfetch.js';
-import { railPieces } from './traintiles.js';
+import { clip, railPieces } from './traintiles.js';
+import { bridgeChains } from './bridgetiles.js';
 
 export const CAR_ZOOM = 13;
 const EARTH = 40075016.686;
 const PIECE_M = 90;
+// On a bridge a piece is short, so that it follows the curve of the deck (bridgetiles.js).
+const DECK_PIECE_M = 30;
 
 /** Metres a second, and metres between cars in one direction at the busy hour. */
 export const ROADS = {
@@ -43,8 +46,9 @@ export function busyAt(hour) {
 /**
  * The roads of one tile as pieces.
  *
- * @returns {{points: Float64Array, starts: Uint32Array, kinds: Uint8Array, oneway: Int8Array, km: number}}
- *   points flat [lat, lon, ...]; road i runs from starts[i] to starts[i + 1]
+ * @returns {{points: Float64Array, starts: Uint32Array, kinds: Uint8Array, oneway: Int8Array, decks: Uint8Array, km: number}}
+ *   points flat [lat, lon, ...]; road i runs from starts[i] to starts[i + 1];
+ *   `decks` says of each point whether it is on a bridge
  */
 export function roadPieces(bytes, z, x, y) {
   const [south, , north] = tileBounds(z, x, y);
@@ -54,18 +58,23 @@ export function roadPieces(bytes, z, x, y) {
     const kind = ORDER.indexOf(props.class);
     if (kind < 0 || props.brunnel === 'tunnel') continue;
     const unit = metres / extent;
+    const deck = props.brunnel === 'bridge';
     for (const line of lines) {
       // Out of the tile is the neighbour's: a tile carries a buffer, and a
       // car on it would drive twice.
       let run = [];
       const close = () => {
-        if (run.length > 1) roads.push({ kind, oneway: Math.sign(Number(props.oneway) || 0), run });
+        if (run.length > 1) roads.push({ kind, deck, oneway: Math.sign(Number(props.oneway) || 0), run });
         run = [];
       };
       for (let i = 1; i < line.length; i += 1) {
-        const [ax, ay] = line[i - 1];
-        const [bx, by] = line[i];
-        const n = Math.max(1, Math.ceil((Math.hypot(bx - ax, by - ay) * unit) / PIECE_M));
+        // A road on a bridge is cut on the edge itself, where its deck is
+        // (bridgetiles.js): past it there is nothing to stand on.
+        const inside = deck ? clip(line[i - 1], line[i], extent) : [line[i - 1], line[i]];
+        if (!inside) { close(); continue; }
+        const [[ax, ay], [bx, by]] = inside;
+        if (deck && (ax !== line[i - 1][0] || ay !== line[i - 1][1])) close();
+        const n = Math.max(1, Math.ceil((Math.hypot(bx - ax, by - ay) * unit) / (deck ? DECK_PIECE_M : PIECE_M)));
         for (let k = 0; k < n; k += 1) {
           const at = (t) => [ax + (bx - ax) * t, ay + (by - ay) * t];
           const a = at(k / n);
@@ -87,6 +96,7 @@ export function roadPieces(bytes, z, x, y) {
   const starts = new Uint32Array(roads.length + 1);
   const kinds = new Uint8Array(roads.length);
   const oneway = new Int8Array(roads.length);
+  const decks = new Uint8Array(count);
   let at = 0;
   let km = 0;
   roads.forEach((road, i) => {
@@ -97,12 +107,13 @@ export function roadPieces(bytes, z, x, y) {
       const [lon, lat] = tileToLonLat(z, x, y, u, v, extent);
       points[at * 2] = lat;
       points[at * 2 + 1] = lon;
+      decks[at] = road.deck ? 1 : 0;
       at += 1;
       if (j) km += (Math.hypot(u - road.run[j - 1][0], v - road.run[j - 1][1]) * metres) / extent / 1000;
     });
   });
   starts[roads.length] = at;
-  return { points, starts, kinds, oneway, km };
+  return { points, starts, kinds, oneway, decks, km };
 }
 
 /**
@@ -145,7 +156,9 @@ export function carPlaces({ starts, kinds, oneway }, local, cap) {
   return { data: out.subarray(0, count * PLACE_FLOATS), count };
 }
 
-const EMPTY = () => ({ points: new Float64Array(0), starts: new Uint32Array(1), kinds: new Uint8Array(0), oneway: new Int8Array(0), km: 0 });
+const EMPTY = () => ({
+  points: new Float64Array(0), starts: new Uint32Array(1), kinds: new Uint8Array(0), oneway: new Int8Array(0), decks: new Uint8Array(0), km: 0,
+});
 
 export function createCarLoader({ fetchImpl = steadyFetch, template = null } = {}) {
   let found = template ? Promise.resolve(template) : null;
@@ -162,7 +175,10 @@ export function createCarLoader({ fetchImpl = steadyFetch, template = null } = {
       if (!res.ok) throw new Error(`road tile HTTP ${res.status}`);
       const bytes = new Uint8Array(await res.arrayBuffer());
       // The railways are in the same tile: read here, drawn by trains.js.
-      return bytes.length ? { ...roadPieces(bytes, z, x, y), rails: railPieces(bytes, z, x, y) } : EMPTY();
+      // And the bridges both of them cross: bridgetiles.js, drawn by bridges.js.
+      return bytes.length
+        ? { ...roadPieces(bytes, z, x, y), rails: railPieces(bytes, z, x, y), bridges: bridgeChains(bytes, z, x, y) }
+        : EMPTY();
     },
   };
 }

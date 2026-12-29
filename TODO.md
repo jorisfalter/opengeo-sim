@@ -1,5 +1,26 @@
 # TODO
 
+## Bruggen staan overeind (2026-12-29)
+
+- [x] **Bruggen zijn nu een dek op pijlers, wereldwijd** (2026-12-29)
+  Een brug was verf op de grond en boven water niets: auto's reden over de golven. Uit dezelfde OpenFreeMap-tegel als de auto's (`brunnel=bridge`), geen extra download: `bridgetiles.js` (welke, hoe hoog, het net), `bridges.js` (tekenen), in de cellen van `cars.js`; auto's en treinen rijden over het dek. `?bridges=0`. `node scripts/test-bridges.mjs` (via `test-cars.mjs` in `test:veld`), `docs/bridges.md`. Review 2026-12-29: rebase op #195 zonder conflict; hersteld: een viaduct zakte tot op de grond waar zijn `layer` wisselt (tien echte tegels: 294 uiteinden → 17), een brug met zijn eind net over een tegelrand was een muur (Lagos 546 % → 12 %), en auto's doken bij de tegelrand van het dek. Build, alle node-tests uit CI en `test-bridges-sky.mjs` (Lagos, software) groen.
+- [ ] **Joris kijkt**: `?lat=6.511&lon=3.405&alt=300&hdg=0` (Lagos) en `?lat=34.69&lon=135.5&alt=300&hdg=0` (Osaka, viaducten door de stad; niet in beeld bekeken): geloofwaardig? Soepel op de tablet (niet gemeten)?
+- [ ] Korte viaducten op vlak land zijn een bult (het terrein kent geen taluds); een vrachtwagen eronder rijdt door het dek. Een afrit die maar 20 m als brug op de kaart staat, valt in die 20 m naar de grond.
+- [ ] Een lang viaduct over een diep dal zakt op een tegelrand tot 6,5 m boven de dalbodem.
+- [ ] Geen bogen, kabels of torens; bruggen verschijnen pas op 3,5 km (1,5 km op touch) en niet boven 1.800 m.
+- [ ] Lantaarns blijven onder het dek op de grond; schepen en vliegtuigen gaan door een brug heen.
+- [ ] `test-bridges-sky.mjs` in `package.json` en in de `sky`-job van CI (`.github/`, wacht op Joris).
+## Wachten voor de baan, op elk veld (2026-12-29)
+
+- [x] **Taxiënd verkeer stak op grote velden de baan over vóór een lander of starter** (2026-12-29)
+  `holdShort` in `aerodrome.js` gold alleen op smalle velden. Nu overal: wachten voor een lander of starter die nog langs moet komen, voor wie er is voordat hij over is, en voor jou op de baan of op final. 18 hubs, 138 baanrichtingen, een uur elk: 277 → 84 keer iemand voor een lander of starter op de baan, evenveel verkeer. `node scripts/measure-crossings.mjs`, `test-aerodrome.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-29: rebase op #195 zonder conflict; nagemeten op de drukste stand (64 per uur): negen hubs 284 → 105, en vier velden die de schrijver niet had (Zürich, Hamburg, Lyon, Brussel) 25 → 0; niemand wacht langer dan 106 s, behalve zolang jij zelf op de baan staat; de twee nieuwe tests falen op de oude code. Build en alle node-tests uit CI groen, browsertests aan CI, beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=KSFO`, `?start=KATL` of `?start=LSGG` overdag bij een baankruising: stopt taxiënd verkeer voor de baan tot de lander of starter voorbij is? En steekt niemand over vlak voor je eigen start of landing?
+- [ ] Routes die meer dan 300 m over een baan in gebruik lopen (Frankfurt 18/36, Madrid 18L/36R, Boston 14) rijden nog als voorheen: 61 van de 84 resterende gevallen.
+- [ ] Een opgelijnde vertrekker wacht niet op wie nog aan het oversteken is (de andere 23); dat kostte Madrid 18L bijna alle vertrekken.
+- [ ] Brussel 01 op de drukste stand: 0 tot 1 → 2 tot 4 doorstarts per uur (vier seeds), 15 tot 17 → 11 tot 16 landingen; vermoedelijk staat een wachtende bij de afrit in de weg (niet uitgezocht).
+- [ ] Vertrekken blijven op sommige richtingen steken, ook vóór deze wijziging: Zürich 14 en 34 (1 en 2 per uur), Hamburg 15 (3), Lyon 17R (5).
+- [ ] Rekentijd op een tablet bij een drukke hub niet gemeten.
+
 ## Snelheid: welke routes komen langs (2026-12-29)
 
 - [x] **Zoeken welke lijntoestellen langskomen kostte boven Europa 190–280 ms per 15 km, plus 36–107 ms in één stuk bij het laden** (2026-12-29)
@@ -44,7 +65,7 @@
 - [x] **Vertrekkers begonnen hun start halverwege de baan en kwamen los voorbij het einde** (2026-12-29)
   Op velden waar geen taxibaan tot bij de drempel komt: op 16 van 36 gemeten richtingen (18 velden) los voorbij het baaneinde, nu 0. Een vertrekker rijdt terug over de baan, keert en start met de hele baan (`backtrackFrom`, `turnRound`, `onlyWay` in `aerodrome.js`); zo'n veld draait één toestel tegelijk, hoogstens 12 per uur. `node scripts/measure-backtrack.mjs`, `test:veld`, `docs/flight-view.md`. Review 2026-12-29: rebase op #178 zonder conflict; de eerste versie zette ook Boston, Madrid, Manchester, Venetië en Zürich 28 op 12 per uur en liet Schiphol van 18R vertrekken; nu alleen nog waar de baan echt de enige weg is, met twee tests die op de eerste versie falen. 49 grotere velden (224 richtingen) gelijk aan `main`; build en tests zonder browser groen, browsertests aan CI; beeld niet gezien.
 - [ ] **Joris kijkt**: `?start=EKVG` of `?start=GCGM` overdag naast de baan: rijdt een vertrekker terug over de baan, keert hij netjes aan het einde, en komt hij ruim voor het einde los?
-- [ ] Taxiroutes die op grote velden een baan in gebruik kruisen (Genève, Schiphol) steken nog over alsof het een taxibaan is.
+- [x] Taxiroutes die op grote velden een baan in gebruik kruisen (Genève, Schiphol) steken nog over alsof het een taxibaan is. (2026-12-29, zie "Wachten voor de baan, op elk veld")
 - [ ] Paro (VQPR): een opstelplaats ligt op de baan zelf. Bonaire (TNCB) en Pico (LPPI): de baan in de index ligt ~150 m naast die van OpenStreetMap, dus geen grondverkeer.
 - [ ] Je eigen taxiroute (`taxi.js`) rijdt nog niet terug over de baan.
 
@@ -83,7 +104,7 @@
 - [x] **Parkeerterreinen hebben nu asfalt en geparkeerde auto's, wereldwijd** (2026-12-28)
   Steekproef van 48 verharde velden: 38 hebben een parkeerterrein binnen 2,5 km, geen enkel werd getekend. Uit dezelfde Overture-tegel als de masten (geen extra download), `parktiles.js`/`parkedcars.js`, `?parked=0`, `docs/parked.md`. Niet onder een nationale luchtfoto. Vakken tegenover getelde vakken: mediaan 1,05 (41 terreinen). Review 2026-12-28: rebase op #163 zonder conflict; `test:parked -- --live` gaf dezelfde tabel; in Googles 3D-wereld bleven de auto's staan, nu uit; build, `test:pylons`, `test:approach`, `test:fdm`, `test:roads`, `test:groundpaint`, `test:veld` groen; beeld niet gezien.
 - [ ] **Joris kijkt**: `?start=EGKK`, `?start=LGAV`, `?start=FACT`: staan de auto's goed op het asfalt, en blijft het soepel op de tablet (niet gemeten)?
-- [ ] Bruggen liggen nog plat op het water: 27 van de 48 velden hebben er een langer dan 60 m, 14 een langer dan 150 m.
+- [x] Bruggen liggen nog plat op het water (2026-12-29): zie "Bruggen staan overeind".
 - [ ] Een weg door een parkeerterrein wordt niet vrijgehouden: er kan een auto op staan.
 - [ ] `test:parked` in de `build`-job en `test:parked:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 ## Grote velden drukker, en de toren maakt plaats voor jou (2026-12-28)

@@ -8161,6 +8161,70 @@ for three times what it can do the field has no go-arounds and nobody stuck.
 On the code before, the field has no departure at all one way, and the other
 way no landing and a roll that begins 615 m down the runway.
 
+## Holding short of a runway, at every airport (2026-12-29)
+
+The section above ends with what it did not do: at an airport whose taxiways
+go round the runway, a taxi route that crosses a runway in use was driven as
+if the runway were one more taxiway. Counted on the real taxiways of eighteen
+hubs (Schiphol, Geneva, Heathrow, San Francisco, Frankfurt, Atlanta, O'Hare,
+Sydney, Munich, Hong Kong, Boston, Gatwick, Singapore, Denver, Paris CDG,
+Madrid, JFK, Barcelona), every runway end as the one landed on, an hour each
+at forty movements an hour, every aeroplane a 737
+(`node scripts/measure-crossings.mjs`):
+
+| 138 runway ends | before | now |
+| --- | --- | --- |
+| somebody taxiing on the runway ahead of a landing or take-off above 20 m/s | 277 times, 3,162 s | 84 times, 1,725 s |
+| that is one landing or take-off in | 16 | 54 |
+| runway ends where it happened | 77 | 15 |
+| landed / left | 2,239 / 2,272 | 2,238 / 2,260 |
+| sent round | 28 | 29 |
+
+San Francisco 28L had seven in its hour, Atlanta 26R four, Geneva 22 two;
+all three now none, with 466, 316 and 534 seconds of somebody standing short
+of the runway instead.
+
+What changed, in `holdShort` of `aerodrome.js`, which until now was asked
+only at a narrow field:
+
+- It is asked everywhere. Somebody about to drive on to a runway in use
+  waits for a landing that has still to pass the crossing, for a departure
+  lined up or rolling towards it, and for an arrival that would be there
+  before it is across.
+- A crossing is a stretch of at most 300 m on the runway (`CROSSING_M`: a
+  60 m runway crossed at fifteen degrees is 280 m). The first attempt, noted
+  above, used the narrow field's 150 m: Geneva's slanted crossing counted as
+  taxiing along the runway, for which the rule is one at a time with nobody
+  at the holding point, and the field stood still for good.
+- An arrival counts from the threshold to the crossing, not to the threshold
+  alone: with eighty seconds between arrivals and a crossing two kilometres
+  down the runway there was otherwise never a gap.
+- Whoever has just landed is not held short of the runway it is leaving. A
+  fast exit bends back towards the runway edge in its first fifty metres;
+  held there, it stood on the exit and the next arrival was sent round.
+- You count as well. Nobody drives on to a runway you are rolling on, or
+  that you are on final for, and nobody crosses within 1,500 m of you while
+  you stand on it. Further down they do: you may be lined up for minutes.
+
+What it does not do. Where a route at such an airport runs along a runway
+for more than 300 m (Frankfurt landing on 18 or 36, Madrid 18L and 36R,
+Boston 14) it is driven as before: holding everybody for the minutes that
+takes left Frankfurt 36 with one landing in its hour and fourteen go-arounds.
+Those five ends are 61 of the 84 that remain. The other 23 are somebody who
+was held up while already on the runway, or a departure cleared with a
+crosser still on the far half; making a departure wait for those took fourteen
+of sixteen departures from Madrid 18L, so that waits until routes along a
+runway are told apart. One seed, one hour an end; a second seed on the first
+six of those airports gave 73 → 24 times, 1,427 → 1,416 movements and 3 → 5
+sent round, with Frankfurt landing on 07R the most out of pocket (36 → 31
+movements in its hour).
+
+`node scripts/test-aerodrome.mjs` (in `npm run test:veld`) has a field where
+every departure crosses the runway half way down: nobody lands or takes off
+with a crosser in front (5 s on the code before, and nobody ever held short),
+and with you rolling from the threshold every five minutes nobody drives on
+ahead of you (3 times before).
+
 ## Two lines on the glass printed through each other (2026-12-29)
 
 The line that says how the aeroplane is set stood left of the wind readout, on
