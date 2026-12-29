@@ -12,6 +12,7 @@
 // No Cesium and no DOM, so a worker, the page and a Node test all run it.
 import { findArchives } from './buildingtiles.js';
 import { decodeLines, decodePoints, openPMTiles, tileBounds, tileToLonLat } from './vectortile.js';
+import { steadyFetch } from './steadyfetch.js';
 
 export const PYLONS_CREDIT = '© OpenStreetMap contributors, Overture Maps Foundation (pylons, wind turbines, masts) ODbL';
 /** The archive's deepest zoom, and the first that has these things at all. */
@@ -216,7 +217,7 @@ export function joined(tile, east, south) {
  * gives `{towers, spans, turbines, masts, across}`. A failure to find any
  * archive is `fatal`, as in buildingtiles.js.
  */
-export function createPylonLoader({ fetchImpl = (...a) => fetch(...a), archives = null, open = openPMTiles, keep = 24 } = {}) {
+export function createPylonLoader({ fetchImpl = steadyFetch, archives = null, open = openPMTiles, keep = 24 } = {}) {
   let reader = null;
   const source = () => {
     reader ??= (async () => {

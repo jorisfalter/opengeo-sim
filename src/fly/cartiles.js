@@ -7,6 +7,7 @@
 // does the driving.
 import { decodeLines, tileBounds, tileToLonLat } from './vectortile.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
+import { steadyFetch } from './steadyfetch.js';
 
 export const CAR_ZOOM = 13;
 const EARTH = 40075016.686;
@@ -145,7 +146,7 @@ export function carPlaces({ starts, kinds, oneway }, local, cap) {
 
 const EMPTY = () => ({ points: new Float64Array(0), starts: new Uint32Array(1), kinds: new Uint8Array(0), oneway: new Int8Array(0), km: 0 });
 
-export function createCarLoader({ fetchImpl = (...a) => fetch(...a), template = null } = {}) {
+export function createCarLoader({ fetchImpl = steadyFetch, template = null } = {}) {
   let found = template ? Promise.resolve(template) : null;
   return {
     async load({ z, x, y }, signal) {
