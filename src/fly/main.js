@@ -4440,8 +4440,9 @@ async function main() {
     });
     if (called) sound.say(called);
     // The clouds give way first (air.js); the pixels only when that is spent.
-    const airNow = sky.air?.state;
-    pixels?.update(wall, !airNow?.on || airNow.level <= 0);
+    // `enabled` and not `on`: that one is false for a moment at every rebuild.
+    const airLevel = sky.air?.state?.level ?? null;
+    pixels?.update(wall, !sky.air?.enabled || airLevel <= 0);
     trafficClock += delta;
     traffic.update(aircraft, trafficClock, trailLivesNow());
     sky.air?.trails(traffic.trails);
@@ -4459,7 +4460,7 @@ async function main() {
       throttle: axes.throttle,
       paused,
       frameMs: wall * 1000,
-      air: airNow?.level ?? null,
+      air: airLevel,
       pixels: pixels?.share ?? null,
     });
     minimap.update(aircraft, {

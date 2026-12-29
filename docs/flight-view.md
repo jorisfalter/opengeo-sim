@@ -2323,7 +2323,10 @@ the clouds have nothing left, the world is drawn at half the width (never
 under 0.75 of a pixel per CSS pixel, so three quarters on a phone). If the
 frames do not come at least 15 % faster, script is what holds the machine up
 and the sharpness is put back; that is tried three times a flight at most. If
-they do, it stays, and goes up a step after twenty seconds under 22 ms. The
+they do, the old width is looked at once more, because a place that finishes
+loading during the trial gets faster too; only if it is slow again does the
+smaller one stay. It goes up a step after twenty seconds under 22 ms, or two
+minutes under 40, and back down if that was one too many. The
 head-up display is text and stays as sharp as it was. The width it ends on is
 remembered and the next flight starts one step above it.
 `npm run test:pixels` flies it on 648 invented machines. What it wins on a

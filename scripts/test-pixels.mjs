@@ -12,7 +12,7 @@ import { createPixelGovernor, floorFor } from '../src/fly/pixels.js';
 const beat = (ms, hz) => Math.ceil(ms / (1000 / hz) - 0.01) * (1000 / hz);
 
 /** Fly `minutes` on it; what it settled on, and everything it did on the way. */
-function fly({ script, draw, hz = 60, ratio = 2, kept, minutes = 10, spent = true, change = null }) {
+function fly({ script, draw, hz = 60, ratio = 2, kept, minutes = 10, spent = true, change = null, loading = null }) {
   const governor = createPixelGovernor({ floor: floorFor(ratio), kept });
   const moves = [];
   let share = governor.share;
@@ -24,20 +24,21 @@ function fly({ script, draw, hz = 60, ratio = 2, kept, minutes = 10, spent = tru
     seed = (seed * 16807) % 2147483647;
     // One frame in twenty hitches: a town arrives, a tile is unpacked.
     const hitch = seed % 20 === 0 ? 120 : 0;
-    ms = beat(now.script + now.draw * share * share + hitch, hz);
+    ms = beat(now.script + now.draw * share * share + hitch + (loading ? loading.ms * Math.exp(-t / loading.s) : 0), hz);
     if (t > 60 && ms > 40 && !hitch) slow += ms / 1000;
     const next = governor.step(ms / 1000, spent);
     if (next !== share) moves.push([Math.round(t), Number(next.toFixed(2))]);
     share = next;
   }
-  return { share, moves, ms: beat(script + draw * share * share, hz), slow };
+  return { share, moves, found: governor.found, ms: beat(script + draw * share * share, hz), slow };
 }
 const say = (what, r) => console.log(`  ok  ${what} — ${Math.round(r.ms)} ms, share ${r.share.toFixed(2)}, ${JSON.stringify(r.moves)}`);
 
 let r = fly({ script: 6, draw: 38 });
 assert.ok(r.ms <= 34, `still ${r.ms} ms`);
 assert.ok(r.moves[0][0] < 30, 'helped within half a minute');
-assert.ok(r.moves.length <= 4, 'and not for ever hopping');
+assert.ok(r.moves.length <= 6, 'and not for ever hopping');
+assert.ok(r.slow < 15, `${r.slow} s still slow after the first minute`);
 say('too many pixels, 50 ms a frame: fewer, and it flies', r);
 
 r = fly({ script: 6, draw: 60, ratio: 1 });
@@ -62,6 +63,27 @@ say('the clouds still have something to give: they go first', r);
 r = fly({ script: 5, draw: 40, minutes: 12, change: { at: 90, draw: 6 } });
 assert.equal(r.share, 1);
 say('slow for a while and then not: full width again', r);
+
+// A place that finishes loading during the trial makes the frames faster by
+// itself. That is not the pixels, and must not leave a machine soft for good.
+let fooled = 0;
+let again = 0;
+let loads = 0;
+for (let script = 12; script <= 46; script += 2) for (const s of [10, 15, 20, 30, 40, 60, 80]) for (const ms of [20, 30, 45, 60, 90]) {
+  // Where the last 2 ms of drawing just miss a beat, fewer pixels really help.
+  if (beat(script + 3 * 0.25, 60) < beat(script + 3, 60)) continue;
+  const machine = { script, draw: 3, loading: { ms, s } };
+  loads += 1;
+  r = fly(machine);
+  if (r.share === 1) continue;
+  fooled += 1;
+  // Fooled once, by chance. The next flights must find out.
+  for (let i = 0; i < 2 && (r.found ?? 1) < 1; i += 1) r = fly({ ...machine, loading: null, kept: r.found });
+  if ((r.found ?? 1) < 1) again += 1;
+}
+assert.ok(fooled <= loads * 0.05, `${fooled} of ${loads} left soft by their own loading`);
+assert.equal(again, 0, 'and it was remembered for good');
+console.log(`  ok  slow while loading, not from pixels: ${fooled} of ${loads} flights end soft, none is remembered for good`);
 
 r = fly({ script: 5, draw: 6, kept: 0.5 });
 assert.equal(r.share, 1);

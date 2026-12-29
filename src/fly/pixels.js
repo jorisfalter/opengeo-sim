@@ -5,7 +5,9 @@
 // a frame from start to end with the air at its lightest. What is left then is
 // the number of pixels. Whether that is what holds a machine up cannot be
 // asked in a browser, so it is tried: draw fewer, look whether the frames come
-// faster, and put the sharpness back when they do not.
+// faster, and put the sharpness back when they do not. When they do, the old
+// width is looked at once more: a place that finishes loading during the trial
+// speeds the frames up as well, and that is no reason to stay soft.
 //
 // The deciding knows nothing about Cesium, so scripts/test-pixels.mjs can fly it.
 
@@ -21,6 +23,7 @@ const LOOK_S = 3; // one look: the middle frame of this many seconds
 const PAUSE_S = 1; // after a change, while the new buffers are made
 const AGAIN_S = 120; // before trying again what did not help
 const CALM_S = 20; // fast for this long before asking for more
+const FAIR_S = 120; // or merely not slow for this long: what was slow may be over
 const TRIALS = 3;
 const CLIMBS = 3;
 
@@ -44,10 +47,12 @@ export function createPixelGovernor({ floor, kept = 1 }) {
   let looked = 0;
   let hold = SETTLE_S;
   let calm = 0;
+  let fair = 0;
   let trial = null;
   let risen = 0; // seconds in which a slow frame is still the last step up's doing
   let trials = TRIALS;
   let climbs = CLIMBS;
+  let found = null;
 
   const go = (to, wait) => {
     at = to;
@@ -55,12 +60,16 @@ export function createPixelGovernor({ floor, kept = 1 }) {
     frames = [];
     looked = 0;
     calm = 0;
+    fair = 0;
   };
 
   return {
     get share() { return steps[at]; },
-    /** True while it is still finding out: not a width to remember. */
-    get trying() { return trial !== null; },
+    /**
+     * What the next flight should know, or null while there is nothing: the
+     * width that was shown to help, or 1 when fewer pixels did not.
+     */
+    get found() { return found; },
 
     /**
      * One frame.
@@ -82,27 +91,48 @@ export function createPixelGovernor({ floor, kept = 1 }) {
       looked = 0;
 
       if (trial) {
-        const { from, before } = trial;
-        trial = null;
-        if (ms > before * GAIN) go(from, AGAIN_S);
+        const { from, before, small } = trial;
+        if (small === undefined) {
+          if (ms > before * GAIN) {
+            trial = null;
+            found = 1;
+            go(from, AGAIN_S);
+          } else {
+            // Faster. By the pixels, or by itself? Back once to see.
+            trial.small = ms;
+            go(from, PAUSE_S);
+          }
+        } else {
+          trial = null;
+          if (small > ms * GAIN) {
+            found = 1;
+            hold = AGAIN_S;
+          } else {
+            go(steps.length - 1, PAUSE_S);
+            found = steps[at];
+          }
+        }
         return steps[at];
       }
       calm = ms < FAST_MS ? calm + span : 0;
+      fair = ms < SLOW_MS ? fair + span : 0;
       if (ms > SLOW_MS && spent && risen > 0) {
         // The last step up was one too many: back down it, and stay there.
         risen = 0;
         climbs = 0;
         go(at + 1, PAUSE_S);
+        found = steps[at];
       } else if (ms > SLOW_MS && spent && at < steps.length - 1 && trials > 0) {
         // Straight to the smallest: half a step can vanish in the wait for the
         // screen, and would then look like no gain at all.
         trials -= 1;
         trial = { from: at, before: ms };
         go(steps.length - 1, PAUSE_S);
-      } else if (calm >= CALM_S && at > 0 && climbs > 0) {
+      } else if ((calm >= CALM_S || fair >= FAIR_S) && at > 0 && climbs > 0) {
         climbs -= 1;
         risen = 30;
         go(at - 1, PAUSE_S);
+        found = steps[at];
       }
       return steps[at];
     },
@@ -133,8 +163,7 @@ export function createPixels(viewer) {
   try { kept = parseFloat(localStorage.getItem(REMEMBER)); } catch { /* private window */ }
   const governor = createPixelGovernor({ floor: floorFor(ratio), kept: Number.isFinite(kept) ? kept : 1 });
   let share = 1;
-  // Only what this flight finds out is remembered, not where it began.
-  let saved = governor.share;
+  let saved = null;
   return {
     get share() { return share; },
     update(dt, spent) {
@@ -145,9 +174,10 @@ export function createPixels(viewer) {
         // Edges are coarser with fewer pixels: there the blur earns its keep.
         scene.postProcessStages.fxaa.enabled = ratio * share <= 1;
       }
-      if (share !== saved && !governor.trying) {
-        saved = share;
-        try { localStorage.setItem(REMEMBER, share.toFixed(3)); } catch { /* private window */ }
+      // Only what this flight finds out is remembered, not where it began.
+      if (governor.found !== saved) {
+        saved = governor.found;
+        try { localStorage.setItem(REMEMBER, saved.toFixed(3)); } catch { /* private window */ }
       }
     },
   };

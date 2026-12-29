@@ -1,5 +1,12 @@
 # TODO
 
+## Minder pixels op een traag apparaat (2026-12-28)
+
+- [x] **Een traag apparaat gaf alleen wolken op, nooit pixels** (2026-12-28)
+  Boven 40 ms per beeld, met de wolken op hun lichtst, tekent `pixels.js` op halve breedte (telefoon/tablet driekwart); levert dat geen 15 % op, dan komt de scherpte terug. `?res=2` zet het uit. `npm run test:pixels` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-29: een apparaat dat vlotter werd doordat het laden klaar was bleef voorgoed wazig, ook bij volgende vluchten (165 van 525 nagebootste vluchten); nu wordt de volle breedte nog eens geprobeerd en na 2 minuten onder 40 ms weer (20 van 525, geen enkele blijvend). Build, `test:veld`, `test:approach`, `test:lucht`, `test:fdm` groen; browsertests aan CI. Winst op een echte videokaart niet gemeten.
+- [ ] **Joris kijkt**: `?start=GCRR&to=GCFV` op het apparaat van 28 dec: na een halve minuut tot een minuut vloeiender? Alleen even wazig en dan weer scherp = rekenwerk is de rem. Het vluchtlog heeft nu `pixels` naast `ms`.
+- [ ] Snelle tablets staan vast op 1 pixel per CSS-pixel: dezelfde regelaar zou daar omhoog kunnen.
+
 ## Schepen op zee (2026-12-28)
 
 - [x] **De zee was leeg** (2026-12-28)
