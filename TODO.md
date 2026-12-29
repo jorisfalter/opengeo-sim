@@ -1450,4 +1450,16 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **Plan (R) opent de kaart**, de lijst zit achter *As a list*; onderweg opent Plan de lijst van wat je vliegt, met hoogtes in voet (2026-12-29)
 - [x] **Een veld zonder toren zegt dat** ("No tower here: go when the runway is clear") (2026-12-29)
-- [ ] Zeggen wanneer je moet dalen: het daalpunt op de kaart en in het plan, en approach die "descend" zegt (Joris vroeg ernaar, 2026-12-29)
+- [x] Zeggen wanneer je moet dalen: in de lijst van het plan, en de verkeersleider zegt "when ready descend" (2026-12-29)
+- [ ] Het daalpunt ook als punt op de kaart
+
+## Vlucht Zwartberg-Melun (2026-12-29)
+
+- [x] **Te laat dalen**: NAV rekende pas op het laatste stuk, na het laatste baken. Nu over de hele route (`test-descent.mjs <type> beacon`).
+- [x] **Geen ATC onderweg**: `src/fly/enroute.js` en `areas.js`: gebiedsleiding na vertrek, over de grens de volgende, dan approach en toren. `npm run test:enroute`.
+- [x] **Startklaring na de landing**: je geldt nu als geland tot je van de baan af bent.
+- [x] **Pushback van een klein vliegtuig** is nu "request taxi".
+- [x] Plan en toren gebruiken dezelfde baan.
+- [ ] Waarom Melun bij Joris bij de landing zweeg is niet zeker; de toren geeft nu ook landingsklaring als het veldverkeer nog niet klaar is.
+- [ ] De grenzen tussen gebieden zijn benaderd en hebben geen frequentie; echte sectoren kunnen met openAIP.
+- [ ] De PC-24 daalt met NAV vroeg (van FL270 zo'n 240 km voor het veld); `apSink` nakijken tegen echte cijfers.

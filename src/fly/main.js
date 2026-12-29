@@ -46,7 +46,8 @@ import {
 import { createLookahead } from './lookahead.js';
 import { COVERED_LEVEL, MAX_LEVEL, PAINT_CREDIT } from './groundpaint.js';
 import { createGroundPaint } from './groundpaintlayer.js';
-import { createDescent } from './descent.js';
+import { createDescent, topOfDescent } from './descent.js';
+import { areaDesk } from './areas.js';
 import { createPlan, distanceBetween } from './plan.js';
 import { keepLoading } from './background.js';
 import { createPlanMap } from './planmap.js';
@@ -1563,6 +1564,8 @@ async function main() {
     // The towers in reach, nearest first, for the button that changes them.
     around: (me) => (airportsReady()
       ? nearestAirports(me.lat, me.lon, 40, 60).filter((f) => (f.runways ?? []).some((r) => r.lengthFt > 4600)).slice(0, 6) : []),
+    // Who has you between fields: the country is that of the nearest one.
+    area: (me) => areaDesk(airportsReady() ? nearestAirports(me.lat, me.lon, 1, 250)[0]?.country : null, me),
     report: reportAt,
     qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
     sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),
@@ -2058,6 +2061,7 @@ async function main() {
       <button type="button" class="fly-plan__route" data-action="plan-map">Plan a route on the map →
         <span>Beacons, runway length and fuel, worked out for the ${type.name}</span></button>
       <ul class="fly-plan__legs" data-el="legs"></ul>
+      <p class="fly-plan__down" data-el="down" hidden></p>
       <form data-el="planfind">
         <label>Add an airfield:
           <input name="q" placeholder="ICAO or name, e.g. LFLJ or Courchevel" autocomplete="off">
@@ -2102,9 +2106,14 @@ async function main() {
   function renderPlan() {
     const legs = planEl('legs');
     if (!plan.points.length) {
+      planEl('down').hidden = true;
       legs.innerHTML = '<li class="fly-plan__empty">No waypoints yet.</li>';
       return;
     }
+    const top = dest.end && plan.points.at(-1).alt !== null
+      ? topOfDescent(type, { end: dest.end, datum, alt: Math.max(plan.points.at(-1).alt, aircraft.onGround ? 0 : aircraft.alt), toGo: 0, groundSpeed: Math.max(200, aircraft.groundSpeed ?? 0) }) : null;
+    planEl('down').hidden = !top;
+    if (top) planEl('down').textContent = `Start down ${Math.round(top.needs / 1000)} km (${Math.round(top.needs / 1852)} NM) before ${dest.ident}. NAV does it by itself.`;
     // The distances are legs from where the aeroplane is now, which is the
     // number you want when you are deciding whether to go: how far to the
     // first one, and then how far that one is from the one before it.
@@ -3433,6 +3442,23 @@ async function main() {
     return name ? String(name).trim().split(/\s+/)[0].toUpperCase() : null;
   }
 
+  /** How far to go and when to go down, for the controller, the plan and the hands. */
+  let toldDown = null;
+  function wayDown(target) {
+    if (aircraft.onGround || !target || !dest.end) { if (aircraft.onGround) toldDown = null; return null; }
+    // By hand nobody ticks the waypoints off, so then it is the way straight there.
+    const toGo = autoMode === 'nav' ? target.remaining : distanceBetween(aircraft, dest.end) * 1.05;
+    const top = topOfDescent(type, {
+      end: dest.end, datum, alt: aircraft.alt, toGo, groundSpeed: Math.max(60, aircraft.groundSpeed ?? aircraft.speed ?? 120),
+    });
+    const planAlt = plan.points.at(-1)?.alt ?? null;
+    if (autoMode !== 'nav' && toldDown !== dest.ident && top.todIn < 0 && toGo > 25000 && (aircraft.alt - datum) / FT > top.joinFt + 3000) {
+      toldDown = dest.ident;
+      panel.notice(`Time to go down for ${dest.ident}: about ${Math.round(top.fpm / 100) * 100} ft a minute`);
+    }
+    return { ...top, toGo, end: dest.end, planFt: planAlt === null ? null : (planAlt - datum) / FT };
+  }
+
   function updateDest(target) {
     const ident = airportsReady() ? destIdent(target) : null;
     if (ident !== dest.ident) {
@@ -3449,12 +3475,22 @@ async function main() {
       dest.asked = now;
       const ident = dest.ident;
       observationNear(dest.field.lat, dest.field.lon).then((report) => {
-        if (dest.ident === ident && report) dest.report = report;
+        if (dest.ident !== ident) return;
+        if (report) dest.report = report;
+        // No answer: again in a minute, and not in ten.
+        else dest.asked = Date.now() - 9 * 60000;
       });
     }
     const chosen = atcChoice?.ident === dest.field.ident ? atcChoice : null;
-    const best = windRunways(dest.field, windOn ? dest.report : null, (type.minRunwayFt ?? 0) * FT)[0];
-    dest.end = chosen?.end ?? best?.end ?? null;
+    // One runway in use, for the plan and for the tower: the tower's as soon as
+    // it has one, and the same report until then. Not changed any more close in.
+    const least = (type.minRunwayFt ?? 0) * FT;
+    const theirs = tower.enabled && tower.field?.ident === dest.field.ident ? tower.sim?.landing : null;
+    const away = distanceBetween(aircraft, dest.field);
+    const report = windOn ? dest.report ?? (away < 80000 ? weather.report : null) : null;
+    const best = theirs && theirs.lengthM >= least ? { end: theirs, ...components(report, theirs.course) } : windRunways(dest.field, report, least)[0];
+    const keep = !chosen && dest.end && !aircraft.onGround && away < 12000;
+    if (!keep) dest.end = chosen?.end ?? best?.end ?? null;
     dest.head = chosen ? Infinity : best?.head ?? 0;
     // Said once you are on your way, and again if the wind turns it round.
     if (dest.end && dest.head >= 1 && !aircraft.onGround && dest.told !== dest.end.runway) {
@@ -3897,9 +3933,12 @@ async function main() {
           if (input.config.flaps !== aircraft.flaps) sim.setFlaps(input.config.flaps);
         }
       } else if (autoMode === 'nav') {
-        // The last leg of a plan that ends at a runway is flown down to it:
+        // A plan that ends at a runway is flown down to it:
         // descent.js. Anything else is flown at the plan's own heights.
-        const landing = arrivalOn && dest.end && plan.index === plan.points.length - 1 ? dest.end : null;
+        // From the first leg on, and not from the last: by way of a beacon fifty
+        // kilometres out the top of descent is long behind by then (Zwartberg to
+        // Melun, 2026-12-29).
+        const landing = arrivalOn && dest.end ? dest.end : null;
         const final = Boolean(landing) && plan.final;
         const leg = final ? null : plan.guide(aircraft);
         const down = landing && (final || leg)
@@ -4474,6 +4513,7 @@ async function main() {
     tower.update(delta, towerMe(), {
       going: dest.field,
       atHold: taxi.parked && taxi.kind === 'runway',
+      way: wayDown(target),
     });
     craftLights.update(tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit, sky.state ?? null);
     // Your own plan wins the map whenever you have one; the scripted valley

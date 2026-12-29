@@ -34,7 +34,7 @@ const args = process.argv.slice(2);
 const trace = args.includes('--trace');
 const before = args.includes('--before');
 const only = args.find((arg) => !arg.startsWith('--') && FLEET_IDS.includes(arg));
-// cruise, lap, base, ridge, late, inside, high: one case only
+// cruise, beacon, lap, base, ridge, late, inside, high: one case only
 const oneCase = args.find((arg) => !arg.startsWith('--') && !FLEET_IDS.includes(arg));
 // --quick is what runs with the other field tests: a minute, two types.
 const quick = args.includes('--quick');
@@ -108,7 +108,7 @@ const place = (bearing, metres) => ({
  * @param o.wind     knots from the north and the east, as `setWind` takes them
  * @param o.ridge    a hill across the way in: [from m, to m, height m] before the threshold
  */
-async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null, old = false }) {
+async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null, old = false, via = null }) {
   const sdk = await boot(type);
   const start = place(from, km * 1000);
   const clean = floorFor(type, 0, false);
@@ -120,6 +120,7 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
   const a = fdm.aircraft;
   const notes = [];
   const plan = createPlan();
+  if (via) plan.add({ name: 'BEACON', ...place(...via), alt: ft * FT });
   plan.add({ name: 'TEST field', lat: end.lat, lon: end.lon, alt: ft * FT });
   plan.arm(a);
   const arrival = createArrival();
@@ -287,6 +288,17 @@ for (const type of types) {
       : 'still flying a minute and a half later'}`);
     check(!run.touch || (run.touchFpm > -1900 && run.touch.along > 0 && run.touch.along < end.lengthM && Math.abs(run.touch.side) < 20),
       `${what}: left alone it is on the runway, and not as a crash`);
+  }
+
+  // By a beacon 55 km out, which is long after the top of descent: Zwartberg
+  // to Melun by BSN, 2026-12-29, where the way down began at the beacon.
+  if (wanted('beacon')) {
+    const run = await fly(type, { from: 50, km: far + 60, ft: type.id === 'pc24' ? 27000 : 30000, via: [35, 55000] });
+    say(run);
+    const what = 'by a beacon close in';
+    check(run.tod?.km > 100, `${what}: down from ${run.tod?.km.toFixed(0)} km out, before the beacon`);
+    check(run.done === 'minimums' && Math.abs(run.offPath) < 15, `${what}: handed back at minimums — "${run.done}"`);
+    check(Math.abs(run.joinFt - ((joinDistance(end) * Math.tan(GLIDE_DEG * DEG)) / FT + TCH_FT)) < 400, `${what}: not high at the join — ${run.joinFt?.toFixed(0)} ft`);
   }
 
   // Nobody touches anything: clean, and it still arrives where it should.
