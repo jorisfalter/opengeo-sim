@@ -17,12 +17,14 @@
 //   over a wide river stands six and a half metres over the water, and an
 //   elevated road through a town stands that high on its piers;
 // - OpenStreetMap's `layer` says which of two bridges goes over the other:
-//   each level is CLEAR_M more;
+//   each level is CLEAR_M more. A viaduct changes its layer where it crosses
+//   another; it stays one bridge and climbs there;
 // - an end that meets another bridge (a slip road leaving a viaduct) takes
 //   that deck's height there;
-// - a tile knows nothing of its neighbour, so a bridge cut by the tile's
-//   edge is at full height over the ground at the cut. Both tiles work that
-//   out alike and the two halves meet.
+// - a tile sees only a margin of some sixty metres of its neighbour. A
+//   bridge cut by the tile's edge is at full height over the ground at the
+//   cut when it runs on that far to both sides, and lower the nearer its end
+//   is. Both tiles see that alike and the two halves meet.
 //
 // A deck never goes under the ground it is sampled over.
 import { decodeLines, tileBounds, tileToLonLat } from './vectortile.js';
@@ -49,6 +51,8 @@ export const PIER_FROM_M = 4.5;
 export const KERB_M = 0.7;
 /** Two ends this near are one place. */
 const JOIN_M = 1.5;
+/** What both tiles see over their common edge, of 4096 to a tile: the margin is 64. */
+const MARGIN = 60;
 
 // The paved widths groundpaint.js paints, and a kerb or a barrier each side.
 const ROADS = {
@@ -69,14 +73,14 @@ const smooth = (t) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3
  *
  * Ways that follow one another are joined (a long bridge is often several
  * ways), every line is cut at the tile's edge and no step is longer than
- * STEP_M.
+ * STEP_M. A way in the margin is joined too, so that both tiles see one bridge.
  *
  * @returns {{points: Float64Array, starts: Uint32Array, widths: Float32Array, kinds: Uint8Array,
- *   layers: Uint8Array, cuts: Uint8Array, km: number}}
- *   points flat [lat, lon, ...] with the width of the deck at each; bridge i
- *   runs from starts[i] to starts[i + 1], is a ROAD or a RAIL, on a level of
- *   1 to 4, and `cuts` says whether its first (1) and last (2) end lie on the
- *   tile's edge
+ *   layers: Uint8Array, cuts: Uint8Array, rises: Float32Array, km: number}}
+ *   points flat [lat, lon, ...] with the width of the deck and its level, 1
+ *   to 4, at each; bridge i runs from starts[i] to starts[i + 1] and is a
+ *   ROAD or a RAIL. `cuts` says whether its first (1) and last (2) end lie on
+ *   the tile's edge, and `rises` how high it stands there, two to a bridge
  */
 export function bridgeChains(bytes, z, x, y) {
   const [south, , north] = tileBounds(z, x, y);
@@ -91,26 +95,11 @@ export function bridgeChains(bytes, z, x, y) {
     size = extent;
     const layer = Math.max(1, Math.min(4, Math.round(Number(props.layer)) || 1));
     for (const line of lines) {
-      let run = null;
-      const close = () => {
-        if (run && run.length > 1) parts.push({ kind, layer, width: width + (kind === ROAD ? 2 * KERB_M : 0), pts: run });
-        run = null;
-      };
-      for (let i = 1; i < line.length; i += 1) {
-        // Out of the tile is the neighbour's: a tile carries a margin, and a
-        // deck in it would stand twice.
-        const inside = clip(line[i - 1], line[i], extent);
-        if (!inside) { close(); continue; }
-        const [a, b] = inside;
-        const last = run?.[run.length - 1];
-        if (last && Math.abs(last[0] - a[0]) < 1e-6 && Math.abs(last[1] - a[1]) < 1e-6) run.push(b);
-        else { close(); run = [a, b]; }
-      }
-      close();
+      const pts = line.filter((p, i) => !i || p[0] !== line[i - 1][0] || p[1] !== line[i - 1][1]);
+      if (pts.length > 1) parts.push({ kind, layer, width: width + (kind === ROAD ? 2 * KERB_M : 0), pts });
     }
   }
   const unit = metres / size;
-  const onEdge = ([u, v]) => u < 0.01 || v < 0.01 || u > size - 0.01 || v > size - 0.01;
 
   // ---- Ways end to end are one bridge. At a place where more than two
   // meet, the two that run on straightest; the others end there.
@@ -121,7 +110,6 @@ export function bridgeChains(bytes, z, x, y) {
     part.link = [null, null];
     for (const first of [true, false]) {
       const [p, q] = first ? [pts[0], pts[1]] : [pts[pts.length - 1], pts[pts.length - 2]];
-      if (onEdge(p)) continue;
       const length = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1;
       ends.push({ index, first, p, out: [(p[0] - q[0]) / length, (p[1] - q[1]) / length] });
     }
@@ -140,7 +128,7 @@ export function bridgeChains(bytes, z, x, y) {
         for (const b of cells.get(cellOf(a.p, i, j)) ?? []) {
           if (b.index <= a.index) continue;
           const [pa, pb] = [parts[a.index], parts[b.index]];
-          if (pa.kind !== pb.kind || pa.layer !== pb.layer || Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) > reach) continue;
+          if (pa.kind !== pb.kind || Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) > reach) continue;
           const straight = -(a.out[0] * b.out[0] + a.out[1] * b.out[1]);
           if (straight > 0.5) pairs.push({ a, b, straight });
         }
@@ -166,8 +154,8 @@ export function bridgeChains(bytes, z, x, y) {
       const part = parts[at];
       const run = ahead ? part.pts : [...part.pts].reverse();
       run.forEach((p, i) => {
-        if (i === 0 && pts.length) pts[pts.length - 1][2] = Math.max(pts[pts.length - 1][2], part.width);
-        else pts.push([p[0], p[1], part.width]);
+        const last = pts[pts.length - 1];
+        if (i === 0 && last) { last[2] = Math.max(last[2], part.width); last[3] = Math.max(last[3], part.layer); } else pts.push([p[0], p[1], part.width, part.layer]);
       });
       const next = part.link[ahead ? 1 : 0];
       if (!next) break;
@@ -179,30 +167,56 @@ export function bridgeChains(bytes, z, x, y) {
     const part = parts[index];
     if (used.has(index)) return;
     if (part.link[0] && part.link[1]) return;
-    chains.push({ kind: part.kind, layer: part.layer, pts: walk(index, !part.link[0]) });
+    chains.push({ kind: part.kind, pts: walk(index, !part.link[0]) });
   };
   parts.forEach((_, index) => start(index));
-  parts.forEach((part, index) => { if (!used.has(index)) chains.push({ kind: part.kind, layer: part.layer, pts: walk(index, true) }); });
+  parts.forEach((part, index) => { if (!used.has(index)) chains.push({ kind: part.kind, pts: walk(index, true) }); });
 
-  // ---- No step longer than STEP_M; culverts left out.
+  // ---- Cut at the tile's edge: out of it is the neighbour's, and a deck in
+  // the margin would stand twice. No step longer than STEP_M; culverts left out.
   const kept = [];
   let km = 0;
-  for (const chain of chains) {
-    const { pts } = chain;
-    let length = 0;
-    const fine = [pts[0]];
+  const margin = (MARGIN * metres) / 4096;
+  for (const { kind, pts } of chains) {
+    const total = pts.reduce((sum, p, i) => sum + (i ? Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) * unit : 0), 0);
+    if (total < MIN_M) continue;
+    // How high it stands where it is cut, this far from the one end of all of it.
+    const riseAt = (s, layer) => CLEAR_M * layer * smooth(Math.min(s, total - s) / margin);
+    let run = null;
+    const close = () => {
+      if (run && run.pts.length > 1) { kept.push({ kind, ...run }); km += run.length / 1000; }
+      run = null;
+    };
+    let s = 0;
     for (let i = 1; i < pts.length; i += 1) {
       const [a, b] = [pts[i - 1], pts[i]];
+      const [width, layer] = [Math.min(a[2], b[2]), Math.min(a[3], b[3])];
       const step = Math.hypot(b[0] - a[0], b[1] - a[1]) * unit;
-      if (step < 0.05 && i < pts.length - 1) continue;
-      length += step;
-      const n = Math.max(1, Math.ceil(step / STEP_M));
-      for (let k = 1; k <= n; k += 1) fine.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n, k === n ? b[2] : Math.min(a[2], b[2])]);
+      const inside = clip(a, b, size);
+      if (!inside) { close(); s += step; continue; }
+      const [p, q] = inside;
+      const from = s + Math.hypot(p[0] - a[0], p[1] - a[1]) * unit;
+      const length = Math.hypot(q[0] - p[0], q[1] - p[1]) * unit;
+      const entered = from - s > 1e-3;
+      const left = step - (from - s) - length > 1e-3;
+      if (entered) close();
+      if (!run) {
+        // Begun at a corner of the line that lies on the edge itself: a cut as well.
+        const cut = entered || i > 1;
+        run = { pts: [entered ? [...p, width, layer] : a], cut: cut ? 1 : 0, rises: [cut ? riseAt(from, layer) : 0, 0], length: 0 };
+      }
+      const n = Math.max(1, Math.ceil(length / STEP_M));
+      for (let k = 1; k < n; k += 1) run.pts.push([p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n, width, layer]);
+      run.pts.push(left ? [...q, width, layer] : b);
+      run.length += length;
+      s += step;
+      if (left || (i < pts.length - 1 && !clip(b, pts[i + 1], size))) {
+        run.cut |= 2;
+        run.rises[1] = riseAt(from + length, layer);
+        close();
+      }
     }
-    const cut = (onEdge(pts[0]) ? 1 : 0) | (onEdge(pts[pts.length - 1]) ? 2 : 0);
-    if (fine.length < 2 || (length < MIN_M && !cut)) continue;
-    km += length / 1000;
-    kept.push({ ...chain, pts: fine, cut });
+    close();
   }
 
   const count = kept.reduce((sum, chain) => sum + chain.pts.length, 0);
@@ -210,24 +224,26 @@ export function bridgeChains(bytes, z, x, y) {
   const widths = new Float32Array(count);
   const starts = new Uint32Array(kept.length + 1);
   const kinds = new Uint8Array(kept.length);
-  const layers = new Uint8Array(kept.length);
+  const layers = new Uint8Array(count);
   const cuts = new Uint8Array(kept.length);
+  const rises = new Float32Array(kept.length * 2);
   let at = 0;
   kept.forEach((chain, i) => {
     starts[i] = at;
     kinds[i] = chain.kind;
-    layers[i] = chain.layer;
     cuts[i] = chain.cut;
-    for (const [u, v, width] of chain.pts) {
+    rises.set(chain.rises, i * 2);
+    for (const [u, v, width, layer] of chain.pts) {
       const [lon, lat] = tileToLonLat(z, x, y, u, v, size);
       points[at * 2] = lat;
       points[at * 2 + 1] = lon;
       widths[at] = width;
+      layers[at] = layer;
       at += 1;
     }
   });
   starts[kept.length] = at;
-  return { points, starts, widths, kinds, layers, cuts, km };
+  return { points, starts, widths, kinds, layers, cuts, rises, km };
 }
 
 /**
@@ -270,6 +286,23 @@ export function deckAt(decks, px, py, { kind = null, reach = 2.5, only = null } 
 }
 
 /**
+ * How high over the line between its ends each point of a bridge wants to
+ * be: its own level, and by a ramp up to a higher one further on.
+ */
+function levels(layers, s) {
+  const clear = Float64Array.from(layers, (layer) => layer * CLEAR_M);
+  if (layers.every((layer) => layer === layers[0])) return clear;
+  return clear.map((own, k) => {
+    let most = own;
+    for (let j = 0; j < layers.length; j += 1) {
+      const more = layers[j] * CLEAR_M - own;
+      if (more > 0) most = Math.max(most, own + more * smooth(1 - (Math.abs(s[k] - s[j]) * CLEAR_M) / (RAMP_M * more)));
+    }
+    return most;
+  });
+}
+
+/**
  * How high every point of every bridge stands.
  *
  * @param {ReturnType<typeof bridgeChains>} spans
@@ -279,7 +312,7 @@ export function deckAt(decks, px, py, { kind = null, reach = 2.5, only = null } 
  *   [west, east, south, north], null for one that was not laid
  */
 export function layDecks(spans, local) {
-  const { starts, layers, cuts, kinds } = spans;
+  const { starts, layers, cuts, rises, kinds } = spans;
   const n = starts.length - 1;
   const tops = new Float64Array(local.length / 3).fill(NaN);
   const decks = { spans, local, tops, boxes: new Array(n).fill(null) };
@@ -291,9 +324,42 @@ export function layDecks(spans, local) {
     }
     along.push(s);
   }
-  // The longest first: a slip road takes its height from the viaduct, not
-  // the other way round.
-  const order = [...along.keys()].sort((a, b) => along[b][along[b].length - 1] - along[a][along[a].length - 1]);
+  const boxes = along.map((_, i) => {
+    const box = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let k = starts[i] * 3; k < starts[i + 1] * 3; k += 3) {
+      box[0] = Math.min(box[0], local[k]); box[1] = Math.max(box[1], local[k]);
+      box[2] = Math.min(box[2], local[k + 1]); box[3] = Math.max(box[3], local[k + 1]);
+    }
+    return box;
+  });
+  const plan = { spans, local, tops, boxes }; // where they lie; not yet how high
+  // The bridges that bridge i ends on, between their own ends.
+  const REACH = 2.5;
+  const under = (i) => {
+    const found = [];
+    for (const [k, cut] of [[starts[i], cuts[i] & 1], [starts[i + 1] - 1, cuts[i] & 2]]) {
+      if (cut) continue;
+      const [px, py] = [local[k * 3], local[k * 3 + 1]];
+      const away = (q) => Math.hypot(local[q * 3] - px, local[q * 3 + 1] - py) > REACH;
+      for (let j = 0; j < n; j += 1) {
+        const box = boxes[j];
+        if (j === i || kinds[j] !== kinds[i] || px < box[0] - REACH || px > box[1] + REACH || py < box[2] - REACH || py > box[3] + REACH) continue;
+        if (away(starts[j]) && away(starts[j + 1] - 1) && deckAt(plan, px, py, { only: [j], reach: REACH }) != null) found.push(j);
+      }
+    }
+    return found;
+  };
+  // A slip road takes its height from the viaduct it ends on, so that one is
+  // laid before it; for the rest the longest first.
+  const order = [];
+  const seen = new Set();
+  const visit = (i) => {
+    if (seen.has(i)) return;
+    seen.add(i);
+    under(i).forEach(visit);
+    order.push(i);
+  };
+  [...along.keys()].sort((a, b) => along[b][along[b].length - 1] - along[a][along[a].length - 1]).forEach(visit);
   const laid = [];
   for (const i of order) {
     const [from, to] = [starts[i], starts[i + 1]];
@@ -301,31 +367,29 @@ export function layDecks(spans, local) {
     const s = along[i];
     const length = s[s.length - 1];
     if (!(length > 0)) continue;
-    const clear = CLEAR_M * layers[i];
-    const ramp = RAMP_M * layers[i];
+    const clear = levels(layers.subarray(from, to), s);
     const ground = (k) => local[k * 3 + 2] + LIFT_M;
     // How far over its own ground an end stands: nothing, or as high as the
-    // deck it meets, or a full level where the tile cuts the bridge.
-    const over = (k, cut) => {
-      if (cut) return clear;
+    // deck it meets, or what both tiles make of it where the edge cuts it.
+    const over = (k, cut, rise) => {
+      if (cut) return rise;
       const met = deckAt(decks, local[k * 3], local[k * 3 + 1], { kind: kinds[i], only: laid });
       return met == null ? 0 : Math.max(0, met - ground(k));
     };
-    const [e0, e1] = [over(from, cuts[i] & 1), over(to - 1, cuts[i] & 2)];
+    const [e0, e1] = [over(from, cuts[i] & 1, rises[i * 2]), over(to - 1, cuts[i] & 2, rises[i * 2 + 1])];
     const [g0, g1] = [ground(from), ground(to - 1)];
-    const box = [Infinity, -Infinity, Infinity, -Infinity];
     for (let k = from; k < to; k += 1) {
       const d = s[k - from];
       const t = d / length;
+      const full = clear[k - from];
+      const ramp = (RAMP_M * full) / CLEAR_M;
       const rise = Math.max(
-        Math.min(Math.max(e0, clear * smooth(d / ramp)), Math.max(e1, clear * smooth((length - d) / ramp))),
+        Math.min(Math.max(e0, full * smooth(d / ramp)), Math.max(e1, full * smooth((length - d) / ramp))),
         e0 + (e1 - e0) * t,
       );
       tops[k] = Math.max(g0 + (g1 - g0) * t + rise, ground(k));
-      box[0] = Math.min(box[0], local[k * 3]); box[1] = Math.max(box[1], local[k * 3]);
-      box[2] = Math.min(box[2], local[k * 3 + 1]); box[3] = Math.max(box[3], local[k * 3 + 1]);
     }
-    decks.boxes[i] = box;
+    decks.boxes[i] = boxes[i];
     laid.push(i);
   }
   return decks;

@@ -8,7 +8,7 @@
 import { decodeLines, tileBounds, tileToLonLat } from './vectortile.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
 import { steadyFetch } from './steadyfetch.js';
-import { railPieces } from './traintiles.js';
+import { clip, railPieces } from './traintiles.js';
 import { bridgeChains } from './bridgetiles.js';
 
 export const CAR_ZOOM = 13;
@@ -68,8 +68,12 @@ export function roadPieces(bytes, z, x, y) {
         run = [];
       };
       for (let i = 1; i < line.length; i += 1) {
-        const [ax, ay] = line[i - 1];
-        const [bx, by] = line[i];
+        // A road on a bridge is cut on the edge itself, where its deck is
+        // (bridgetiles.js): past it there is nothing to stand on.
+        const inside = deck ? clip(line[i - 1], line[i], extent) : [line[i - 1], line[i]];
+        if (!inside) { close(); continue; }
+        const [[ax, ay], [bx, by]] = inside;
+        if (deck && (ax !== line[i - 1][0] || ay !== line[i - 1][1])) close();
         const n = Math.max(1, Math.ceil((Math.hypot(bx - ax, by - ay) * unit) / (deck ? DECK_PIECE_M : PIECE_M)));
         for (let k = 0; k < n; k += 1) {
           const at = (t) => [ax + (bx - ax) * t, ay + (by - ay) * t];

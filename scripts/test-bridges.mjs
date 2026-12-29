@@ -192,6 +192,53 @@ assert.equal(deckAt(decks, 3150, -1500 * UNIT, { kind: ROAD }), null);
   assert.ok(near(deckAt(eastDecks, edge + 399, -3500 * UNIT), LIFT_M, 0.05), 'down on the far bank');
 }
 
+// ---- A bridge with its end just over a tile's edge is no wall there, a
+// viaduct that changes its layer stays up, and one that ends on a shorter
+// bridge ends at its height.
+{
+  const flat = () => 0;
+  const lay = (features, x) => {
+    const spans = bridgeChains(tile(features), Z, x, Y);
+    const points = localOf(spans.points, flat);
+    return { spans, points, decks: layDecks(spans, points) };
+  };
+  const steepest = ({ spans, points, decks: { tops } }) => {
+    let most = 0;
+    for (const { from, to } of chainsOf(spans)) {
+      for (let k = from + 1; k < to; k += 1) most = Math.max(most, Math.abs(tops[k] - tops[k - 1]) / Math.hypot(points[k * 3] - points[k * 3 - 3], points[k * 3 + 1] - points[k * 3 - 2]));
+    }
+    return most;
+  };
+  const edge = 4096 * UNIT;
+  for (const [before, after] of [[3, 40], [20, 20], [45, 5], [200, 30], [30, 400]]) {
+    const [a, b] = [lay([road('primary', [[4096 - u(before), 900], [Math.min(4160, 4096 + u(after)), 900]])], X), lay([road('primary', [[Math.max(-64, -u(before)), 900], [u(after), 900]])], X + 1)];
+    assert.ok(steepest(a) < 0.2 && steepest(b) < 0.2, `${before} m and ${after} m of a bridge: ${steepest(a).toFixed(2)}, ${steepest(b).toFixed(2)} steep`);
+    const [ha, hb] = [deckAt(a.decks, edge - 0.01, -900 * UNIT), deckAt(b.decks, edge + 0.01, -900 * UNIT)];
+    assert.ok(ha != null && hb != null && Math.abs(ha - hb) < 0.05, `the halves meet: ${ha} and ${hb}`);
+  }
+
+  const viaduct = lay([
+    road('motorway', [[u(1000), 900], [u(1400), 900]], { layer: 1 }),
+    road('motorway', [[u(1400), 900], [u(1500), 900]], { layer: 2 }),
+    road('motorway', [[u(1500), 900], [u(1900), 900]], { layer: 1 }),
+  ], X);
+  assert.equal(viaduct.spans.starts.length - 1, 1, 'three layers end to end are one bridge');
+  assert.ok(steepest(viaduct) < 0.2);
+  for (let x = 1100; x <= 1800; x += 10) assert.ok(deckAt(viaduct.decks, x, -900 * UNIT) >= CLEAR_M, `on the ground at ${x} m, where only its layer changes`);
+  assert.ok(near(deckAt(viaduct.decks, 1450, -900 * UNIT), 2 * CLEAR_M + LIFT_M, 0.05), 'and a level up where the map says so');
+
+  const onto = lay([
+    road('primary', [[u(1000), 900], [u(1200), 900]]),
+    road('minor', [[u(1100), 900], [u(1100), 900 + u(400)]]),
+  ], X);
+  assert.ok(near(deckAt(onto.decks, 1100, -900 * UNIT - 3), CLEAR_M + LIFT_M, 0.1), 'the longer one ends on the shorter one, not under it');
+
+  // And the cars stay on the deck up to the edge.
+  const roads = roadPieces(tile([road('trunk', [[4096 - u(400) - 7, 3500], [4160, 3500]])]), Z, X, Y);
+  const cut = lay([road('trunk', [[4096 - u(400) - 7, 3500], [4160, 3500]])], X);
+  assert.equal(liftOnto(cut.decks, localOf(roads.points, flat), roads.decks, ROAD), roads.decks.length, 'no car dives off at the edge of a tile');
+}
+
 // ---- The mesh: all of it is somewhere, the road looks up, piers only
 // where a deck stands clear.
 {
