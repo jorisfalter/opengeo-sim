@@ -14,6 +14,7 @@
 // muisbeweging. `scrollTop` met de hand zetten bewijst niets: dat lukt ook
 // in een vak dat geen enkele gebeurtenis krijgt.
 import { startChrome } from './lib/chrome.mjs';
+import { compassText } from '../src/fly/compass.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
@@ -144,6 +145,24 @@ await send('Input.synthesizeScrollGesture', {
 });
 await sleep(800);
 check('en het midden rolt van een muisbeweging', await evaluate('window.__body.scrollTop'), (n) => n > 40);
+
+// De koersen: op het glas en in de baanlijst staat wat een kompas zegt, niet
+// de ware koers. Op Schiphol schelen die drie graden, met VELD=KSFO dertien.
+const koers = JSON.parse(await evaluate(`(() => {
+  const a = window.__fly.aircraft;
+  const el = (name) => document.querySelector('.fly-glass [data-el="' + name + '"]').textContent;
+  return JSON.stringify({
+    waar: ((a.heading * 180 / Math.PI) % 360 + 360) % 360, lat: a.lat, lon: a.lon,
+    glas: el('hdg'), soort: el('hdgRef'),
+    banen: [...document.querySelectorAll('.fly-atc__runways [data-runway]')].map((b) =>
+      [b.dataset.runway, b.querySelector('.fly-atc__course').textContent]),
+  });
+})()`));
+console.log(`      ware koers ${koers.waar.toFixed(1)}, banen ${koers.banen.map((b) => b.join(' ')).join(', ')}`);
+check('de koers op het glas is die van het kompas', koers.glas, compassText(koers.waar, koers));
+check('en dat staat erbij', koers.soort, 'MAG');
+check('de baanlijst staat op het kompas', koers.banen.length > 0 && koers.banen.every(([naam, graden]) =>
+  Math.abs(((Number.parseInt(graden, 10) - Number.parseInt(naam, 10) * 10 + 540) % 360) - 180) <= 10), true);
 
 if (DOEL) {
   // Wachten tot het weer er is; zonder rapport staat er geen weerrij.

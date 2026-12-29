@@ -56,7 +56,7 @@ npm run dev   # then open /fly.html
 | `N` | the moving map |
 | `R` | the flight plan, and where you are going |
 | `C` `L` `space` `1` `2` | camera, start picker, pause, time rate |
-| click | the mouse becomes a yoke, `Esc` lets go |
+| click | the mouse becomes a yoke (towards you is nose up); `Esc` or an arrow key lets go |
 
 There is also a **strip of buttons** in the corner — throttle lever, brakes,
 gear, flaps, autopilot — so the aeroplane can be flown with a trackpad and
@@ -3981,6 +3981,44 @@ offset by 1.5 have a standard deviation of exactly 0.5, not 1. Sampling the
 second reads the wind once per eddy, so the spread looked small whatever the
 scaling was. The measurement that settled it drives the model directly.
 
+## Thermals, and the inside of a cloud (2026-12-28)
+
+The bumps above are the wind's, and most days have not much of it: at eight
+knots they moved the PC-24 by 0.011 g rms, which nobody feels. The air was
+still on a July afternoon, and still in the middle of a cumulus.
+
+`src/fly/bumps.js` adds the other two, from what the page already has and
+without a request:
+
+- **Thermals.** Deardorff's velocity scale from the height of the sun, the
+  cloud in its way, snow on the ground and the depth of the stirred air, which
+  ends at the base of the low cloud (or 125 m per degree of spread without
+  one). Lenschow's profile over that depth: strongest a third of the way up,
+  gone above the base. None at night, none over water. Water is recognised by
+  being level to ten centimetres over half a kilometre.
+- **Cloud.** Only in a cloud that is drawn (`sky.state.inCloud`), by its kind:
+  3.2 kt rms up and down in a cumulus, 2 in a broken layer, 0.9 in a sheet, 4
+  in a shower, 5.5 when the report says thunderstorm. These five are chosen,
+  not measured.
+
+Nothing below 30 m over the ground, and the thermals not whole until 600 m,
+which is gentler than they are: how hard you touch down stays your doing. With
+all of it from 150 m the autopilot reached minimums in an A380 at 1,238 fpm
+instead of 800, as it also does in 20 knots gusting 28. Flown on autopilot in `npm run test:bumps`, 8 kt of wind,
+sun at 50 degrees, scattered cloud at 4,500 ft, in g rms:
+
+```
+            before   thermals   cumulus   thunderstorm
+PC-24       0.011    0.090      0.132     0.225
+A320        0.015    0.060      0.086     0.145
+A380        0.018    0.073      0.100     0.171
+Concorde    0.039    0.093      0.125     0.198
+```
+
+The numbers beside the compass do not move with it: they are the wind. Wind
+off (`?wind=0`) is still air, as it was. Not done: turbulence in clear air near
+the jet stream, waves behind mountains, and icing.
+
 ## The wind above the weather station (2026-12-28)
 
 The table above ends at `2000 m  23.3 kt  200°`, and so did the wind: above
@@ -6823,7 +6861,8 @@ picked by how often each route is flown, so a field's airlines and types come
 in the proportions of its timetable (Schiphol: KLM 31 %, Transavia 18 %;
 Haneda: ANA 38 %, JAL 34 %). The apron starts with what lands in two and a
 half hours, at most 22: a hub's is full, Lilongwe's has one or two. A field
-with no airline gets light aircraft in daylight, 10 a day on grass, 24 on a
+with no airline (and since 28 December one with airlines too, see the end of
+this file) gets light aircraft in daylight, 10 a day on grass, 24 on a
 paved strip, 40 on a long one, registered in the country the field is in
 (PH- at Hoogeveen, D-E at a German field, N in the US). `npm run test:traffic`
 flies a day of each of the five test fields on a drawn field: Lilongwe 34
@@ -7572,3 +7611,378 @@ same speed to 0.1 m/s.
 The change from 250 kt to the cruise is a step, at the point the profile
 passes 10,000 ft, not an acceleration over a minute or two; at three miles it
 is a speck that goes faster. `npm run test:traffic` checks the numbers above.
+
+## Light aircraft at fields that have airlines (2026-12-28)
+
+A field had light aircraft only when the route table had nothing for it. One
+airline route took them all away, so of the 2,650 fields with a route 1,183
+had fewer movements a day than a paved strip with none (24), and Teterboro,
+one of the busiest business fields there is, had seven a day.
+
+The FAA's Terminal Area Forecast (taf.faa.gov, public domain) counts airline
+and light movements apart for every American airport. Its 2019 figures for
+the 324 that are in the route table, by what `movements.js` has for their
+airlines; light is itinerant plus local general aviation, the median:
+
+| airline movements a day here | airports | light aircraft a day (FAA) |
+|---|---|---|
+| none, runway of 6,000 ft or more | 466 | 58 |
+| 5–10 | 64 | 53 |
+| 10–20 | 55 | 57 |
+| 20–40 | 53 | 56 |
+| 40–80 | 42 | 83 |
+| 80–160 | 33 | 87 |
+| 160–320 | 22 | 57 |
+| 320–640 | 20 | 96 |
+| 640–1,280 | 14 | 31 |
+| more | 11 | 40 |
+
+So the airlines do not push them out until the field is a hub. `fieldTraffic`
+now gives a field with airlines the light aircraft it would have without
+(10, 24 or 40 a day), falling to 0.6 of that between 500 and 800 airline
+movements a day. Half of them have a propeller and half are business jets,
+because about half of the FAA's are local flights; towards a hub it is only
+the jets. Two things are a judgement and not a measurement: outside a list of
+countries with flying clubs (`CLUBS`) a field with airlines gets 0.15 of it,
+and the levels of 10, 24 and 40 are the ones that were there, about 0.7 of
+the American median for a long runway.
+
+`tower.js` run as it is, on the real taxiways and flat ground, from 14:00
+local for an hour, one draw of the dice:
+
+| | moved before | after |
+|---|---|---|
+| Teterboro | 0 | 3, all light |
+| Santa Barbara | 1 | 5, all light |
+| Groningen | 2 | 7: 2 airliners, 5 light |
+| Rotterdam | 9 | 12: 7 airliners, 5 light |
+| Parma | 2 | 7: 1 airliner, 6 light |
+| Lilongwe | 2 | 3, all light |
+
+Up to three stand outside, and they get a stand too small for an airliner
+where the map has one. They keep to daylight, so the night is as it was.
+`npm run test:traffic` checks the level against every 27th of the FAA's
+airports, and flies six hours of both kinds on one runway. Busy business
+fields are still far short: Teterboro really has about 480 a day and has 47
+here, because one figure per kind of field knows nothing about New York.
+
+## Taxiways and aprons when Overpass does not answer (28 December 2026)
+
+An airport without a baked file has its taxiways and aprons from Overpass, a
+free and shared service. When that was busy the page asked for up to fifty
+seconds, tried once more two minutes later at best, and until then the field
+was a runway with nothing beside it. Twelve random fields with an ICAO code
+and a paved runway of more than 6,000 ft were put on the list; seven were
+asked before the time ran out: four answers in 0.8 to 1.1 s, and three
+failures after 11.5, 11.6 and 50.0 s. (One server's afternoon, and partly
+that server's own quota: a sample, not a rate.)
+
+The same OpenStreetMap lines are in the vector tiles the roads and trees come
+from, and those answered for all seven in 0.08 to 0.32 s. So
+`pavingtiles.js` reads the `aeroway` layer at zoom 14 and gives it back in
+Overpass's form. It is asked when Overpass has failed, or has not answered
+after three seconds; a late answer of Overpass still replaces it, and it is
+not kept in IndexedDB, so the next visit asks Overpass again. A field that
+Overpass answers in time asks no extra tiles. `state.from` says `tiles`.
+
+Held against the baked files, which are Overpass's own answers:
+
+| field | taxiway centrelines, Overpass | tiles | aprons, Overpass | tiles |
+|-------|-------------------------------|-------|------------------|-------|
+| EDDF  | 115.9 km | 115.9 km | 163 ha | 163 ha |
+| LSZH  | 46.0 km  | 46.0 km  | 30 ha  | 60 ha  |
+| EHAM  | 90.6 km  | 91.5 km  | 128 ha | 139 ha |
+| KLAX  | 70.2 km  | 66.6 km  | 176 ha | 179 ha |
+| KJFK  | 76.1 km  | 60.5 km  | 281 ha | 281 ha |
+| VIDP  | 102.1 km | 126.6 km | 199 ha | 199 ha |
+
+What differs: tiles have no `taxilane` (15.7 km at Kennedy), no surface and
+no taxiway width; of an apron in several parts our conversion of Overpass
+keeps the first only (Zürich). The tiles turn a closed taxiway into a surface,
+whether it is a loop round grass or the outline of the asphalt; `SLAB_M` tells
+them apart by average width, and at Delhi, where nearly all of it is
+outlines, a fifth of the length is still an outline drawn as a line. A
+runway without a name that is not in line with a named one is left out,
+because a tile does not say whether it is grass: at Innsbruck that is the
+gliders' strip. For the same reason a field without a paved runway in the
+index gets nothing from the tiles (at four of 15 such fields asked, a
+runway the index has as grass, gravel or unknown would have become asphalt), and at a field with grass as well as
+asphalt a runway whose name the index does not know is left out. The runways that stay are the same pieces at the same length.
+
+What it does not do: the taxi route, the stands and the tower's traffic
+(`ground.js`) need the joined nodes and the stands, which tiles do not have,
+and still wait for Overpass.
+
+## The mouse flies the aeroplane (2026-12-28)
+
+"Click the picture and the mouse is the stick" was in the key legend and did
+nothing. Cesium listens on the same canvas and cancels every `pointerdown`,
+and a browser then sends no `mousedown`: measured, a click gave one
+`pointerdown` and nothing after it. `controls.js` now listens to pointer
+events, which also brings back the drag with the right button to look round.
+
+Towards you is nose up; it was written the other way round, which nobody could
+notice. A pitch or roll key takes the stick back at once and frees the pointer
+(shift and an arrow is still a glance), and so do Escape, a menu, the crash
+card, the film, the autopilot (P) and Free look, where a drag moves the camera.
+While the autopilot holds the heading or the height a click does nothing, or a
+stray one in the cruise would switch it out.
+Within 4 % of the middle the mouse counts as centred: it has no spring, and a
+stick a hair off centre would keep turning the aeroplane. The take-off steps and the
+crash card speak of the mouse while it is flying. `npm run test:keys`, and
+`npm run test:sky` clicks in a real browser.
+
+## Your own landing light on the runway (2026-12-28)
+
+After dark the runway in front of you was black right down to the wheels:
+two rows of lamps and nothing between them. Every night-landing video from a
+flight deck shows something else. In the last hundred feet the landing
+lights throw a pool of white onto the touchdown zone, the paint and the rubber
+come up out of the dark, and that pool growing is how the flare is judged. On
+the take-off roll the lit patch runs ahead of the nose; taxiing, the taxi
+light makes a smaller, dimmer one.
+
+`landinglight.js` is a post-processing pass that does what `detail.js` does
+to find the ground: it reads the globe's depth, turns each pixel back into a
+vector from the lamp, and multiplies the colour there. It multiplies rather
+than adds, so the photograph's own paint and cracks come up instead of a
+white smudge being laid over them. The arithmetic is in `landingbeam.js`:
+
+- aimed 6° below the aeroplane's axis; full within 7° of that axis, gone at 24°;
+- falling off as 1 / (1 + (d / 70 m)²), fading out from 600 m to 900 m;
+- at the heart of the beam the photograph comes back to half its daylight
+  value, scaled by the night factor, so it is nothing by day or under a noon
+  overcast, and weaker at dusk;
+- on with the gear down below 1,000 m above the ground (higher up the beam
+  reaches nothing and the pass would cost for nothing), and on the ground as
+  the taxi light (0.45) below 10 kt, rising to full at 30 kt;
+- no pixel is lifted above what white ground is at the heart of the beam
+  (56 % at night), and what is brighter already is left alone, so a blue
+  taxiway edge or a red stop bar in the beam keeps its colour instead of
+  running to white, and its soft edge never outshines its middle;
+- from the cockpit only. Your own aeroplane, seen from outside, would take
+  the light of the ground behind it, because the pass only knows the
+  globe's depth.
+
+`node scripts/test-landinglight.mjs` (part of `npm run test:detail`) works out
+how much the colour is multiplied along the centreline at night (A320, centre
+of gravity 3.5 m over the wheels, nose 2.5° up, 50 ft):
+
+| ahead | 50 m | 100 m | 150 m | 200 m | 250 m | 300 m | 400 m | 500 m | 700 m | 900 m |
+|-------|------|-------|-------|-------|-------|-------|-------|-------|-------|-------|
+| ×     | 2.64 | 3.68  | 2.47  | 1.90  | 1.60  | 1.43  | 1.25  | 1.16  | 1.06  | 1.00  |
+
+The runway edge (22.5 m to the side) at 100 m gets ×2.60, and the grass
+150 m to the side gets ×1.00. At 500 ft the most anywhere is ×1.10: the
+ground has not come up yet. Taxiing at night, 30 m ahead: ×4.16. By day it is
+×1 everywhere, and the pass is switched off, so it costs nothing.
+`npm run test:landinglight:sky` checks the page: the shader compiles, the
+pass is on in the cockpit at night, the ground ahead reads lighter with it on
+than off in the same second, the sky does not, and the chase camera has none.
+Measured that way at Schiphol at 22:00 in software rendering, standing on
+the runway (taxi light): the lower middle of the picture averaged 10.0 of 255
+with the light off and 25.7 with it on; the sky above 15.6 and 15.2.
+`?landinglight=0` turns it off.
+
+## Side stripes on every runway (2026-12-28)
+
+Thirty ordinary fields were drawn at random from the index, five per
+continent (`node scripts/paving-survey.mjs`, seed 2026), and what they all
+had in common was the paint and not the concrete: 26 of the 30 get their
+taxiways and aprons from OpenStreetMap, 29 get a runway, and every paved
+runway had threshold bars, numbers and a centreline, but no edges. A
+paved runway has a white line down each side, its outer edge on the edge of
+the asphalt (Annex 14, 5.2.7: 0.9 m from 30 m wide, 0.45 m below). Without it
+a runway seen from five kilometres out ends wherever the grey of the asphalt
+stops being distinguishable from the dry grass or sand beside it, which on 10
+m Sentinel ground is nowhere in particular.
+
+`sideStripes` in `paving.js` now paints them, the whole length of the
+pavement, the stretch before a displaced threshold included. Everything else
+on a runway already stops a metre short of the edge (`PAINT_EDGE_M`), so the
+stripes touch none of it on a straight runway. At a crossing the shorter
+runway's stripes stop at the longer one's pavement, which is the rule for the
+less important runway's markings; a runway OpenStreetMap carries twice gets
+one pair. Taxiways do not cut them. Which runways cross which is decided in
+`runwayMarks`, which `pavement.js` now calls for all its white runway paint,
+so the node test sees exactly what the page lays.
+
+Measured on the 16 baked fields and the 29 surveyed ones with an Overpass
+answer, through `runwayMarks`; 43 of the 45 have a paved runway:
+
+| | before | after |
+|---|---|---|
+| fields with a paved runway that have side stripes | 0 of 43 | 43 of 43 |
+| side stripe, total | 0 km | 459 km, 208 pieces |
+| of that lying on other white paint | — | 165 m (0.04 %) |
+
+The 165 m are the longer runway's stripe passing over a crossing runway's
+own centreline or bars (Brussels, San Francisco, JFK), and a metre or two
+where a 30 m bar is laid straight on an OpenStreetMap centreline with a
+slight kink in it; white on white in one primitive, which the taxiway lines
+already rely on (`paintRibbons`). `npm run test:paving` checks the widths,
+the edges, a displaced threshold, a crossing and a bend.
+
+Review, same day: SASQ 18/36 is mapped as a closed outline without
+`area=yes`, and its stripes made a polygon that crossed itself. A line that
+ends where it began now gets none, and no crossing polygon is ever painted.
+
+What it still gets wrong. In life many short US runways for visual flying
+have no side stripes, and nothing open records which; the simulator paints
+the full precision set on every paved runway anyway, side stripes now
+included. A runway wider than 60 m has its stripes 30 m from the centreline
+in Annex 14; here they stay on the edge.
+
+## The first climb contradicted itself (2026-12-28)
+
+The take-off coach said "Climbing. Press G to raise the gear", and doing so lit
+a red `GEAR` on the glass until 700 ft: that warning only looked at height.
+Flown by a script that does exactly what the coach says, in the browser's own
+flight model with full power and the nose left where it was
+(`npm run test:firstclimb`):
+
+| Seconds of red `GEAR` after a correct gear-up | PC-24 | A320 | A380 | Concorde |
+| --- | --- | --- | --- | --- |
+| before | 16 | 19 | 37 | 21 |
+| now | 0 | 0 | 0 | 0 |
+
+`warningsFor` in `panel.js` now leaves it out above 200 ft/min of climb. Level
+or descending below 700 ft with the wheels up it lights as before.
+
+The flaps were the other half. Every start has them out and the coach never
+said so, so the first level flight at full power ended in `FLAP SPEED · 200
+MAX` (50 of 90 seconds in the PC-24). There is now a fifth step, and *when* it
+is asked is the whole of it. Two things were tried and thrown out in the model:
+
+- straight after the gear: the A380 sank at 1,300 ft/min;
+- "lower the nose to 10° and let the speed build" first: the A380 flew into
+  the ground.
+
+So after the gear the coach says "You are flying", steps aside, and comes back
+at 80 % of the speed the flaps may be out at and above 300 m (1,000 ft). Wheels
+down again, or a landing, and it goes without a word: that is an approach.
+Concorde has no flaps and keeps four steps.
+
+`F` still goes round through the bigger settings on its way to none, which in
+the airliners flashes `FLAP SPEED` for a second or so.
+
+## Propellers (2026-12-28)
+
+Every airliner was the same twin-jet, scaled: an ATR was a jet at four fifths,
+a Metroliner a jet at full size. By `movements.js` 11.2 % of the world's
+flights are turboprops; at 848 of the 2,681 airline fields they are more than
+half of what comes, and at 1,431 there is at least one. Nineteen of the 35
+propeller types (Metroliner, Jetstream, Antonov 24, Beech 1900D, Let 410) and
+the Caravan and Navajo were unknown to `kindOf` and also flew 460 kt at an
+airliner's level.
+
+- **One list**, `src/fly/airframes.js`: which IATA codes have propellers and
+  how big each is against the model. `movements.js` (speed, level),
+  `aerodrome.js` (approach, room on a stand), `tower.js` and `traffic.js`
+  (what is drawn) all ask it; before there were three lists that disagreed.
+  The spans come out within 8 % of the real ones for the nine types checked.
+- **One model**, `public/fly/props/`, from `npm run build:liners`: high wing,
+  two engines, six blades, T-tail, 27 m each way, 4,556 triangles, 230 kB
+  (the jet has 5,786 and 305 kB). It has the jet's four paints, so
+  `livery.js` repaints it in the same way and Wideroe's is green.
+- **Two nodes more**: `still`, the blades, and `spin`, a see-through disc.
+  Parked shows the blades, everything else the disc.
+- It is fetched only when a turboprop is near.
+
+One shape for all of them: a Saab 340 or a Beech 1900 really has its wing low,
+and a Dash 7 four engines. `test-traffic.mjs` checks the list, the spans and
+the wheels; `test-liveries.mjs` flies beside a turboprop and runs `tower.js`
+at Bodo for half an hour, looking at the blades every ten seconds.
+
+## Headings by the compass (2026-12-28)
+
+The heading tape, the autopilot's HDG box, the course in the ATC list, the
+bearing to the destination, the legs of the route planner and the wind (on
+the glass, in the ATC panel and from the tower) were all degrees true. No
+cockpit reads that way: a runway's number is its magnetic heading, and so is
+what the compass says when you stand on it. In Europe the two are within a
+few degrees and nobody could see it. Elsewhere:
+
+```
+on the runway     glass before   glass now
+KSFO 28R          298            285
+KSEA 16L          180            165
+KBOS 04R          020            034
+FACT 19           165            192
+SBGR 10L          074            096
+NZQN 05           077            052
+EHAM 18R          183            181
+```
+
+Over the 30,708 ends of runways in the index with surveyed ends, the number
+on the glass was more than 10 degrees from the number on the runway at 8,730
+(28.4 %), and is now at 1,131 (3.7 %). What is left is rounding, and numbers
+painted when magnetic north was elsewhere. (The laid-out runways are not
+counted: they were put on the bearing their number gives.)
+
+True inside, magnetic where a pilot reads, hears or types it. `compass.js`
+turns the figure at the last moment; the flight model, the plan, the
+approach, the choice of runway and `?hdg=` in a link are true as they were.
+The variation is `magvar.js`, the World Magnetic Model that already laid the
+runways out, asked again every kilometre or so (4 µs). A METAR's wind is in
+degrees true and is read out magnetic, as a controller does, so it can be
+held against the runway.
+
+Next to the number stands MAG, or TRU where directions are given on true
+north: Arctic Canada (the same line the runways are numbered by), Antarctica
+and north of 82 degrees. Flying over that line changes the figure by up to
+some tens of degrees at once; an autopilot on HDG keeps the way it was flying
+and the number in its box follows. The map still has true north up.
+
+`npm run test:compass` prints the table and the count; `npm run test:paneel`
+reads the glass in the page.
+
+## Big airports as busy as two runways can be (2026-12-28)
+
+94 airports, with 38 % of all flights in the route table, have a busiest hour
+above the 44 movements the field you are at was drawn with: Schiphol 68,
+Heathrow 74, Los Angeles 124, Atlanta 141. It was the cap that held it there,
+not the runways. Arrivals also came 110 s apart whether or not anybody took
+off between them, which leaves no slack above about sixty.
+
+On a landing runway that nobody takes off from, two airliners are now 80 s
+apart, three miles at 140 kt, or as far as the field's own exit needs
+(`close` in `aerodrome.js`): the landing roll to the exit, the taxiway until
+it is clear of the runway, and 22 s. The exit matters. At Heathrow it is
+clear after 100 m; at Denver, Haneda and Singapore a fast exit runs beside the
+runway for 260 to 345 m, and at a flat 80 s those sent 5 to 11 an hour round.
+With a light aircraft in front or behind it stays 110 s, and a field with one
+runway is as it was. The most a field is asked for is `most`: 44 on one
+runway, up to 64 on two. Above that the taxiways fill up.
+
+**And the tower makes room for you.** More traffic alone made your own flight
+worse, and it was not good: of 40 approaches flown to 4 hubs from 18 km, 18
+met somebody still on the runway and were sent round. Now whoever would be on
+it when you get there, or be on top of you before that, is turned off the
+approach in time (`giveYouRoom()`; "break off approach, turn left and climb,
+traffic on final"). While you wait at the hold nobody else lines up
+(`wait()`). At a hub there are more aeroplanes than are drawn at once, 30 or
+12 on a small screen: a parked one now counts as three times as far away, so
+that is what is left out.
+
+Real taxiways, two hours at the rate of the table's busiest hour, before → after:
+
+```
+        landings/h     take-offs/h    moving at once   sent round/h
+EHAM    21.2 -> 32.0   21.8 -> 32.0   13.4 -> 20.7     0.0 -> 0.0
+EGLL    22.5 -> 32.5   21.3 -> 32.0   10.1 -> 17.5     0.0 -> 0.0
+KATL    22.5 -> 33.5   22.2 -> 31.5   10.2 -> 15.5     0.0 -> 0.0
+LFPG    21.8 -> 32.0   22.2 -> 30.5   12.1 -> 18.0     0.0 -> 0.0
+EDDF    21.8 -> 33.0   21.8 -> 31.5   11.0 -> 17.0     0.0 -> 0.0
+RJTT    22.2 -> 32.0   21.7 -> 33.5   11.1 -> 17.0     0.0 -> 0.0
+KSFO    21.8 -> 30.0   21.7 -> 28.0    9.5 -> 13.7     0.0 -> 0.5
+KDEN    20.7 -> 26.0   19.3 -> 24.5   10.0 -> 12.1     0.2 -> 0.5
+
+you, at EHAM, EGLL, KATL and KLAX      before     after
+approaches sent round                  18 of 40   0 of 40
+longest wait at the hold               389 s      114 s
+```
+
+The columns before are three seeds, after is one. Still one landing and one
+departure runway: Atlanta lands on three. `npm run test:veld` flies a drawn
+hub and measures the spacing, the rate and your own turn.

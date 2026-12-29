@@ -23,6 +23,7 @@
 //
 // No Cesium in here, so scripts/test-streets.mjs runs it in node.
 import { decodeLines, decodeTile, tileBounds, tileToLonLat } from './vectortile.js';
+import { steadyFetch } from './steadyfetch.js';
 
 export const STREETS_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const STREETS_CREDIT = 'Street lamps: OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors';
@@ -56,7 +57,7 @@ export const LED_SHARE = 0.35;
  * TileJSON. Read rather than written down: the path carries the build date
  * and an old one stops being served.
  */
-export async function findStreetTiles(fetchImpl = (...a) => fetch(...a)) {
+export async function findStreetTiles(fetchImpl = steadyFetch) {
   const res = await fetchImpl(STREETS_TILEJSON);
   if (!res.ok) throw new Error(`TileJSON HTTP ${res.status}`);
   const json = await res.json();
@@ -171,7 +172,7 @@ const EMPTY = () => ({ lamps: new Float64Array(0), led: new Uint8Array(0), count
  * stops asking for a while instead of retrying a service that is down. A
  * tile that is not there (the sea, beyond the edge of the map) is empty.
  */
-export function createStreetLoader({ fetchImpl = (...a) => fetch(...a), template = null } = {}) {
+export function createStreetLoader({ fetchImpl = steadyFetch, template = null } = {}) {
   let found = template ? Promise.resolve(template) : null;
   return {
     async load({ z, x, y, cap }, signal) {

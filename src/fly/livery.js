@@ -12,8 +12,8 @@
 // the world's flights. No logos, no lettering: the colours are what three
 // hundred metres of apron lets through anyway.
 //
-// The model is the one scripts/build-liners.mjs writes, and its paint is four
-// materials: `skin` (the fuselage above the windows' belt, tailplane and
+// The models are the two scripts/build-liners.mjs writes, the jet and the
+// propeller airliner, and their paint is four materials: `skin` (the fuselage above the windows' belt, tailplane and
 // pylons), `belly`, `paint` (fin and tail cone) and `paint2` (nacelles and
 // winglets). A colour scheme is those four base colours and nothing else, so
 // a new scheme is the same file with four numbers changed in its JSON chunk:
@@ -215,16 +215,16 @@ export const NEAR_KM = 10;
 export const FAR_KM = 12;
 
 /**
- * Which of the three it is drawn as: 'light', 'liner', 'sky', or null for
- * "as it is", while its airline's paint is still being mixed (`paint` is then
+ * Which it is drawn as: 'light', 'liner' (or 'prop', for the ones with
+ * propellers), 'sky', or null for "as it is", while its airline's paint is still being mixed (`paint` is then
  * undefined, as `url` answers; null is an airline with no colours of its own). `now` is what it is drawn as already.
  */
-export function drawnAs({ light, now = null, km, paint }) {
+export function drawnAs({ light, prop = false, now = null, km, paint }) {
   // No default for `paint`: undefined is an answer here ("not yet"), and a
   // default would turn it into null ("none") and draw the wrong one first.
   if (light) return 'light';
-  const near = now === 'liner' ? km < FAR_KM : km < NEAR_KM;
+  const near = now === 'liner' || now === 'prop' ? km < FAR_KM : km < NEAR_KM;
   if (!near) return 'sky';
   if (paint === undefined) return now ? null : 'sky';
-  return 'liner';
+  return prop ? 'prop' : 'liner';
 }

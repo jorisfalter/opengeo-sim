@@ -16,7 +16,8 @@
 import { readFileSync } from 'node:fs';
 
 const M = await import('../src/fly/movements.js');
-const { createAerodrome, offset } = await import('../src/fly/aerodrome.js');
+const { createAerodrome, handling, offset, piston, spanOf } = await import('../src/fly/aerodrome.js');
+const { PROP, propScale } = await import('../src/fly/airframes.js');
 const { windRunways } = await import('../src/fly/approach.js');
 const { metres } = await import('../src/fly/ground.js');
 
@@ -48,7 +49,7 @@ console.log('Movements a day, model against the airport');
 {
   const logs = [];
   for (const [ident, year] of Object.entries(REAL)) {
-    const got = M.fieldTraffic(table, { ident }).daily;
+    const got = M.fieldTraffic(table, field(ident)).daily;
     const real = year / 365;
     logs.push(Math.log(got / real));
     if (['EHAM', 'FWKI', 'KDEN', 'RJTT'].includes(ident) || Math.abs(Math.log(got / real)) > 0.4) {
@@ -76,7 +77,7 @@ for (const spec of FIELDS) {
   console.log(`\n${f.ident} ${f.name}`);
   const hours = Array.from({ length: 24 }, (_, h) => M.perHour(busy, h + 0.5));
   const peak = Math.max(...hours);
-  console.log(`       ${Math.round(busy.daily)} a day (${Math.round(busy.airline)} airline, ${busy.light} light), ${busy.routes.length} routes; `
+  console.log(`       ${Math.round(busy.daily)} a day (${Math.round(busy.airline)} airline, ${Math.round(busy.light)} light), ${busy.routes.length} routes; `
     + `an hour at 03 ${hours[3].toFixed(1)}, 09 ${hours[9].toFixed(1)}, 15 ${hours[15].toFixed(1)}, 23 ${hours[23].toFixed(1)}`);
   if (spec.real) check('a day within a factor 1.6 of the airport\'s own count', Math.abs(Math.log(busy.daily / spec.real)) < Math.log(1.6), `${Math.round(busy.daily)} against ${spec.real}`);
   else check('a grass field: no airline, a handful of light aircraft a day', busy.airline === 0 && busy.light > 0 && busy.light <= 20, `${busy.light}`);
@@ -87,8 +88,8 @@ for (const spec of FIELDS) {
   const noon = M.onStands(busy, 12); const small = M.onStands(busy, 3);
   console.log(`       on the stands at 03 ${Math.round(small)}, 07 ${Math.round(M.onStands(busy, 7))}, 12 ${Math.round(noon)}, 22 ${Math.round(M.onStands(busy, 22))}`);
   if (spec.real) {
-    check('the apron holds one to three hours of arrivals at noon', noon >= busy.airline / 2 * 0.055 && noon <= busy.airline / 2 * 0.2, `${Math.round(noon)} of ${Math.round(busy.airline / 2)} arrivals a day`);
-    check('and is fullest in the night', small >= noon && small <= busy.airline / 2 * 0.25, `${Math.round(small)} against ${Math.round(noon)}`);
+    check('the apron holds one to three hours of arrivals at noon', noon >= busy.airline / 2 * 0.055 && noon - M.lightOutside(busy) <= busy.airline / 2 * 0.2, `${Math.round(noon)} of ${Math.round(busy.airline / 2)} arrivals a day`);
+    check('and is fullest in the night', small >= noon && small - M.lightOutside(busy) <= busy.airline / 2 * 0.25, `${Math.round(small)} against ${Math.round(noon)}`);
     let jump = 0;
     for (let h = 0; h < 24; h += 0.25) jump = Math.max(jump, Math.abs(M.onStands(busy, h + 0.25) - M.onStands(busy, h)) / noon);
     check('without a jump from one quarter of an hour to the next', jump < 0.12, pct(jump));
@@ -151,6 +152,54 @@ for (const spec of FIELDS) {
   // Denver at midnight is not quiet in real life either; what matters is that
   // the night flown is the night asked for, and not the day.
   check('and the night flown is the night asked for', night <= askedNight * 1.5 + 3, `${night} flown, ${askedNight.toFixed(1)} asked`);
+}
+
+// --- Light aircraft beside the airlines -------------------------------------
+
+// One airline route used to take every light aircraft away from a field.
+// Against the FAA's own counts (Terminal Area Forecast, 2019, itinerant and
+// local general aviation a day): every 27th airport by code of those with
+// more than five airline movements a day here, so nobody chose them.
+console.log('\nLight aircraft at fields that have airlines');
+{
+  const FAA = { KABE: 175, KBHB: 49, KCLL: 90, KEKO: 41, KGNV: 150, KILG: 107, KLGA: 13, KMSO: 63, KPHL: 40, KRSW: 20, KSPI: 45, KWRL: 6 };
+  const model = Object.keys(FAA).map((ident) => M.fieldTraffic(table, field(ident)));
+  const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+  const [got, real] = [middle(model.map((b) => b.light)), middle(Object.values(FAA))];
+  check('as many as the FAA counts, within a factor two in the middle', got > real / 2 && got < real * 2, `${Math.round(got)} a day against ${real}`);
+
+  const teb = field('KTEB'); const busy = M.fieldTraffic(table, teb);
+  const alone = M.fieldTraffic(table, { ...teb, ident: 'none' });
+  check('a couple of airliners a day do not make a field quieter', busy.daily >= alone.daily, `Teterboro ${Math.round(busy.airline)} airline, ${Math.round(busy.light)} light; ${alone.daily} without a route`);
+  const ams = field('EHAM'); const hub = M.fieldTraffic(table, ams);
+  check('a hub stays the airlines\'', M.lightShare(hub, 14) > 0 && M.lightShare(hub, 14) < 0.08, pct(M.lightShare(hub, 14)));
+  check('nobody flies one at night', M.lightShare(busy, 2) === 0 && M.lightShare(hub, 2) === 0);
+  const props = (b, f) => Array.from({ length: 100 }, (_, i) => M.lightType(b, f, i / 100)).filter((t) => t === 'CNA').length;
+  check('with a propeller at a small field, business jets at a hub', props(busy, teb) > 40 && props(busy, teb) < 60 && props(hub, ams) === 0, `${props(busy, teb)} % and ${props(hub, ams)} %`);
+
+  // Flown together, on the drawn field with a light aircraft's apron: they
+  // stand on it, the runway stays one aeroplane's, and nobody is run down.
+  const made = drawn();
+  made.graph.stands.forEach((s, i) => { s.pitch = i < 5 ? 42 : 20; });
+  const types = ['320', 'CNA', 'E90', 'CNJ'];
+  const random = seeded(977); let n = 0; let two = 0; let close = 0; let wrong = 0; let down = 0; let up = 0;
+  const landed = new Set();
+  const sim = createAerodrome({
+    ...made, perHour: 16, parked: 5, random: seeded(71993713), name: () => ({ sign: `M${(n += 1)}`, type: types[Math.floor(random() * 4)] }),
+    say: (kind, c) => { if (kind === 'vacated') { down += 1; landed.add(c.type); } if (kind === 'airborne') up += 1; },
+  });
+  for (let t = 0; t < 6 * 3600; t += 1) {
+    sim.update(1);
+    if (sim.crafts.filter((c) => ['landing', 'takeoff', 'ready'].includes(c.phase) && c.alt < 3).length > 1) two += 1;
+    const air = sim.crafts.filter((c) => c.alt > 30);
+    for (let i = 0; i < air.length; i += 1) for (let j = i + 1; j < air.length; j += 1) if (metres(air[i], air[j]) < 2400 && Math.abs(air[i].alt - air[j].alt) < 150) close += 1;
+    const free = sim.stands.some((s) => !s.taken && s.at.pitch === 20);
+    for (const c of sim.crafts) if (t === 0 && free && c.phase === 'parked' && c.type.startsWith('CN') && c.stand.at.pitch !== 20) wrong += 1;
+  }
+  check('six hours of both on one runway: never two on it', two === 0, `${two} s, ${down} landings of ${[...landed].join(' ')}, ${up} take-offs`);
+  check('both kinds land and leave', landed.size === 4 && down > 30 && up > 30);
+  check('nobody close in the air', close < 90, `${close} s`);
+  check('light aircraft begin on the small stands', wrong === 0, `${wrong}`);
 }
 
 // --- The sky between fields --------------------------------------------------
@@ -300,18 +349,46 @@ for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 
 // in pixels, can never be more than (origin to wheels) x minimumPixelSize /
 // (bounding diameter), however far away it is. That is computed here from the
 // models and the numbers the code draws them with.
+console.log('\nPropellers');
+{
+  // Every type in the timetable that has a propeller, by hand from the IATA
+  // list. All of them were drawn as jets, and nineteen of them flew like one:
+  // a Metroliner at 460 knots.
+  const props = 'DH4 DH3 AT7 DH8 DHT ATR AT5 BE1 BEH AN4 AT4 SF3 L4T EM2 F50 SWM S20 YN7 D28 DH7 BEC EMB I14 BE9 A40 YN2 ATP DH1 DH2 J41 J32 J31 PL2 BNI BNT'.split(' ');
+  const drawn = table.equipment.filter((t) => propScale(t));
+  check('the types drawn with propellers are the ones that have them', drawn.slice().sort().join() === props.slice().sort().join(), `${drawn.length} types`);
+  const fast = table.equipment.filter((t) => (propScale(t) || piston(t)) && !['turboprop', 'light'].includes(M.kindOf(t)));
+  check('and none of them, nor a Cessna, flies like a jet', fast.length === 0, fast.join(' '));
+  check('nor does one approach like a jet', props.every((t) => handling(t).scale < 0.9));
+  const spans = { AT7: 27.1, DH4: 28.4, AT4: 24.6, DH3: 27.4, DH8: 25.9, SF3: 21.4, DHT: 19.8, BE1: 17.6, SWM: 17.4 };
+  const off = Object.entries(spans).map(([t, m]) => [t, spanOf(t) / m - 1]);
+  check('each within a tenth of its real span', off.every(([, e]) => Math.abs(e) < 0.1), off.map(([t, e]) => `${t} ${(100 * e).toFixed(0)} %`).join(', '));
+  // How much that is, by flights a day.
+  const at = table.airports.map(() => [0, 0]); let all = 0; let some = 0;
+  table.routes.forEach((r, i) => {
+    const n = M.routeDaily(table, i); const p = propScale(table.equipment[r[3]]) ? n : 0;
+    all += n; some += p;
+    for (const a of [r[1], r[2]]) { at[a][0] += n; at[a][1] += p; }
+  });
+  const flown = at.filter(([n]) => n); const mostly = flown.filter(([n, p]) => p > n / 2).length;
+  check('one flight in nine has them, and at three airline fields in ten most do', some / all > 0.1 && mostly / flown.length > 0.28,
+    `${(100 * some / all).toFixed(1)} % of flights; most at ${mostly} of ${flown.length} fields, some at ${flown.filter(([, p]) => p).length} (all were drawn as jets)`);
+}
+
 console.log('\nInto the ground');
 {
   const box = (file) => {
     const b = readFileSync(file);
     const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
     const min = [Infinity, Infinity, Infinity]; const max = [-Infinity, -Infinity, -Infinity];
+    const ends = json.meshes.filter((m) => m.name === 'body').flatMap((m) => m.primitives).map((p) => json.accessors[p.attributes.POSITION]);
+    const length = Math.max(...ends.map((a) => a.max[2])) - Math.min(...ends.map((a) => a.min[2]));
     for (const mesh of json.meshes) for (const prim of mesh.primitives) {
       const a = json.accessors[prim.attributes.POSITION];
       for (let i = 0; i < 3; i += 1) { min[i] = Math.min(min[i], a.min[i]); max[i] = Math.max(max[i], a.max[i]); }
     }
     // What Cesium's ModelSceneGraph takes as the radius: half the diagonal of the box.
-    return { wheels: -min[1], radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 };
+    return { length, wheels: -min[1], radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2 };
   };
   const number = (file, pattern) => Number(readFileSync(file, 'utf8').match(pattern)?.[1]);
   const liner = box('public/fly/liners/0.glb');
@@ -326,6 +403,11 @@ console.log('\nInto the ground');
   const smallPx = number('src/fly/tower.js', /light\/[^\n]*minimumPixelSize: ([\d.]+)/);
   check('a light aircraft stands on its own wheels too', Math.abs(smallWheels - small.wheels) < 0.05, `LIGHT_WHEELS ${smallWheels} m, model ${small.wheels.toFixed(2)} m`);
   check('and sinks less than half a pixel when enlarged', (smallWheels * smallPx) / (2 * small.radius) < 0.5, `at most ${((smallWheels * smallPx) / (2 * small.radius)).toFixed(2)} px (radius ${small.radius.toFixed(1)} m)`);
+  // And so is the propeller airliner of build-liners.mjs: airframes.js says how it stands.
+  const prop = box('public/fly/props/0.glb');
+  check('the propeller airliner is as airframes.js has it', Math.abs(PROP.wheels - prop.wheels) < 0.05 && Math.abs(PROP.radius - prop.radius) < 0.2 && Math.abs(PROP.length - prop.length) < 0.1,
+    `wheels ${PROP.wheels} m, model ${prop.wheels.toFixed(2)} m; radius ${PROP.radius} m, model ${prop.radius.toFixed(1)} m; length ${PROP.length} m, model ${prop.length.toFixed(1)} m`);
+  check('and sinks less than half a pixel when enlarged', (PROP.wheels * linerPx) / (2 * prop.radius) < 0.5);
   const sky = box('public/fly/airliner.glb');
   const skyPx = number('src/fly/traffic.js', /minimumPixelSize: ([\d.]+)/);
   console.log(`       in the sky between fields at most ${((sky.wheels * skyPx) / (2 * sky.radius)).toFixed(2)} px of a ${skyPx} px aeroplane, and only if it is that low`);

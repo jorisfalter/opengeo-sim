@@ -27,6 +27,7 @@
 //
 // No Cesium and no DOM in this file, so scripts/test-groundpaint.mjs runs it
 // in node; groundpaintlayer.js is the part that hands it to Cesium.
+import { retryImagery } from './imageryretry.js';
 import { decodeLines, readTile } from './vectortile.js';
 import { findStreetTiles } from './streettiles.js';
 
@@ -240,6 +241,10 @@ export const findPaintTiles = findStreetTiles;
  * asks again, and a service that cannot be found at all is left alone for a
  * minute rather than asked once per tile.
  *
+ * The globe asks for a picture once, so `onBack` is called when vector tiles
+ * failed and the service answers again: the moment to lay the pictures anew.
+ * The asking in between is imageryretry.js, one tile at a time.
+ *
  * @param {object} [options]
  * @param {number} [options.keep] vector tiles held decoded; oldest goes first
  * @param {(url: string) => Promise<object>} [options.read] what fetches and
@@ -248,7 +253,7 @@ export const findPaintTiles = findStreetTiles;
  */
 export function createStrokeSource({
   fetchImpl = (...a) => fetch(...a), template = null, keep = 48, now = () => Date.now(),
-  read = (url) => readTile(fetchImpl, url, strokesOf),
+  read = (url) => readTile(fetchImpl, url, strokesOf), onBack = null,
 } = {}) {
   const tiles = new Map();
   let found = template ? Promise.resolve(template) : null;
@@ -256,8 +261,10 @@ export function createStrokeSource({
   // Vector tiles read, their decoded size, and requests that failed.
   const stats = { fetched: 0, bytes: 0, errors: 0 };
 
-  const load = async (z, x, y) => {
-    if (now() < quietUntil) throw new Error('street tiles not reachable');
+  // The retry's own questions come without a `request` and are let through
+  // while the rest wait out the minute.
+  const load = async (z, x, y, request) => {
+    if (request && now() < quietUntil) throw new Error('street tiles not reachable');
     if (!found) {
       found = findPaintTiles(fetchImpl);
       found.catch(() => {
@@ -267,12 +274,15 @@ export function createStrokeSource({
     }
     const url = (await found).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
     const got = await read(url);
+    quietUntil = 0;
     // The sea, and beyond the edge of the map.
     if (got.none) return [];
     stats.fetched += 1;
     stats.bytes += got.bytes;
     return got.decoded ?? [];
   };
+  const asker = { requestImage: (x, y, z, request) => load(z, x, y, request) };
+  if (onBack) retryImagery(asker, { reload: onBack });
 
   return {
     stats,
@@ -286,7 +296,7 @@ export function createStrokeSource({
         tiles.set(key, entry);
         return entry;
       }
-      entry = load(z, x, y);
+      entry = asker.requestImage(x, y, z, {});
       entry.catch(() => {
         stats.errors += 1;
         if (tiles.get(key) === entry) tiles.delete(key);

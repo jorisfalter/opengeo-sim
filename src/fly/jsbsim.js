@@ -1440,13 +1440,14 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
  * 110 over an aeroplane held at 150 is a box that is wrong.
  *
  * @param datumM what the glass subtracts from the model's height
+ * @param variation what the compass subtracts from a true heading (compass.js)
  * @returns {{ hdg: number, altFt: number, spd: number }}
  */
 // What the autopilot levels off with, in metres a second squared: a tenth of
 // a g, which is a level-off the passengers would not remark on.
 const LEVEL_OFF = 1;
 
-export function apSeed(a, type, datumM = 0) {
+export function apSeed(a, type, datumM = 0, variation = 0) {
   const vs = a.onGround ? 0 : (a.vs ?? 0);
   const low = !a.onGround && (a.agl ?? Infinity) / FT < 1000;
   // Close to the ground only upwards: P in a steep descent at 400 ft would
@@ -1455,7 +1456,7 @@ export function apSeed(a, type, datumM = 0) {
   const ft = (a.alt - datumM + (low ? Math.max(0, lead) : lead)) / FT;
   const slowest = Math.ceil((floorFor(type, a.flaps, a.gear) + FLOOR_MARGIN) / 5) * 5;
   return {
-    hdg: Math.round((((a.heading / DEG) % 360) + 360) % 360),
+    hdg: Math.round((((a.heading / DEG - variation) % 360) + 360) % 360) % 360,
     altFt: (low ? Math.ceil(ft / 100) : Math.round(ft / 100)) * 100,
     spd: Math.max(a.onGround ? 0 : slowest, Math.round(Math.max(80, a.kias ?? 220) / 5) * 5),
   };

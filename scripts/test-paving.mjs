@@ -9,6 +9,9 @@ import { runwaySurface } from './lib/runway-surface.mjs';
 import {
   paintRibbons,
   ringCrossesItself,
+  sideStripes,
+  SIDE_STRIPE_M,
+  SIDE_STRIPE_NARROW_M,
   AIMING_FROM_M,
   AIMING_MIN_RUNWAY_M,
   AIMING_LENGTH_M,
@@ -65,7 +68,10 @@ import {
   pavingQuery,
   surfacesFromOverpass,
   withDrawnRunways,
+  withoutDoubtfulRunways,
 } from '../src/fly/osmpaving.js';
+import { aerowaysFromTiles, clipLine, createPavingTiles } from '../src/fly/pavingtiles.js';
+import { tileAt, tileToLonLat } from '../src/fly/vectortile.js';
 
 let bad = 0;
 const ok = (what, detail = '') => console.log(`  ok  ${what}${detail ? ` — ${detail}` : ''}`);
@@ -291,9 +297,10 @@ console.log('Baannummers en touchdownzone');
   // and 23 m it lay in the grass, and the threshold bars passed the edge of
   // a 15, 23 and 30 m runway: 8, 4, 8, 4 rings over the side at 2,000 m.
   // What may not change is how the width reads: the bar count is the code.
+  // The side stripes are the one thing on the edge, and are checked below.
   const ringMiddle = (ring) => ring.reduce((sum, q) => sum + q[0], 0) / ring.length;
   for (const [widthM, count] of [[45, 12], [30, 8], [23, 6], [18, 4], [15, 4]]) {
-    const marks = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27');
+    const marks = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27', [0, 0], null);
     const far = Math.max(...marks.flat().map((q) => Math.abs(q[0])));
     check(far <= widthM / 2 - PAINT_EDGE_M + 1e-9, `${widthM} m: alle verf een meter binnen de rand`,
       `verst ${far.toFixed(2)} m van ${widthM / 2}`);
@@ -334,6 +341,71 @@ console.log('Baannummers en touchdownzone');
   const short = runwayPaint([[0, 0], [0, 1000]], 30);
   check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);
   check(tdzBars === 40, 'vijf groepen 3-3-2-1-1 (richtpunt op de plaats van de derde), beide kanten, beide einden');
+}
+
+console.log('Zijstrepen');
+{
+  // A white line down each edge of the pavement, outer edge on the edge,
+  // 0.9 m wide from 30 m up and 0.45 m below (Annex 14, 5.2.7), the whole
+  // length; and everything else stays a metre in, so they never touch.
+  const across = (ring) => ring.map((q) => q[0]);
+  const along = (ring) => ring.map((q) => q[1]);
+  for (const [widthM, stripeM] of [[60, SIDE_STRIPE_M], [45, SIDE_STRIPE_M], [30, SIDE_STRIPE_M],
+    [23, SIDE_STRIPE_NARROW_M], [18, SIDE_STRIPE_NARROW_M], [15, SIDE_STRIPE_NARROW_M]]) {
+    const sides = sideStripes([[0, 0], [0, 2000]], widthM);
+    check(sides.length === 2, `${widthM} m: twee zijstrepen`, `${sides.length}`);
+    const outer = sides.map((r) => Math.max(...across(r).map(Math.abs)));
+    const inner = sides.map((r) => Math.min(...across(r).map(Math.abs)));
+    check(outer.every((x) => Math.abs(x - widthM / 2) < 1e-9), `${widthM} m: buitenkant op de rand`,
+      outer.map((x) => x.toFixed(2)).join(', '));
+    check(inner.every((x) => Math.abs(x - (widthM / 2 - stripeM)) < 1e-9), `${widthM} m: ${stripeM} m breed`,
+      inner.map((x) => (widthM / 2 - x).toFixed(2)).join(', '));
+    check(sides.every((r) => Math.min(...along(r)) <= 1e-9 && Math.max(...along(r)) >= 2000 - 1e-9),
+      `${widthM} m: van eind tot eind`);
+    check(across(sides[0]).every((x) => x < 0) !== across(sides[1]).every((x) => x < 0),
+      `${widthM} m: één aan elke kant`);
+    const all = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27');
+    const rest = runwayPaint([[0, 0], [0, 2000]], widthM, '09/27', [0, 0], null);
+    check(all.length === rest.length + 2, `${widthM} m: runwayPaint schildert ze erbij`, `${all.length} tegen ${rest.length}`);
+    const restFar = Math.max(...rest.flat().map((q) => Math.abs(q[0])));
+    check(restFar < Math.min(...inner), `${widthM} m: de rest raakt ze niet`,
+      `${restFar.toFixed(2)} tegen ${Math.min(...inner).toFixed(2)}`);
+  }
+  check(sideStripes([[0, 0], [0, 80]], 30).length === 0, 'op tachtig meter niets');
+
+  // A displaced threshold: the stripes go the whole length, once.
+  const displaced = runwayPaint([[0, 0], [0, 2500]], 45, '09/27', [300, 0]);
+  const long = displaced.filter((r) => Math.max(...along(r)) - Math.min(...along(r)) > 2000);
+  check(long.length === 2, 'verlegde drempel: twee zijstrepen, niet vier', `${long.length}`);
+  check(long.every((r) => Math.min(...along(r)) <= 1e-9 && Math.max(...along(r)) >= 2500 - 1e-9),
+    'en ook langs het stuk voor de drempel');
+
+  // A crossing: the shorter runway's stripes stop at the longer one's
+  // pavement, the longer one's run on through.
+  const main = { xy: [[-1500, 0], [1500, 0]], width: 45 };
+  const cross = sideStripes([[0, -1000], [0, 1000]], 30, [main]);
+  check(cross.length === 4, 'een kruisende baan: elke zijstreep in twee stukken', `${cross.length}`);
+  check(cross.every((r) => along(r).every((y) => Math.abs(y) >= 22.5 - 1.5)),
+    'en geen stuk op de andere baan',
+    `dichtst ${Math.min(...cross.flatMap(along).map(Math.abs)).toFixed(1)} m van het hart`);
+  check(cross.every((r) => along(r).some((y) => Math.abs(y) <= 22.5 + 1.5)),
+    'maar ze lopen er tot vlak voor door');
+  check(sideStripes(main.xy, 45).length === 2, 'de lange baan houdt ze heel');
+  // The same runway twice (a ref'd centreline and a piece of it): the
+  // shorter one is covered by the longer and gets none of its own.
+  check(sideStripes([[-500, 0], [500, 0]], 45, [main]).length === 0,
+    'een stuk dat onder een langere baan ligt krijgt geen tweede paar');
+  // An outline mapped as a line (SASQ 18/36) has no edges to stripe.
+  check(sideStripes([[381, -136], [374, -1339], [351, -1339], [358, -136], [381, -136]], 23).length === 0,
+    'een omtrek die als lijn gemapt is krijgt geen zijstrepen');
+  check(sideStripes([[0, 0], [0, 1000], [5, 990], [5, 2000]], 45).every((r) => !ringCrossesItself(r)),
+    'een lijn die terugslaat geeft geen vlak dat zichzelf kruist');
+  // A bend: the stripe follows the ribbon's own edge.
+  const bent = [[0, 0], [0, 1000], [30, 2000]];
+  const [left] = sideStripes(bent, 45);
+  const edge = ribbon(bent, 45);
+  check(left.slice(0, 3).every((p, i) => Math.hypot(p[0] - edge[i][0], p[1] - edge[i][1]) < 1e-9),
+    'om een knik ligt de streep op de rand van het lint');
 }
 
 // The material of a surface, and the three numbers it turns into.
@@ -657,6 +729,142 @@ console.log('Elk veld, op aanvraag');
   const grass = { ...field, ident: 'GRAS', runways: [field.runways[1]] };
   const polite = createPavingSource({ baked: async () => null, ask: () => { throw new Error('mag niet'); } });
   check((await polite.get(grass)).from === 'skipped', 'een grasveldje is geen vraag aan Overpass waard');
+}
+
+console.log('Overpass antwoordt niet: dezelfde lijnen uit de vectortegels');
+{
+  // A tile encoder, just enough for the `aeroway` layer.
+  const varint = (n) => { const out = []; while (n > 127) { out.push((n % 128) | 128); n = Math.floor(n / 128); } out.push(n); return out; };
+  const sub = (field, body) => [...varint(field * 8 + 2), ...varint(body.length), ...body];
+  const text = (value) => [...new TextEncoder().encode(value)];
+  const zig = (n) => varint(n < 0 ? -2 * n - 1 : 2 * n);
+  const E = 4096;
+  const encode = (features) => {
+    const keys = ['class', 'ref'];
+    const values = [];
+    const body = [];
+    for (const { kind, ref, line, ring } of features) {
+      const tags = [];
+      for (const [k, v] of [kind, ref].entries()) {
+        if (!v) continue;
+        tags.push(...varint(k), ...varint(values.length));
+        values.push(v);
+      }
+      const points = line ?? ring;
+      let [x, y] = [0, 0];
+      const step = ([u, v]) => { const out = [...zig(u - x), ...zig(v - y)]; [x, y] = [u, v]; return out; };
+      const geometry = [...varint(9), ...step(points[0]), ...varint((points.length - 1) * 8 + 2), ...points.slice(1).flatMap(step), ...(ring ? varint(15) : [])];
+      body.push(...sub(2, [...sub(2, tags), ...varint(24), ...varint(line ? 2 : 3), ...sub(4, geometry)]));
+    }
+    return new Uint8Array(sub(3, [...sub(1, text('aeroway')), ...body,
+      ...keys.flatMap((k) => sub(3, text(k))), ...values.flatMap((v) => sub(4, sub(1, text(v)))), ...varint(40), ...varint(E)]));
+  };
+
+  const cut = clipLine([[-100, 50], [50, 50], [50, 4200], [60, 4200], [60, 4000]], 4096);
+  check(cut.length === 2 && cut[0][0][0] === 0 && cut[0].at(-1)[1] === 4096 && cut[1][0][1] === 4096,
+    'een lijn wordt precies op de rand van de tegel geknipt', JSON.stringify(cut));
+
+  // Two tiles side by side with one airport over the edge between them. The
+  // runway's halves miss each other by three units, as rounding makes them.
+  const z = 14;
+  const left = tileAt(45.02, 5.005, z);
+  const right = { ...left, x: left.x + 1 };
+  const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const tiles = [
+    { ...left, bytes: encode([
+      { kind: 'runway', ref: '09/27', line: [[3000, 2000], [4160, 2000]] },
+      { kind: 'runway', line: [[3000, 1000], [3600, 1000]] }, // the gliders' grass, no name
+      { kind: 'taxiway', ref: 'A', line: [[3000, 2300], [4160, 2300]] },
+      { kind: 'apron', ring: box(3300, 2400, 860, 300) },
+      { kind: 'taxiway', ring: box(3100, 2900, 700, 700) }, // a loop round 300 m of grass
+      { kind: 'taxiway', ring: box(3000, 2280, 900, 40) }, // the asphalt of A, as an outline
+      { kind: 'aerodrome', ring: box(2000, 500, 2160, 3500) },
+    ]) },
+    { ...right, bytes: encode([
+      { kind: 'runway', ref: '09/27', line: [[-64, 2003], [1500, 2003]] },
+      { kind: 'taxiway', ref: 'A', line: [[-64, 2300], [1500, 2300]] },
+      { kind: 'apron', ring: box(-64, 2400, 300, 300) },
+      { kind: 'taxiway', line: [[4000, 100], [4050, 100]] }, // another field's
+    ]) },
+  ];
+  const place = (tile, u, v) => { const [lon, lat] = tileToLonLat(tile.z, tile.x, tile.y, u, v, E); return [lat, lon]; };
+  const [w, e, mid] = [place(left, 3000, 2000), place(right, 1500, 2003), place(right, 0, 2000)];
+  const airport = {
+    ident: 'TEGL', lat: mid[0], lon: mid[1],
+    runways: [{ leLat: w[0], leLon: w[1], heLat: e[0], heLon: e[1], leId: '09', heId: '27', widthFt: 148, lengthFt: 5080, surface: 'hard' }],
+  };
+  const around = [mid[0] - 0.02, w[1] - 0.001, mid[0] + 0.02, e[1] + 0.001];
+  const raw = surfacesFromOverpass(aerowaysFromTiles(tiles, around), airport);
+  const runways = raw.filter((x) => x.kind === 'runway' && x.ref);
+  const { to } = frameAt(...mid);
+  const long = (x) => x.points.map(to).reduce((sum, p, i, all) => sum + (i ? Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) : 0), 0);
+  const [a, b] = [w, e].map(to);
+  const want = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  check(runways.length === 1 && Math.abs(long(runways[0]) - want) < 5 && runways[0].width === 45,
+    'een baan over twee tegels is weer een baan, met de breedte uit de index', `${runways.map((x) => long(x).toFixed(0))} m van ${want.toFixed(0)}`);
+  const taxi = raw.filter((x) => x.kind === 'taxiway');
+  check(taxi.filter((x) => x.ref === 'A').length === 1, 'een taxibaan ook, en die van een ander veld telt niet mee', `${taxi.length}`);
+  check(taxi.filter((x) => x.area).length === 1 && taxi.filter((x) => !x.area && !x.ref).length === 1,
+    'een lus om gras blijft een lijn, de omtrek van het asfalt is een vlak');
+  const aprons = raw.filter((x) => x.kind === 'apron');
+  const edge = place(right, 0, 0)[1];
+  check(aprons.length === 2 && aprons.every((x) => x.area && x.points.some((p) => Math.abs(p[1] - edge) < 2e-7)),
+    'een platform over de rand is twee vlakken die elkaar raken');
+  const sure = withoutDoubtfulRunways(raw, airport);
+  check(raw.length - sure.length === 1 && sure.filter((x) => x.kind === 'runway').length === 1,
+    'een baan zonder naam naast de andere wordt geen beton: de tegel zegt niet of het gras is');
+
+  const [hard] = airport.runways;
+  const alsoGrass = { ...airport, runways: [{ ...hard, leId: '10', heId: '28' }, { ...hard, leId: '01', heId: '19', surface: 'soft' }] };
+  check(withoutDoubtfulRunways(raw, alsoGrass).every((x) => x.kind !== 'runway'),
+    'een naam die de index niet kent is op een veld met ook gras geen beton');
+
+  // And the source, with Overpass away.
+  const json = { tiles: ['https://t/{z}/{x}/{y}'] };
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    calls += 1;
+    if (!url.includes('//t/')) return Response.json(json);
+    const hit = tiles.find((t) => url.endsWith(`/${t.z}/${t.x}/${t.y}`));
+    return hit ? new Response(hit.bytes) : new Response(null, { status: 404 });
+  };
+  const down = async () => { throw new Error('504'); };
+  const kept = new Map();
+  const shelf = { get: async (k) => kept.get(k) ?? null, put: async (k, v) => { kept.set(k, v); } };
+  const source = createPavingSource({ baked: async () => null, ask: down, tiles: createPavingTiles({ fetchImpl }), shelf });
+  const got = await source.get(airport).catch(() => null);
+  check(got?.from === 'tiles' && pavingGrade(withDrawnRunways(got.surfaces, airport)) === 'full',
+    'zonder Overpass heeft het veld zijn taxibanen en platform');
+  const asked = calls;
+  await source.get(airport);
+  check(calls === asked && kept.size === 0, 'een keer gevraagd, en niet op de plank: morgen mag Overpass weer');
+
+  const strip = { ...airport, ident: 'GRAS', runways: [{ ...hard, surface: 'soft' }] };
+  const none = await source.get(strip).then(() => 'getekend', (error) => error.message);
+  check(none === '504' && calls === asked, 'een veld met alleen gras of grind krijgt geen asfalt uit de tegels', none);
+
+  // Slow, not down: the tiles in the meantime, then the real answer.
+  const follow = async (ask, tileAnswer, wait) => {
+    const seen = [];
+    const from = createPavingSource({ baked: async () => null, ask, tiles: tileAnswer });
+    await from.follow(airport, (data) => seen.push(data.from), wait).catch((error) => seen.push(error.message));
+    return seen.join(' ');
+  };
+  const good = async () => aerowaysFromTiles(tiles, around);
+  const slowly = (then) => () => new Promise((done, no) => { setTimeout(() => then(done, no), 60); });
+  const ways = { elements: [{ type: 'way', id: 1, tags: { aeroway: 'taxiway' }, geometry: [{ lat: w[0], lon: w[1] }, { lat: e[0], lon: e[1] }] }] };
+  const cases = [
+    ['vlot antwoord: de tegels blijven weg', async () => ways, 20, good, 'network'],
+    ['traag antwoord: eerst de tegels, dan Overpass', slowly((done) => done(ways)), 20, good, 'tiles network'],
+    ['traag en dan mis: de tegels, een keer', slowly((done, no) => no(new Error('504'))), 20, good, 'tiles'],
+    ['meteen mis: de tegels, zonder te wachten', down, 5000, good, 'tiles'],
+    ['allebei mis: de fout van Overpass', down, 20, down, '504'],
+    ['niets in de tegels: idem', down, 20, async () => ({ elements: [] }), '504'],
+  ];
+  for (const [what, ask, wait, answer, expected] of cases) {
+    const seen = await follow(ask, answer, wait);
+    check(seen === expected, what, seen);
+  }
 }
 
 console.log('Gras en grind: bakens, geen beton en geen verf');

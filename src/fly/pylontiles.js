@@ -13,6 +13,7 @@
 import { findArchives } from './buildingtiles.js';
 import { readParks } from './parktiles.js';
 import { decodeLines, decodePoints, openPMTiles, tileBounds, tileToLonLat } from './vectortile.js';
+import { steadyFetch } from './steadyfetch.js';
 
 export const PYLONS_CREDIT = '© OpenStreetMap contributors, Overture Maps Foundation (pylons, wind turbines, masts, car parks) ODbL';
 /** The archive's deepest zoom, and the first that has these things at all. */
@@ -219,7 +220,7 @@ export function joined(tile, east, south) {
  * for the two of them. A failure to find any
  * archive is `fatal`, as in buildingtiles.js.
  */
-export function createPylonLoader({ fetchImpl = (...a) => fetch(...a), archives = null, open = openPMTiles, keep = 24 } = {}) {
+export function createPylonLoader({ fetchImpl = steadyFetch, archives = null, open = openPMTiles, keep = 24 } = {}) {
   let reader = null;
   const source = () => {
     reader ??= (async () => {

@@ -122,7 +122,7 @@ async function real(ident) {
     rate = Math.min(rate, down.size / 2);
   }
   check('dertig landingen per uur gevraagd, ruim vijfentwintig geland', rate >= 25, `${rate} per uur, slechtste van drie`);
-  check('en nooit dichter dan 110 s achter elkaar over de drempel', gap >= 109, `${Math.round(gap)} s`);
+  check('en nooit dichter dan 80 s achter elkaar over de drempel', gap >= 79, `${Math.round(gap)} s`);
   check('ook verlengd komt in de lucht niemand dichtbij', near === 0, `${near / 2} s`);
 }
 
@@ -512,6 +512,92 @@ const pct = (x) => `${Math.round(x * 100)} %`;
     if (sim.against()) blocked += 1;
   }
   check('begonnen op korte finale voor de andere kant: niemand komt je tegemoet', before > 0 && blocked === 0, `${before} van 20 keer iemand in de weg, daarna ${blocked}`);
+}
+
+// A hub: one runway to land on, another to leave from, and an airliner every
+// eighty seconds. The way off the landing runway first runs beside it, as a
+// fast exit does, and the gap has to know that or everybody is sent round.
+{
+  const dep = { ident: 'HUB', runway: '09L', pair: 0, low: true, lat: 50, lon: 5, course: 90, lengthM: 3400, widthM: 45, elevFt: 0 };
+  const land = { ...dep, ...offset(dep, 0, 1500), runway: '09R', pair: 1 };
+  const hub = (beside) => {
+    const nodes = new Map(); const adj = new Map(); const onRunway = new Set(); const stands = [];
+    const put = (id, a, r) => { nodes.set(id, offset(dep, a, r)); adj.set(id, []); return id; };
+    const join = (a, b) => { const cost = metres(nodes.get(a), nodes.get(b)); adj.get(a).push({ to: b, cost }); adj.get(b).push({ to: a, cost }); };
+    onRunway.add(put('r0', 0, 0)); put('hold', 0, 90); put('o0', 0, 400); join('r0', 'hold'); join('hold', 'o0');
+    onRunway.add(put('q', 1600, 1500)); put('e1', 1600 + beside, 1455); put('e2', 1600 + beside + 60, 1300); put('x', 3000, 1300); put('i8', 3000, 1100);
+    join('q', 'e1'); join('e1', 'e2'); join('e2', 'x'); join('x', 'i8');
+    // In along one side of the apron, out along the other, and eight lanes
+    // with stands between them: nobody meets anybody.
+    for (let lane = 7; lane >= 0; lane -= 1) { put(`i${lane}`, 350 + lane * 300, 1100); join(`i${lane + 1}`, `i${lane}`); }
+    for (let lane = 0; lane < 8; lane += 1) {
+      const x = 350 + lane * 300;
+      put(`o${lane + 1}`, x, 400); join(`o${lane}`, `o${lane + 1}`);
+      let was = `i${lane}`;
+      for (let i = 0; i < 6; i += 1) {
+        const a = put(`a${lane}.${i}`, x, 1020 - i * 100); join(was, a); was = a;
+        const st = put(`s${lane}.${i}`, x + (i % 2 ? 75 : -75), 1020 - i * 100); join(a, st);
+        stands.push({ id: st, ...nodes.get(st), ref: `B${lane * 6 + i + 1}` });
+      }
+      join(was, `o${lane + 1}`);
+    }
+    return { nodes, adj, onRunway, stands, holds: [{ id: 'hold', ...nodes.get('hold'), runways: ['09L'] }], taxiways: 1 };
+  };
+  let k = 0;
+  const open = (beside, seed) => {
+    const count = {}; let counting = false;
+    // Asked for what the field says it can take, as tower.js does.
+    let sim = null;
+    sim = createAerodrome({
+      landing: land, departures: [dep], graph: hub(beside), perHour: () => Math.min(sim?.most ?? 44, 74), random: seeded(seed * 71993713),
+      name: () => ({ sign: `H${(k += 1)}`, type: '320', away: (k * 47) % 360 }), say: (kind) => { if (counting) count[kind] = (count[kind] ?? 0) + 1; },
+    });
+    for (let t = 0; t < LEAD_IN_S; t += 1) sim.lead(1);
+    counting = true;
+    return { sim, count };
+  };
+  for (const [beside, what] of [[60, 'korte afrit'], [300, 'snelle afrit langs de baan']]) {
+    let landed = Infinity; let left = Infinity; let round = 0; let two = 0; let gap = Infinity; let air = 0;
+    for (const seed of [1, 2]) {
+      const { sim, count } = open(beside, seed);
+      const down = new Map();
+      for (let t = 0; t < 3600; t += 0.5) {
+        sim.update(0.5);
+        for (const c of sim.crafts) if (c.phase === 'landing' && !down.has(c.id)) { const before = [...down.values()].pop(); if (before !== undefined) gap = Math.min(gap, t - before); down.set(c.id, t); }
+        if (sim.crafts.filter((c) => c.phase === 'landing').length > 1) two += 1;
+        const up = sim.crafts.filter((c) => c.alt > 30);
+        for (let i = 0; i < up.length; i += 1) for (let j = i + 1; j < up.length; j += 1) if (metres(up[i], up[j]) < 2400 && Math.abs(up[i].alt - up[j].alt) < 150) air += 1;
+      }
+      landed = Math.min(landed, down.size); left = Math.min(left, count.airborne ?? 0); round += count.goAround ?? 0;
+    }
+    console.log(`   ${what}: ${landed} geland, ${left} vertrokken in een uur, minstens ${gap} s uit elkaar`);
+    check(`${what}: een hub landt er 28 of meer per uur (was 22)`, landed >= 28, `${landed}`);
+    check(`${what}: twee lijntoestellen zitten dichter op elkaar dan 110 s`, gap < 100, `${gap} s`);
+    check(`${what}: en er vertrekken er 26 of meer`, left >= 26, `${left}`);
+    check(`${what}: niemand maakt een doorstart, nooit twee op de baan`, round === 0 && two === 0, `${round}, ${two / 2} s`);
+    check(`${what}: in de lucht komt niemand dichtbij`, air < 60, `${air / 2} s`);
+  }
+  // And you among them: ten approaches, and ten waits at the hold.
+  const { sim, count } = open(300, 3);
+  let round = 0; let longest = 0; let close = 0;
+  for (let i = 0; i < 10; i += 1) {
+    for (let out = 18000; out > 0; out -= 70) {
+      const you = { ...offset(land, -out), aglM: out * 0.0524, onGround: false, heading: 90, speed: 70 };
+      sim.update(1, you);
+      if (out < 1300 && sim.conflict(land)?.kind === 'runway') { round += 1; break; }
+      if (out < 15000 && sim.crafts.some((c) => c.alt > 30 && metres(c, you) < 1000 && Math.abs(c.alt - you.aglM) < 150)) close += 1;
+    }
+    for (let t = 0; t < 120; t += 1) sim.update(1);
+    let wait = 0;
+    for (; wait < 900 && sim.conflict(dep); wait += 1) { sim.wait?.(true); sim.update(1); }
+    sim.wait?.(false);
+    longest = Math.max(longest, wait);
+    for (let t = 0; t < 120; t += 1) sim.update(1);
+  }
+  check('jij op finale op een druk veld: de baan is vrij als je er bent', round === 0, `${round} van 10 weggestuurd`);
+  check('omdat wie in de weg zat eerder wegdraait', (count.breakOff ?? 0) > 0 && (count.breakOff ?? 0) <= 30, `${count.breakOff} in tien naderingen`);
+  check('en niemand vliegt vlak langs je', close === 0, `${close} s binnen 1 km en 150 m`);
+  check('aan de wachtplaats ben jij de volgende', longest <= 150, `hoogstens ${longest} s`);
 }
 
 console.log(bad ? `${bad} fout` : 'Alles goed.');

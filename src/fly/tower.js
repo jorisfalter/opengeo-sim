@@ -12,14 +12,18 @@ import {
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
-import { LEAD_IN_S, STRIP_M, TOWER_M, createAerodrome, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
-import { fieldKind, fieldTraffic, hash as unit, localHour, onStands, perHour, pickRoute, registration } from './movements.js';
+import { LEAD_IN_S, MOST_ON_ONE, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
+import { HIDDEN, PROP, SHOWN, propScale } from './airframes.js';
+import {
+  fieldTraffic, hash as unit, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
+} from './movements.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { sharedLiveries } from './livery.js';
 import { phrase, windWords } from './radio.js';
 import { landsHere, letsGo, nextStation, wantedField } from './station.js';
 import { createDesks } from './desks.js';
+import { byCompass } from './compass.js';
 
 const FT = 0.3048;
 const DEG = Math.PI / 180;
@@ -42,13 +46,6 @@ const STRIP_BELOW_M = 2500;
 const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const hash = (text) => [...String(text)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
-// What one landing runway and one departure runway here can take, in
-// movements an hour: arrivals two minutes apart over the threshold, and the
-// departures in between. A field that is busier than that in real life — and
-// Schiphol, Denver and Haneda all are, on four and six runways — is drawn at
-// it, which is still the busiest hour this simulator can show without two
-// aeroplanes on one runway.
-const MOST_PER_HOUR = 44;
 // The most aeroplanes the moving traffic starts with on its stands, and the
 // most that are planned on the stands it does not use. How many of those are
 // drawn at once is `standing`, nearest first.
@@ -78,6 +75,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let runwayHeights = null;
   // Each airline in its own colours, repainted from one of the models here.
   const liveries = sharedLiveries(asset('fly/liners/0.glb'));
+  const propLiveries = sharedLiveries(asset('fly/props/0.glb'));
   // A strip with no tower: its aeroplanes fly, and nobody speaks. What such a
   // field should sound like on the radio is not decided, so it sounds as it
   // did before there was anything on it.
@@ -106,8 +104,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   });
   const transmit = (kind, from, extra = {}, options = {}) =>
     radio.transmit(phrase(kind, { sign: sign(), ...extra }), { station: from.name, sign: sign(), mine: true, ...options });
+  const windSaid = () => windWords(field ? byCompass(report(field), field.lat, field.lon) : report(field));
   const facts = (extra = {}) => ({
-    sign: sign(), runway: sim?.departing.runway, wind: windWords(report(field)), qnh: qnh(), ...extra,
+    sign: sign(), runway: sim?.departing.runway, wind: windSaid(), qnh: qnh(), ...extra,
   });
   // Answering is being on that frequency.
   const tell = (kind, extra = {}, { unit = 'tower', ...options } = {}) => transmit(kind, desks.on(field, unit), facts(extra), options);
@@ -149,12 +148,21 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // Who flies here and how often: movements.js, the same numbers the sky
     // between fields is flown with.
     const busy = fieldTraffic(table, place_);
+    // On the stands to begin with: as many as this field has on the ground
+    // at this hour, so a hub's apron is full, fuller at night, and Lilongwe's
+    // has one or two. The first of them are the ones that will move.
+    const there = Math.round(onStands(busy, localHour(place_.lon, when())));
+    let filling = true; // the stands, before anybody moves
     let n = Math.floor(Math.random() * 1000);
     const name = () => {
       n += 1;
+      // An airliner or somebody's own aeroplane: on the stands as many of
+      // those as stand outside, and after that as many as fly at this hour.
+      const small = filling ? lightOutside(busy) / Math.max(1, there) : lightShare(busy, localHour(place_.lon, when()));
+      const airliner = table && busy.routes.length && unit('light', place_.ident, n) >= small;
       // Each airline as often as it really flies here, so a field's types
       // and liveries come in the proportions its timetable has them.
-      const picked = table && busy.routes.length ? pickRoute(busy, unit('pick', place_.ident, n)) : null;
+      const picked = airliner ? pickRoute(busy, unit('pick', place_.ident, n)) : null;
       if (picked) {
         const { route } = picked;
         const airline = table.airlines[route[0]];
@@ -167,13 +175,13 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type, away };
       }
       // Nobody's airline: a light aircraft registered where the field is.
-      return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: fieldKind(place_) === 'long' ? 'CNJ' : 'CNA' };
+      return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: lightType(busy, place_, unit('jet', place_.ident, n)) };
     };
-    const rate = (ahead = 0) => Math.min(MOST_PER_HOUR, perHour(busy, localHour(place_.lon, when() + ahead)));
-    // On the stands to begin with: as many as this field has on the ground
-    // at this hour, so a hub's apron is full, fuller at night, and Lilongwe's
-    // has one or two. The first of them are the ones that will move.
-    const there = Math.round(onStands(busy, localHour(place_.lon, when())));
+    // A field busier in real life than its two runways here can take, and
+    // Atlanta, Denver and Haneda are, on four and more, is drawn at what they
+    // can take: the simulator knows, once it is made, whether they are two.
+    let made = null;
+    const rate = (ahead = 0) => Math.min(made?.most ?? MOST_ON_ONE, perHour(busy, localHour(place_.lon, when() + ahead)));
     // Where the map has the runway and no way from it to a place to stand,
     // which is most strips, the aeroplanes stand on an apron laid out beside
     // it (aerodrome.js decides whether it is needed). On the side where the
@@ -197,10 +205,11 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const flat = Math.abs(sides[0].off - sides[1].off) < 0.5;
       apron = { side: flat ? (unit('apron', place_.ident) < 0.5 ? 1 : -1) : sides[0].off < sides[1].off ? 1 : -1, airline };
     }
-    const made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M) });
+    made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M) });
     made.still = made.stands.length ? standing(ground?.stands, {
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.flatMap((s) => [s.at, { ...s.spot, heading: s.at.heading }]),
     }) : [];
+    filling = false;
     await level(made, small);
     // As it would be had you been here all along: somebody on final, somebody
     // taxiing, somebody at the hold.
@@ -252,7 +261,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     if (!desks.is(field, works.unit)) return;
     const words = {
       sign: craft.sign, runway: ['inbound', 'clearedLand'].includes(kind) ? sim.landing.runway : sim.departing.runway,
-      wind: windWords(report(field)), qnh: qnh(), stand: craft.stand?.ref, tower: works.name,
+      wind: windSaid(), qnh: qnh(), stand: craft.stand?.ref, tower: works.name, side: craft.turn < 0 ? 'left' : 'right',
     };
     const lines = phrase(kind, words);
     if (lines.length) {
@@ -266,24 +275,35 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // The airline's own paint where it is known; nobody's, by a hash, where
     // it is not. Not there yet means not drawn yet, for a frame or two.
     const small = piston(craft.type);
-    const own = small ? null : liveries.url(craft.airline);
+    const prop = propScale(craft.type);
+    const own = small ? null : (prop ? propLiveries : liveries).url(craft.airline);
     if (own === undefined) return null;
     const livery = hash(craft.airline ?? craft.id) % LIVERIES;
-    const size = /^(7[4-8]|33|34|35|38)/.test(craft.type ?? '') ? 1.55 : /^(CNJ|CN|BE)/.test(craft.type ?? '') ? 0.46
-      : /^(DH|AT|ER|CR|E7|E9|SF)/.test(craft.type ?? '') ? 0.8 : 1;
+    const size = prop || jetSize(craft.type);
     // How far its wheels are under its middle, as drawn.
-    craft.wheels = small ? LIGHT_WHEELS : WHEELS * size;
+    craft.wheels = small ? LIGHT_WHEELS : (prop ? PROP.wheels : WHEELS) * size;
     // For its lamps (craftlights.js): which airframe they hang on, and how big.
     craft.light = small;
+    craft.prop = prop > 0;
     craft.size = small ? 1 : size;
     craft.gearNode = new TranslationRotationScale();
     craft.shadeNode = new TranslationRotationScale();
+    // Propellers stand still on the stand and are a disc everywhere else.
+    const turning = craft.prop && craft.phase !== 'parked';
+    craft.turning = turning;
     entity = viewer.entities.add({
       model: {
         ...(small
           ? { uri: asset(`fly/light/${livery % LIGHT_LIVERIES}.glb`), minimumPixelSize: 5, maximumScale: 6 }
+          : prop ? { uri: own ?? asset(`fly/props/${livery % PROP.schemes}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size }
           : { uri: own ?? asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size }),
-        nodeTransformations: { gear: craft.gearNode, shade: craft.shadeNode },
+        nodeTransformations: {
+          gear: craft.gearNode, shade: craft.shadeNode,
+          ...(prop && {
+            still: new TranslationRotationScale(undefined, undefined, turning ? HIDDEN : SHOWN),
+            spin: new TranslationRotationScale(undefined, undefined, turning ? SHOWN : HIDDEN),
+          }),
+        },
       },
       position: Cartesian3.ZERO,
     });
@@ -299,7 +319,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     lit = [];
     // An aeroplane has no position until its first step, and a paused flight
     // takes none: drawn like that it is NaN, and one NaN stops the renderer.
-    const near = sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({ c, d: metres(me, c) })).sort((a, b) => a.d - b.d).slice(0, max);
+    // At a hub there are more than `max`: one on its stand counts as three
+    // times as far, so that what is left out is parked and not on final.
+    const near = sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({ c, d: metres(me, c) * (c.phase === 'parked' ? 3 : 1) })).sort((a, b) => a.d - b.d).slice(0, max);
     for (const { c } of near) {
       const end = c.phase === 'final' || c.phase === 'landing' ? sim.landing : c.end ?? sim.departing;
       let ground;
@@ -324,11 +346,16 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       if (c.gearNode.scale.x !== up) entity.model.nodeTransformations.gear.scale = c.gearNode.scale = new Cartesian3(up, up, up);
       const under = c.alt < 1.5 ? 1 : 0.001;
       if (c.shadeNode.scale.x !== under) entity.model.nodeTransformations.shade.scale = c.shadeNode.scale = new Cartesian3(under, under, under);
+      if (c.prop && c.turning !== (c.phase !== 'parked')) {
+        c.turning = !c.turning;
+        entity.model.nodeTransformations.still.scale = c.turning ? HIDDEN : SHOWN;
+        entity.model.nodeTransformations.spin.scale = c.turning ? SHOWN : HIDDEN;
+      }
       // Landing lights: seen from far off long before the aeroplane is.
       lit.push({
         id: c.id, lat: c.lat, lon: c.lon, alt: ground + c.alt + c.wheels + 0.06,
-        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, light: c.light, phase: c.phase,
-        radius: c.light ? LIGHT_RADIUS : LINER_RADIUS, pixels: 5, most: 6 * c.size,
+        heading: c.heading, pitch: c.pitch, bank: c.bank ?? 0, size: c.size, light: c.light, prop: c.prop, phase: c.phase,
+        radius: c.light ? LIGHT_RADIUS : c.prop ? PROP.radius : LINER_RADIUS, pixels: 5, most: 6 * c.size,
         landing: ['final', 'takeoff', 'landing', 'climb'].includes(c.phase) && c.alt < 3000,
       });
     }
@@ -557,6 +584,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         }
       }
       if (sim) {
+        sim.wait(mine === 'hold');
         sim.update(dt, me);
         if (now - stoodAt > STANDING_MS) { stoodAt = now; stand(me); }
         draw(me);

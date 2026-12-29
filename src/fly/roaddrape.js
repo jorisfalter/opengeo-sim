@@ -36,7 +36,7 @@ const WIDEST_SHARP_DEG = 70;
 export function createRoadDrape(viewer, { coarse = false } = {}) {
   // Tiles are fetched and decoded in a worker (roadread.js); what is left
   // for this thread is the painting.
-  const source = createRoadSource({ read: offThread('drape') });
+  const source = createRoadSource({ read: offThread('drape'), onBack: () => provider._reload?.() });
   // A tile with no road on it is refused rather than answered with a
   // transparent picture. Most of the world is that tile, and a picture —
   // even of one pixel — is a texture on every ground tile it touches: a

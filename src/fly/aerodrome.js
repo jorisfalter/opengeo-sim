@@ -12,6 +12,7 @@
 //
 // No Cesium and no clock of its own, so scripts/test-aerodrome.mjs can run an
 // hour of a busy field in a second and count the times two were on it.
+import { PROP, propScale } from './airframes.js';
 import { dijkstra, metres } from './ground.js';
 
 const M = 111320;
@@ -28,6 +29,19 @@ const GAP_M = 30; // nose to tail on a taxiway, on top of a fuselage
 const GIVE_UP_S = 420; // longer than anybody waits for a one-way zone; then it goes anyway
 const GIVE_WAY_M = 45; // where to wait for somebody coming the other way
 const SPACING_S = 110; // between two arrivals over the threshold
+// And between two airliners on a runway nobody takes off from: three miles at
+// a hundred and forty knots, which is what an approach controller at a busy
+// airport works to; longer where getting off the runway takes longer.
+const CLOSE_S = 80;
+// What to ask of a field at most, in movements an hour: with one runway for
+// everybody, and with one for the arrivals and another for the departures.
+// Beyond the second the taxiways fill up rather than the runways.
+export const MOST_ON_ONE = 44;
+const MOST_ON_TWO = 64;
+// Off the runway this long before the next is over the threshold: at nine
+// hundred metres out, thirteen seconds, that one is sent round.
+const CLEAR_S = 22;
+const CLEAR_BY_M = 400; // this far down its taxiway an arrival is off the runway, whatever that runs beside
 // On a runway that is landed on and taken off from, the gap behind an
 // arrival that a departure waiting at the hold needs: the one in front off
 // the runway, two minutes clear to line up and roll.
@@ -54,7 +68,6 @@ const light = (type) => /^(CNJ|CN|BE|PA)/.test(String(type ?? ''));
  * neither.
  */
 export const piston = (type) => /^(CN(?!J)|PA)/.test(String(type ?? ''));
-const TURBOPROP = /^(DH|AT|SF3|JS|EM2|D28|D38|SH|F50|L4T|AN|YN)/;
 
 /** The shortest runway anything here flies from, and the shortest with a tower. */
 export const STRIP_M = 450;
@@ -79,7 +92,7 @@ export function handling(type, runwayM = 3000) {
   const t = String(type ?? '');
   const p = piston(t) ? { scale: 0.5, rotate: 29, accel: 1.5, climb: 41, angle: 5, nose: 9, touch: 130, far: 12000, fixed: true }
     : light(t) ? { scale: 0.62, rotate: 54, accel: 2.3, climb: 95, angle: 7.5, nose: 12, touch: 280, far: 30000 }
-      : TURBOPROP.test(t) ? { scale: 0.86, rotate: 58, accel: 2, climb: 90, angle: 6.5, nose: 10, touch: 300, far: 30000 }
+      : propScale(t) ? { scale: 0.86, rotate: 58, accel: 2, climb: 90, angle: 6.5, nose: 10, touch: 300, far: 30000 }
         : { scale: 1, rotate: 74, accel: 2.3, climb: 125, angle: 7.5, nose: 14, touch: 330, far: 30000 };
   p.touch = Math.min(p.touch, runwayM * 0.25);
   // As fast over the fence as the roll-out in `landing` can lose again.
@@ -101,6 +114,21 @@ export function handling(type, runwayM = 3000) {
 export const inbound = (out, scale = 1) => scale * (out < 10000
   ? mix(68, 75, clamp((out - 2000) / 8000, 0, 1))
   : mix(75, 105, clamp((out - 10000) / 15000, 0, 1)));
+/** The speed of a landing roll a moment later, with this far left to the exit. */
+function rolling(speed, left, dt) {
+  const slow = left > 0 ? Math.max(8, Math.sqrt(64 + 2 * 1.7 * left)) : 8;
+  // Down to a fast taxi and no slower until the exit is near: a light
+  // aircraft is on the ground at sixty knots with a mile of runway to go.
+  return Math.max(Math.min(slow, 15), Math.min(slow, speed - (speed > slow ? 2.4 : 0.9) * dt));
+}
+/** Seconds an airliner is on this runway, from the threshold to the exit. */
+function rollOut(end, exit = end.lengthM - 60) {
+  const { touch } = handling('', end.lengthM);
+  let speed = inbound(0);
+  let t = touch / speed;
+  for (let at = touch; at < exit; t += 0.5) { speed = rolling(speed, exit - at, 0.5); at += speed * 0.5; }
+  return t;
+}
 /** Seconds from this far out to the threshold, on that profile. */
 function eta(out, scale = 1) {
   let t = 0;
@@ -154,14 +182,14 @@ export function approachRoute(end, from, small, scale = small ? 0.62 : 1) {
   return { kind, ...fillet(corners, radii) };
 }
 
-// The one airliner model is 35.2 m from tip to tip, and tower.js draws it at
-// one of four sizes; these are the same four, so that what is planned here
-// is as wide as what is drawn there.
+// The jet model is 35.2 m from tip to tip, and is drawn at one of four sizes;
+// the propeller airliner has its own (airframes.js).
 const SPAN_M = 35.2;
-const drawnSize = (type) => (/^(7[4-8]|33|34|35|38)/.test(type ?? '') ? 1.55 : light(type) ? 0.46
-  : /^(DH|AT|ER|CR|E7|E9|SF)/.test(type ?? '') ? 0.8 : 1);
+/** How big tower.js draws the jet for this type. */
+export const jetSize = (type) => (/^(7[4-8]|33|34|35|38)/.test(type ?? '') ? 1.55 : light(type) ? 0.46
+  : /^(ER|CR|E7|E9)/.test(type ?? '') ? 0.8 : 1);
 /** Tip to tip, as drawn. */
-export const spanOf = (type) => SPAN_M * drawnSize(String(type ?? ''));
+export const spanOf = (type) => (propScale(type) ? PROP.span * propScale(type) : SPAN_M * jetSize(type));
 // The room a stand has to have for each of the four, narrowest first: the
 // span and three metres, and for a widebody the 7.5 m that code E asks for
 // and a little, which also keeps it off a stand built for an A321.
@@ -171,7 +199,7 @@ const TIP_M = 3; // the least air between two wingtips
 const LINER_LENGTH_M = 43;
 const LIGHT_LENGTH_M = 9.6;
 /** Nose to tail, as drawn. */
-export const lengthOf = (type) => (piston(type) ? LIGHT_LENGTH_M : LINER_LENGTH_M * drawnSize(String(type ?? '')));
+export const lengthOf = (type) => (piston(type) ? LIGHT_LENGTH_M : propScale(type) ? PROP.length * propScale(type) : LINER_LENGTH_M * jetSize(type));
 // OpenStreetMap puts a parking position where the nose wheel stops, and the
 // nose wheel is about a seventh of the way back from the nose — an A320's
 // five metres in thirty-eight, a Cessna's one in eight. A model is drawn
@@ -587,6 +615,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   // ones that land on it or take off from it. This is that end.
   let playerAgainst = null;
   let playerCleared = false;
+  let playerWaiting = false; // at the hold, and told to wait there
   const used = new Set(); // every point somebody may roll over
   let departing = departures[0] ?? landing;
   let routes = null;
@@ -616,11 +645,20 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   // Between two arrivals; and where the one in front has to roll back down the
   // runway to leave it, the time that takes as well.
   const apart = SPACING_S + (graph?.made && routes?.exit && !opposite ? (routes.exit.along - 60) / TAXI + 40 : 0);
+  // A runway of its own for the arrivals, and airliners: as close as they
+  // come at a hub. A light aircraft in front or behind keeps the longer gap:
+  // it flies the same way in at another speed.
+  // How long the one in front needs is the field's own: a fast exit at Denver
+  // runs beside the runway for three hundred metres before it is clear of it.
+  const close = same || strip ? apart : clamp(rollOut(landing, routes?.exit?.along) + (routes?.leave ?? 0) / TAXI + CLEAR_S, CLOSE_S, apart);
+  const AIRLINER = { scale: 1 };
+  const between = (a, b) => (a.scale > 0.8 && b.scale > 0.8 ? close : apart);
   // The far ends of the runways in use: landed on from there, you meet
   // everybody else nose to nose. On a one-way strip that is the end they take
   // off from.
   const reverse = ends.filter((e) => (e.pair === landing.pair && e.low !== landing.low)
     || (e.pair === departing.pair && e.pair !== landing.pair && e.low !== departing.low));
+  function besideRunway(p) { return Math.abs(place(landing, p).right) < landing.widthM / 2 + (graph?.made ? 12 : 30); }
   /** You, coming the other way down this runway, and this far from it. */
   const meeting = (end, within = Infinity) => playerOn === 'against' && playerAgainst.pair === end.pair && playerOut < within;
   // A departure leaves towards you, so none lines up with you closer than
@@ -628,6 +666,21 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   // that: it is then off the ground and turned away before you are close.
   const HEAD_ON_LINE_UP_M = 21000;
   const HEAD_ON_ROLL_M = 16000;
+
+  /** Metres along this way in, from the exit, until the runway is free. */
+  function leaving(points) {
+    let most = 0;
+    let at = 0;
+    for (let i = 1; i < points.length && at < CLEAR_BY_M; i += 1) {
+      const [a, b] = [points[i - 1], points[i]];
+      const long = metres(a, b);
+      for (let s = 0; s < long && at + s < CLEAR_BY_M; s += 10) {
+        if (besideRunway({ lat: mix(a.lat, b.lat, s / long), lon: mix(a.lon, b.lon, s / long) })) most = at + s + 10;
+      }
+      at += long;
+    }
+    return most;
+  }
 
   /** Every way in and out, once: from the hold to each stand and back. */
   function plan() {
@@ -726,6 +779,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     exits.sort((a, b) => a.along - b.along);
     const exit = graph.exit ? { id: graph.exit, along: place(landing, graph.nodes.get(graph.exit)).along }
       : exits.find((e) => e.along > Math.min(1500, landing.lengthM * 0.6)) ?? exits[exits.length - 1] ?? null;
+    let leave = 0; // the longest way off the runway
     if (exit) {
       const back = dijkstra(dear, exit.id);
       for (const stand of stands) {
@@ -733,6 +787,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         const path = walk(back.prev, stand.via).reverse();
         if (metres(path[path.length - 1], stand.spot) > 1) path.push(stand.spot);
         lazily(stand, 'in', path);
+        leave = Math.max(leave, leaving(path));
         stand.canArrive = true;
       }
     }
@@ -784,7 +839,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     // holding point stands in the way of whoever has just landed. Such a field
     // has one aeroplane moving at a time, and control() sees to that.
     const tight = departing.lengthM < TOWER_M && drawn.some((d) => d.key === 'in' && d.points.some((p) => metres(p, graph.nodes.get(hold.id)) < 45));
-    return { stands, exit, tight, get lineUp() { return (lined ??= track(entry)); } };
+    return { stands, exit, leave, tight, get lineUp() { return (lined ??= track(entry)); } };
   }
 
   const make = (phase, more) => {
@@ -806,6 +861,29 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     }
   }
 
+  /**
+   * One of these stands for an aeroplane of this type. A light aircraft goes
+   * where an airliner does not fit, when there is such a place: it is on the
+   * light aircraft's apron, and not between two airliners at the terminal.
+   */
+  const own = (s) => Number.isFinite(s.at.pitch) && s.at.pitch < ROOM_M[2];
+  const pickStand = (free, type) => {
+    const tight = light(type) ? free.filter(own) : [];
+    const from = tight.length ? tight : free;
+    return from[Math.floor(random() * from.length)];
+  };
+  // Whoever is there already was put on the first stand that came up.
+  if (routes) {
+    for (const c of crafts) {
+      if (!light(c.type) || own(c.stand)) continue;
+      const free = routes.stands.filter((s) => !s.taken && own(s));
+      if (!free.length) break;
+      c.stand.taken = null;
+      c.stand = pickStand(free, c.type);
+      c.stand.taken = c;
+    }
+  }
+
   // The stand the player has been sent to, if any: { spot, span }.
   let yours = null;
   /** A stand an arrival of this type may be given: free, and clear of yours by its own wing. */
@@ -818,7 +896,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   /** Off the runway it landed on, or not yet: an arrival waiting at its exit still has it. */
   // On a made-up apron the way in is back down the runway, however far that
   // is, and its lane is close beside it, so the runway ends nearer its own edge.
-  const onStrip = (c) => (c.s < 400 || graph?.made) && Math.abs(place(landing, c).right) < landing.widthM / 2 + (graph?.made ? 12 : 30);
+  const onStrip = (c) => (c.s < CLEAR_BY_M || graph?.made) && besideRunway(c);
   const nextIn = () => crafts.filter((c) => c.phase === 'final').sort((a, b) => a.out - b.out)[0] ?? null;
 
   /** Where an arrival is on its way in, from how far it still has to go. */
@@ -903,6 +981,33 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     return o.phase?.startsWith('taxi') ? waitingTurn(o.blocker, depth + 1) : false;
   }
 
+  /** Off the approach and up: on the runway's heading, or turning this far off it at once. */
+  function round(c, busy, turn = 0, kind = 'goAround') {
+    c.away = null; c.turn = turn; c.early = turn !== 0;
+    say(kind, c, { busy }); c.around = true; enter(c, 'climb'); c.climb = 0; c.from = -c.out; c.end = landing;
+    // The stand is somebody else's.
+    if (c.stand) { c.stand.taken = null; c.stand = null; }
+  }
+
+  /**
+   * You are on final: whoever would still be on the runway when you get
+   * there, or be on top of you on the way, is turned off the approach to the
+   * side it is on. They were on their way before anybody knew you were
+   * coming, and one of the two has to go; a tower that let you find out at
+   * four hundred feet sent every second visitor to a hub round.
+   */
+  function giveYouRoom() {
+    // Further out than this you may only be passing, or a hundred knots
+    // faster than you will be.
+    if (playerOn !== 'final' || playerOut > 20000) return;
+    const you = playerOut / 70;
+    for (const c of crafts) {
+      if (c.phase !== 'final' || c.out < 2000) continue;
+      const before = you - eta(c.out, c.scale);
+      if (before < between(c, AIRLINER) + 20 && before > -45) round(c, 'player', place(landing, c).right < 0 ? -90 : 90, 'breakOff');
+    }
+  }
+
   function step(c, dt) {
     const t = clock - c.since;
     if (c.phase === 'final') {
@@ -919,11 +1024,9 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         const head = playerCleared && meeting(landing, 8000);
         const busy = using(landing) ?? (playerOn === 'runway' || head ? 'player' : null);
         if (busy) {
-          say('goAround', c, { busy }); c.around = true; enter(c, 'climb'); c.climb = 0; c.from = -c.out; c.end = landing;
           // Straight ahead on the runway's heading, or with you coming the
-          // other way a right turn at once; and the stand is somebody else's.
-          c.away = null; c.turn = head ? 90 : 0; c.early = head;
-          if (c.stand) { c.stand.taken = null; c.stand = null; }
+          // other way a right turn at once.
+          round(c, busy, head ? 90 : 0);
           return;
         }
       }
@@ -939,10 +1042,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     if (c.phase === 'landing') {
       const exit = routes?.exit?.along ?? landing.lengthM - 60;
       const left = exit - c.at;
-      const slow = left > 0 ? Math.max(8, Math.sqrt(64 + 2 * 1.7 * left)) : 8;
-      // Down to a fast taxi and no slower until the exit is near: a light
-      // aircraft is on the ground at sixty knots with a mile of runway to go.
-      c.speed = Math.max(Math.min(slow, 15), Math.min(slow, c.speed - (c.speed > slow ? 2.4 : 0.9) * dt));
+      c.speed = rolling(c.speed, left, dt);
       c.at += c.speed * dt;
       c.pitch = Math.max(0, 4 - t * 1.6);
       Object.assign(c, offset(landing, c.at), { heading: landing.course });
@@ -950,7 +1050,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         if (!c.stand?.canArrive) {
           const free = routes?.stands.filter((s) => open(s, c.type)) ?? [];
           if (!free.length) { gone(c); return; }
-          c.stand = free[Math.floor(random() * free.length)];
+          c.stand = pickStand(free, c.type);
           c.stand.taken = c;
         }
         c.path = c.stand.in; c.s = 0;
@@ -1195,6 +1295,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   }
   let queued = null; // the next arrival, until there is room for it
   function control() {
+    giveYouRoom();
     // Arrivals, from where they come from, each given room behind the last
     // one and round you: two minutes apart over the threshold. One whose way
     // in is shorter than the gap it has to fit into — a straight-in behind a
@@ -1217,9 +1318,9 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const { scale } = perf;
       const when = eta(route.length, scale);
       // With somebody waiting to go from the same runway, room for them too.
-      const spacing = same && crafts.some((c) => c.phase === 'hold' || c.phase === 'taxiOut') ? Math.max(DEPARTURE_GAP_S, apart) : apart;
+      const least = same && (playerWaiting || crafts.some((c) => c.phase === 'hold' || c.phase === 'taxiOut')) ? DEPARTURE_GAP_S : 0;
       let slot = when;
-      for (const c of crafts) if (c.phase === 'final') slot = Math.max(slot, eta(c.out, c.scale) + spacing);
+      for (const c of crafts) if (c.phase === 'final') slot = Math.max(slot, eta(c.out, c.scale) + Math.max(least, between(c, perf)));
       if (playerOn === 'final' || meeting(landing)) slot = Math.max(slot, playerOut / 70 + apart);
       // Not a light aircraft: its circuit begins nine kilometres out, and
       // sent further out it would be under the airliners on their final.
@@ -1232,7 +1333,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
         const way = stretched(route, slot - when, scale);
         const c = make('final', { ...who, perf, out: way.length, route: way, end: landing, top: small ? 460 : 1220, bank: 0 });
         // The stand is known before it lands, so ground knows where it will taxi.
-        if (free.length) { c.stand = free[Math.floor(random() * free.length)]; c.stand.taken = c; }
+        if (free.length) { c.stand = pickStand(free, who.type); c.stand.taken = c; }
         c.alt = Math.min(c.top, (c.out + perf.touch - 30) * Math.tan(3 * DEG));
         fly(c, 0);
         queued = null;
@@ -1266,7 +1367,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       else nextDeparture = clock + gap(0.6 + random() * 0.8);
     }
     const first = holding()[0];
-    if (first && !using(departing) && playerOn !== 'runway' && !playerCleared) {
+    if (first && !using(departing) && playerOn !== 'runway' && !playerCleared && !playerWaiting) {
       // Two minutes before the next one is over the fence: line up, roll, go.
       const next = same ? nextIn() : null;
       const inbound = Math.min(next ? eta(next.out, next.scale) : Infinity, same && playerOn === 'final' ? playerOut / 70 : Infinity);
@@ -1345,6 +1446,8 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     /** Points to stand on the terrain; write `h` on them before the first update. */
     get points() { return [...used]; },
     landing, departing, same,
+    /** The most movements an hour to ask of it, arrivals and departures together. */
+    most: same ? MOST_ON_ONE : Math.min(MOST_ON_TWO, Math.round((1.8 * 3600) / close)),
     /** What stands between somebody and the runway, for the tower to say. */
     conflict(end = departing) {
       const busy = using(end);
@@ -1356,6 +1459,8 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     ahead: (out) => crafts.filter((c) => c.phase === 'final' && c.out < out),
     /** The tower has given you the runway: nobody else lines up. */
     hold(yes) { playerCleared = yes; },
+    /** You are waiting for the runway: you are next, and nobody lines up before you. */
+    wait(yes) { playerWaiting = yes; },
     /**
      * The stand you have been sent to is yours: no arrival is given it, nor
      * one so close that its wing would reach yours. `null` gives it back.

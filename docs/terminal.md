@@ -115,7 +115,7 @@ that one's height against the finest terrain tile under it.
   day times route length), with its gear down below 600 m on the way in and
   up above 60 m on the way out, and its shadow on the runway. Further off it
   is `airliner.glb`, 144 triangles, tinted with the airline's fuselage colour
-  or white. A Cessna is `light/` at every distance (it used to be a small
+  or white. A turboprop is `props/`, near, with its propellers turning. A Cessna is `light/` at every distance (it used to be a small
   airliner). Tower and sky share one set of repainted models
   (`sharedLiveries`), so KLM is loaded once. Each aeroplane keeps its entity
   for as long as it is drawn; until this they were handed out in order of

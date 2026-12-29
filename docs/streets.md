@@ -222,6 +222,26 @@ a service that is down is still asked three times and then left alone, and
 that a worker whose script did not load costs no tile. `-- --live` prints
 both figures per tile.
 
+## After a dropped request
+
+Cesium asks for a picture once. A street tile that failed left its pictures
+empty for as long as that ground stayed loaded, and when it was the TileJSON
+that failed (one small request, before the first tile) that was every street
+in sight. Both layers now hand their vector tiles to `imageryretry.js`, which
+already did this for the photograph: one failed tile is asked for again after
+1, 2, 4, 8, 15 and then every 30 s, and the first answer from the service
+lays the layer anew (`onBack` in `roadtiles.js` and `groundpaint.js`).
+`npm run test:roads` has the rules on a clock turned by hand;
+`npm run test:roads:sky` blocks the service in the real page until tiles of
+both layers have failed, and looks at the ground a minute after it is back.
+
+Nairobi (HKJK), a minute after the outage, both layers together:
+
+| | before | after |
+|---|---|---|
+| pictures of streets on the ground | 0 | 46 |
+| pictures given up on, though the service has them | 46 | 0 |
+
 ## Known limits
 
 - OSM's roads are where the paint is; where OSM has no streets (much of
@@ -236,8 +256,6 @@ both figures per tile.
 - A 404 is read as the sea. OpenFreeMap's tile path carries the build date
   and is read once per page; a tab left open until that build is retired
   would stop getting streets until it is reloaded.
-- A vector tile that fails leaves its pictures empty until Cesium lets go of
-  them; the tile itself is asked again by the next picture over it.
 
 ## Next
 

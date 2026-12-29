@@ -17,6 +17,70 @@ const ALT_PX = 0.2; // pixels per foot
 const tape = (count, step, draw) =>
   Array.from({ length: count }, (_, i) => draw(i * step - ((count - 1) * step) / 2)).join('');
 
+// A climb worth the name, in feet a minute: more than the wobble of level flight.
+const CLIMBING_FPM = 200;
+
+/**
+ * What the glass has to say in red: the warnings for this moment, in order.
+ * No document in it, so `scripts/test-firstclimb.mjs` can fly a take-off and
+ * read what a visitor would.
+ */
+export function warningsFor(a, extra = {}, limits = {}) {
+  const kias = a.kias ?? 0;
+  const fpm = ((a.vs ?? 0) / 0.3048) * 60;
+  const left = a.fuelFraction ?? null;
+  const warnings = [];
+  // Standing on the runway at full thrust and going nowhere is confusing
+  // for exactly as long as nobody tells you the brake is on.
+  // Power against the brakes is worth saying; power against the brakes with
+  // the buckets out is a landing roll, which is not.
+  if (a.onGround && extra.brakes && (a.throttle ?? 0) > 0.25 && (extra.reverse ?? 0) < 0.05) {
+    warnings.push('BRAKE ON · B or click');
+  }
+  if (a.stall) warnings.push('STALL');
+  // The gear and the flaps have speeds of their own, and the glass is the
+  // only place they exist: the flight model will happily hold the gear
+  // down at three hundred knots, where a real one tears the doors off.
+  // Both are stated with the limit, because a warning that does not say
+  // what it wants costs you a guess at the speed you are trying to lose.
+  if (limits.vle && a.gear && kias > limits.vle) {
+    warnings.push(`GEAR SPEED · ${limits.vle} MAX`);
+  }
+  const flapLimit = limits.vfe?.[a.flaps ?? 0];
+  if (flapLimit && kias > flapLimit) {
+    warnings.push(`FLAP SPEED · ${flapLimit} MAX`);
+  }
+  // Empty tanks are not a caution, they are why the engines stopped.
+  if (left !== null && (a.fuelKg ?? 0) <= 0.5) warnings.push('FUEL EMPTY');
+  else if (left !== null && left < 0.08) warnings.push('FUEL LOW');
+  // Two knots of slack over VMO: the thrust limit settles the aeroplane
+  // on the limit itself, and a warning that flickers at the speed you are
+  // being held at is noise rather than information. Both numbers come from
+  // the type. They used to be the PC-24's, written here as 292 and 0.76,
+  // which lit OVERSPEED on a Concorde at 294 knots — a quarter of the way
+  // to its VMO of 530.
+  if (limits.vmo && kias > limits.vmo + 2) warnings.push('OVERSPEED');
+  // The protections, while they have the stick; see jsbsim.js protect().
+  else if (a.guard === 'speed') warnings.push('VMO · NOSE HELD UP');
+  // The thrust limit used to be a warning here. It is not one: hold the
+  // lever at the stop in the cruise and the limit holds MMO for as long as
+  // you leave it there, which lit the warning line permanently and taught
+  // you to read past it. It belongs on the lever and the N1 figure, where
+  // it is a reading rather than an alarm.
+  if (a.guard === 'alpha' && !a.stall) warnings.push('ALPHA LIMIT');
+  if (limits.mmo && (a.mach ?? 0) > limits.mmo + 0.02) warnings.push('MACH');
+  if (extra.aglFt !== null && extra.aglFt < 500 && fpm < -1500 && !a.onGround) {
+    warnings.push('SINK RATE');
+  }
+  // Low with the wheels up, unless climbing away. Without that last part it
+  // lit red for 16 to 37 seconds of every take-off, from the moment the gear
+  // came up as asked until 700 ft.
+  if (!a.gear && extra.aglFt !== null && extra.aglFt < 700 && !a.onGround && fpm < CLIMBING_FPM) {
+    warnings.push('GEAR');
+  }
+  return warnings;
+}
+
 export function createPanel(root, { title, attribution, limits = {} }) {
   root.innerHTML = `
     <div class="fly-hud">
@@ -276,6 +340,9 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         </g></g>
         <polygon points="500,552 490,538 510,538" class="g-fill"/>
         <text x="500" y="532" class="g-mid" text-anchor="middle" data-el="hdg">000</text>
+        <!-- By the compass, as in every aeroplane, or TRU where a compass is
+             no use (compass.js). The map is drawn with true north up. -->
+        <text x="530" y="532" class="g-label" data-el="hdgRef">MAG</text>
         <!-- Which way you are facing, when it is not the way you are going.
              Without this a head turned forty degrees is indistinguishable
              from an aeroplane that has quietly wandered off its heading. -->
@@ -371,7 +438,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
             <kbd>P</kbd> autopilot · <kbd>I</kbd> glide path · <kbd>X</kbd> taxi route · <kbd>K</kbd> ATC · <kbd>Y</kbd> call the tower (<kbd>shift</kbd>+<kbd>Y</kbd> another tower) · <kbd>C</kbd> camera (cockpit, chase, top down, free) · <kbd>J</kbd> sound · <kbd>N</kbd> map · <kbd>T</kbd> traffic · <kbd>L</kbd> jump · <kbd>R</kbd> plan ·
             <kbd>shift</kbd>+<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> glance out of the window, springs back (or drag with the right mouse button); the two LOOK buttons turn the head 45° a click and leave it there ·
             <kbd>space</kbd> pause · <kbd>1</kbd><kbd>2</kbd> time up to 8× ·
-            <kbd>click</kbd> mouse yoke, <kbd>Esc</kbd> releases
+            <kbd>click</kbd> the picture to steer with the mouse (towards you lifts the nose), <kbd>Esc</kbd> or an arrow key stops that
           </p>
           <h3>On a touch screen</h3>
           <p class="fly-hud__keys">
@@ -577,6 +644,10 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       const kias = a.kias ?? 0;
       const altFt = (extra.altFt ?? 0);
       const heading = ((a.heading * DEG) % 360 + 360) % 360;
+      // What the compass makes of it. Everything below that is a gap between
+      // two directions (the bugs) is worked out in true ones; only what is
+      // read as a number goes through this.
+      const compass = ((heading - (extra.variation ?? 0)) % 360 + 360) % 360;
 
       // Horizon and ladder: roll about the aircraft symbol, slide with pitch.
       nodes.ladder.setAttribute(
@@ -607,8 +678,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       for (const tick of altTicks) {
         tick.node.textContent = String(altBase - tick.offset);
       }
-      const hdgBase = Math.round(heading / 10) * 10;
-      nodes.hdgTape.setAttribute('transform', `translate(${500 - (heading - hdgBase) * 4.2} 0)`);
+      const hdgBase = Math.round(compass / 10) * 10;
+      nodes.hdgTape.setAttribute('transform', `translate(${500 - (compass - hdgBase) * 4.2} 0)`);
       for (const tick of hdgTicks) {
         const value = (hdgBase + tick.offset + 720) % 360;
         tick.node.textContent = String(value).padStart(3, '0');
@@ -618,7 +689,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       text('mach', (a.mach ?? 0) > 0.4 ? `M ${(a.mach).toFixed(2)}` : '');
       text('alt', String(Math.round(altFt / 10) * 10));
       text('agl', extra.aglFt === null || extra.aglFt === undefined ? '—' : `${Math.round(extra.aglFt)} agl`);
-      text('hdg', String(Math.round(heading) % 360).padStart(3, '0'));
+      text('hdgRef', extra.trueNorth ? 'TRU' : 'MAG');
+      text('hdg', String(Math.round(compass) % 360).padStart(3, '0'));
       const fpm = ((a.vs ?? 0) / 0.3048) * 60;
       nodes.vsPointer.setAttribute('transform', `translate(0 ${310 - clamp(fpm, -4800, 4800) / 40})`);
       text('vs', `${fpm > 0 ? '+' : ''}${Math.round(fpm / 50) * 50}`);
@@ -837,52 +909,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       const vref = extra.vref ?? 0;
       nodes.vref.setAttribute('transform', `translate(0 ${310 + (kias - vref) * SPEED_PX})`);
       nodes.vref.style.opacity = vref && a.gear ? '1' : '0';
-      const warnings = [];
-      // Standing on the runway at full thrust and going nowhere is confusing
-      // for exactly as long as nobody tells you the brake is on.
-      // Power against the brakes is worth saying; power against the brakes with
-      // the buckets out is a landing roll, which is not.
-      if (a.onGround && extra.brakes && (a.throttle ?? 0) > 0.25 && (extra.reverse ?? 0) < 0.05) {
-        warnings.push('BRAKE ON · B or click');
-      }
-      if (a.stall) warnings.push('STALL');
-      // The gear and the flaps have speeds of their own, and the glass is the
-      // only place they exist: the flight model will happily hold the gear
-      // down at three hundred knots, where a real one tears the doors off.
-      // Both are stated with the limit, because a warning that does not say
-      // what it wants costs you a guess at the speed you are trying to lose.
-      if (limits.vle && a.gear && kias > limits.vle) {
-        warnings.push(`GEAR SPEED · ${limits.vle} MAX`);
-      }
-      const flapLimit = limits.vfe?.[a.flaps ?? 0];
-      if (flapLimit && kias > flapLimit) {
-        warnings.push(`FLAP SPEED · ${flapLimit} MAX`);
-      }
-      // Empty tanks are not a caution, they are why the engines stopped.
-      if (left !== null && (a.fuelKg ?? 0) <= 0.5) warnings.push('FUEL EMPTY');
-      else if (left !== null && left < 0.08) warnings.push('FUEL LOW');
-      // Two knots of slack over VMO: the thrust limit settles the aeroplane
-      // on the limit itself, and a warning that flickers at the speed you are
-      // being held at is noise rather than information. Both numbers come from
-      // the type. They used to be the PC-24's, written here as 292 and 0.76,
-      // which lit OVERSPEED on a Concorde at 294 knots — a quarter of the way
-      // to its VMO of 530.
-      if (limits.vmo && kias > limits.vmo + 2) warnings.push('OVERSPEED');
-      // The protections, while they have the stick; see jsbsim.js protect().
-      else if (a.guard === 'speed') warnings.push('VMO · NOSE HELD UP');
-      // The thrust limit used to be a warning here. It is not one: hold the
-      // lever at the stop in the cruise and the limit holds MMO for as long as
-      // you leave it there, which lit the warning line permanently and taught
-      // you to read past it. It belongs on the lever and the N1 figure, where
-      // it is a reading rather than an alarm.
-      if (a.guard === 'alpha' && !a.stall) warnings.push('ALPHA LIMIT');
-      if (limits.mmo && (a.mach ?? 0) > limits.mmo + 0.02) warnings.push('MACH');
-      if (extra.aglFt !== null && extra.aglFt < 500 && fpm < -1500 && !a.onGround) {
-        warnings.push('SINK RATE');
-      }
-      if (!a.gear && extra.aglFt !== null && extra.aglFt < 700 && !a.onGround) {
-        warnings.push('GEAR');
-      }
+      const warnings = warningsFor(a, extra, limits);
       text('warn', warnings.join(' · '));
       // The invisible rectangle that catches a tap on the warning covers the
       // top of the screen whether or not anything is written there, and it
