@@ -39,10 +39,11 @@ const TYPES = {
 };
 let held = []; // answers for the engine, not given yet; null once it is let go
 let engineAsked = 0;
+let engineGone = false; // answer 404 for the engine
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   const path = join(DIST, normalize(pathname === '/' ? '/index.html' : pathname));
-  if (!existsSync(path) || !statSync(path).isFile()) {
+  if (!existsSync(path) || !statSync(path).isFile() || (engineGone && pathname.endsWith('/Cesium.js'))) {
     res.writeHead(404).end();
     return;
   }
@@ -199,6 +200,24 @@ check(
   'en het menu meldt het laden eronder',
 );
 
+// The worker that keeps the tiles between visits was registered on `load`,
+// which may be over before main.js, imported by boot.js, has its turn.
+check(
+  await until("navigator.serviceWorker.getRegistration().then((r) => Boolean(r))", 20),
+  'de tegelkast (sw.js) wordt aangemeld',
+);
+
+// ---- the engine does not come at all ----------------------------------------
+engineGone = true;
+await send('Page.navigate', { url: 'about:blank' });
+await send('Network.clearBrowserCache');
+await open('fly.html');
+check(
+  await until("!document.querySelector('.fly-start') && /^Could not load the flight/.test(document.querySelector('#loading.is-error')?.textContent ?? '')", 20),
+  'komt de motor niet, dan zegt de pagina dat, zonder menu ervoor',
+);
+engineGone = false;
+
 // ---- the front page ---------------------------------------------------------
 held = [];
 await send('Page.navigate', { url: 'about:blank' });
@@ -218,6 +237,7 @@ check((await evaluate('typeof Cesium')) === 'undefined', 'maar voert hem niet ui
 await pause(500);
 await open('fly.html');
 check(await until("!!document.querySelector('.fly-start')", 60), 'doorklikken naar de vlucht werkt');
+check(await until("typeof Cesium !== 'undefined' && !!window.__dice", 60), 'en de simulator begint daar ook');
 check(engineAsked === 1, `de vlucht neemt de motor uit de cache (${engineAsked} keer gevraagd)`);
 
 // ---- the order in the file ----------------------------------------------------

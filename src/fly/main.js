@@ -215,11 +215,15 @@ const windWanted = params.get('wind') !== '0';
 // Tiles are kept between visits by a worker that only ever touches the tile
 // services — see public/sw.js for why it keeps its hands off our own files.
 if ('serviceWorker' in navigator && window.isSecureContext && params.get('sw') !== '0') {
-  window.addEventListener('load', () => {
+  const keepTiles = () => {
     navigator.serviceWorker.register(asset('sw.js')).catch(() => {
       // No worker is a slower simulator, not a broken one.
     });
-  });
+  };
+  // boot.js imports this file, and an import does not hold up `load`: that
+  // has often been and gone by now.
+  if (document.readyState === 'complete') keepTiles();
+  else window.addEventListener('load', keepTiles, { once: true });
 }
 // Google's photogrammetry instead of our own world. Off unless asked for,
 // because it is metered: one page load is one root-tileset request, and the

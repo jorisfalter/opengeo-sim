@@ -372,13 +372,21 @@ after, on a server shared with other work: its first paint, which this
 change does not touch, took 2.4 s as well. All nine visits after: menu 0.51,
 1.61, 0.41, 0.48, 0.43, 0.38, 0.40, 0.42, 0.36 s; simulator 8.4, 6.7, 2.8,
 5.3, 3.0, 2.7, 5.1, 2.8, 2.9 s. Before: menu 5.5, 2.9, 2.9, 5.4, 2.9, 2.8,
-4.8, 2.8, 2.7 s; simulator 5.4, 2.9, 2.8, 5.3, 2.8, 2.7, 4.7, 2.8, 2.7 s. A link that names its start (`?start=EHAM`) has no menu and
-gains nothing; it loads as before.
+4.8, 2.8, 2.7 s; simulator 5.4, 2.9, 2.8, 5.3, 2.8, 2.7, 4.7, 2.8, 2.7 s.
+A link that names its start (`?start=EHAM`) has no menu and gains nothing;
+it loads as before.
 
 `npm run test:firstpaint` holds the engine back at the server and checks
 that the menu is there, that it answers (a region opens its fields, the
 other aeroplane can be picked), that the simulator then starts under that
 same menu, and that the page preloads the simulator.
+
+Found in review: `main.js` registered the tile cupboard (`sw.js`) on the
+window's `load`, and an `import()` does not hold `load` up, so that moment
+could be over before `main.js` had its turn and no tiles were kept between
+visits. It now registers at once when the page has already loaded. Anything
+else in `main.js` that waits for `load` has to do the same. And an engine that
+fails before `boot.js` listens is noticed when the page has loaded.
 
 ## Tried and dropped: heights without the water mask (29 December 2026)
 

@@ -31,7 +31,11 @@ const engine = new Promise((resolve, reject) => {
     return;
   }
   tag.addEventListener('load', resolve, { once: true });
-  tag.addEventListener('error', () => reject(new Error('the 3D engine did not arrive, reload the page')), { once: true });
+  const failed = () => reject(new Error('the 3D engine did not arrive, reload the page'));
+  tag.addEventListener('error', failed, { once: true });
+  // It may have failed before this file was here to hear it. The page is only
+  // loaded once every script has run or failed, so that is the last word.
+  window.addEventListener('load', () => (window.Cesium ? resolve() : failed()), { once: true });
 });
 
 function begin() {
