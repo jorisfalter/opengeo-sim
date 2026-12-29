@@ -28,6 +28,7 @@
 // No Cesium and no DOM in this file, so scripts/test-groundpaint.mjs runs it
 // in node; groundpaintlayer.js is the part that hands it to Cesium.
 import { retryImagery } from './imageryretry.js';
+import { LINE_M, PITCH_PAINT, STRIPE_M, pitchOf, pitchRings } from './pitches.js';
 import { decodeLines, readTile } from './vectortile.js';
 import { findStreetTiles } from './streettiles.js';
 
@@ -162,7 +163,68 @@ export function strokesOf(bytes) {
       group.lines.push({ points, box: [minU, minV, maxU, maxV] });
     }
   }
+  // Sports pitches, under every road: outlines only, which paintTile turns
+  // into grass and white lines (pitches.js). In the shape of a group of
+  // lines, so that it crosses from the worker as the roads do (roadread.js).
+  const pitches = pitchRings(bytes);
+  if (pitches.length) groups.set('pitch', { order: -1, key: 'pitch', pitch: true, width: 0, colour: PITCH_PAINT.field.colour, lines: pitches });
   return [...groups.values()].sort((a, b) => a.order - b.order);
+}
+
+// What each outline is painted as, worked out once: the outlines live as
+// long as their vector tile does (createStrokeSource).
+const pitchKept = new WeakMap();
+
+/**
+ * Paint the pitches of a group: grass first, then the mower's stripes, then
+ * the lines, so that two pitches side by side share an unbroken edge.
+ *
+ * @returns {number} how many pitches reach into this tile
+ */
+function paintPitches(ctx, group, { u0, v0, span, scale, mpp, unit }) {
+  const seen = [];
+  for (const ring of group.lines) {
+    const { box } = ring;
+    if (box[2] < u0 || box[0] > u0 + 1 / span || box[3] < v0 || box[1] > v0 + 1 / span) continue;
+    let pitch = pitchKept.get(ring);
+    if (pitch === undefined) {
+      pitch = pitchOf(ring.points, unit);
+      pitchKept.set(ring, pitch);
+    }
+    if (pitch) seen.push([ring.points, pitch]);
+  }
+  if (!seen.length) return 0;
+  const trace = (points) => {
+    ctx.moveTo((points[0] - u0) * scale, (points[1] - v0) * scale);
+    for (let i = 2; i < points.length; i += 2) ctx.lineTo((points[i] - u0) * scale, (points[i + 1] - v0) * scale);
+  };
+  const fill = ({ colour: [r, g, b], alpha }, shapes) => {
+    if (!shapes.length) return;
+    ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+    // One at a time: two outlines that overlap would otherwise cancel out.
+    for (const shape of shapes) {
+      ctx.beginPath();
+      trace(shape);
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+  for (const kind of ['plain', 'small', 'field', 'court']) {
+    fill(PITCH_PAINT[kind], seen.filter(([, pitch]) => pitch.kind === kind).map(([points]) => points));
+  }
+  // A stripe under two pixels wide is a moiré, not a mown lawn.
+  if (STRIPE_M / mpp >= 2) fill(PITCH_PAINT.stripe, seen.flatMap(([, pitch]) => pitch.stripes));
+  const px = LINE_M / mpp;
+  const lines = seen.flatMap(([, pitch]) => pitch.lines);
+  if (px >= 0.2 && lines.length) {
+    ctx.beginPath();
+    for (const line of lines) trace(line);
+    const [r, g, b] = PITCH_PAINT.line.colour;
+    ctx.strokeStyle = `rgba(${r},${g},${b},${Math.min(1, px).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1, px);
+    ctx.stroke();
+  }
+  return seen.length;
 }
 
 /** The vector tile an imagery tile is painted from, and where in it the imagery tile lies. */
@@ -178,23 +240,32 @@ export function sourceOf(level, x, y) {
 /**
  * Paint one imagery tile.
  *
- * `ctx` is a 2D canvas context, or anything with the same eight members,
- * which is how the test reads back what was drawn. A road narrower than a
+ * `ctx` is a 2D canvas context, or anything with the members used here,
+ * which is how the tests read back what was drawn. A road narrower than a
  * pixel is drawn one pixel wide and proportionally fainter, so from further
  * away the streets fade out rather than turn into a mesh of hairlines; below
  * a fifth of a pixel it is left out.
  *
- * @returns {number} how many lines were drawn; 0 means the tile is empty
+ * @param {boolean} [pitches] false leaves the sports pitches out (under snow)
+ * @returns {number} how many lines and pitches were drawn; 0 means the tile is empty
  */
-export function paintTile(ctx, strokes, level, x, y, size = TILE_PX) {
+export function paintTile(ctx, strokes, level, x, y, size = TILE_PX, pitches = true) {
   if (level < MIN_LEVEL) return 0;
-  const { span, u0, v0 } = sourceOf(level, x, y);
+  const { span, u0, v0, y: vy } = sourceOf(level, x, y);
   const mpp = metresPerPixel(level, tileMidLat(level, y)) * (TILE_PX / size);
   const scale = span * size;
   let drawn = 0;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   for (const group of strokes) {
+    if (group.pitch) {
+      if (!pitches) continue;
+      // Metres in one vector tile, at its own latitude: the same for every
+      // picture painted from it.
+      const unit = metresPerPixel(VECTOR_ZOOM, tileMidLat(VECTOR_ZOOM, vy)) * TILE_PX;
+      drawn += paintPitches(ctx, group, { u0, v0, span, scale, mpp, unit });
+      continue;
+    }
     const px = group.width / mpp;
     if (px < 0.2) continue;
     const width = Math.max(1, px);

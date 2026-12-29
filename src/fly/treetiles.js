@@ -287,7 +287,10 @@ export function woodSpots(bytes, z, x, y, { spacing = TREE_SPACING_M, skip = nul
     if (any) canopyAt = (u, v) => read(Math.floor(left + u * span), Math.floor(top + v * span));
   }
   if (!land.length && !canopyAt) return { chunks: [], count: 0 };
-  for (const f of [...land, ...decodeTile(bytes, ['water', 'building', 'aeroway'])]) {
+  for (const f of [...land, ...decodeTile(bytes, ['water', 'building', 'aeroway', 'landuse'])]) {
+    // Of the land's uses only one says "no tree here": a pitch, which a park
+    // often has in it, and which is painted with its lines (pitches.js).
+    if (f.layer === 'landuse' && f.props.class !== 'pitch') continue;
     // The field's whole ground is not paving: there are trees on it.
     if (f.layer === 'aeroway' && (f.props.class === 'aerodrome' || f.props.class === 'heliport')) continue;
     const wood = f.layer === 'landcover' && f.props.class === 'wood';

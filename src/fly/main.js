@@ -3743,6 +3743,7 @@ async function main() {
     const white = snow.update(aircraft.lat, aircraft.lon);
     whiteGround = white.cover;
     sky.snow(white);
+    groundpaint.snow(white.cover);
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.

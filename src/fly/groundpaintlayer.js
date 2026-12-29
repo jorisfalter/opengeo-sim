@@ -28,6 +28,9 @@ export function createGroundPaint(viewer, {
   const source = createStrokeSource({ read: offThread('paint'), onBack: () => provider._reload?.() });
   const state = { painted: 0, blank: 0, failed: 0, capped: 0, skipped: 0 };
   let said = false;
+  // Lying snow whitens the photographs and not this layer: right for a
+  // street, which is ploughed, and wrong for a football field.
+  let underSnow = false;
 
   // A tile with nothing on it is refused, not answered with a transparent
   // picture: open country, the sea, every level below the coarsest that is
@@ -122,7 +125,7 @@ export function createGroundPaint(viewer, {
       const canvas = document.createElement('canvas');
       canvas.width = TILE_PX;
       canvas.height = TILE_PX;
-      const drawn = paintTile(canvas.getContext('2d'), strokes, level, x, y);
+      const drawn = paintTile(canvas.getContext('2d'), strokes, level, x, y, TILE_PX, !underSnow);
       if (!drawn) {
         state.blank += 1;
         return nothing();
@@ -160,6 +163,17 @@ export function createGroundPaint(viewer, {
      */
     get state() {
       return { enabled: layer.show, finest: provider.maximumLevel, ...state, ...source.stats };
+    },
+    /**
+     * How white the ground is, 0 to 1 (snow.js), every frame. From half way
+     * the pitches are gone and the pictures made anew without them; they
+     * come back well below that, so a thaw does not flicker.
+     */
+    snow(cover) {
+      const next = underSnow ? cover > 0.25 : cover >= 0.5;
+      if (next === underSnow) return;
+      underSnow = next;
+      if (state.painted + state.blank > 0) provider._reload?.();
     },
     toggle(on) {
       layer.show = on ?? !layer.show;

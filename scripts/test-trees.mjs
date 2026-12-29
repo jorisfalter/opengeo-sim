@@ -224,10 +224,15 @@ await check('tiles: no tree in the water, in a building or on a road; a forest t
   const unitM = tileM / 4096;
   const pond = [200, 2000, 900, 2700];
   const hall = [1500, 2000, 1700, 2200];
+  const pitch = [2000, 1000, 2400, 1250];
   const withAll = tile({
     landcover: [{ type: 3, props: { class: 'wood', subclass: 'forest' }, parts: [square(0, 0, 4096, 4096)] }],
     water: [{ type: 3, props: { class: 'lake' }, parts: [square(...pond)] }],
     building: [{ type: 3, props: {}, parts: [square(...hall)] }],
+    landuse: [
+      { type: 3, props: { class: 'pitch' }, parts: [square(...pitch)] },
+      { type: 3, props: { class: 'residential' }, parts: [square(0, 0, 4096, 1500)] },
+    ],
     transportation: [
       { type: 2, props: { class: 'motorway' }, parts: [[[-100, 3000], [4200, 3000]]] },
       { type: 2, props: { class: 'minor' }, parts: [[[3000, -100], [3000, 4200]]] },
@@ -243,6 +248,7 @@ await check('tiles: no tree in the water, in a building or on a road; a forest t
   for (const t of trees) {
     const [u, v] = unitOf(t.lat, t.lon);
     assert.ok(!(u > pond[0] && u < pond[2] && v > pond[1] && v < pond[3]), 'a tree in the pond');
+    assert.ok(!(u > pitch[0] && u < pitch[2] && v > pitch[1] && v < pitch[3]), 'a tree on the pitch');
     assert.ok(!(u > hall[0] && u < hall[2] && v > hall[1] && v < hall[3]), 'a tree in the hall');
     assert.ok(Math.abs(v - 3000) * unitM > 19.5, `a tree ${(Math.abs(v - 3000) * unitM).toFixed(1)} m from the motorway centreline`);
     assert.ok(Math.abs(u - 3000) * unitM > 9.5, 'a tree on the street');
@@ -359,9 +365,14 @@ await check('canopy: a measured tree is no more allowed in water, a building, a 
   const unitM = tileM / 4096;
   const pond = [200, 2000, 900, 2700];
   const hall = [1500, 2000, 1700, 2200];
+  const pitch = [2000, 1000, 2400, 1250];
   const town = tile({
     water: [{ type: 3, props: { class: 'lake' }, parts: [square(...pond)] }],
     building: [{ type: 3, props: {}, parts: [square(...hall)] }],
+    landuse: [
+      { type: 3, props: { class: 'pitch' }, parts: [square(...pitch)] },
+      { type: 3, props: { class: 'residential' }, parts: [square(0, 0, 4096, 1500)] },
+    ],
     transportation: [{ type: 2, props: { class: 'motorway' }, parts: [[[-100, 3000], [4200, 3000]]] }],
   });
   const lon = W + (E - W) * 0.25;
@@ -375,6 +386,7 @@ await check('canopy: a measured tree is no more allowed in water, a building, a 
   for (const t of trees) {
     const [u, v] = unitOf(t.lat, t.lon);
     assert.ok(!(u > pond[0] && u < pond[2] && v > pond[1] && v < pond[3]), 'a tree in the pond');
+    assert.ok(!(u > pitch[0] && u < pitch[2] && v > pitch[1] && v < pitch[3]), 'a tree on the pitch');
     assert.ok(!(u > hall[0] && u < hall[2] && v > hall[1] && v < hall[3]), 'a tree in the hall');
     assert.ok(Math.abs(v - 3000) * unitM > 19.5, 'a tree on the motorway');
     assert.ok(t.lat <= S + (N - S) * 0.9, 'a tree in the baked box');

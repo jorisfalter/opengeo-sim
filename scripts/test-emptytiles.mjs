@@ -203,6 +203,18 @@ await check('street paint: an empty tile under a painted one is drawn from the p
   assert.ok(result.textureTranslationAndScale, 'the parent picture has no place on the tile');
 });
 
+await check('street paint: made anew once when snow comes to lie, and once when it has gone', () => {
+  const provider = paint.layer.imageryProvider;
+  let times = 0;
+  const before = provider._reload;
+  provider._reload = () => { times += 1; };
+  const after = (...covers) => { covers.forEach((c) => paint.snow(c)); return times; };
+  assert.equal(after(0, 0.1, 0.4), 0);
+  assert.equal(after(0.5, 0.8, 1, 0.45, 0.3, 0.6), 1);
+  assert.equal(after(0.2, 0.3, 0.45, 0), 2);
+  provider._reload = before;
+});
+
 await check('a refusal is not written to the console', async () => {
   console.log = (...args) => logged.push(args.join(' '));
   try {
