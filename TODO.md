@@ -11,6 +11,16 @@
 - [ ] De wind zet je op gras terwijl er asfalt ligt: PC-24 1,6 % van de gevallen, A320 0,22 % (o.a. SLLP, UTTT). Verhard eerst in `windRunways`.
 - [ ] Een link met een decimale komma (`?lat=47,26&lon=11,25`) geeft NaN aan het vluchtmodel.
 
+## Sneeuw in de lucht (2026-12-29)
+
+- [x] **Waar het sneeuwt vallen er nu vlokken, in plaats van alleen regendruppels op het glas** (2026-12-29)
+  170 van 5.073 stations meldden sneeuw (233 regen, 6 onweer); overal alleen water op de ruit. Nu `snowflakes.js`/`snowfall.js` (één nabewerkingspas, uit als het niet sneeuwt): stilstaand vallen ze en hellen ze met de wind, in de vlucht zijn het strepen uit het punt waar je heen vliegt. Alleen onder de wolk (`precipTopM` in `sky.js`). 319 vlokken op 1280×720 bij gewone sneeuw, 224 strepen op 140 kt. `?snowfall=2` / `?snowfall=0`, `npm run test:snowfall` (in `test:veld`), `npm run test:snowfall:sky`, `docs/snow.md`.
+- [ ] **Joris kijkt**: `?start=ENBO&snowfall=2`, stilstaan en dan starten; ook `&time=22:00` met de wielen uit. Lijken de strepen in de vlucht op sneeuw of op krassen (`LONGEST`, `STREAK_FADE`, `amountOf` in `snowflakes.js`)? Blijft het soepel op de tablet (niet gemeten)?
+- [ ] De druppels op het glas blijven ook bij sneeuw; sneeuw blijft nergens liggen en de baan remt niet slechter.
+- [ ] Vlokken zwaaien mee als de vliegrichting draait, en staan in het buitenaanzicht ook vóór het toestel.
+- [ ] `test:snowfall:sky` in de `sky`-job van CI (`.github/`, wacht op Joris); eerst de wisselende beeldvergelijking stabiel maken.
+- [ ] **randomlander: `sky.js` is veranderd** (nieuwe sleutel `precipTopM` in de toestand, achterwaarts compatibel). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
+
 ## Regels op het glas door elkaar (2026-12-29)
 
 - [x] **"ground · brake" stond bij elke start door de wind heen gedrukt** (2026-12-29)
@@ -28,6 +38,7 @@
 - [ ] Taxiroutes die op grote velden een baan in gebruik kruisen (Genève, Schiphol) steken nog over alsof het een taxibaan is.
 - [ ] Paro (VQPR): een opstelplaats ligt op de baan zelf. Bonaire (TNCB) en Pico (LPPI): de baan in de index ligt ~150 m naast die van OpenStreetMap, dus geen grondverkeer.
 - [ ] Je eigen taxiroute (`taxi.js`) rijdt nog niet terug over de baan.
+
 ## Schepen op zee (2026-12-28)
 
 - [x] **De zee was leeg** (2026-12-28)

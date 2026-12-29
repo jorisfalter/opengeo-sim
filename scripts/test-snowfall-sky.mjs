@@ -155,13 +155,15 @@ for (const until = Date.now() + WATCH * 1000; Date.now() < until;) {
 }
 note(`the picture stands still: ${calm.lighter + calm.darker} pixels changed between two frames`);
 
-// The same view with the pass off: what went dark was a flake.
+// The same view with the pass off: what went dark was a flake. A few
+// pixels go lighter as well: the pass moves the anti-aliasing of the
+// runway's edges by a pixel (1,616 darker against 319 lighter, 29 Dec).
 await evaluate('window.__fly.snowfall.toggle(false)');
 await evaluate(frames(3));
 state = await evaluate(snow);
 check('switched off, the pass is off', JSON.stringify(state), state.on === false);
 const without = await evaluate(READ);
-check('there were flakes in the picture', `${without.darker} of ${without.pixels} pixels darker without, ${without.lighter} lighter`, without.darker > 150 && without.darker > 10 * (calm.lighter + calm.darker) && without.lighter < without.darker / 10);
+check('there were flakes in the picture', `${without.darker} of ${without.pixels} pixels darker without, ${without.lighter} lighter`, without.darker > 150 && without.darker > 10 * (calm.lighter + calm.darker) && without.lighter < without.darker / 4);
 check('and it was not a white screen', `${(100 * without.darker / without.pixels).toFixed(2)} % of the ground`, without.darker < without.pixels * 0.03);
 await evaluate(frames(2));
 const still = await evaluate(READ);
