@@ -26,7 +26,7 @@ if (!globalThis.localStorage) {
 // And say who is asking, as the build scripts do; a bare Node fetch gets 406.
 const bare = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => bare(url, { ...init, headers: { 'User-Agent': 'opengeo-sim/1.0', ...(init.headers ?? {}) } });
-const { LEAD_IN_S, approachRoute, createAerodrome, handling, homeField, inbound, offset, place, spanOf, standing, stretched } = await import('../src/fly/aerodrome.js');
+const { LEAD_IN_S, approachRoute, backtrackFrom, createAerodrome, handling, homeField, inbound, offset, place, spanOf, standing, stretched } = await import('../src/fly/aerodrome.js');
 const { approachEnds } = await import('../src/fly/approach.js');
 const { groundAt, metres } = await import('../src/fly/ground.js');
 
@@ -172,6 +172,118 @@ function overlaps(list, others = []) {
   const beside = standing(stands, { want: 100, name, random: seeded(3), clear: used });
   check('niets binnen bereik van een plaats die het verkeer gebruikt', overlaps(beside, used) === 0 && beside.length < all.length, `${beside.length} toestellen`);
   check('zonder plaatsen of zonder vraag: niets', standing([], { want: 9, name }).length === 0 && standing(stands, { want: 0, name }).length === 0);
+}
+
+// One taxiway, to the middle of the runway: most small airports in the
+// world. Whoever leaves goes back down the runway to its threshold and turns
+// round there, instead of going from the taxiway with what is left; whoever
+// lands with the taxiway behind it turns round and goes back to it; and the
+// runway is one aeroplane's all that time.
+{
+  const one = (course, stubAt, crossing = false, beside = false) => {
+    const low = { ident: 'STUB', runway: '09', pair: 0, lat: 50, lon: 5, course: 90, lengthM: 2000, widthM: 45, elevFt: 0 };
+    const far = offset(low, 2000);
+    const end = course === 90 ? low : { ...low, runway: '27', lat: far.lat, lon: far.lon, course: 270 };
+    const nodes = new Map(); const adj = new Map(); const onRunway = new Set();
+    const put = (id, a, r) => { nodes.set(id, offset(low, a, r)); adj.set(id, []); return id; };
+    const join = (a, b) => { const cost = metres(nodes.get(a), nodes.get(b)); adj.get(a).push({ to: b, cost }); adj.get(b).push({ to: a, cost }); };
+    for (const [id, a] of [['r0', 0], ['rm', stubAt], ['r1', 2000]]) onRunway.add(put(id, a, 0));
+    join('r0', 'rm'); join('rm', 'r1');
+    put('h', stubAt, 85); put('a', stubAt, 200); join('rm', 'h'); join('h', 'a');
+    const stands = [];
+    let before = 'a';
+    for (let i = 0; i < 5; i += 1) {
+      put(`l${i}`, stubAt + (i + 1) * 55, 200); join(before, `l${i}`); before = `l${i}`;
+      put(`s${i}`, stubAt + (i + 1) * 55, 270); join(`l${i}`, `s${i}`);
+      stands.push({ id: `s${i}`, ...nodes.get(`s${i}`), ref: `S${i + 1}` });
+    }
+    if (crossing) {
+      // And a second apron on the other side, reached across the runway and
+      // then by a taxiway of its own to the threshold.
+      put('x', stubAt, -85); put('y', stubAt, -200); join('rm', 'x'); join('x', 'y');
+      put('z', 60, -200); put('w', 60, -85); onRunway.add(put('rw', 60, 0)); join('y', 'z'); join('z', 'w'); join('w', 'rw'); join('r0', 'rw');
+    }
+    if (beside) {
+      // Or a taxiway from the apron to the threshold, and the only holding
+      // point on the map the one half way: what Boston and Zurich look like.
+      put('t', 60, 200); put('u', 60, 85); onRunway.add(put('rw', 60, 0)); join('a', 't'); join('t', 'u'); join('u', 'rw'); join('r0', 'rw');
+      return { end, graph: { nodes, adj, onRunway, stands, holds: [{ id: 'h', ...nodes.get('h'), runways: ['09'] }], taxiways: 2 } };
+    }
+    return { end, graph: { nodes, adj, onRunway, stands, holds: crossing ? [{ id: 'w', ...nodes.get('w'), runways: ['09'] }] : [], taxiways: 2 } };
+  };
+  // The field of the main test, with its taxiway to each end, to compare with.
+  const drawn2 = () => { const d = drawn(); return { end: d.landing, graph: d.graph }; };
+  const fly = ({ end, graph }, perHour = 8, hours = 6) => {
+    let k = 0;
+    const said = {};
+    const sim = createAerodrome({ landing: end, departures: [end], graph, perHour, random: seeded(11), name: () => ({ sign: `B${(k += 1)}`, type: k % 3 ? '738' : 'AT7' }), say: (kind) => { said[kind] = (said[kind] ?? 0) + 1; } });
+    const rolls = new Map(); const lifts = new Map(); const heads = new Map(); const was = new Map();
+    let two = 0; let stuck = 0; let jump = 0; let slide = 0; let swing = 0;
+    const upon = (c) => { const q = place(end, c); return c.alt < 3 && Math.abs(q.right) < end.widthM / 2 && q.along > 0 && q.along < end.lengthM; };
+    for (let t = 0; t < hours * 3600; t += 0.5) {
+      sim.update(0.5);
+      const on = sim.crafts.filter(upon);
+      // Somebody landing or taking off, with anybody else on the runway in front of it.
+      for (const c of on) {
+        if (c.speed <= 20) continue;
+        if (on.some((o) => o !== c && place(end, o).along > place(end, c).along - 30)) two += 1;
+      }
+      for (const c of sim.crafts) {
+        const q = place(end, c);
+        if (c.phase === 'ready' && !rolls.has(c.id)) { rolls.set(c.id, q.along); heads.set(c.id, Math.abs((((c.heading - end.course) % 360) + 540) % 360 - 180)); }
+        if (c.phase === 'takeoff' && c.alt > 0.5 && !lifts.has(c.id)) lifts.set(c.id, q.along);
+        const p = was.get(c.id);
+        if (p && c.phase === p.phase && ['lineup', 'taxiIn'].includes(c.phase)) {
+          const d = metres(p, c);
+          if (d > 12) jump += 1;
+          // Moving the way it points: nobody goes sideways or backwards round the turn.
+          // (Lining up; an arrival turns round on the spot, as it does on a strip.)
+          if (c.phase === 'lineup' && d > 1.3) { const course = Math.atan2((c.lon - p.lon) * Math.cos(c.lat * Math.PI / 180), c.lat - p.lat) * 180 / Math.PI; if (Math.abs((((course - c.heading) % 360) + 540) % 360 - 180) > 50) slide += 1; }
+          if (Math.abs((((c.heading - p.heading) % 360) + 540) % 360 - 180) > 13) swing += 1;
+        }
+        was.set(c.id, { lat: c.lat, lon: c.lon, heading: c.heading, phase: c.phase });
+        if ((c.stuck ?? 0) > 240 || (c.waiting ?? 0) > 400) stuck += 1;
+      }
+    }
+    return { sim, said, rolls: [...rolls.values()], lifts: [...lifts.values()], heads: [...heads.values()], two, stuck, jump, slide, swing };
+  };
+  const most = (list) => Math.max(-Infinity, ...list);
+  // The taxiway is 1,200 m down runway 09: 800 m left from there.
+  const out = fly(one(90, 1200));
+  check('één taxibaan halverwege: elke start begint bij de drempel', out.sim.backtrack && out.rolls.length >= 16 && most(out.rolls) < 160, `${out.rolls.length} starts, verst ${Math.round(most(out.rolls))} m van de drempel (taxibaan op 1200 m)`);
+  check('en komt los vóór het einde van de baan', most(out.lifts) < 1900, `uiterlijk op ${Math.round(most(out.lifts))} m van 2000`);
+  check('neus in de startrichting na het keren', most(out.heads) < 1, `${most(out.heads).toFixed(1)}° ernaast`);
+  check('terugrijden en keren zonder springen, schuiven of rukken', out.jump === 0 && out.slide === 0 && out.swing === 0, `${out.jump} sprongen, ${out.slide / 2} s zijwaarts, ${out.swing} rukken`);
+  check('niemand landt of start met een ander voor zich op de baan', out.two === 0, `${out.two / 2} s`);
+  check('er wordt geland en vertrokken, bijna zo vaak als gevraagd', out.said.vacated >= 18 && out.said.airborne >= 16 && out.stuck === 0, `${out.said.vacated} geland, ${out.said.airborne} vertrokken van 24 gevraagd, ${out.said.goAround ?? 0} doorstarts`);
+  check('en het veld zegt dat het niet meer dan een dozijn per uur aankan', out.sim.most === 12 && fly(drawn2()).sim.most === 44, `${out.sim.most} per uur`);
+  // Asked three times what it can do, it does what it can and nobody is sent round or left standing.
+  const rush = fly(one(90, 1200), 36, 4);
+  check('driemaal te veel gevraagd: geen doorstarts, niemand vast, en er wordt gevlogen', rush.two === 0 && rush.stuck === 0 && !(rush.said.goAround > 0) && rush.said.vacated >= 14 && rush.said.airborne >= 12, `${rush.said.vacated} geland, ${rush.said.airborne} vertrokken in vier uur, ${rush.said.goAround ?? 0} doorstarts`);
+  // The same field with the wind the other way: the taxiway is 800 m from
+  // that threshold, behind anybody who has landed.
+  const back = fly(one(270, 1200));
+  check('de taxibaan achter je bij het landen: toch wordt er geland', (back.said.vacated ?? 0) >= 18 && back.sim.stands.every((s) => s.canArrive), `${back.said.vacated ?? 0} geland van 24 gevraagd`);
+  check('en vertrokken, van de drempel', (back.said.airborne ?? 0) >= 16 && most(back.rolls) < 160 && most(back.lifts) < 1900, `${back.said.airborne ?? 0} vertrokken, begin uiterlijk op ${Math.round(most(back.rolls))} m`);
+  check('wie terugrijdt over de baan heeft hem alleen', back.two === 0 && back.stuck === 0, `${back.two / 2} s`);
+  check('ook daar zonder springen, schuiven of rukken', back.jump === 0 && back.slide === 0 && back.swing === 0, `${back.jump} sprongen, ${back.slide / 2} s zijwaarts, ${back.swing} rukken`);
+  // A way to the threshold on the far side: nobody backtracks, and the field
+  // is run as it always was, at the rate it always could.
+  const cross = fly(one(90, 1200, true), 16);
+  check('met een taxibaan naar de drempel rijdt niemand terug over de baan', cross.rolls.length >= 30 && most(cross.rolls) < 200 && !cross.sim.crafts.some((c) => c.phase === 'lineup' && place(cross.sim.departing, c).along > 400), `${cross.rolls.length} starts`);
+  check('en het veld blijft landen en vertrekken als voorheen', cross.sim.most === 44 && !cross.sim.backtrack && cross.stuck === 0 && cross.said.vacated >= 36 && cross.said.airborne >= 36, `${cross.said.vacated} geland, ${cross.said.airborne} vertrokken van 48 gevraagd`);
+  // A hub is not run one aeroplane at a time because its map has the holding
+  // point in an odd place: with a taxiway to the threshold nothing changes.
+  const hub = fly(one(90, 1200, false, true), 16, 3);
+  check('een taxibaan naar de drempel, ook met de wachtplaats halverwege: geen dozijn per uur', hub.sim.most === 44 && !hub.sim.backtrack && hub.said.airborne >= 12, `${hub.sim.most} per uur, ${hub.said.airborne} vertrokken`);
+  // Nor is a parallel runway chosen that takes a backtrack while the one landed on can be taxied to.
+  const main = one(90, 1200, false, true);
+  const lost = { ...main.end, ...offset(main.end, -1200, 500), pair: 9, runway: '09Z' };
+  const both = createAerodrome({ landing: main.end, departures: [lost, main.end], graph: main.graph, perHour: 8, random: seeded(3), name: () => ({ sign: 'P', type: '738' }) });
+  check('en geen parallelle baan die alleen met terugrijden te halen is', both.departing.pair === main.end.pair && both.most === 44, `vertrek van ${both.departing.runway}`);
+  // What decides it: how much runway the intersection leaves.
+  const long = { lengthM: 3600 }; const short = { lengthM: 1500 };
+  check('terugrijden alleen waar de kruising te weinig baan laat', !backtrackFrom(long, 1100) && backtrackFrom(long, 1700) && backtrackFrom(short, 400) && !backtrackFrom(short, 200) && !backtrackFrom(long, 150));
 }
 
 const want = process.argv[2];

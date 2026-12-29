@@ -263,6 +263,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     const words = {
       sign: craft.sign, runway: ['inbound', 'clearedLand'].includes(kind) ? sim.landing.runway : sim.departing.runway,
       wind: windSaid(), qnh: qnh(), stand: craft.stand?.ref, tower: works.name, side: craft.turn < 0 ? 'left' : 'right',
+      backtrack: sim.backtrack,
     };
     const lines = phrase(kind, words);
     if (lines.length) {
