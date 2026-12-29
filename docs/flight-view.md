@@ -3981,6 +3981,44 @@ offset by 1.5 have a standard deviation of exactly 0.5, not 1. Sampling the
 second reads the wind once per eddy, so the spread looked small whatever the
 scaling was. The measurement that settled it drives the model directly.
 
+## Thermals, and the inside of a cloud (2026-12-28)
+
+The bumps above are the wind's, and most days have not much of it: at eight
+knots they moved the PC-24 by 0.011 g rms, which nobody feels. The air was
+still on a July afternoon, and still in the middle of a cumulus.
+
+`src/fly/bumps.js` adds the other two, from what the page already has and
+without a request:
+
+- **Thermals.** Deardorff's velocity scale from the height of the sun, the
+  cloud in its way, snow on the ground and the depth of the stirred air, which
+  ends at the base of the low cloud (or 125 m per degree of spread without
+  one). Lenschow's profile over that depth: strongest a third of the way up,
+  gone above the base. None at night, none over water. Water is recognised by
+  being level to ten centimetres over half a kilometre.
+- **Cloud.** Only in a cloud that is drawn (`sky.state.inCloud`), by its kind:
+  3.2 kt rms up and down in a cumulus, 2 in a broken layer, 0.9 in a sheet, 4
+  in a shower, 5.5 when the report says thunderstorm. These five are chosen,
+  not measured.
+
+Nothing below 30 m over the ground, and the thermals not whole until 600 m,
+which is gentler than they are: how hard you touch down stays your doing. With
+all of it from 150 m the autopilot reached minimums in an A380 at 1,238 fpm
+instead of 800, as it also does in 20 knots gusting 28. Flown on autopilot in `npm run test:bumps`, 8 kt of wind,
+sun at 50 degrees, scattered cloud at 4,500 ft, in g rms:
+
+```
+            before   thermals   cumulus   thunderstorm
+PC-24       0.011    0.090      0.132     0.225
+A320        0.015    0.060      0.086     0.145
+A380        0.018    0.073      0.100     0.171
+Concorde    0.039    0.093      0.125     0.198
+```
+
+The numbers beside the compass do not move with it: they are the wind. Wind
+off (`?wind=0`) is still air, as it was. Not done: turbulence in clear air near
+the jet stream, waves behind mountains, and icing.
+
 ## The wind above the weather station (2026-12-28)
 
 The table above ends at `2000 m  23.3 kt  200°`, and so did the wind: above
