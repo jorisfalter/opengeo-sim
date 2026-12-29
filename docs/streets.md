@@ -242,6 +242,63 @@ Nairobi (HKJK), a minute after the outage, both layers together:
 | pictures of streets on the ground | 0 | 46 |
 | pictures given up on, though the service has them | 46 | 0 |
 
+## Sports pitches
+
+Round 113 (2026-12-29) drew 48 paved airfields at random, eight in each of
+six regions, and counted what the map knows within about 6 km that is not
+drawn. Sports pitches were at 30 of the 48 (823 of them; car parks at 31 and
+bridges at 35 were the other common ones), and on the Sentinel ground a
+football field is ten pixels by six of the green next to it.
+
+The zoom-14 tile the streets are painted from already has them, in `landuse`
+with class `pitch`: an outline and nothing else, not the sport and not the
+surface. `src/fly/pitches.js` paints what the outline itself says, under the
+roads, in the same picture:
+
+| outline | painted as |
+| --- | --- |
+| a rectangle 85–125 m by 42–95 m | grass, mowing stripes of 5.5 m, outline, halfway line |
+| the same, 58 m wide or more | and the centre circle and both penalty areas |
+| a rectangle up to 1,400 m² | a court: made surface, outline, the line across the middle |
+| a larger rectangle that is no field | grass, outline, halfway line |
+| anything else, or cut by the tile's edge | a faint patch of grass |
+| under 120 m² | nothing |
+
+The fills are see-through (0.32 to 0.72), so a dirt pitch keeps the colour
+the satellite saw. Lines are 1.1 m wide in the arithmetic and so one faint
+pixel at level 16; at level 14 only the patch is left. No tree is planted on
+a pitch any more (`treetiles.js`), which a park often has in it.
+
+Under lying snow (half cover and up, `snow.js`) the pitches are left out: the
+layer is not whitened with the photographs, because a street is ploughed, and
+a green field in a white town is wrong. The pictures are then made anew once.
+
+`npm run test:pitches -- --live`, the nine tiles round each field:
+
+| field | pitches | full fields | with circle and boxes | small fields | courts | patch only |
+| --- | --- | --- | --- | --- | --- | --- |
+| Düsseldorf | 42 | 0 | 0 | 1 | 31 | 10 |
+| Arcachon, France | 27 | 2 | 2 | 3 | 15 | 7 |
+| San Felipe, Chile | 15 | 1 | 1 | 0 | 10 | 4 |
+| Kisarazu, Japan | 12 | 0 | 0 | 1 | 8 | 3 |
+| Chimoré, Bolivia | 21 | 3 | 3 | 3 | 11 | 4 |
+| Nowra, Australia | 5 | 1 | 1 | 0 | 1 | 3 |
+| Zomin, Uzbekistan | 6 | 3 | 3 | 1 | 2 | 0 |
+| Hong Kong | 14 | 0 | 0 | 2 | 12 | 0 |
+| Mombasa | 2 | 2 | 2 | 0 | 0 | 0 |
+| Ribeirão Preto | 14 | 6 | 3 | 2 | 6 | 0 |
+| Duluth | 1 | 0 | 0 | 0 | 1 | 0 |
+| Selebi-Phikwe, Botswana | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Reading them costs 1 to 10 ms for nine tiles, in the worker, and no request:
+it is the tile the streets come from. Under a national photograph the paint
+is hidden like the streets are: there the photograph has its own pitches.
+
+What it does not know: the sport (an American football field gets a halfway
+line, a clay court is not red, a beach volleyball court is not sand), and
+running tracks, which the tile has as class `track` (6 of 231 outlines
+measured) and which are not painted.
+
 ## Known limits
 
 - OSM's roads are where the paint is; where OSM has no streets (much of

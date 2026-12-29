@@ -1460,3 +1460,10 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [x] **Plan (R) opent de kaart**, de lijst zit achter *As a list*; onderweg opent Plan de lijst van wat je vliegt, met hoogtes in voet (2026-12-29)
 - [x] **Een veld zonder toren zegt dat** ("No tower here: go when the runway is clear") (2026-12-29)
 - [ ] Zeggen wanneer je moet dalen: het daalpunt op de kaart en in het plan, en approach die "descend" zegt (Joris vroeg ernaar, 2026-12-29)
+
+## Sportvelden op de grond (2026-12-29)
+
+- [x] **Nergens lag een sportveld** (2026-12-29)
+  Bij 30 van 48 willekeurige velden op zes continenten liggen er binnen ~6 km (823 stuks). Nu geschilderd uit dezelfde z14-tegel als de straten, zonder extra verzoek: voetbalveld met maaibanen en lijnen, kleine banen, de rest een vage grasvlek; niet onder sneeuw, en geen boom meer op een veld. `src/fly/pitches.js`, `groundpaint.js`, `npm run test:pitches` (in `test:veld`), `docs/streets.md`.
+- [ ] **Joris kijkt** (live): `?lat=-21.1576&lon=-47.77056&alt=850&hdg=0`, `?start=HKMO`, `?start=SLHI`: lezen ze als sportvelden, en is het groen niet te fel (`PITCH_PAINT` in `pitches.js`)?
+- [ ] De tegel kent sport en ondergrond niet: gravelbanen zijn niet rood, een zandveld in een droog land wordt groenig. Atletiekbanen worden niet geschilderd; een veld over een tegelrand (~4 %) heeft geen lijnen.
