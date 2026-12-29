@@ -218,7 +218,7 @@ function overlaps(list, others = []) {
     const said = {};
     const sim = createAerodrome({ landing: end, departures: [end], graph, perHour, random: seeded(11), name: () => ({ sign: `B${(k += 1)}`, type: k % 3 ? '738' : 'AT7' }), say: (kind) => { said[kind] = (said[kind] ?? 0) + 1; } });
     const rolls = new Map(); const lifts = new Map(); const heads = new Map(); const was = new Map();
-    let two = 0; let stuck = 0; let jump = 0; let slide = 0; let swing = 0;
+    let two = 0; let stuck = 0; let jump = 0; let slide = 0; let swing = 0; let short = 0;
     const upon = (c) => { const q = place(end, c); return c.alt < 3 && Math.abs(q.right) < end.widthM / 2 && q.along > 0 && q.along < end.lengthM; };
     for (let t = 0; t < hours * 3600; t += 0.5) {
       sim.update(0.5);
@@ -243,9 +243,10 @@ function overlaps(list, others = []) {
         }
         was.set(c.id, { lat: c.lat, lon: c.lon, heading: c.heading, phase: c.phase });
         if ((c.stuck ?? 0) > 240 || (c.waiting ?? 0) > 400) stuck += 1;
+        if (c.short) short += 0.5;
       }
     }
-    return { sim, said, rolls: [...rolls.values()], lifts: [...lifts.values()], heads: [...heads.values()], two, stuck, jump, slide, swing };
+    return { sim, said, rolls: [...rolls.values()], lifts: [...lifts.values()], heads: [...heads.values()], two, stuck, jump, slide, swing, short };
   };
   const most = (list) => Math.max(-Infinity, ...list);
   // The taxiway is 1,200 m down runway 09: 800 m left from there.
@@ -272,6 +273,38 @@ function overlaps(list, others = []) {
   const cross = fly(one(90, 1200, true), 16);
   check('met een taxibaan naar de drempel rijdt niemand terug over de baan', cross.rolls.length >= 30 && most(cross.rolls) < 200 && !cross.sim.crafts.some((c) => c.phase === 'lineup' && place(cross.sim.departing, c).along > 400), `${cross.rolls.length} starts`);
   check('en het veld blijft landen en vertrekken als voorheen', cross.sim.most === 44 && !cross.sim.backtrack && cross.stuck === 0 && cross.said.vacated >= 36 && cross.said.airborne >= 36, `${cross.said.vacated} geland, ${cross.said.airborne} vertrokken van 48 gevraagd`);
+  // Everybody who leaves crosses the runway half way down it to get there:
+  // not in front of somebody landing or taking off, at an airport either.
+  check('wie de baan oversteekt wacht tot hij vrij is', cross.two === 0 && cross.short > 0, `${cross.two / 2} s met een ander voor zich op de baan, ${Math.round(cross.short)} s gewacht voor de baan`);
+  // Nor in front of you. Every five minutes you line up at the threshold,
+  // stand there for twenty seconds and go; the crossing is 1,200 m ahead.
+  {
+    const { end, graph } = one(90, 1200, true);
+    let k = 0;
+    const sim = createAerodrome({ landing: end, departures: [end], graph, perHour: 16, random: seeded(11), name: () => ({ sign: `Y${(k += 1)}`, type: '738' }) });
+    let ahead = 0; let waited = 0; let left = 0;
+    const seen = new Set(); const beside = new Set();
+    for (let t = 0; t < 4 * 3600; t += 0.5) {
+      const run = Math.max(0, (t % 300) - 20);
+      const rolling = t % 300 < 55;
+      const me = rolling ? { ...offset(end, 60 + 1.15 * run * run), aglM: 0, onGround: true, heading: end.course, speed: 2.3 * run }
+        : { ...offset(end, 0, 4000), aglM: 600, onGround: false, heading: end.course, speed: 80 };
+      sim.update(0.5, me);
+      if (!rolling) beside.clear();
+      const mine = place(end, me).along;
+      for (const c of sim.crafts) {
+        const q = place(end, c);
+        // Driving on to it from a taxiway while you are there: whoever has
+        // just landed, or was already at its edge when you appeared, is not counted.
+        const taxiing = rolling && c.phase.startsWith('taxi');
+        if (taxiing && Math.abs(q.right) > end.widthM / 2 + 8) beside.add(c.id);
+        else if (taxiing && Math.abs(q.right) < end.widthM / 2 && q.along > mine && beside.delete(c.id)) ahead += 1;
+        if (rolling && c.short) waited += 1;
+        if (c.phase === 'takeoff' && !seen.has(c.id)) { seen.add(c.id); left += 1; }
+      }
+    }
+    check('en niemand steekt over terwijl jij op de baan staat of rolt', ahead === 0 && waited > 0 && left >= 16, `${ahead} keer iemand voor je de baan op, ${waited / 2} s voor je gewacht, ${left} vertrokken in vier uur`);
+  }
   // A hub is not run one aeroplane at a time because its map has the holding
   // point in an odd place: with a taxiway to the threshold nothing changes.
   const hub = fly(one(90, 1200, false, true), 16, 3);
