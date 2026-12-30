@@ -93,6 +93,8 @@ import { createCars } from './cars.js';
 import { createParkedCars } from './parkedcars.js';
 import { createTanks } from './tanks.js';
 import { createShips } from './ships.js';
+import { createPlumes } from './plumelayer.js';
+import { PLUMES_CREDIT } from './plumes.js';
 import { SHIPS_CREDIT } from './shiptracks.js';
 import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
@@ -1694,6 +1696,11 @@ async function main() {
   // Ships on the lanes and ferries on their lines. `?ships=0` leaves them out.
   const ships = createShips(viewer);
   if (params.get('ships') === '0') ships.toggle(false);
+  // The steam over the cooling towers of power stations, as long and as
+  // slanted as today's air makes it. `?plumes=0` leaves it out, `?plumes=2`
+  // has every station running; without air.js there is nothing to draw it.
+  const plumes = createPlumes(viewer, { air: () => sky.air, most: smallScreen ? 2 : 4, all: params.get('plumes') === '2' });
+  if (params.get('plumes') === '0') plumes.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
   // from the lamps that are placed one by one. `?glow=0` turns it off.
@@ -1971,6 +1978,7 @@ async function main() {
   panel.attribute(SKYLINE_CREDIT);
   panel.attribute(PYLONS_CREDIT);
   panel.attribute(SHIPS_CREDIT);
+  panel.attribute(PLUMES_CREDIT);
   // The aeroplane around the picture, which comes with ?film= because
   // hud.js is deliberately not a panel. `?frame=1` asks for it on its own.
   // Grain back into ground the viewing angle has stretched flat. `?grain=0`
@@ -4573,6 +4581,13 @@ async function main() {
     trafficClock += delta;
     traffic.update(aircraft, trafficClock, trailLivesNow());
     sky.air?.trails(traffic.trails);
+    // `?temp=` and `?dew=` are the sky's, and the steam's with it.
+    const steamAir = reportAt(aircraft);
+    plumes.update(aircraft, {
+      report: steamAir && (tempForced !== null || dewForced !== null)
+        ? { ...steamAir, ...(tempForced === null ? {} : { tempC: tempForced }), ...(dewForced === null ? {} : { dewC: dewForced }) } : steamAir,
+      seconds: flightClock,
+    });
     tower.update(delta, towerMe(), {
       going: dest.field,
       atHold: taxi.parked && taxi.kind === 'runway',
@@ -4912,6 +4927,7 @@ async function main() {
     cars,
     parked,
     ships,
+    plumes,
     film,
     trees,
     pylons,

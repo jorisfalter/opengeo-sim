@@ -105,6 +105,8 @@ export function sunlight(elevationDeg, heightM = 0, haze = 0.05) {
 
 // As many trails as the shader has room for.
 export const TRAILS = 16;
+// And as many straight pieces of steam over cooling towers (plumes.js).
+export const PLUMES = 16;
 
 const COMMON = `
 precision highp float;
@@ -469,7 +471,77 @@ uniform vec4 u_trailTail[${TRAILS}];
 uniform vec4 u_trailLook[${TRAILS}]; // life in s, strength, metres flown, unused
 uniform vec3 u_trailSun;  // the sun at eleven kilometres
 uniform vec3 u_skyColor;
+uniform float u_plumes;   // how many pieces of steam
+uniform vec4 u_plumeFrom[${PLUMES}]; // metres east, north and up of the eye; radius
+uniform vec4 u_plumeTo[${PLUMES}];
+uniform vec4 u_plumeLook[${PLUMES}]; // how solid at each end, unused, unused
+uniform vec3 u_plumeSun;  // the sun on low cloud, less under a deck
+uniform float u_plumeRisen; // how far its lumps have climbed
+uniform vec4 u_haze;      // extinction at the ground, its depth, falloff, sun gain
 in vec2 v_textureCoordinates;
+
+// The steam over a cooling tower: a few straight pieces, each a cone with
+// round ends that leans downwind and widens (plumes.js works out where). Here
+// for the reason the trails are: it has to be in front of the sky and behind
+// a ridge. Unlike a trail it is solid, so it has a lit side and a shaded one,
+// and an edge that billows: the cloud noise, read where the ray meets the
+// cone, moves that edge in and out. That noise already blows along with the
+// wind, as the clouds do (u_at); here it climbs as well.
+vec3 plumes(vec3 c, vec3 dir, float far) {
+  float pixel = 2.0 * u_tan.y / czm_viewport.w;
+  for (int i = 0; i < ${PLUMES}; i++) {
+    if (float(i) >= u_plumes) break;
+    vec3 head = u_plumeFrom[i].xyz;
+    vec3 run = u_plumeTo[i].xyz - head;
+    float len = max(length(run), 1.0);
+    vec3 e = run / len;
+    // Where along the piece this ray passes it closest.
+    float b = dot(e, dir);
+    float across = max(1.0 - b * b, 1e-6);
+    float s = clamp((b * dot(head, dir) - dot(head, e)) / across, 0.0, len);
+    vec3 p = head + e * s;
+    float t = dot(p, dir);
+    if (t <= 0.0) continue;
+    float f = s / len;
+    float wide = mix(u_plumeFrom[i].w, u_plumeTo[i].w, f);
+    // Never thinner than a pixel, but then as much fainter.
+    float drawn = sqrt(wide * wide + 0.36 * pixel * pixel * t * t);
+    vec3 off = p - dir * t;
+    float q = length(off) / drawn;
+    if (q > 1.15) continue;
+    // The ray enters it this far before it passes the middle.
+    float front = t - drawn * sqrt(max(1.0 - q * q, 0.0));
+    if (front >= far) continue;
+    vec3 w = u_at.xyz + dir * max(front, 0.0) - vec3(0.0, 0.0, u_plumeRisen);
+    // Lumps smaller than a pixel would only glitter: far off they are left
+    // out, the finer ones first (a voxel of each is 3 m and 9 m).
+    float grain = pixel * t;
+    float lump = 0.6 * mix(0.46, textureLod(u_noise, w / 600.0, 0.0).r, clamp(36.0 / grain - 0.5, 0.0, 1.0))
+      + 0.4 * mix(0.46, textureLod(u_noise, w / 200.0 + 0.37, 0.0).r, clamp(12.0 / grain - 0.5, 0.0, 1.0));
+    lump = clamp((lump - 0.30) / 0.32, 0.0, 1.0);
+    float edge = 0.62 + 0.5 * lump;
+    float a = 1.0 - smoothstep(0.72 * edge, edge, q);
+    a *= mix(u_plumeLook[i].x, u_plumeLook[i].y, f) * min(1.0, wide / drawn);
+    // Flown into, it thins to nothing rather than cutting the view in two.
+    a *= smoothstep(0.0, 1.5 * wide, t);
+    // The haze between here and there, which is thickest near the ground.
+    float there = u_at.z + dir.z * t;
+    float murk = 0.0;
+    for (int k = 0; k < 3; k++) {
+      float h = mix(u_at.z, there, float(k) * 0.5);
+      murk += u_haze.x * exp(-max(0.0, h - u_at.w - u_haze.y) / u_haze.z) * (k == 1 ? 0.5 : 0.25);
+    }
+    a *= exp(-murk * t);
+    if (a <= 0.003) continue;
+    // Lit as a ball would be where the ray meets it.
+    vec3 n = normalize(-off / drawn - dir * sqrt(max(edge * edge - q * q, 0.0)));
+    float sunny = smoothstep(-0.5, 0.9, dot(n, u_sun));
+    vec3 colour = u_plumeSun * (0.28 + 0.72 * sunny) + u_skyColor * (0.30 + 0.12 * n.z);
+    colour *= 0.88 + 0.12 * lump;
+    c = mix(c, colour, a);
+  }
+  return c;
+}
 
 // Condensation trails, each a tube of ice from a point behind the aeroplane
 // to where it has gone or has not formed yet. Here and not as something in
@@ -604,6 +676,7 @@ void main() {
     scene += u_sunDisc * disc * 12.0;
   }
   vec3 c = scene * air.a + air.rgb;
+  if (u_plumes > 0.5) c = plumes(c, dir, far);
   if (u_trails > 0.5) c = trails(c, dir, far, air.a);
   c = shoulder(c);
   c = pow(c, vec3(1.0 / 2.2));
@@ -659,7 +732,11 @@ export function createAir(viewer) {
     size: new Cartesian2(1, 1), lid: new Cartesian2(1e6, 0),
     trails: 0, trailSun: new Cartesian3(),
     heads: Array.from({ length: TRAILS }, v4), tails: Array.from({ length: TRAILS }, v4), looks: Array.from({ length: TRAILS }, v4),
+    plumes: 0, plumeSun: new Cartesian3(), plumeRisen: 0,
+    plumeFrom: Array.from({ length: PLUMES }, v4), plumeTo: Array.from({ length: PLUMES }, v4), plumeLook: Array.from({ length: PLUMES }, v4),
   };
+  // The same for each piece of steam.
+  const plumeEnds = Array.from({ length: PLUMES }, () => [new Cartesian3(), new Cartesian3()]);
   // Both ends of each trail in earth-fixed metres; relative to the eye in sync().
   const ends = Array.from({ length: TRAILS }, () => [new Cartesian3(), new Cartesian3()]);
   let noise = null;
@@ -776,6 +853,8 @@ export function createAir(viewer) {
         u_sunDisc: () => u.disc, u_shade: () => u.shade, u_warm: () => u.warm,
         u_trails: () => u.trails, u_trailHead: () => u.heads, u_trailTail: () => u.tails, u_trailLook: () => u.looks,
         u_trailSun: () => u.trailSun, u_skyColor: () => u.skyColor,
+        u_plumes: () => u.plumes, u_plumeFrom: () => u.plumeFrom, u_plumeTo: () => u.plumeTo, u_plumeLook: () => u.plumeLook,
+        u_plumeSun: () => u.plumeSun, u_plumeRisen: () => u.plumeRisen, u_haze: () => u.haze,
       },
     });
     stage = new PostProcessStageComposite({
@@ -854,14 +933,20 @@ export function createAir(viewer) {
     });
     Cartesian3.fromElements(...local, u.sun);
 
+    const toEye = (fixed, to) => {
+      const from = Cartesian3.subtract(fixed, camera.positionWC, scratch);
+      // The first three columns of `frame` are east, north and up.
+      to.x = from.x * frame[0] + from.y * frame[1] + from.z * frame[2];
+      to.y = from.x * frame[4] + from.y * frame[5] + from.z * frame[6];
+      to.z = from.x * frame[8] + from.y * frame[9] + from.z * frame[10];
+    };
     for (let i = 0; i < u.trails; i += 1) {
-      for (const [k, to] of [u.heads[i], u.tails[i]].entries()) {
-        const from = Cartesian3.subtract(ends[i][k], camera.positionWC, scratch);
-        // The first three columns of `frame` are east, north and up.
-        to.x = from.x * frame[0] + from.y * frame[1] + from.z * frame[2];
-        to.y = from.x * frame[4] + from.y * frame[5] + from.z * frame[6];
-        to.z = from.x * frame[8] + from.y * frame[9] + from.z * frame[10];
-      }
+      toEye(ends[i][0], u.heads[i]);
+      toEye(ends[i][1], u.tails[i]);
+    }
+    for (let i = 0; i < u.plumes; i += 1) {
+      toEye(plumeEnds[i][0], u.plumeFrom[i]);
+      toEye(plumeEnds[i][1], u.plumeTo[i]);
     }
 
     const { frustum } = camera;
@@ -880,9 +965,11 @@ export function createAir(viewer) {
     get state() {
       return {
         on: enabled && Boolean(stage?.ready), layers: laid.map(({ band, cover, base, top }) => ({ band, cover, base, top })),
-        cirrus: u.cirrus.y, trails: u.trails, level: Math.round(level * 100) / 100, steps, scale: builtFor, software,
+        cirrus: u.cirrus.y, trails: u.trails, plumes: u.plumes, level: Math.round(level * 100) / 100, steps, scale: builtFor, software,
       };
     },
+    /** The base of the lowest broken or closed deck in metres, or null. */
+    get deckM() { return u.lid.x < 1e5 ? u.lid.x : null; },
     /** The sky's colour overhead and at the horizon, for the sea to mirror. */
     get light() {
       return { sun: u.sunColor, sky: u.skyColor, direction: u.sun };
@@ -909,6 +996,26 @@ export function createAir(viewer) {
         // The noise repeats every 6 km of it, and a float has seven digits.
         Cartesian4.fromElements(life, weight, phase % 6000, 0, u.looks[i]);
       }
+    },
+
+    /**
+     * The steam to draw from now on, at most PLUMES pieces of it.
+     * @param {object[]} list  plumes.js' `piecesOf`: `from` and `to`, each a
+     *   place with its radius `r` in metres and how solid it is there, `a`
+     * @param {number} [risen]  metres its lumps have climbed since the flight began
+     */
+    plumes(list, risen = 0) {
+      u.plumes = Math.min(PLUMES, list.length);
+      for (let i = 0; i < u.plumes; i += 1) {
+        const { from, to } = list[i];
+        Cartesian3.fromDegrees(from.lon, from.lat, from.alt, undefined, plumeEnds[i][0]);
+        Cartesian3.fromDegrees(to.lon, to.lat, to.alt, undefined, plumeEnds[i][1]);
+        u.plumeFrom[i].w = from.r;
+        u.plumeTo[i].w = to.r;
+        Cartesian4.fromElements(from.a, to.a, 0, 0, u.plumeLook[i]);
+      }
+      // The coarser lumps repeat every 600 m and the finer every 200.
+      u.plumeRisen = ((risen % 600) + 600) % 600;
     },
 
     /**
@@ -989,6 +1096,8 @@ export function createAir(viewer) {
         .sort((a, b) => a.height - b.height)[0];
       u.lid.x = deck ? deck.height : 1e6;
       u.lid.y = deck ? Math.max(deck.cover === 'OVC' ? 1 : 0.6, smooth(0.35, 0.8, under)) : 0;
+      // Steam stands under that deck, in its shade.
+      Cartesian3.multiplyByScalar(u.sunColor, 1 - 0.5 * u.lid.y, u.plumeSun);
       u.shade.z = (1 - night) * (1 - 0.6 * under);
       u.shade.x = 0.52 * smooth(2, 12, sunDeg) * (1 - 0.75 * under);
 

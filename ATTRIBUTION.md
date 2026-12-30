@@ -61,7 +61,7 @@ Institute, Carnegie Mellon University.
 
 | Source | Used for | Licence | Requires |
 | --- | --- | --- | --- |
-| **OpenStreetMap** (via Overpass API) | Track centrelines, signals, switches, stations, barriers, airport outlines, taxiways, holding positions, aprons, terminals, windsocks (`public/airports/windsocks.json`), control towers (`public/airports/controltowers.json`), street lamps, roads, the African inventory | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
+| **OpenStreetMap** (via Overpass API) | Track centrelines, signals, switches, stations, barriers, airport outlines, taxiways, holding positions, aprons, terminals, windsocks (`public/airports/windsocks.json`), cooling towers at power stations (`public/fly/plumes.json`), control towers (`public/airports/controltowers.json`), street lamps, roads, the African inventory | ODbL 1.0 | Attribution, **and share-alike on derived databases** |
 | **PDOK / Kadaster** 3D Basisvoorziening, Luchtfoto, AHN | Dutch terrain, imagery, buildings, railhead heights | CC BY 4.0 | Attribution |
 | **IGN Géoplateforme** BD ORTHO, RGE ALTI | French imagery and runway elevations | Open licence, no fee ([CGU](https://cartes.gouv.fr/cgu)) | Attribution |
 | **Re:Earth Terrain** (Copernicus GLO-30, NASADEM, EGM2008) | Global terrain mesh for the flight view | Open, see provider | Attribution |
