@@ -1,5 +1,17 @@
 # TODO
 
+## Onderstations (2026-12-30)
+
+- [x] **Onderstations staan er nu, wereldwijd** (2026-12-30)
+  Steekproef van 48 verharde velden (seed 134): 107 omtrekken bij 27 velden, geen enkele getekend; nu 90 (de rest is gebouw, binnen of kleiner dan 60 m²). Uit dezelfde Overture-tegel als de masten (geen extra tegel), `substationtiles.js`/`substations.js`, `?substations=0`, `docs/substations.md`. Portalen, schakelmateriaal en transformatoren naar spanning; grind eronder waar de grond Sentinel is. `tanks.js` deelt `createStanding` met de onderstations. `npm run test:substations` (in `test:veld`), `npm run test:substations:sky`. Review 2026-12-30: rebase op #206, alleen `package.json` botste; hersteld: een groot terrein (110 kV vanaf een hectare of vier) liep vol tot de grens van 420 stukken en was daarna kaal grind, nu staat alles er wijder uit elkaar. Beide browsertests (ook die van de tanks) softwarematig groen.
+- [ ] **Joris kijkt**: `?start=UNLL` (1,5 km noordwest van het veld), `?start=VTSR`, `?start=SBBE`, met en zonder `&substations=0`: geloofwaardig, staan ze op de grond, palen niet te dik, grind niet te licht?
+- [ ] De draden van `pylons.js` lopen niet naar de portalen (OSM `portal`, 135 in de steekproef, wordt niet gelezen).
+- [ ] Een gebouw binnen het hek: een rij portalen kan erdoorheen lopen. Onderstations als punt (353, vooral Kinshasa) staan er niet.
+- [ ] Geen hek, geen licht 's nachts, geen obstakel. Beeldtijd op een tablet niet gemeten.
+- [ ] `test:substations:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Volgende kandidaten uit deze steekproef: pieren (14 van 48), wachtlijnen bij de baan (40 velden met taxibanen), helipads (10).
+- [ ] randomlander melden: `pylontiles.js` en `tanks.js` zijn veranderd, `substationtiles.js` (door `pylontiles.js` geïmporteerd) en `substations.js` zijn nieuw; dan `npm run check:vendor ../randomlander`.
+
 ## Startmenu met het toetsenbord (2026-12-30)
 
 - [x] **Typen, pijltjes en Enter in het startmenu, zonder muis** (2026-12-30)
@@ -46,7 +58,7 @@
 - [ ] Geen rood licht op een hoge watertoren, en geen obstakel: je vliegt erdoorheen.
 - [ ] Beeldtijd op een tablet niet gemeten.
 - [ ] `test:tanks:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
-- [ ] Volgende kandidaten uit dezelfde steekproef: onderstations (30 van 48), hekken (34), zonneparken (16), pieren (12), houten palen (23).
+- [ ] Volgende kandidaten uit dezelfde steekproef: hekken (34), zonneparken (16), pieren (12), houten palen (23).
 
 ## Lichte toestellen zoals de FAA ze telt (2026-12-30)
 

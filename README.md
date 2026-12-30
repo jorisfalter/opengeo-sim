@@ -192,6 +192,7 @@ the form a session working here will read them.
 | `docs/windsocks.md` | Where the windsocks stand at every field, and how they hang |
 | `docs/pylons.md` | Power lines, wind turbines and masts: where they come from and how they are drawn |
 | `docs/tanks.md` | Water towers, storage tanks and silos: which are drawn, how tall, and what else the map knows that is not |
+| `docs/substations.md` | Substations: where they come from, what is laid out inside the fence, and what the map knows that is still not drawn |
 | `docs/parked.md` | Car parks and the cars in them: where they come from and how they are laid out |
 | `docs/ships.md` | Ships on the sea lanes and ferries on their lines: the density grid, how many, how they are drawn |
 | `docs/trains.md` | Trains on the railways: where one is, and why it drives on over the edge of a tile |
