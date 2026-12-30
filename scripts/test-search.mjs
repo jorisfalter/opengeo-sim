@@ -263,6 +263,10 @@ for (const [query, label] of [
   ['parijs', 'Paris, Île-de-France, France'],
   ['nueva york', 'New York City, New York, United States'],
   ['aken', 'Aachen, North Rhine-Westphalia, Germany'],
+  // Words in front of a name that is there as well: no town is searched by a
+  // later word, so the whole of it has to be in the file.
+  ['санкт-петербург', 'Saint Petersburg, St. Petersburg, Russia'],
+  ['kota bogor', 'Bogor, West Java, Indonesia'],
   ['roma italy', 'Rome, Lazio, Italy'],
 ]) {
   ok(`town "${query}" is ${label}`, called(query) === label, String(called(query)));

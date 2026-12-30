@@ -39,7 +39,7 @@
 // Measured over the cities of 100,000 and more, typing the name in the first
 // language of the country where that is not the name GeoNames files it under
 // (3,574 names): a field near the city in the first four rows for 4 % before
-// and 90 % after, and the file went from 371 to 534 kB over the wire
+// and 90 % after, and the file went from 371 to 538 kB over the wire
 // (docs/flight-view.md, "Found by what you call it yourself").
 //
 // Why by country and region, and text rather than rows: the names are what
@@ -88,18 +88,24 @@ const spot = (row) => [Math.round(row.lat * 100), Math.round(row.lon * 100)];
 function worthKeeping(row, names) {
   const own = foldTown(row.name);
   const kept = [];
-  for (const name of names) {
+  for (const { name, english } of names) {
     const text = foldTown(name);
     if (text.length < 2 || name.length > 40 || /[\d;|,]/.test(name)) continue;
-    if (text === own || text.startsWith(`${own} `) || text.endsWith(` ${own}`)) continue;
-    if (kept.some((other) => other.text === text)) continue;
-    kept.push({ name, text });
+    if (text === own || text.startsWith(`${own} `) || (english && text.endsWith(` ${own}`))) continue;
+    const same = kept.find((other) => other.text === text);
+    if (same) {
+      same.english &&= english;
+      continue;
+    }
+    kept.push({ name, text, english });
   }
-  // "City of Brussels" is typed by nobody. "Roma" stays beside "Rom", though:
+  // "City of Brussels" is typed by nobody. Words in front are only dropped in
+  // English, though: a town is not searched by a later word, so with "Петербург"
+  // there "Санкт-Петербург" would find nothing. "Roma" stays beside "Rom", though:
   // the one is a whole name to an Italian and the other to a German.
   return kept
     .filter((one) => !kept.some((other) => other !== one
-      && (one.text.startsWith(`${other.text} `) || one.text.endsWith(` ${other.text}`))))
+      && (one.text.startsWith(`${other.text} `) || (one.english && one.text.endsWith(` ${other.text}`)))))
     .map((one) => one.name);
 }
 
@@ -147,7 +153,7 @@ if (source) {
       || (spoken.get(row.country) ?? []).slice(0, OWN_LANGUAGES).includes(language)
       || (row.people >= NEIGHBOURS.people && NEIGHBOURS.languages.includes(language))
       || (row.people >= WORLD.people && WORLD.languages.includes(language));
-    if (wanted) offered.set(row, [...(offered.get(row) ?? []), r[3]]);
+    if (wanted) offered.set(row, [...(offered.get(row) ?? []), { name: r[3], english: language === 'en' }]);
   }
   for (const [row, names] of offered) row.also = worthKeeping(row, names);
 } else {

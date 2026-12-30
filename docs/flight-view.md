@@ -410,8 +410,9 @@ first three languages of its own country and in English; for a city of 100,000
 also the German, French, Spanish, Italian, Dutch, Portuguese and Polish ones
 ("Aken", "Mailand", "Nueva York"); for a city of a million twenty-two more
 languages, other scripts included. Not the historic ones, and none that only
-adds words to another ("City of Brussels"). 22,029 names for 10,019 of the
-31,807 towns. A town answers to them as a whole name or its beginning, never
+adds words to another ("City of Brussels") — words in front only count as
+that in English, or "Санкт-Петербург" would be lost to "Петербург". 22,594
+names for 10,253 of the 31,807 towns. A town answers to them as a whole name or its beginning, never
 as a later word; a town of that very name goes first ("monaco" is Monaco, then
 Munich), and the beginning of another name goes behind the beginning of a
 town's own ("pari" is still Paris, not Porirua, Pari-ā-Rua in Māori); two
@@ -419,9 +420,10 @@ signs are enough where a town is written in two (東京, 서울). A city found t
 way, when no town has the name outright, goes before the airfields elsewhere
 that merely carry the word; an airfield at that city stays in front ("milano":
 Linate first), and so does one whose code is what was typed. After, same two
-measurements: 90.3 % and 89.0 %; what is left is mostly long official forms
-("Ciudad de Mendoza", "Kota Bogor"). The file went from 778 to 1,065 kB, 371
-to 534 kB over the wire, still fetched only at the third letter of a search; a
+measurements: 90.3 % and 89.0 %; a recount at the review, one name in
+four of 3,845, gave 4.4 % -> 88.7 %. What is left is mostly city districts
+and spellings GeoNames does not tag with a language. The file went from 778 to 1,075 kB, 371
+to 538 kB over the wire, still fetched only at the third letter of a search; a
 keystroke costs what it did (about 20 ms in Node with the airfields). `npm run
 test:search` names two dozen of them and prints the share of the file's own
 other names that find their town (3 % with the names taken out, 99 % with
