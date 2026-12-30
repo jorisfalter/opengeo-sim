@@ -83,6 +83,31 @@ export function fly({ perHour, circuits, seed, hours = 4, jets = 0, lengthM = 28
   return { ...count, movements: movements / hours, two, nearest, nearestCircuit, inSight: inSight / steps, most, jump, low, hours };
 }
 
+/**
+ * You at the holding point of that field, once for every seed: the seconds
+ * until the runway is yours, in order, and how often somebody then landed on
+ * it while you lined up and rolled.
+ */
+export function waits({ perHour, circuits, seeds, jets = 0, lengthM = 2800 }) {
+  const seconds = []; let landedOn = 0;
+  for (const seed of seeds) {
+    const random = seeded(seed * 7919 + 13); let n = 0; let wait = 0;
+    const sim = createAerodrome({ ...drawn(lengthM), perHour, parked: 6, circuits, random: seeded(seed), name: () => ({ sign: `N${(n += 1)}`, type: random() < jets ? 'CNJ' : 'CNA' }) });
+    sim.lead(1500 + seed * 37);
+    const you = (along, right, speed) => ({ ...offset(sim.landing, along, right), aglM: 0, onGround: true, heading: 90, speed });
+    sim.wait(true);
+    for (; wait < 1500 && sim.conflict(); wait += 1) sim.update(1, you(0, 90, 0));
+    seconds.push(wait);
+    sim.wait(false); sim.hold(true);
+    // Twenty seconds to the runway, ten to line up, and half a minute of rolling.
+    for (let t = 0; t < 60; t += 1) {
+      sim.update(1, t < 20 ? you(0, 90, 3) : you(Math.min(lengthM, 1.2 * Math.max(0, t - 30) ** 2), 0, t < 30 ? 3 : 30));
+      if (t >= 20 && sim.crafts.some((c) => c.phase === 'landing')) { landedOn += 1; break; }
+    }
+  }
+  return { seconds: seconds.sort((a, b) => a - b), landedOn };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const row = (label, runs) => {
     const sum = (key) => runs.reduce((a, r) => a + r[key], 0);

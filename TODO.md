@@ -1610,3 +1610,12 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 - [ ] Waarom Melun bij Joris bij de landing zweeg is niet zeker; de toren geeft nu ook landingsklaring als het veldverkeer nog niet klaar is.
 - [ ] De grenzen tussen gebieden zijn benaderd en hebben geen frequentie; echte sectoren kunnen met openAIP.
 - [ ] De PC-24 daalt met NAV vroeg (van FL270 zo'n 240 km voor het veld); `apSink` nakijken tegen echte cijfers.
+
+## Circuits (2026-12-30)
+
+- [x] **Lichte toestellen vliegen nu circuits: touch-and-go op elk veld waar het verkeer lokaal is** (2026-12-30)
+  Aandeel lokaal verkeer uit de FAA-telling (vierde kolom in `lightcounts.json`), elders een regel (de helft, naar nul tussen 100 en 500 lijnbewegingen per dag). `joinCircuit`, `touchAndGo`, `circuitRoute` in `aerodrome.js`; `circuitOdds`, `MOST_LOCAL` in `movements.js`. Gesimuleerd: Palo Alto 17 → 29 bewegingen per uur; een rustig veld wordt niet drukker. "Op final" telt nu in tijd in plaats van kilometers, dus je wacht aan de wachtplaats korter dan eerst (mediaan 217 → 127 s op een druk veld). `node scripts/measure-circuits.mjs`, `npm run test:traffic`, `docs/flight-view.md` ("Circuits").
+- [ ] **Joris kijkt** (live): `?start=KPAO` of `?start=KDVT` overdag: Cessna's die opstijgen, linksom rondvliegen, de baan raken en weer vertrekken; hoor je "cleared touch-and-go"?
+- [ ] Een licht toestel rolt op een lange baan uit tot de afrit van een lijntoestel (tot twee minuten op de baan); de eerste afrit nemen die het haalt geeft drukke velden meer ruimte.
+- [ ] Het circuit is altijd links en 460 m boven het veld, ook naast een berg; gepubliceerde rechtercircuits zijn niet bekend.
+- [ ] Beeldtijd met drie extra toestellen in de lucht niet gemeten; geen browsertest voor circuits.

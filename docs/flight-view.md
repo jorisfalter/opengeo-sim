@@ -8584,11 +8584,25 @@ eight draws of four hours at the busiest hour):
 Never two on the runway; the nearest anybody came to an aeroplane in the
 circuit at its own height was 2 km; 9 go-arounds against 3 in 96 hours. On
 your own final the runway was free every time (40 of 40, with and without).
-At the holding point you wait longer at the busiest fields, because they are
-busier: a field asked for 24 without circuits, which is what those fields
-were, gave you the runway after a median of 42 s (nine in ten within 305 s,
-the longest 511 s of 40 draws); asked for 48 with circuits, 166 s (428 s,
-669 s). The same field asked for 48 without them: 130 s (305 s, 500 s).
+Over every setting of the script the nearest to an aeroplane in the circuit is
+1.4 km. Two departures climbing out pass within 300 m of each other about once
+in twenty hours of the very busiest field (48 an hour); at 24 they did not.
+
+At the holding point the first version kept you waiting a good deal longer,
+because "somebody on final" was counted in kilometres: 6.5 km is a minute and
+a half of an airliner and three minutes of a Cessna, most of its circuit. It
+is now the same time for both (`within`), and so is the clearance to land,
+which has to come after it: nobody cleared to land goes round for you. You at
+the hold, 60 draws, three in ten jets on the long runway (`waits`):
+
+| asked | rule | median | nine in ten | longest |
+|---|---|---|---|---|
+| 24, no circuits (as it was) | kilometres | 217 s | 646 s | 1,102 s |
+| 48, circuits | kilometres | 385 s | 1,215 s | over 1,500 s |
+| 24, no circuits | time | 85 s | 268 s | 488 s |
+| 48, circuits (now) | time | 127 s | 406 s | 641 s |
+
+Nobody landed on you while you lined up and rolled, in any of them.
 
 What is not done. Real Van Nuys does a hundred an hour and this does 26: an
 aeroplane gives up the circuit about once an hour at a busy field because no

@@ -67,8 +67,14 @@ const TOUCH_GAP_S = 75;
 // which is the half minute before the threshold at which the one behind is
 // sent round if it has not, and a little over.
 const VACATED_S = 45;
-// Somebody on final nearer than this, and the runway is not yours to take off from.
+// Somebody on final nearer than this, and the runway is not yours to take off
+// from; and nearer than this, it is cleared to land. Metres for an airliner,
+// and for anything slower as many seconds (`within`): a Cessna 6.5 km out is
+// three minutes away, and three of those in the circuit kept you at the hold
+// for a quarter of an hour. The second is the nearer of the two, so nobody is
+// ever cleared to land on a runway that was then given to you.
 const YOURS_OUT_M = 6500;
+const CLEARED_OUT_M = 5500;
 // From lining up to over the threshold again, about: the take-off and once round.
 const CIRCUIT_S = 360;
 // And this far round, on its crosswind, before the next one behind it rolls.
@@ -183,6 +189,9 @@ function eta(out, scale = 1) {
   for (let d = 0; d < out; d += 250) t += Math.min(250, out - d) / inbound(d + 125, scale);
   return t;
 }
+
+/** Whether somebody on final is as near, in time, as an airliner this far out. */
+const within = (c, out) => eta(c.out, c.scale) < eta(out);
 
 /**
  * The way in from wherever an arrival comes from, made of the runway alone.
@@ -1340,21 +1349,16 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     const stops = c.laps <= 0;
     // You, at the hold, are given the runway when it is free and nobody is
     // within YOURS_OUT_M of it (`conflict`): so behind whoever is ahead by
-    // the time that one has the runway and this one then takes to come that
-    // far, or a circuit full of them would keep you there all afternoon.
-    const forYou = (o) => (playerWaiting ? (o.circuit && o.laps > 0 ? TOUCH_GAP_S - 30 : rollS(o.perf, routes?.exit?.along ?? landing.lengthM - 60)) + eta(YOURS_OUT_M, scale) + 30 : 0);
+    // the time that one has the runway and that much again, or a circuit full of them would keep you there all afternoon.
+    const forYou = (o) => (playerWaiting ? (o.circuit && o.laps > 0 ? TOUCH_GAP_S - 30 : rollS(o.perf, routes?.exit?.along ?? landing.lengthM - 60)) + eta(YOURS_OUT_M) + 30 : 0);
     let slot = when;
-    const others = crafts.filter((o) => o !== c && o.phase === 'final').map((o) => ({ o, t: eta(o.out, o.scale) })).sort((a, b) => a.t - b.t);
-    for (const { o, t } of others) {
-      // With somebody waiting to go, you or anybody, room for them first:
-      // the same gap a new arrival leaves them.
-      const after = Math.max(waiting ? DEPARTURE_GAP_S + roomS : 0, forYou(o), behind(o, c.perf));
-      if (slot > t - behind(c, o.perf, stops) && slot < t + after) slot = t + after;
-    }
-    if (playerOn === 'final' || meeting(landing)) {
-      const t = playerOut / 70;
-      if (slot > t - apart && slot < t + apart) slot = t + apart;
-    }
+    // With somebody waiting to go, you or anybody, room for them first:
+    // the same gap a new arrival leaves them.
+    const others = crafts.filter((o) => o !== c && o.phase === 'final').map((o) => ({
+      t: eta(o.out, o.scale), before: behind(c, o.perf, stops), after: Math.max(waiting ? DEPARTURE_GAP_S + roomS : 0, forYou(o), behind(o, c.perf)),
+    }));
+    if (playerOn === 'final' || meeting(landing)) others.push({ t: playerOut / 70, before: apart, after: apart });
+    for (const { t, before, after } of others.sort((a, b) => a.t - b.t)) if (slot > t - before && slot < t + after) slot = t + after;
     if (slot - when > MOST_EXTEND_S) return leave();
     // Half the wait on the way out and half on the downwind that lengthens.
     let extend = 0;
@@ -1407,7 +1411,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
           return;
         }
       }
-      if (c.out < 5500 && !c.cleared && !using(landing) && playerOn !== 'runway' && !(playerCleared && meeting(landing)) && nextIn() === c) {
+      if (!c.cleared && within(c, CLEARED_OUT_M) && !using(landing) && playerOn !== 'runway' && !(playerCleared && meeting(landing)) && nextIn() === c) {
         c.cleared = true;
         say(c.circuit && c.laps > 0 ? 'clearedTouchAndGo' : 'clearedLand', c);
       }
@@ -1874,8 +1878,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     conflict(end = departing) {
       const busy = using(end);
       if (busy) return { kind: 'runway', craft: busy };
-      const next = same || end === landing ? nextIn() : null;
-      return next && next.out < YOURS_OUT_M ? { kind: 'final', craft: next } : null;
+      // The first there, which is not always the nearest: a jet overtakes a Cessna.
+      const next = same || end === landing
+        ? crafts.filter((c) => c.phase === 'final' && within(c, YOURS_OUT_M)).sort((a, b) => a.out - b.out)[0] : null;
+      return next ? { kind: 'final', craft: next } : null;
     },
     /** How many are ahead of somebody this far out. */
     ahead: (out) => crafts.filter((c) => c.phase === 'final' && c.out < out),

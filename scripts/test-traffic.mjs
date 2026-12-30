@@ -296,7 +296,7 @@ console.log('\nLight aircraft where they are counted');
 
   // The same field with its circuits (scripts/measure-circuits.mjs flies it):
   // what Van Nuys is asked for now, and a field nobody counted at its noon.
-  const { fly } = await import('./measure-circuits.mjs');
+  const { fly, waits } = await import('./measure-circuits.mjs');
   const sum = (runs, key) => runs.reduce((a, r) => a + r[key], 0);
   const seeds = [1, 2, 3, 4];
   const ask = M.MOST_LIGHT + M.MOST_LOCAL;
@@ -308,6 +308,11 @@ console.log('\nLight aircraft where they are counted');
     `${counted(without).toFixed(1)} → ${counted(busy).toFixed(1)} movements an hour, ${(sum(busy, 'touches') / 16).toFixed(1)} of them touch-and-goes twice; up to ${Math.max(...busy.map((r) => r.most))} in the circuit`);
   check('the runway is still one aeroplane\'s, nobody in the circuit flies into anybody, jumps, or is low anywhere but on final', sum(busy, 'two') === 0 && Math.min(...busy.map((r) => r.nearestCircuit)) > 300 && sum(busy, 'jump') === 0 && sum(busy, 'low') === 0,
     `${sum(busy, 'two')} s two on it, nearest to one of them at its height ${Math.round(Math.min(...busy.map((r) => r.nearestCircuit)))} m, ${sum(busy, 'rounds')} sent round in 16 hours`);
+  // Counted in kilometres, "on final" was three minutes of every Cessna in the
+  // circuit: a median of 385 s here, and one in ten longer than twenty minutes.
+  const { seconds, landedOn } = waits({ perHour: ask, circuits: 0.3, seeds: Array.from({ length: 40 }, (_, i) => i + 1), jets: 0.3 });
+  check('and you at its holding point are given the runway in a few minutes, with nobody landing on you', seconds[20] < 210 && seconds[36] < 660 && landedOn === 0,
+    `median ${seconds[20]} s, nine in ten within ${seconds[36]} s, longest ${seconds[39]} s; ${landedOn} landed on you`);
   // A quiet field: the same number of movements, some of them flown round and round.
   const quiet = seeds.map((seed) => fly({ perHour: 6, circuits: 1 / 6, seed, lengthM: 1000 }));
   const asBefore = seeds.map((seed) => fly({ perHour: 6, circuits: 0, seed, lengthM: 1000 }));
