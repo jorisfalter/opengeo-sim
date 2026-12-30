@@ -65,7 +65,9 @@ import {
   drawnStrips,
   pavingBox,
   pavingGrade,
+  pavingPayload,
   pavingQuery,
+  ringsOf,
   surfacesFromOverpass,
   withDrawnRunways,
   withoutDoubtfulRunways,
@@ -641,6 +643,66 @@ console.log('Elk veld, op aanvraag');
   const apron = osm.find((x) => x.kind === 'apron');
   check(apron?.area && apron.holes?.length === 1 && apron.id === 'r3', 'het platform is een vlak met een gat');
   check(covered(rw, osm), 'de getekende baan ligt onder die van OpenStreetMap');
+
+  // A platform as OpenStreetMap usually has the large ones: a relation whose
+  // outline is several ways, in any order and direction, and often several
+  // outlines. Only the first member used to be read.
+  const hectares = (surface) => {
+    const { to } = frameAt(...surface.points[0]);
+    const area = (ring) => Math.abs(ring.map(to).reduce((sum, [x, y], i, xy) => {
+      const [u, v] = xy[(i + 1) % xy.length];
+      return sum + x * v - u * y;
+    }, 0)) / 2e4;
+    return area(surface.points) - (surface.holes ?? []).reduce((sum, hole) => sum + area(hole), 0);
+  };
+  const parts = surfacesFromOverpass({ elements: [
+    { type: 'relation', id: 7, tags: { aeroway: 'apron', surface: 'concrete' }, members: [
+      // West part, 400 x 200 m, in three ways: one of them backwards, and
+      // the middle one listed last.
+      { role: 'outer', geometry: geom([-500, 200], [-100, 200], [-100, 400]) },
+      { role: 'outer', geometry: geom([-500, 200], [-500, 400]) },
+      // East part, 300 x 200 m, one closed way.
+      { role: 'outer', geometry: geom([100, 200], [400, 200], [400, 400], [100, 400], [100, 200]) },
+      // A hole in the east part, in two ways, and one in the west.
+      { role: 'inner', geometry: geom([200, 250], [300, 250], [300, 350]) },
+      { role: 'inner', geometry: geom([300, 350], [200, 350], [200, 250]) },
+      // ... whose first corner is a node of the edge itself.
+      { role: 'inner', geometry: geom([-500, 300], [-300, 250], [-300, 350], [-500, 300]) },
+      { role: 'outer', geometry: geom([-500, 400], [-100, 400]) },
+      { type: 'node', role: 'label', lat: lat0, lon: 0 },
+    ] },
+  ] }, field);
+  check(parts.length === 2 && parts.every((x) => x.area && x.closed && x.kind === 'apron' && x.surface === 'concrete'),
+    'een platform in twee delen is twee gesloten vlakken', `${parts.length}`);
+  check(parts[0]?.id === 'r7' && parts[1]?.id === 'r7.2', 'met elk een eigen naam', parts.map((x) => x.id).join());
+  const sizes = parts.map(hectares).sort((x, y) => x - y);
+  check(Math.abs(sizes[0] - 5) < 0.05 && Math.abs(sizes[1] - 7) < 0.05,
+    'de omtrek uit losse stukken is de hele omtrek, elk gat ligt in zijn eigen deel (7 en 5 ha)',
+    sizes.map((x) => x.toFixed(2)).join());
+  check(parts.every((x) => x.holes?.length === 1) && parts[1]?.holes?.[0].length === 5,
+    'een gat uit twee stukken is een gat, en een gat dat de rand raakt hoort bij zijn deel');
+  const rings = ringsOf([
+    { role: 'outer', geometry: geom([0, 0], [10, 0]) },
+    { role: 'outer', geometry: geom([50, 50], [60, 50], [60, 60]) },
+    { role: 'outer', geometry: geom([0, 10], [0, 0]) },
+    { role: 'outer', geometry: geom([10, 0], [10, 10], [0, 10]) },
+    { role: 'inner', geometry: geom([1, 1], [2, 2]) },
+  ], 'outer');
+  check(rings.length === 2 && rings[0].length === 5 && rings[1].length === 3,
+    'gesloten ringen eerst, een stuk dat nergens aansluit erna', rings.map((r) => r.length).join());
+  const torn = surfacesFromOverpass({ elements: [
+    { type: 'relation', id: 8, tags: { aeroway: 'apron' }, members: [
+      { role: 'outer', geometry: geom([0, 0], [100, 0], [100, 100], [0, 100], [0, 0]) },
+      { role: 'outer', geometry: geom([300, 0], [400, 0], [400, 100]) },
+    ] },
+    { type: 'relation', id: 9, tags: { aeroway: 'apron' }, members: [
+      { role: 'outer', geometry: geom([0, 500], [100, 500], [100, 600], [0, 600]) },
+    ] },
+    { type: 'relation', id: 10, tags: { aeroway: 'apron' }, members: [{ type: 'node', role: 'label' }] },
+  ] }, field);
+  check(torn.length === 2 && torn[0].id === 'r8' && torn[0].closed && torn[1].id === 'r9' && torn[1].points.length === 4,
+    'een stuk dat niet sluit vervalt naast een deel dat wel sluit; sluit er niets, dan blijft het ene stuk',
+    torn.map((x) => `${x.id}:${x.points.length}`).join());
   const added = withDrawnRunways(osm, field).filter((x) => x.drawn);
   check(added.length === 1 && added[0].ref === '09G/27G' && unpaved(added[0]),
     'en wordt dan niet nog eens getekend; alleen de grasbaan die OpenStreetMap mist komt erbij',
@@ -700,6 +762,18 @@ console.log('Elk veld, op aanvraag');
   clock += 31 * 24 * 3600 * 1000;
   const stale = createPavingSource({ baked: async () => null, ask: async () => answer, shelf, now: () => clock });
   check((await stale.get(field)).from === 'network', 'na een maand wordt het opnieuw gevraagd');
+  // An answer shelved while only the first part of a relation was read is
+  // asked again; one of ways alone was read the same then and stays.
+  const old = (surfaces) => ({ at: clock, data: pavingPayload('ZZZZ', surfaces, box) });
+  const reread = async (record) => {
+    kept.set('ZZZZ', record);
+    const from = createPavingSource({ baked: async () => null, ask: async () => answer, shelf, now: () => clock });
+    return (await from.get(field)).from;
+  };
+  check(await reread(old(osm)) === 'network', 'een antwoord van voor de hele platforms, met een relatie erin, wordt opnieuw gevraagd');
+  await new Promise((done) => setTimeout(done, 0));
+  check(kept.get('ZZZZ')?.reading === 2 && await reread(kept.get('ZZZZ')) === 'shelf', 'en staat daarna goed op de plank');
+  check(await reread(old(osm.filter((x) => x.id !== 'r3'))) === 'shelf', 'een oud antwoord met alleen lijnen blijft liggen');
   const broke = createPavingSource({ baked: async () => null, ask: async () => { throw new Error('502'); }, now: () => clock });
   await broke.get(second).catch(() => {});
   let again = 'nee';

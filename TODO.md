@@ -1,5 +1,14 @@
 # TODO
 
+## Het hele platform (2026-12-30)
+
+- [x] **Grote velden hadden maar een stuk van hun platform** (2026-12-30)
+  OSM tekent een groot platform als relatie: een omtrek uit losse stukken, vaak meer omtrekken. `surfacesFromOverpass` las alleen het eerste `outer`-lid; wereldwijd geldt dat voor 641 van de 1.040 platformrelaties, op 334 velden. Nu maakt `ringsOf` in `osmpaving.js` van elk gesloten deel een vlak, met de gaten bij hun deel. LSZH, LFPG, EHAM, KLAX en LOWI opnieuw gebakken: Zürich 30 → 60 ha, CDG 319 → 410. `npm run test:paving`, `docs/flight-view.md` ("The whole apron"). Review 2026-12-30: Brisbane, Helsinki en Zürich zelf bij Overpass gevraagd, alle platforms samen: 3 → 99, 59 → 165 en 30 → 60 ha; alles wat geen relatie is gelijk, elk vlak laat zich tekenen, lichtmasten 9 → 38, 30 → 59 en 29 → 53.
+- [ ] **Joris kijkt**: `?start=YBBN`, `?start=EFHK`, `?start=LSZH` overdag: ligt het beton onder het hele platform? Met `&time=22:00`: schijnwerpers over hetzelfde vlak, niet te veel?
+- [ ] Beeldtijd 's nachts op een tablet met de extra schijnwerpers niet gemeten.
+- [ ] Denver (relatie 1224462): vier "gaten" liggen buiten elk deel en vervallen; een relatie met `outer` en `inner` omgewisseld tekent nog fout.
+- [ ] Op 10 velden (o.a. BIKR) staan 11 banen omgekeerd in de index (richting > 135° van het nummer): omdraaien bij het laden.
+- [ ] `test-traffic.mjs` faalde bij de bouw één keer op "a turboprop has blades on its stand" (daarna steeds goed): vaste toevalsreeks geven.
 ## Verkeersinformatie op de radio (2026-12-30)
 
 - [x] **De verkeersleider zegt waar ander verkeer zit** (2026-12-30)
@@ -301,7 +310,7 @@
 - [x] Taxiroute, opstelplaatsen en grondverkeer (`ground.js`) hingen nog alleen aan Overpass (2026-12-29, zie Grondverkeer als Overpass niet antwoordt).
 - [ ] Een grastaxibaan op een veld met een verharde baan wordt asfalt tot Overpass antwoordt (tegels hebben geen `surface`).
 - [ ] Spiegels nalopen: private.coffee gaf 504 op alles, openstreetmap.fr 405 op de taxivraag.
-- [ ] Zürich: van een platform in delen (`relation` met meer `outer`s) houdt `surfacesFromOverpass` alleen het eerste: 30 in plaats van 60 ha.
+- [x] Zürich: van een platform in delen (`relation` met meer `outer`s) hield `surfacesFromOverpass` alleen het eerste: 30 in plaats van 60 ha (2026-12-30, zie Het hele platform).
 
 ## Sturen met de muis (2026-12-28)
 
