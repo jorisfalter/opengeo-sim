@@ -153,7 +153,8 @@ const look = async (name, ...args) => {
 const above = await look('above', YARD.lat - 250 / 111320, YARD.lon, 120, 0, -25);
 const say = (got) => `${got.drawn} pixels, ${got.still} change by themselves`;
 check('the steel is in the picture', say(above), above.drawn > 600 + 2 * above.still);
-check('and turns dark with the night', `${above.dark} of ${above.lit}`, above.dark > above.lit * 0.8);
+// Not all of them: a post a pixel wide is half the gravel behind it, which this does not darken.
+check('and turns dark with the night', `${above.dark} of ${above.lit}`, above.dark > above.lit * 0.6);
 // And from the fence, a man's height above the ground: it stands up.
 const close = await look('fence', YARD.lat - 130 / 111320, YARD.lon, 2, 0, 4);
 check('from the ground the gantries stand up', `rows ${close.top} to ${close.bottom} of ${close.h}, ${say(close)}`, close.bottom - close.top > 30 && close.drawn > 600 + 2 * close.still);

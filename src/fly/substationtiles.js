@@ -30,7 +30,7 @@ const GEAR = [0.72, 0.71, 0.68];
 const TANK = [0.38, 0.41, 0.40];
 const COOLER = [0.58, 0.60, 0.60];
 /** The gravel of a yard, for where the ground is the 10 m satellite picture. */
-export const GRAVEL = [0.66, 0.64, 0.60];
+export const GRAVEL = [0.55, 0.54, 0.51];
 
 const tagsOf = (props) => {
   try {
@@ -164,15 +164,15 @@ function layWith(ring, volts, seed) {
     for (const f of feet) yard.legs.push([f, gear.tall]);
     for (let k = 1; k < feet.length; k += 1) yard.beams.push([feet[k - 1], feet[k], gear.tall]);
     // The switchgear of each bay, in two lines towards the next row: breakers
-    // and isolators, which from the air are pale posts in ranks.
+    // and isolators, which from the air are low pale things in ranks.
     if (r === rows - 1 && rows > 1) continue;
     const gap = rows > 1 ? pitch : Math.min(gear.rows, last - first);
     for (let k = 1; k < best.length; k += 1) {
       const b = start + (best[k] - 0.5) * gear.bay;
-      [[0.33, 0.42], [0.66, 0.3]].forEach(([part, height]) => {
+      [[0.33, 0.3], [0.66, 0.22]].forEach(([part, height]) => {
         const along = a + flip * gap * part;
         if (boxes() >= MOST_BOXES || !clear(along, b, 1.5)) return;
-        yard.blocks.push([foot(along, b), gear.bay * 0.55, 0.9, gear.tall * height, across, 0]);
+        yard.blocks.push([foot(along, b), gear.bay * 0.5, Math.max(1.2, gear.bay * 0.18), gear.tall * height, across, 0]);
       });
     }
   }
