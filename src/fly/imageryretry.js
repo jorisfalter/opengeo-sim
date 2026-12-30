@@ -52,15 +52,21 @@ const BOOK = 4096;
  * Watch `provider.requestImage` and reload the layer once the server answers
  * again after tiles failed. Returns the provider, with `retried()` (probes
  * sent), `reloads()` and `owed()` (failed tiles not yet made good) on it for
- * the tests.
+ * the tests, and `answered()` to say the server has been heard.
  *
  * `cancelled(request)` says whether Cesium withdrew the request itself; that
- * is not a failure and Cesium asks again on its own.
+ * is not a failure and Cesium asks again on its own. `owes(error)` says
+ * whether a failure is one to make good: on a national photograph a 404 is
+ * "not our country" and only a tile nobody answered (imagerypatience.js) is
+ * owed. `own(image)` says whether the provider made a picture itself, without
+ * asking: that tile is settled, but it does not mean the server is up.
  */
 export function retryImagery(provider, {
   later = (fn, ms) => setTimeout(fn, ms),
   now = () => Date.now(),
   cancelled = () => false,
+  owes = () => true,
+  own = () => false,
   reload = () => provider._reload?.(),
   probeMs = PROBE_MS,
   reloadMs = RELOAD_MS,
@@ -147,13 +153,26 @@ export function retryImagery(provider, {
     } catch (error) {
       asked = Promise.reject(error);
     }
-    asked.then((image) => image !== undefined, () => false).then((ok) => {
+    asked.then(
+      (image) => {
+        if (!own(image)) return image !== undefined;
+        owed.delete(page.key);
+        return false;
+      },
+      (error) => {
+        // The server spoke, and what it said is not a failure to make good:
+        // a 404 on a national photograph. This tile is settled.
+        if (!Number.isFinite(error?.statusCode) || owes(error)) return false;
+        owed.delete(page.key);
+        return true;
+      },
+    ).then((ok) => {
       probing = false;
       if (ok) {
         // The picture itself is not used: Cesium has this tile down as
         // failed. It is in the browser's cache now, and the reload reads it.
         answers += 1;
-        up();
+        if (owed.size) up();
       } else {
         step += 1;
         schedule();
@@ -173,14 +192,21 @@ export function retryImagery(provider, {
     return asked.then(
       (image) => {
         if (image === undefined) failed(x, y, level);
+        else if (own(image)) owed.delete(`${level}/${x}/${y}`);
         else arrived(`${level}/${x}/${y}`);
         return image;
       },
       (error) => {
-        if (!cancelled(request)) failed(x, y, level);
+        if (!cancelled(request) && owes(error)) failed(x, y, level);
         throw error;
       },
     );
+  };
+  // For whoever hears the server answer before this does: imagerypatience.js
+  // asks a server it took for down, and need not wait for the next probe here.
+  provider.answered = () => {
+    answers += 1;
+    if (owed.size) up();
   };
   provider.retried = () => probes;
   provider.reloads = () => reloads;

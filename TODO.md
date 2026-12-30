@@ -1,5 +1,14 @@
 # TODO
 
+## Foto op de grond na een dienst die niets zei (2026-12-30)
+
+- [x] **Een fotodienst die verzoeken aannam en nooit antwoordde kostte de foto voor de rest van het bezoek** (2026-12-30)
+  Cesium houdt twaalf verzoeken per dienst; twaalf zonder antwoord waren de laatste. Nu (`imagerypatience.js`): een tegel krijgt 45 s (NAIP 135 s) en is dan mislukt; vier stille tegels na een eerdere stille en de dienst geldt als plat, met één vraag per 30/60/120 s. `imageryretry.js` legt de laag opnieuw, op landsfoto's alleen voor opgegeven tegels. `npm run test:beeld`, `npm run test:beeld:hang` (`-- --national` voor PDOK), `docs/loading.md`. Review 2026-12-30: rebase op #206; hersteld: lege tegels die een landslaag zelf maakt golden als antwoord van de dienst (laag opnieuw gelegd terwijl hij nog zweeg), een stille tegel die een 404 blijkt werd elke 30 s opnieuw gevraagd, en op een pagina met één beeld per seconde gold een echte foto als zo'n lege tegel, zodat PDOK na 205 s nog plat heette; de grens telt nu in beurten van 5 s die de pagina echt had, zodat een telefoon die terugkomt uit een andere app geen antwoorden weggooit. In de browser: Nairobi 215 stukken grond met foto na 150 s, 0 mislukt; PDOK komt terug, maar niet tot het einde gevolgd.
+- [ ] **Joris kijkt**: tablet of telefoon, `?start=HKJK`, wifi een minuut uit tijdens het laden en weer aan: komt de foto binnen een paar minuten vanzelf terug?
+- [ ] De kaart in de hoek haalt haar eigen tegels en heeft nog geen tijdslimiet.
+- [ ] Een dienst die juist op de eerst gevraagde tegels blijft hangen kan om de paar minuten plat en terug gaan.
+- [ ] `test:beeld` in de `build`-job en `test:beeld:hang` in de `sky`-job van CI (`.github/`, wacht op Joris).
+
 ## Startmenu met het toetsenbord (2026-12-30)
 
 - [x] **Typen, pijltjes en Enter in het startmenu, zonder muis** (2026-12-30)
@@ -208,7 +217,7 @@
 - [ ] `test:roads:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [x] **Een verzoek dat nooit antwoord kreeg kostte de geschilderde straten voor de rest van het bezoek** (2026-12-29)
   Zo'n wegtegel kwam niet en mislukte niet: de zes plaatsen van `roaddrape.js` bleven bezet, en zonder TileJSON wachtte elke wegtegel. Nu `promptFetch` (`steadyfetch.js`): één poging, opgegeven na 8 s stilte, daarna legt `imageryretry.js` de straten opnieuw. `npm run test:roads`, `npm run test:roads:sky -- --hang`, `docs/streets.md`. Review 2026-12-29: rebase op #191 zonder conflict; de vier nieuwe gevallen falen op de oude code; op een afgeknepen lijn naar de echte dienst (20 stadstegels tegelijk) was de langste stilte 1,8 s bij 3 Mbit/s en 5,3 s bij 1 Mbit/s, dus een trage lijn verliest geen straten.
-- [ ] Luchtfoto en terrein: een verzoek zonder antwoord heeft daar nog geen tijdslimiet (Cesium's eigen laders).
+- [x] Luchtfoto en terrein: een verzoek zonder antwoord heeft nu een tijdslimiet (terrein eerder, foto 2026-12-30).
 - [ ] Een paar velden (o.a. BIKR) hebben de baaneinden omgekeerd in de index: het glas zegt "18", het toestel staat naar het noorden.
 - [ ] `nearestAirports` rekent niet door over 180° lengte (Taveuni, NFNM).
 
