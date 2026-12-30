@@ -275,6 +275,56 @@ them to one request. What they do share with the rest is a limit on silence,
 8 s instead of 30 (`promptFetch`): without one, a request nobody answered was
 a road tile that neither came nor failed, for as long as the page stayed open.
 
+## The ground's programs, and the light (30 December 2026)
+
+Cesium writes the shader for a piece of ground from what its pictures ask
+for: how many there are, whether there is water, fog, and whether any of them
+has a brightness, a saturation or a gamma that is not exactly 1. Each answer
+is a different program, and a program is compiled and linked on the main
+thread the first time something is drawn with it; nothing else is drawn
+while that happens.
+
+`sky.js` writes all three to every photograph. The brightness is 1 by clear
+day and less under a deck or after sunset; the saturation and gamma are the
+colour of the daylight, and 1 at night. So the light passed through "exactly
+1" at the three moments a visitor is looking hardest: when the first weather
+is read a few seconds into a flight, when the first cloud comes overhead, and
+at dusk. Each time every ground program in use was made again, all in the
+same second.
+
+Now nothing is ever written as exactly 1: a millionth under it (`applied` in
+`sky.js`) is the same colour on any screen and the same answer all day.
+`steadyGround`, called from `scene.js` before the first frame, says it for
+every picture there is and for each national photograph that is added later,
+so the programs compiled behind the loading screen are the ones the flight
+keeps.
+
+`npm run test:groundprograms -- --page` opens Chambéry at noon, lets the
+ground arrive, turns the clock twelve hours on and reads every program the
+browser linked. Headless Chrome drawing in software on a busy shared server,
+so the milliseconds are those of a software renderer (a graphics chip links
+faster; a tablet's not by much); the counts are exact:
+
+| ground programs linked | before | now |
+|---|---|---|
+| in all | 28 | **14** |
+| of those, at the moment it became night | 11, in one burst of 2.7 s | **0** |
+| made a second time for the light alone | 11 | 0 |
+| time spent linking them | 6.4 s | 3.2 s |
+
+What it costs: by clear day the ground's shader now does the one
+multiplication it used to skip, and at night the two for the colour, per
+picture and per pixel. That is what every overcast day and every daylight
+hour already paid.
+
+What it does not fix is in the same list the test prints with `--list`: the
+first seconds still compile a few programs for a state that does not last
+(Cesium's own ground haze until `air.js` takes the sky over, and the ground
+before the fog is set), and nightfall still adds the programs of the tiles
+that gain a picture, the lights of the towns (none in this run). Three of
+the fourteen fewer are such first-second programs that the old run happened
+to draw and the new one did not; the eleven are the light.
+
 ## Which routes pass you (29 December 2026)
 
 The other aeroplanes in the sky, and the condensation trails that are drawn

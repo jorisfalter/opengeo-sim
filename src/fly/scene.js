@@ -28,7 +28,7 @@ import {
   wallonianLayer,
   terrainProvider,
 } from './providers.js';
-import { holdStars } from './sky.js';
+import { holdStars, steadyGround } from './sky.js';
 
 Ion.defaultAccessToken = '';
 
@@ -194,6 +194,10 @@ export async function createScene(container, { time, persistence }) {
   // Every service we use speaks HTTP/2, where a dozen streams share a single
   // connection — so the tiles arrive in half the wall-clock time at no extra
   // cost to the server. Twelve rather than thirty: these are public services.
+  // Every photograph, and each that comes later, asks the ground's shader the
+  // same questions from the first frame on, so the programs compiled behind
+  // the loading screen are the ones the flight keeps (see sky.js).
+  steadyGround(viewer.imageryLayers);
   RequestScheduler.maximumRequestsPerServer = 12;
   scene.globe.depthTestAgainstTerrain = true;
   scene.globe.enableLighting = false;

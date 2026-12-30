@@ -405,6 +405,43 @@ function scatter(seed, count, spread, grouped) {
   return out;
 }
 
+// One ground program per kind of tile, whatever the light.
+//
+// Cesium writes the ground's shader per tile from what the tile's pictures
+// ask for, and "brightness is not exactly 1" is one of those questions, with
+// saturation and gamma beside it. A picture at exactly 1 gets a program
+// without the multiplication; at 0.99 it gets another, and a program is
+// compiled and linked on the main thread the first time it is drawn. This
+// file sets all three: the brightness is 1 by clear day and less under a deck
+// or after sunset, the saturation and gamma are the colour of the daylight
+// and 1 at night. So every program the ground had was thrown away and made
+// again the first time the weather was read (a few seconds into every
+// flight), again when a cloud first came overhead, and again at dusk: a
+// burst of them at once, each a stopped frame.
+//
+// The answer is to never say "exactly 1". A millionth under it is the same
+// colour on any screen and the same question answered the same way all day,
+// so the programs made behind the loading screen are the ones the flight
+// keeps. `steadyGround` says it for every picture before the first frame and
+// for each that is added later; `applied` is for whoever writes the three
+// afterwards, which is `createSky` below.
+const ALMOST_ONE = 1 - 2 ** -20;
+/** A brightness, saturation or gamma as it may be written to a layer. */
+export const applied = (value) => (value === 1 ? ALMOST_ONE : value);
+const steadied = new WeakSet();
+/** Before the first frame: no layer, now or later, starts at exactly 1. */
+export function steadyGround(imageryLayers) {
+  if (steadied.has(imageryLayers)) return;
+  steadied.add(imageryLayers);
+  const steady = (layer) => {
+    layer.brightness = applied(layer.brightness);
+    layer.saturation = applied(layer.saturation);
+    layer.gamma = applied(layer.gamma);
+  };
+  for (let i = 0; i < imageryLayers.length; i += 1) steady(imageryLayers.get(i));
+  imageryLayers.layerAdded.addEventListener(steady);
+}
+
 // The stars, and when to fetch them.
 //
 // Cesium puts a star map behind every scene: six JPEGs of 1024 pixels square,
@@ -493,7 +530,7 @@ export function createSky(viewer) {
     gloom = value;
     for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
       const layer = viewer.imageryLayers.get(i);
-      if (!layer.unlit) layer.brightness = value * snowOn(layer);
+      if (!layer.unlit) layer.brightness = applied(value * snowOn(layer));
     }
     // Ground whose photograph has not arrived. Cesium's own is navy blue, which
     // at night is the brightest thing in the picture and by day a blue shard.
@@ -518,8 +555,8 @@ export function createSky(viewer) {
   const colourLayer = (layer) => {
     if (layer.unlit) return;
     const lying = layer.drawn ? null : snow;
-    layer.saturation = (tint?.saturation ?? 1) * (lying?.saturation ?? 1);
-    layer.gamma = (tint?.gamma ?? 1) * (lying?.gamma ?? 1);
+    layer.saturation = applied((tint?.saturation ?? 1) * (lying?.saturation ?? 1));
+    layer.gamma = applied((tint?.gamma ?? 1) * (lying?.gamma ?? 1));
   };
   const colourLayers = () => {
     for (let i = 0; i < viewer.imageryLayers.length; i += 1) colourLayer(viewer.imageryLayers.get(i));
@@ -541,7 +578,7 @@ export function createSky(viewer) {
   const onLayerAdded = (layer) => {
     if (snow.cover <= 0) return;
     colourLayer(layer);
-    if (!layer.unlit) layer.brightness = gloom * snowOn(layer);
+    if (!layer.unlit) layer.brightness = applied(gloom * snowOn(layer));
   };
   viewer.imageryLayers.layerAdded.addEventListener(onLayerAdded);
 
