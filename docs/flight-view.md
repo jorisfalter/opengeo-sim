@@ -392,10 +392,45 @@ scrolling. `npm run test:search` prints it. The file is kept by country and
 region as text and a search reads the regions as text, taking apart only the
 ones that have the letters: 5 ms when it lands instead of 230, about 2 ms a
 keystroke on top of the airfields. Without the file the search is what it was.
-Towns under 15,000 and names in the local language where GeoNames files the
-English one ("den haag") are not found.
+Towns under 15,000 are not found.
 What it still cannot do is a place that is not an airfield's town: "st moritz"
 finds nothing, because Samedan is where the runway is. (2026-12-25)
+
+**Found by what you call it yourself.** GeoNames files a town under one name,
+mostly the English one, and a visitor types their own: "den haag",
+"bruxelles", "genève", "antwerpen", "москва" and "東京" found nothing, and
+"roma" and "wien" found the airport of Roma in Queensland and one in Alaska
+named after Ralph Wien. Measured over the 3,574 names that the cities of
+100,000 and more have in the first language of their own country and that are
+not the name on file: a field within 150 km of the city in the first four rows
+for 4.1 %. And for the 878 German, French, Spanish, Italian and Dutch names of
+the cities of 500,000 and more: 21.4 %. So a town in `search.json` now carries
+what else it is called, from GeoNames' `alternateNamesV2`: the names in the
+first three languages of its own country and in English; for a city of 100,000
+also the German, French, Spanish, Italian, Dutch, Portuguese and Polish ones
+("Aken", "Mailand", "Nueva York"); for a city of a million twenty-two more
+languages, other scripts included. Not the historic ones, and none that only
+adds words to another ("City of Brussels") — words in front only count as
+that in English, or "Санкт-Петербург" would be lost to "Петербург". 22,594
+names for 10,253 of the 31,807 towns. A town answers to them as a whole name or its beginning, never
+as a later word; a town of that very name goes first ("monaco" is Monaco, then
+Munich), and the beginning of another name goes behind the beginning of a
+town's own ("pari" is still Paris, not Porirua, Pari-ā-Rua in Māori); two
+signs are enough where a town is written in two (東京, 서울). A city found this
+way, when no town has the name outright, goes before the airfields elsewhere
+that merely carry the word; an airfield at that city stays in front ("milano":
+Linate first), and so does one whose code is what was typed. After, same two
+measurements: 90.3 % and 89.0 %; a recount at the review, one name in
+four of 3,845, gave 4.4 % -> 88.7 %. What is left is mostly city districts
+and spellings GeoNames does not tag with a language. The file went from 778 to 1,075 kB, 371
+to 538 kB over the wire, still fetched only at the third letter of a search; a
+keystroke costs what it did (about 20 ms in Node with the airfields). `npm run
+test:search` names two dozen of them and prints the share of the file's own
+other names that find their town (3 % with the names taken out, 99 % with
+them). `node scripts/build-town-search.mjs <dir>` reads them from
+`cities5000.txt`, `alternateNamesV2.txt` (205 MB zipped) and
+`countryInfo.txt`; without the directory it carries over the names the file
+already has. (2026-12-29)
 
 **Near me.** The same list without typing: the button beside the search box
 asks the browser where it is (permission is only asked after the press) and

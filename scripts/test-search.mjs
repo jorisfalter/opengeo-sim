@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 
 import { cityOf, matchedAlias, nearestAirports, searchAirports, useAirports } from '../src/fly/airports.js';
 import { kmTo } from '../src/fly/gazetteer.js';
-import { allTowns, fieldsNear, fieldsNearYou, foldTown, forgetTowns, loadTowns, searchRows, searchTowns, townWhere, townsReady, useTowns } from '../src/fly/towns.js';
+import { allTowns, fieldsNear, fieldsNearYou, foldTown, forgetTowns, loadTowns, namesATown, searchRows, searchTowns, townWhere, townsReady, useTowns } from '../src/fly/towns.js';
 
 const read = async (path) => JSON.parse(await readFile(resolve(path), 'utf8'));
 const index = await read('public/airports/index.json');
@@ -236,6 +236,57 @@ ok('what follows the town has to be true', !searchTowns('utrecht france').length
 ok('numbers in the file are not names', !searchTowns('4685').length && !searchTowns('100').length);
 ok('folding', foldTown(' Saint-Étienne ') === 'st etienne' && foldTown('Mount  Vernon') === 'mt vernon');
 
+// A town by the name its own people give it, which is seldom the one GeoNames
+// files it under: none of these found a town before the file carried what
+// else a town is called.
+for (const [query, label] of [
+  ['den haag', 'The Hague, South Holland, Netherlands'],
+  ['bruxelles', 'Brussels, Brussels Capital, Belgium'],
+  ['brussel', 'Brussels, Brussels Capital, Belgium'],
+  ['genève', 'Geneva, Switzerland'],
+  ['Genf', 'Geneva, Switzerland'],
+  ['antwerpen', 'Antwerp, Flanders, Belgium'],
+  ['luik', 'Liège, Wallonia, Belgium'],
+  ['muenchen', 'Munich, Bavaria, Germany'],
+  ['cologne', 'Köln, North Rhine-Westphalia, Germany'],
+  ['roma', 'Rome, Lazio, Italy'],
+  ['firenze', 'Florence, Tuscany, Italy'],
+  ['wien', 'Vienna, Austria'],
+  ['praha', 'Prague, Czechia'],
+  ['warszawa', 'Warsaw, Mazovia, Poland'],
+  ['københavn', 'Copenhagen, Capital Region, Denmark'],
+  ['lisboa', 'Lisbon, Portugal'],
+  ['москва', 'Moscow, Russia'],
+  ['東京', 'Tokyo, Japan'],
+  ['北京', 'Beijing, China'],
+  ['서울', 'Seoul, South Korea'],
+  ['parijs', 'Paris, Île-de-France, France'],
+  ['nueva york', 'New York City, New York, United States'],
+  ['aken', 'Aachen, North Rhine-Westphalia, Germany'],
+  // Words in front of a name that is there as well: no town is searched by a
+  // later word, so the whole of it has to be in the file.
+  ['санкт-петербург', 'Saint Petersburg, St. Petersburg, Russia'],
+  ['kota bogor', 'Bogor, West Java, Indonesia'],
+  ['roma italy', 'Rome, Lazio, Italy'],
+]) {
+  ok(`town "${query}" is ${label}`, called(query) === label, String(called(query)));
+}
+ok('a town of that very name before one that is also called it', townNamed('monaco').name === 'Monaco'
+  && searchTowns('monaco', 3).some((hit) => hit.name === 'Munich')
+  && townNamed('paris').place.code === 'FR' && townNamed('valencia').name === 'Valencia',
+  searchTowns('monaco', 3).map((hit) => hit.name).join(' '));
+ok('half a word is still the town that begins so, not one also called so',
+  townNamed('pari').name === 'Paris' && townNamed('rom').name === 'Rome' && townNamed('bruxel').name === 'Brussels',
+  `${townNamed('pari')?.name} ${townNamed('rom')?.name} ${townNamed('bruxel')?.name}`);
+ok('another name is a whole name or its beginning, never a later word',
+  townNamed('haag')?.name !== 'The Hague' && townNamed('den ha').name === 'The Hague', String(townNamed('haag')?.name));
+ok('two signs name a town where a town is two signs, two letters do not',
+  namesATown('東京') && namesATown('서울') && namesATown('rom') && !namesATown('ro') && !namesATown('öl') && !namesATown('мо')
+  && !namesATown('') && !namesATown(null));
+ok('the other names are kept apart from the numbers', everyTown.every((town) => Array.isArray(town.also)
+  && town.also.every((text) => text.length >= 2 && !/\d/.test(text)))
+  && everyTown.filter((town) => town.also.length).length > 9000);
+
 // The fields a town is answered with.
 const near = (query, options) => fieldsNear(townNamed(query), nearestAirports, options);
 const nearIdents = (query, options) => near(query, options).map((row) => row.airport.ident);
@@ -267,6 +318,18 @@ ok('a code is still its field, first', idents('jfk')[0] === 'KJFK' && idents('am
   && idents('lima')[0] === 'LIMA' && idents('lima').includes('SPIM'), idents('lima').join(' '));
 ok('"gent" is Ghent before Port-Gentil', rowsFor('gent')[0].town?.name === 'Gent'
   && idents('gent').includes('FOOG'), idents('gent').join(' '));
+// A city asked for by what it is called at home goes before the airfields
+// elsewhere that carry the word; an airfield at that city stays in front.
+ok('"roma" is Rome before Roma in Queensland', ['LIRF', 'LIRA'].every((id) => idents('roma').slice(0, 4).includes(id))
+  && idents('roma').includes('YROM'), idents('roma').join(' '));
+ok('"wien" is Vienna before a strip in Alaska', idents('wien')[0] === 'LOWW' && idents('wien').includes('PAOT'),
+  idents('wien').join(' '));
+ok('"milano" keeps Linate, which is called that, first', idents('milano')[0] === 'LIML', idents('milano').join(' '));
+ok('"den haag", which found nothing, finds Rotterdam The Hague and Schiphol',
+  top('den haag').length === 0 && idents('den haag').join() === 'EHRD,EHAM', idents('den haag').join(' '));
+ok('a town of that very name leaves the airfields of that name where they were',
+  idents('santiago').slice(0, 4).join() === top('santiago').slice(0, 4).join()
+  && idents('sidney')[0] === top('sidney')[0], idents('santiago').join(' '));
 ok('"paris" keeps both airports of Paris', ['LFPG', 'LFPO'].every((id) => idents('paris').includes(id)));
 ok('"st gallen" keeps the airport of that name', idents('st gallen').includes('LSZR'));
 ok('no field twice, and the limit holds', ['paris', 'gent', 'singapore', 'utrecht', 'frankfurt', 'san jose']
@@ -280,6 +343,34 @@ ok('a field that is there for its town says so, the others do not',
 // The measurement this was built for. A visitor types the name of a town:
 // is a field within 150 km of it in the list, and in the four rows that show
 // without scrolling? Before = the airfield search alone.
+// The measurement the other names were added for. Every town that has one,
+// typed by each of them: is a field within 150 km in the first four rows?
+// Before = the same file with those names taken out.
+{
+  const typed = [];
+  everyTown.forEach((town) => {
+    const fields = town.place.raw.split('|').find((row) => row.startsWith(`${town.name};${Math.round(town.lat * 100)};`));
+    for (const name of fields?.split(';').slice(4) ?? []) typed.push({ name, town });
+  });
+  const step = Math.ceil(typed.length / 1500);
+  const sample = typed.filter((_, i) => i % step === 0);
+  const found = () => sample.filter(({ name, town }) => rowsFor(name, { limit: 4 })
+    .some((row) => kmTo(row.airport, town.lat, town.lon) <= 150)).length;
+  const bare = { towns: Object.fromEntries(Object.entries(townFile.towns).map(([code, regions]) => [code,
+    Object.fromEntries(Object.entries(regions).map(([region, raw]) => [region,
+      raw.split('|').map((row) => row.split(';').slice(0, 4).join(';')).join('|')]))])) };
+  useTowns(bare);
+  const before = found();
+  useTowns(townFile);
+  allTowns();
+  const after = found();
+  const pct = (n) => `${Math.round((100 * n) / sample.length)} %`;
+  console.log(`  a town typed by what else it is called (${typed.length} names, every ${step}th tried) -> `
+    + `a field within 150 km in the first four: ${pct(before)} -> ${pct(after)}`);
+  ok('a town answers to what its own people call it', after / sample.length > 0.9 && before / sample.length < 0.3,
+    `${before} -> ${after} of ${sample.length}`);
+}
+
 console.log('  a town typed by its name -> a field within 150 km (in the list / in the first four);');
 console.log('  the file keeps sizes to a tenth of a power of ten, so the bands are roughly these:');
 let grown = true;

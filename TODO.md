@@ -1,5 +1,14 @@
 # TODO
 
+## Zoeken in je eigen taal (2026-12-30)
+
+- [x] **"den haag", "bruxelles", "genève", "москва" en "東京" vonden niets** (2026-12-30)
+  `search.json` draagt nu ook hoe een stad nog meer heet (GeoNames `alternateNamesV2`): 22.594 namen bij 10.253 steden. Steden vanaf 100.000 op hun naam in de landstaal: een veld binnen 150 km in de eerste vier rijen 4,1 % → 90,3 %. "roma" en "wien" tonen Rome en Wenen vóór Queensland en Alaska. Bestand 371 → 538 kB over de lijn, pas bij de derde letter. `npm run test:search`, `docs/flight-view.md`. Review 2026-12-30: rebase op #198 zonder conflict; nageteld op een eigen steekproef (4,4 % → 88,7 %); hersteld: "Санкт-Петербург" en "Kota Bogor" vielen weg omdat het laatste woord er al stond; de rest van de zoekvolgorde vergeleken met `main` (949 zoekwoorden, 13 anders; alleen "barrow" en "ilu" kregen een andere bovenste rij: Barrow-in-Furness vóór Barrow in Alaska, Ilo vóór een code).
+- [ ] **Joris kijkt**: `/fly.html`, typ `den haag`, `antwerpen`, `roma`, `東京`: de velden van die stad bovenaan?
+- [ ] Namen die GeoNames als historisch of zonder taal boekt ("'s-gravenhage", "peking", "bombay") vinden de stad nog niet.
+- [ ] De namen verversen vraagt de GeoNames-bestanden (205 MB): `node scripts/build-town-search.mjs <map>`; zonder map blijven de bestaande staan.
+- [ ] Laadregel onder het startmenu blijft op "Surveying the airfields against the terrain…" staan terwijl alles geladen is (`main.js`, vóór `await startMenu.chosen`).
+
 ## Bruggen staan overeind (2026-12-29)
 
 - [x] **Bruggen zijn nu een dek op pijlers, wereldwijd** (2026-12-29)
@@ -435,7 +444,7 @@
 - [x] **Het zoekveld vindt een stad en biedt de velden eromheen aan** (2026-12-27)
   Een stad vond alleen een veld als er een vliegveld onder die stad geboekt staat: 74 % van de miljoenensteden, 29 % van 100–300 duizend, 14 % van 15–30 duizend ("bekasi", "utrecht": niets). Nu `src/fly/towns.js` + `public/places/search.json` (31.807 plaatsen vanaf 15.000 inwoners uit de GeoNames-cellen die er al waren, 371 kB gzip, opgehaald bij de derde letter van de eerste zoekvraag): tot drie velden per stad, afstand gewogen tegen baanlengte, luchtmachtbases en te korte banen achteraan, met "12 km W of Bekasi, West Java, Indonesia" erbij. Na: 97–100 % in elke klasse, ≥ 95 % in de eerste vier rijen. Review 2026-12-27: rebase op #97/#80 zonder conflict, build, `test:search` (136 goed, tabel nagerekend) en alle node-tests uit CI groen; `test:sky` niet zelf gedraaid (CI typt "bekasi").
 - [ ] Op een telefoon nakijken hoe een lange regel ("36 km NW of Depok, West Java, Indonesia · CGK · 3660 m hard") afbreekt.
-- [ ] Plaatsen onder 15.000 inwoners (St. Moritz) en namen in de landstaal ("den haag", "köln"): vraagt GeoNames `alternatenames`; eerst meten hoeveel groter.
+- [ ] Plaatsen onder 15.000 inwoners (St. Moritz); namen in de landstaal: klaar, zie "Zoeken in je eigen taal".
 - [ ] Hetzelfde zoeken in de springlijst en het vluchtplan tijdens de vlucht (`main.js`): nu alleen in het startmenu.
 - [ ] Rijen verspringen één keer als de plaatsen binnenkomen; pijltjestoetsen door de treffers ontbreken nog.
 - [ ] `public/places/search.json` opnieuw bouwen na `build-places.py` (`node scripts/build-town-search.mjs`); nog geen regel in `package.json`.
