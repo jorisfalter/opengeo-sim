@@ -101,12 +101,99 @@ function softInIndex(field, ref) {
 
 const round = (value) => Math.round(value * 1e7) / 1e7;
 
+const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
+const isClosed = (line) => line.length > 3 && samePoint(line[0], line[line.length - 1]);
+
+/**
+ * The member ways of one role, joined end to end into rings.
+ *
+ * A multipolygon's outline is whatever ways the mapper had to hand: the
+ * apron's own edge, a stretch of taxiway edge, the terminal's wall. Each
+ * arrives as its own member, in any order and pointing either way, and an
+ * apron in several parts has several such outlines. Reading the first
+ * member as "the outline" drew one part of several, or one side of a
+ * shape closed straight across: Zürich had 30 of its 60 hectares of apron,
+ * and of OpenStreetMap's 1,040 apron relations 641 are of this kind, at
+ * 334 airfields, most of the large hubs among them (2026-12-30).
+ *
+ * Closed rings come first; a line that never closes is a relation with a
+ * member missing and is returned after them, for the caller to judge.
+ */
+export function ringsOf(members, role) {
+  const loose = (members ?? [])
+    .filter((m) => m.role === role && (m.geometry ?? []).length >= 2)
+    .map((m) => m.geometry.map((p) => [round(p.lat), round(p.lon)]));
+  const lines = [];
+  while (loose.length) {
+    let line = loose.shift();
+    for (let grown = true; grown && !isClosed(line);) {
+      grown = false;
+      const head = line[0];
+      const tail = line[line.length - 1];
+      for (let i = 0; i < loose.length; i += 1) {
+        const way = loose[i];
+        if (samePoint(way[0], tail)) line = line.concat(way.slice(1));
+        else if (samePoint(way[way.length - 1], tail)) line = line.concat(way.slice(0, -1).reverse());
+        else if (samePoint(way[way.length - 1], head)) line = way.slice(0, -1).concat(line);
+        else if (samePoint(way[0], head)) line = way.slice(1).reverse().concat(line);
+        else continue;
+        loose.splice(i, 1);
+        grown = true;
+        break;
+      }
+    }
+    lines.push(line);
+  }
+  return [...lines.filter(isClosed), ...lines.filter((line) => !isClosed(line))];
+}
+
+/** Whether [lat, lon] lies inside a closed ring of such points. */
+function inRing([lat, lon], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const [a, b] = ring[i];
+    const [c, d] = ring[j];
+    if ((a > lat) !== (c > lat) && lon < b + ((lat - a) / (c - a)) * (d - b)) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * The outlines of one element, each with the holes that lie in it: a way is
+ * its own outline, a relation is its outer members joined into rings.
+ */
+function outlinesOf(element) {
+  if (element.geometry) {
+    return [{ points: element.geometry.map((p) => [round(p.lat), round(p.lon)]), holes: [] }];
+  }
+  const outers = ringsOf(element.members, 'outer');
+  // Whatever closes. Where nothing does, the longest piece, which is what
+  // a relation of one open way has always been drawn from.
+  const rings = outers.some(isClosed)
+    ? outers.filter(isClosed)
+    : outers.sort((a, b) => b.length - a.length).slice(0, 1);
+  const inners = ringsOf(element.members, 'inner').filter((ring) => ring.length >= 3);
+  // A hole is in the part that holds most of its corners: one corner is
+  // not enough to go by, a grass island often shares a node with the edge.
+  const holder = (hole) => {
+    const inside = rings.map((ring) => hole.filter((point) => inRing(point, ring)).length);
+    const most = Math.max(...inside);
+    return most > 0 ? inside.indexOf(most) : -1;
+  };
+  const held = rings.length === 1 ? null : inners.map(holder);
+  return rings.map((points, i) => ({
+    points,
+    holes: held ? inners.filter((_, k) => held[k] === i) : inners,
+  }));
+}
+
 /**
  * An Overpass answer as the surfaces pavement.js draws.
  *
  * kind is runway | taxiway | taxilane | apron | stopway | blast_pad.
  * area=true means `points` is an outline; area=false means it is a
- * centreline that `width` metres wide.
+ * centreline that `width` metres wide. A relation in several parts is a
+ * surface per part: `r12`, `r12.2`, `r12.3`.
  */
 export function surfacesFromOverpass(data, field) {
   const surfaces = [];
@@ -114,40 +201,34 @@ export function surfacesFromOverpass(data, field) {
     const tags = element.tags ?? {};
     const kind = tags['area:aeroway'] ?? tags.aeroway;
     if (!KINDS.has(kind)) continue;
-    const geometry = element.geometry
-      ?? (element.members ?? []).find((m) => m.role === 'outer')?.geometry;
-    if (!geometry || geometry.length < 2) continue;
-    const points = geometry.map((p) => [round(p.lat), round(p.lon)]);
-    const closed = points.length > 3
-      && points[0][0] === points[points.length - 1][0]
-      && points[0][1] === points[points.length - 1][1];
-    // An outline is an outline: anything tagged area:aeroway, anything that
-    // is an apron, and any closed way. Everything else is a centreline, and
-    // then the width is what matters.
-    const area = Boolean(tags['area:aeroway']) || kind === 'apron' || tags.area === 'yes'
-      || (closed && kind !== 'runway' && kind !== 'taxiway');
     const tagged = Number.parseFloat(tags.width);
-    const width = area ? null
-      : (Number.isFinite(tagged) && tagged > 0 ? tagged
-        : (kind === 'runway' ? runwayWidth(field, tags.ref) : null));
-    const holes = (element.members ?? [])
-      .filter((m) => m.role === 'inner' && (m.geometry ?? []).length >= 3)
-      .map((m) => m.geometry.map((p) => [round(p.lat), round(p.lon)]));
-    surfaces.push({
-      id: `${element.type[0]}${element.id}`,
-      kind,
-      ref: tags.ref ?? null,
-      width,
-      closed,
-      area,
-      // A runway traced without a surface is drawn as asphalt, which is
-      // right for most. Where the index says the runway of that name is
-      // grass or gravel, it is that (04V Saguache, 7,745 ft of gravel).
-      surface: tags.surface
-        ?? (kind === 'runway' && softInIndex(field, tags.ref) ? 'unpaved' : null),
-      points,
-      ...(holes.length ? { holes } : {}),
-    });
+    for (const [part, { points, holes }] of outlinesOf(element).entries()) {
+      if (points.length < 2) continue;
+      const closed = isClosed(points);
+      // An outline is an outline: anything tagged area:aeroway, anything that
+      // is an apron, and any closed way. Everything else is a centreline, and
+      // then the width is what matters.
+      const area = Boolean(tags['area:aeroway']) || kind === 'apron' || tags.area === 'yes'
+        || (closed && kind !== 'runway' && kind !== 'taxiway');
+      const width = area ? null
+        : (Number.isFinite(tagged) && tagged > 0 ? tagged
+          : (kind === 'runway' ? runwayWidth(field, tags.ref) : null));
+      surfaces.push({
+        id: `${element.type[0]}${element.id}${part ? `.${part + 1}` : ''}`,
+        kind,
+        ref: tags.ref ?? null,
+        width,
+        closed,
+        area,
+        // A runway traced without a surface is drawn as asphalt, which is
+        // right for most. Where the index says the runway of that name is
+        // grass or gravel, it is that (04V Saguache, 7,745 ft of gravel).
+        surface: tags.surface
+          ?? (kind === 'runway' && softInIndex(field, tags.ref) ? 'unpaved' : null),
+        points,
+        ...(holes.length ? { holes } : {}),
+      });
+    }
   }
   return surfaces;
 }
@@ -509,6 +590,15 @@ export function idbShelf(name = 'opengeo-paving') {
   };
 }
 
+// How relations are read, written on the shelf beside each answer. 2 is
+// every part of a multipolygon (`ringsOf`); an answer shelved before that
+// which has a relation in it may hold a first part only, and is asked again
+// rather than kept for the rest of its month. Answers of ways alone were
+// read the same way then as now and stay.
+const READING = 2;
+const misread = (kept) => (kept.reading ?? 1) < READING
+  && kept.data.surfaces.some((surface) => String(surface.id).startsWith('r'));
+
 /** A field with a paved runway, or any runway of 3,000 ft or more. */
 export const worthAsking = (airport) => (airport.runways ?? [])
   .some((rw) => paved(rw) || rw.lengthFt >= 3000);
@@ -547,7 +637,7 @@ export function createPavingSource({ baked, ask, tiles = null, shelf = null, now
       return { ...pavingPayload(icao, [], pavingBox(airport)), from: 'skipped' };
     }
     const kept = shelf ? await shelf.get(icao).catch(() => null) : null;
-    if (kept?.data?.surfaces
+    if (kept?.data?.surfaces && !misread(kept)
       && now() - kept.at < (kept.data.surfaces.length ? MAX_AGE : EMPTY_AGE)) {
       stats.shelf += 1;
       return { ...kept.data, from: 'shelf' };
@@ -567,7 +657,7 @@ export function createPavingSource({ baked, ask, tiles = null, shelf = null, now
       stats.network += 1;
       if (shelf) {
         const text = JSON.stringify(payload);
-        shelf.put(icao, { at: now(), data: payload }, text.length).catch(() => {});
+        shelf.put(icao, { at: now(), reading: READING, data: payload }, text.length).catch(() => {});
       }
       return { ...payload, from: 'network' };
     });
