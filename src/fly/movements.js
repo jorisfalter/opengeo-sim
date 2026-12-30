@@ -140,6 +140,20 @@ const NO_CLUBS = 0.15;
 // in the last full year: general aviation and air taxi movements a day, and
 // the jets among the aeroplanes based there.
 //
+// The count also says how much of the general aviation is local: flown by
+// somebody who never leaves the circuit, which a tower counts twice for every
+// touch-and-go. Over those fields it is half of everything light where no
+// airline flies (the median field: grass 47 %, paved 57 %, a long runway
+// 50 %), still 43 % beside up to 40 airline movements a day and 34 % beside
+// up to 160, and nothing at a hub (a median of 0 past 500). Where nobody
+// counted, that: half, falling to none between 100 and 500 airline movements.
+const LOCAL = { share: 0.5, from: 100, none: 500 };
+/**
+ * A session in the circuit: this many touch-and-goes, each number as likely
+ * as the next, between the take-off and the landing to a full stop.
+ */
+export const SESSION = { least: 2, most: 6 };
+
 // Air taxi is two things in the FAA's books. At Teterboro it is the business
 // jets flown for hire, 270 a day; at a hub it is the regional airlines, which
 // the route table flies already. So of a field's air taxi only what is left
@@ -151,15 +165,19 @@ const TAXI_JETS = 0.7; // of the air taxi that is not an airline: jets, the rest
  * jets among them (or null). Nothing at all, which 44 fields have (Offutt and
  * March among them), is a field nobody reported and not an empty one: null.
  */
-function counted([ga, taxi, jetPct], airline) {
+function counted([ga, taxi, jetPct, localPct], airline) {
   const hired = Math.max(0, taxi - airline);
   const light = ga + hired;
   if (!(light > 0)) return null;
+  const local = Number.isFinite(localPct) ? (ga * (localPct / 100)) / light : null;
   // Where too few aeroplanes are based to say, the general aviation is
   // somebody passing through, and what passes through a field like that
   // (LaGuardia, Atlanta) is a jet as often as the rule below says.
-  return { light, jets: jetPct >= 0 ? (ga * (jetPct / 100) + hired * TAXI_JETS) / light : null };
+  return { light, local, jets: jetPct >= 0 ? (ga * (jetPct / 100) + hired * TAXI_JETS) / light : null };
 }
+
+/** Of the light movements at a field nobody counted, the part that is circuits. */
+const localShare = (airline) => LOCAL.share * (1 - Math.min(1, Math.max(0, (airline - LOCAL.from) / (LOCAL.none - LOCAL.from))));
 
 /** Light aircraft movements a day at a field with this many by airlines. */
 function lightDaily(field, airline) {
@@ -199,7 +217,11 @@ export function fieldTraffic(table, field, count = null) {
   const airline = routes.reduce((sum, r) => sum + r.daily, 0);
   const known = Array.isArray(count) ? counted(count, airline) : null;
   const light = known ? known.light : lightDaily(field, airline);
-  return { at, routes, airline, light, daily: airline + light, jets: known ? known.jets : null, counted: Boolean(known) };
+  return {
+    at, routes, airline, light, daily: airline + light, jets: known ? known.jets : null, counted: Boolean(known),
+    // Of the light movements, those of somebody who stays in the circuit.
+    local: known?.local ?? localShare(airline),
+  };
 }
 
 // The most light aircraft a field is asked for in an hour. Van Nuys' count is
@@ -210,9 +232,21 @@ export function fieldTraffic(table, field, count = null) {
 // 20 and has, once in those 64 hours, two of them within 300 m of each other
 // in the climb; at 24 and under, none.
 export const MOST_LIGHT = 24;
+// Circuits are flown now, and a touch-and-go is two movements that need no
+// taxiway, no stand and half a minute of runway. So the part of a field's
+// light traffic that is local may ask for as many again on top: flown that
+// way (scripts/measure-circuits.mjs, eight draws of four hours) a field asked
+// for 48 with circuits does 30 where it did 20, with up to four in the
+// circuit, and what leaves and arrives from elsewhere stays what a field
+// asked for 24 has.
+export const MOST_LOCAL = 24;
 
 /** Light aircraft movements in the hour at this local time. */
-const lightPerHour = (traffic, hour) => Math.min(MOST_LIGHT, traffic.light * hourShare(hour, 'light'));
+const lightPerHour = (traffic, hour) => {
+  const all = traffic.light * hourShare(hour, 'light');
+  const local = all * Math.min(1, Math.max(0, traffic.local ?? 0));
+  return Math.min(MOST_LIGHT, all - local) + Math.min(MOST_LOCAL, local);
+};
 
 /** Movements in the hour at this local time. */
 export function perHour(traffic, hour) {
@@ -270,6 +304,23 @@ export function jetShare(traffic, field) {
  */
 export function lightType(traffic, field, u) {
   return u < jetShare(traffic, field) ? 'CNJ' : 'CNA';
+}
+
+/**
+ * Of the propeller aircraft that leave a stand at this field, the part that
+ * stays in the circuit (aerodrome.js flies it). A session of n touch-and-goes
+ * is 2n + 2 movements against the two of somebody who leaves and somebody
+ * else who arrives, so where a share L of the movements is local, one
+ * departure in L / (L + (1 - L)(n + 1)) is a session: one in six at a field
+ * where half of the movements are circuits. Jets fly none of them, so the
+ * propellers fly them all.
+ */
+export function circuitOdds(traffic, field) {
+  const local = Math.min(1, Math.max(0, traffic.local ?? 0));
+  const props = 1 - jetShare(traffic, field);
+  if (!(local > 0) || !(props > 0)) return 0;
+  const n = (SESSION.least + SESSION.most) / 2;
+  return Math.min(1, local / (local + (1 - local) * (n + 1)) / props);
 }
 
 /**

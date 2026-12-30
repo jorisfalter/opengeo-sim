@@ -14,6 +14,7 @@
 // hour of a busy field in a second and count the times two were on it.
 import { PROP, propScale } from './airframes.js';
 import { dijkstra, metres } from './ground.js';
+import { SESSION } from './movements.js';
 
 const M = 111320;
 const DEG = Math.PI / 180;
@@ -50,6 +51,24 @@ const CLEAR_BY_M = 400; // this far down its taxiway an arrival is off the runwa
 // the runway, two minutes clear to line up and roll.
 const DEPARTURE_GAP_S = 200;
 const MOST_STRETCH_S = 300; // the most an arrival is vectored out of its way to fit in behind the last
+// A light aircraft that stays at the field flies its circuit on this side of
+// the runway (-1 is left, as everywhere that has not published otherwise),
+// and waits no longer than this, by flying further out before it turns, to
+// fit in behind somebody: past that it leaves the circuit and goes elsewhere.
+const CIRCUIT_SIDE = -1;
+const MOST_EXTEND_S = 120;
+// On the runway between the wheels touching and the power going on again.
+const TOUCH_S = 4;
+// With that, how long before the next one over the threshold it has to have
+// been: on the runway, off it again, and the one behind not yet at the point
+// where it would be sent round.
+const TOUCH_GAP_S = 75;
+// Behind somebody who lands to stay: this long after it has left the runway,
+// which is the half minute before the threshold at which the one behind is
+// sent round if it has not, and a little over.
+const VACATED_S = 45;
+// And this far round, on its crosswind, before the next one behind it rolls.
+const CIRCUIT_CLEAR_M = 1500;
 const LINE_UP_S = 120; // the least time to the next arrival that a departure lines up in
 // Where the way on to a runway is well down it, an aeroplane does not go
 // from there: it turns towards the threshold, taxis back along the runway,
@@ -147,6 +166,13 @@ function rollOut(end, exit = end.lengthM - 60) {
   for (let at = touch; at < exit; t += 0.5) { speed = rolling(speed, exit - at, 0.5); at += speed * 0.5; }
   return t;
 }
+/** Seconds this one is on a runway from the threshold to an exit this far down it. */
+function rollS(perf, exit) {
+  let speed = inbound(0, perf.scale);
+  let t = perf.touch / speed;
+  for (let at = perf.touch; at < exit && t < 600; t += 0.5) { speed = rolling(speed, exit - at, 0.5); at += speed * 0.5; }
+  return t;
+}
 /** Seconds from this far out to the threshold, on that profile. */
 function eta(out, scale = 1) {
   let t = 0;
@@ -198,6 +224,30 @@ export function approachRoute(end, from, small, scale = small ? 0.62 : 1) {
     radii[i] = (v * v) / (G * Math.tan(25 * DEG));
   }
   return { kind, ...fillet(corners, radii) };
+}
+
+/**
+ * Once round the field: from where it is on the climb-out, `at` metres past
+ * the threshold and `right` of the line, up to the crosswind turn, across,
+ * back down the downwind, and in by the same base turn and final a light
+ * arrival flies (`approachRoute`, small). `extend` metres further upwind
+ * before it turns, and so as many more coming back, is how a circuit is made
+ * to wait. Not a longer downwind past the base turn: from the moment two of
+ * them are on the same line they then have the same distance to go from the
+ * same place, and so whoever is a minute and a half behind over the threshold
+ * is three kilometres behind all the way round.
+ */
+export function circuitRoute(end, at, scale = 0.5, { side = CIRCUIT_SIDE, extend = 0, right = 0 } = {}) {
+  const turn = at + 600 + extend;
+  const corners = [{ x: right, y: at }, { x: 0, y: turn }, { x: side * 1400, y: turn }, { x: side * 1400, y: -3100 }, { x: 0, y: -2400 }, { x: 0, y: 0 }];
+  let left = 0;
+  const radii = corners.map(() => 0);
+  for (let i = corners.length - 2; i >= 0; i -= 1) {
+    left += Math.hypot(corners[i + 1].x - corners[i].x, corners[i + 1].y - corners[i].y);
+    const v = inbound(left, scale);
+    radii[i] = (v * v) / (G * Math.tan(25 * DEG));
+  }
+  return { kind: 'circuit', ...fillet(corners, radii) };
 }
 
 // The jet model is 35.2 m from tip to tip, and is drawn at one of four sizes;
@@ -635,8 +685,11 @@ export function homeField(near, me) {
  * @param {() => object} o.name  a callsign for the next aeroplane
  * @param {object[]} o.ends     every end of the field, from approachEnds(), so
  *   that somebody on final for the far end of a runway in use is seen
+ * @param {number} o.circuits   of the light aircraft that leave a stand, the
+ *   part that stays in the circuit and flies touch-and-goes (movements.js'
+ *   `circuitOdds`); none where the runway is landed on one way and left the other
  */
-export function createAerodrome({ landing, departures = [landing], graph: mapped = null, apron = null, perHour = 24, parked = 22, random = Math.random, say = () => {}, name, ends = [] }) {
+export function createAerodrome({ landing, departures = [landing], graph: mapped = null, apron = null, perHour = 24, parked = 22, random = Math.random, say = () => {}, name, ends = [], circuits = 0 }) {
   let graph = mapped;
   const crafts = [];
   let serial = 0;
@@ -711,6 +764,9 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   // One runway, landed on one way and left the other: up the hill and down it.
   const opposite = same && Math.abs(wrap(landing.course - departing.course)) > 90;
   const shortest = Math.min(landing.lengthM, departing.lengthM);
+  // Circuits are flown where one runway is landed on and left the same way:
+  // the field of a flying school, and not Courchevel.
+  const training = circuits > 0 && same && !opposite ? circuits : 0;
   // Between two arrivals; and where the one in front has to roll back down the
   // runway to leave it, the time that takes as well.
   const apart = SPACING_S + (graph?.made && routes?.exit && !opposite ? (routes.exit.along - 60) / TAXI + 40
@@ -1205,6 +1261,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   function round(c, busy, turn = 0, kind = 'goAround') {
     c.away = null; c.turn = turn; c.early = turn !== 0;
     say(kind, c, { busy }); c.around = true; enter(c, 'climb'); c.climb = 0; c.from = -c.out; c.end = landing;
+    // Sent off to the side, somebody in the circuit goes elsewhere; sent
+    // straight ahead it flies the next one.
+    if (turn) c.circuit = false;
+    c.rising = false;
     // The stand is somebody else's.
     if (c.stand) { c.stand.taken = null; c.stand = null; }
   }
@@ -1228,6 +1288,84 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     }
   }
 
+  /**
+   * A touch-and-go: down, and off again without leaving the runway. The
+   * tower counts it as a landing and a take-off, so it is one of each that
+   * the field does not have to find elsewhere: the next arrival and the next
+   * departure are each put off by one.
+   */
+  function touchAndGo(c) {
+    c.laps -= 1; c.touched = true; c.cleared = false; c.route = null; c.end = landing;
+    enter(c, 'takeoff');
+    say('touchAndGo', c);
+    const one = gap(1);
+    nextArrival = Math.max(nextArrival, clock) + one;
+    nextDeparture = Math.max(nextDeparture, clock) + one;
+  }
+
+  /**
+   * How long after this one is over the threshold the next may be: the gap
+   * between any two arrivals, or as long as it takes this one to be off the
+   * runway where that is longer. A light aircraft that lands at the beginning
+   * of three kilometres of runway and leaves by the far exit is on it for
+   * two minutes; one that touches and goes, for half a minute.
+   */
+  const behind = (o, perf, stops = !(o.circuit && o.laps > 0)) => (stops
+    ? Math.max(between(o, perf), rollS(o.perf, routes?.exit?.along ?? landing.lengthM - 60) + VACATED_S)
+    : TOUCH_GAP_S);
+
+  /**
+   * Somebody climbing out who is staying at the field turns into the circuit,
+   * if it can be flown so as to come down in a gap: behind whoever is ahead
+   * by as long as that one needs the runway, and as far ahead of whoever
+   * follows; with somebody waiting to leave, room for them behind a landing
+   * as well. It flies further out before it turns for that, up to two
+   * minutes. Past that, or on its last time round with every stand taken, it
+   * gives up the circuit and leaves like anybody else. True when it has joined.
+   */
+  function joinCircuit(c) {
+    const leave = () => { c.circuit = false; say('leftCircuit', c); return false; };
+    const p = place(landing, c);
+    const { scale } = c.perf;
+    const route = (extend) => circuitRoute(landing, p.along, scale, { extend, right: p.right });
+    let way = route(0);
+    const when = eta(way.length, scale);
+    const waiting = playerWaiting || crafts.some((o) => o.phase === 'hold' || o.phase === 'taxiOut');
+    const stops = c.laps <= 0;
+    let slot = when;
+    const others = crafts.filter((o) => o !== c && o.phase === 'final').map((o) => ({ o, t: eta(o.out, o.scale) })).sort((a, b) => a.t - b.t);
+    for (const { o, t } of others) {
+      // With somebody waiting to go, you or anybody, room for them first:
+      // the same gap a new arrival leaves them.
+      const after = Math.max(waiting ? DEPARTURE_GAP_S + roomS : 0, behind(o, c.perf));
+      if (slot > t - behind(c, o.perf, stops) && slot < t + after) slot = t + after;
+    }
+    if (playerOn === 'final' || meeting(landing)) {
+      const t = playerOut / 70;
+      if (slot > t - apart && slot < t + apart) slot = t + apart;
+    }
+    if (slot - when > MOST_EXTEND_S) return leave();
+    // Half the wait on the way out and half on the downwind that lengthens.
+    let extend = 0;
+    for (let i = 0; i < 3 && slot > when; i += 1) {
+      extend = Math.max(0, extend + ((slot - eta(way.length, scale)) * inbound(way.length, scale)) / 2);
+      way = route(extend);
+    }
+    if (c.laps <= 0) {
+      // The last one is to a full stop, and that needs somewhere to stand.
+      const free = routes ? routes.stands.filter((s) => open(s, c.type)) : [];
+      if (!free.length) return leave();
+      c.stand = pickStand(free, c.type); c.stand.taken = c;
+      // A landing the field was owed anyway.
+      nextArrival = Math.max(nextArrival, clock) + gap(1);
+    }
+    // As high as a light arrival flies its downwind.
+    Object.assign(c, { route: way, ri: 1, out: way.length, end: landing, top: 460, height: c.alt, rising: true, around: false, cleared: false, early: false, turn: 0, gear: 1 });
+    enter(c, 'final');
+    fly(c, 0);
+    return true;
+  }
+
   function step(c, dt) {
     const t = clock - c.since;
     if (c.phase === 'final') {
@@ -1238,6 +1376,13 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const glide = Math.max(0, (c.out + touch - 30) * Math.tan(3 * DEG));
       c.alt = Math.min(c.top, glide);
       c.pitch = c.alt < glide - 1 ? 1 : 2.5;
+      if (c.rising) {
+        // Still on its way up from the runway, round the first two corners.
+        c.height = Math.min(c.top, c.height + c.speed * Math.sin(c.perf.angle * DEG) * dt);
+        c.alt = Math.min(c.height, glide);
+        c.pitch = Math.min(6, c.perf.nose);
+        if (c.height >= c.top) c.rising = false;
+      }
       fly(c, dt);
       if (c.out < 900 && !c.cleared && !c.around) {
         // You have been given the far end and are coming: round, and off to the side at once.
@@ -1252,11 +1397,14 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       }
       if (c.out < 5500 && !c.cleared && !using(landing) && playerOn !== 'runway' && !(playerCleared && meeting(landing)) && nextIn() === c) {
         c.cleared = true;
-        say('clearedLand', c);
+        say(c.circuit && c.laps > 0 ? 'clearedTouchAndGo' : 'clearedLand', c);
       }
       // The flare: the last twenty metres take longer than the slope says.
       if (c.out < 60) { c.alt = Math.max(0, (touch + 30) * Math.tan(3 * DEG) * (1 - clamp((60 - c.out) / (touch + 70), 0, 1)) ** 2); c.pitch = 5; }
-      if (c.out < -touch) { c.alt = 0; c.at = -c.out; enter(c, 'landing'); }
+      if (c.out < -touch) {
+        c.alt = 0; c.at = -c.out;
+        if (c.circuit && c.laps > 0) touchAndGo(c); else enter(c, 'landing');
+      }
       return;
     }
     if (c.phase === 'landing') {
@@ -1393,24 +1541,37 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const clear = !crafts.some((o) => o !== c && ((['landing', 'takeoff'].includes(o.phase) && (same || o.end.pair === departing.pair) && !(o.phase === 'takeoff' && o.alt > 60))
         // Nor under somebody who has just gone around.
         || (o.phase === 'climb' && o.around && o.climb < 5000)
+        // Nor behind a touch-and-go that is still straight ahead: once it
+        // has turned crosswind the way out is clear.
+        || (o.circuit && (o.phase === 'climb' || (o.phase === 'final' && o.rising && o.route.length - o.out < CIRCUIT_CLEAR_M)))
         // Nor into somebody still crossing further down.
         || (narrow && o.phase.startsWith('taxi') && upon(departing, o) && place(departing, o).along > c.at - 60)));
       if (clear && playerOn !== 'runway' && !meeting(departing, HEAD_ON_ROLL_M) && (t > 4 || (other && other.out < 6000))) { say('clearedTakeoff', c); enter(c, 'takeoff'); }
       return;
     }
     if (c.phase === 'takeoff') {
-      if (t < 5) return;
+      // A touch-and-go has no brakes to let go of: it is rolling already.
+      if (t < 5 && !c.touched) return;
       const { rotate, accel, nose } = c.perf;
-      c.speed = Math.min(rotate * 1.16, c.speed + accel * dt);
+      const end = c.end ?? departing;
+      // Wheels down, flaps up, power on: a few seconds of runway at about the
+      // speed it came down with, and only then the take-off.
+      const settling = c.touched && t < TOUCH_S;
+      c.speed = settling ? Math.max(rotate * 0.85, c.speed - 1.5 * dt) : Math.min(rotate * 1.16, c.speed + accel * dt);
       c.at += c.speed * dt;
-      const flying = c.speed > rotate;
+      const flying = !settling && c.speed > rotate;
       c.pitch = clamp(c.pitch + (flying ? 2.6 : -3) * dt, 0, nose);
       if (flying && c.pitch > nose / 2) c.alt += c.speed * Math.sin((c.pitch - Math.min(4, nose * 0.3)) * DEG) * dt;
-      Object.assign(c, offset(departing, c.at), { heading: departing.course });
-      if (c.alt > 130) { c.from = c.at; c.climb = 0; enter(c, 'climb'); say('airborne', c); }
+      Object.assign(c, offset(end, c.at), { heading: end.course });
+      if (c.alt > 130) {
+        c.from = c.at; c.climb = 0; enter(c, 'climb');
+        if (c.touched) c.touched = false; else say('airborne', c);
+      }
       return;
     }
     if (c.phase === 'climb') {
+      // Staying at the field: round again from here, if there is room.
+      if (c.circuit && !c.early && c.alt >= 130 && joinCircuit(c)) return;
       c.climb += c.speed * dt;
       c.speed = Math.min(c.perf.climb, c.speed + 0.9 * dt);
       c.pitch = clamp(c.pitch + 3 * dt, 0, Math.min(11, c.perf.nose));
@@ -1421,7 +1582,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       // for kilometres just over the ground and never make its turn.
       let ceiling = Infinity;
       for (const o of crafts) {
-        if (o.phase === 'final' && o.alt > c.alt + 150 && metres(o, c) < 10000) ceiling = Math.min(ceiling, Math.max(300, o.alt - 300));
+        if (o.phase === 'final' && o.alt > c.alt + 150 && metres(o, c) < (o.circuit ? 5000 : 10000)) ceiling = Math.min(ceiling, Math.max(300, o.alt - 300));
         // And under anybody climbing out close by who is above, or level and
         // first: a go-around behind a light aircraft that has just left
         // catches it up, and is held under it until they are apart.
@@ -1590,6 +1751,12 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       if (ready) {
         ready.nose = ready.heading; ready.s = 0; ready.reach = pushReach(ready.stand); ready.end = departing;
         ready.turn = (random() < 0.5 ? -1 : 1) * (30 + random() * 110);
+        if (training) {
+          // Where circuits are flown, whoever leaves turns away from them
+          // (an airliner turns towards where it is going, as it did).
+          ready.turn = -CIRCUIT_SIDE * Math.abs(ready.turn);
+          if (piston(ready.type) && random() < training) { ready.circuit = true; ready.laps = SESSION.least + Math.floor(random() * (SESSION.most - SESSION.least + 1)); }
+        }
         if (noTug(ready)) {
           ready.path = ready.stand.out; ready.stand.taken = null; ready.stand = null;
           enter(ready, 'taxiOut');
