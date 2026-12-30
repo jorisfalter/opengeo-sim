@@ -146,11 +146,15 @@ const NO_CLUBS = 0.15;
 // over the airline movements here counts as light.
 const TAXI_JETS = 0.7; // of the air taxi that is not an airline: jets, the rest turboprops and pistons
 
-/** What a row of lightcounts.json says of a field: movements a day, and the jets among them (or null). */
+/**
+ * What a row of lightcounts.json says of a field: movements a day, and the
+ * jets among them (or null). Nothing at all, which 44 fields have (Offutt and
+ * March among them), is a field nobody reported and not an empty one: null.
+ */
 function counted([ga, taxi, jetPct], airline) {
   const hired = Math.max(0, taxi - airline);
   const light = ga + hired;
-  if (!(light > 0)) return { light: 0, jets: null };
+  if (!(light > 0)) return null;
   // Where too few aeroplanes are based to say, the general aviation is
   // somebody passing through, and what passes through a field like that
   // (LaGuardia, Atlanta) is a jet as often as the rule below says.
@@ -247,9 +251,13 @@ export function lightOutside(traffic, room = Infinity) {
 // and 77 % past 800. (It was every one of them where no airline flies, and
 // half of them beside the first airliner.)
 const JETS = { alone: 0.1, hub: 1, at: 1000 };
+// And no jet at all off a shorter runway than this, or off grass or gravel,
+// whatever is based there: a small Citation wants about 3,000 ft of asphalt.
+const JET_RUNWAY_FT = 3000;
 
 /** The share of a field's light aircraft that are business jets. */
 export function jetShare(traffic, field) {
+  if (!(field?.runways ?? []).some((r) => r.surface === 'hard' && r.lengthFt >= JET_RUNWAY_FT)) return 0;
   if (traffic.jets != null) return traffic.jets;
   if (fieldKind(field) !== 'long') return 0;
   return JETS.alone + (JETS.hub - JETS.alone) * Math.min(1, traffic.airline / JETS.at);

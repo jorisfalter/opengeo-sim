@@ -237,14 +237,18 @@ console.log('\nLight aircraft where they are counted');
   check('the rule for the rest of the world is not far off in the middle', near / idents.length > 0.35 && rule / real > 0.3 && rule / real < 1.5);
 
   const [vny, teb, pao, lga, atl] = ['KVNY', 'KTEB', 'KPAO', 'KLGA', 'KATL'].map(with_);
-  const said = (b) => `${Math.round(b.light)} a day, ${pct(M.jetShare(b, null))} jets`;
-  check('Van Nuys is one of the busiest fields there is, and half of it has a propeller', vny.light > 600 && M.jetShare(vny, field('KVNY')) > 0.3 && M.jetShare(vny, field('KVNY')) < 0.7, said(vny));
-  check('Teterboro has its business jets, the ones for hire too', teb.light > 350 && M.jetShare(teb, field('KTEB')) > 0.7, said(teb));
-  check('Palo Alto is a short runway full of Cessnas', pao.light > 300 && M.jetShare(pao, field('KPAO')) < 0.05, said(pao));
+  const said = (b, ident) => `${Math.round(b.light)} a day, ${pct(M.jetShare(b, field(ident)))} jets`;
+  check('Van Nuys is one of the busiest fields there is, and half of it has a propeller', vny.light > 600 && M.jetShare(vny, field('KVNY')) > 0.3 && M.jetShare(vny, field('KVNY')) < 0.7, said(vny, 'KVNY'));
+  check('Teterboro has its business jets, the ones for hire too', teb.light > 350 && M.jetShare(teb, field('KTEB')) > 0.7, said(teb, 'KTEB'));
+  check('Palo Alto is a short runway full of Cessnas', pao.light > 300 && M.jetShare(pao, field('KPAO')) < 0.05, said(pao, 'KPAO'));
   // The FAA counts the regional airlines as air taxi; the route table flies them already.
   check('a hub\'s air taxi is its airlines and is not flown twice', lga.light < 40 && atl.light < 40 && atl.airline === M.fieldTraffic(table, field('KATL')).airline, `LaGuardia ${Math.round(lga.light)}, Atlanta ${Math.round(atl.light)}`);
   check('and what calls at a hub with nothing based there is a jet', M.lightType(atl, field('KATL'), 0.5) === 'CNJ');
   check('a field without a count is flown as it was', M.fieldTraffic(table, field('EHHO')).light === 10 && M.fieldTraffic(table, field('EHHO')).counted === false);
+  // Offutt's row is all noughts: not reported, so the rule, and not a dead field.
+  check('a row without a movement in it is no count', counts.airports.KOFF.slice(0, 2).join() === '0,0' && with_('KOFF').light === 40 && !with_('KOFF').counted);
+  // Lake Hood's gravel has jets on its books, and none can use it.
+  check('no jets off gravel or a runway too short for one', counts.airports.Z41[2] >= 0 && with_('Z41').jets > 0 && M.jetShare(with_('Z41'), field('Z41')) === 0 && M.jetShare(with_('5NK'), field('5NK')) === 0 && M.jetShare(with_('KSNA'), field('KSNA')) > 0.1);
   const peak = (b) => M.perHour(b, 11);
   check('so the tower there is asked for as many as it can fly at noon, not for one aeroplane in a quarter of an hour', peak(vny) === M.MOST_LIGHT && peak(pao) === M.MOST_LIGHT && peak(M.fieldTraffic(table, field('KVNY'))) < 6, `${Math.round(peak(vny))} an hour against ${peak(M.fieldTraffic(table, field('KVNY'))).toFixed(1)}`);
 

@@ -7778,7 +7778,10 @@ What is done:
   table above as a line: a tenth on a long runway without airlines, rising to
   all of them at 1,000 airline movements a day; none on a shorter runway.
   That line is the rule for the whole world, so a long runway anywhere is
-  now mostly propellers.
+  now mostly propellers. No jets at all, counted or not, where there is no
+  paved runway of 3,000 ft: Lake Hood's gravel has some on its books.
+- A row without a single movement (44 fields, Offutt and March among them) is
+  a field nobody reported, not an empty one, and is flown by the rule.
 - `lightOutside`, how many stand in the open, was three at every field. Now
   one for every four movements a day, thirty at most (the FAA's fields have a
   median of 20 aeroplanes based where 27 movements a day are flown, and about
