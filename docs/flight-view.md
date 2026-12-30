@@ -8543,14 +8543,16 @@ so the edge is not a ruled line.
 | the index's `soft` (which does not say) | `#bab08a` | 0.40 |
 | snow, ice                      | none | |
 
-From the index alone that is 16,703 strips at 15,450 fields, every one that
+From the index alone that is 16,356 strips at 15,163 fields, every one that
 has markers; where OpenStreetMap has the runway its line and its `surface`
 are used instead, as for the markers. The strengths and colours were set by
 reasoning and one look in software rendering, not on a GPU.
 
 Not drawn in `?paving=paint` (the setting for a photograph sharp enough to
-be the surface). It is drawn under the national photographs' fields too:
-`pavement.js` does not know which photograph lies under it, and where the
-index line lies beside the real grass the wash is beside it, as the markers
-already are. At night it goes dark with the rest of the drawn ground.
+be the surface), nor where a national photograph lies under the field:
+`main.js` says so with `sharp` in the payload, by the rule that keeps the
+drawn roads off such a photograph (`roads.photographed`). A consumer that
+does not pass `sharp` gets the band everywhere. Where the index line lies
+beside the real strip the band is beside it, as the markers already are. At
+night it goes dark with the rest of the drawn ground.
 `npm run test:paving` ("de strook zelf").

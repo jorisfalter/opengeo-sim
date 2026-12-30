@@ -398,9 +398,9 @@ export function createPavement(viewer, { source = null } = {}) {
         for (const surface of surfaces) {
           if (surface.kind !== kind) continue;
           const xy = surface.points.map(to);
-          // Grass, gravel and earth are not laid and not painted: the
-          // photograph is the surface, and a runway of it gets the white
-          // markers such a strip has in life. See paving.js.
+          // Grass, gravel and earth are not laid and not painted: a runway
+          // of it gets the white markers such a strip has in life, over the
+          // wash laid above. See paving.js.
           if (unpaved(surface)) {
             if (kind !== 'runway' || surface.area) continue;
             const marks = stripMarkers(xy, stripWidthOf(surface));

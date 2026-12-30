@@ -288,7 +288,8 @@ export const drawnRunways = (airport) => runwaysFromIndex(airport, paved, null);
 /**
  * The index's grass and gravel runways, as centreline surfaces: the same
  * lines under the same rules, but `unpaved`, which pavement.js draws as a row
- * of white markers down each side and nothing else. 14,484 fields have no
+ * of white markers down each side and, where the photograph is coarse, a
+ * thin wash for the strip itself. 14,484 fields have no
  * other runway, and until 2026-12-27 nothing at all was drawn at them: on a
  * photograph of ten metres to the pixel the strip you were standing on was
  * not there.
