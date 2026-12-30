@@ -5,6 +5,8 @@
 //   npm run build
 //   npm run test:groundprograms -- --page       # minutes: the page, noon and then night
 //   npm run test:groundprograms -- --page --dist /tmp/old-dist --list
+//   npm run test:groundprograms -- --page --size 400x250   # a small window: software draws it fast,
+//                                                          # so the first seconds get the frames a device gives them
 //
 // Cesium compiles a program for the ground per number of pictures on a tile
 // and per question those pictures ask, and "is the brightness (saturation,
@@ -27,8 +29,11 @@
 // them cost; `--list` prints each one. On a build from before this, the
 // programs of the first seconds carry none of the three and the test fails.
 import assert from 'node:assert/strict';
-import { ImageryLayer, ImageryLayerCollection, SingleTileImageryProvider } from 'cesium';
-import { applied, steadyGround } from '../src/fly/sky.js';
+import {
+  Ellipsoid, Globe, ImageryLayer, ImageryLayerCollection, Math as CesiumMath, SingleTileImageryProvider, _shadersGlobeFS,
+} from 'cesium';
+import { readFile } from 'node:fs/promises';
+import { applied, laySea, shifted, steadyGround, steadyHaze } from '../src/fly/sky.js';
 
 let failures = 0;
 const check = (name, fn) => {
@@ -105,6 +110,132 @@ check('every layer asks the same from the start, and so does one added later', (
   assert.equal(layers.layerAdded.numberOfListeners, 1);
 });
 
+// ---- the haze, its colour and the sea --------------------------------------
+//
+// Three more answers every ground program is made from, which used to change
+// in the first seconds of a flight: Cesium's haze on the ground went off when
+// `air` took the sky over, the haze got a colour when the first weather was
+// read, and the sea was laid on the globe with the sky, after the first tiles
+// had been drawn. Each was every ground program made again.
+
+// The highest anyone flies here, and a long way past it.
+const HIGHEST_M = 100_000;
+
+check("Cesium's haze on the ground draws nothing below 3,600 km, so nothing is lost with it", () => {
+  const globe = new Globe(Ellipsoid.WGS84);
+  assert.equal(globe.showGroundAtmosphere, true, 'what Cesium does by itself');
+  const farthest = Ellipsoid.WGS84.maximumRadius + HIGHEST_M;
+  // Without fog on a tile the haze is mixed in by `fade`, which is zero
+  // until the camera is this far from the middle of the earth...
+  assert.ok(globe.lightingFadeOutDistance > farthest + 3_000_000, `fade begins at ${globe.lightingFadeOutDistance} m`);
+  assert.ok(globe.lightingFadeInDistance > globe.lightingFadeOutDistance);
+  // ...and it is worked out per pixel only from this far.
+  assert.ok(globe.nightFadeOutDistance > farthest + 3_000_000);
+  // The shader as it is installed: with fog on a tile the haze is the other
+  // branch, and without it the last word is the mix by `fade`.
+  const fs = _shadersGlobeFS;
+  assert.match(fs, /float fade = clamp\(\(cameraDist - fadeOutDist\) \/ \(fadeInDist - fadeOutDist\), 0\.0, 1\.0\);/);
+  const haze = fs.slice(fs.indexOf('#if defined(GROUND_ATMOSPHERE) || defined(FOG)', fs.indexOf('void main()')));
+  const fog = haze.indexOf('#ifdef FOG');
+  const other = haze.indexOf('#else', haze.indexOf('czm_fog(', fog));
+  const end = haze.indexOf('finalColor.rgb = mix(finalColor.rgb, finalAtmosphereColor.rgb, fade);', other);
+  assert.ok(fog > 0 && other > fog && end > other, 'GlobeFS.glsl is no longer laid out as it was read');
+  // Nothing else in the fragment shader is switched by it but that block and
+  // the working out of `fade` itself.
+  const uses = fs.split('\n').filter((line) => /^\s*#.*\bGROUND_ATMOSPHERE\b/.test(line)).map((line) => line.trim());
+  assert.deepEqual(uses.sort(), [
+    '#if defined(ENABLE_DAYNIGHT_SHADING) || defined(GROUND_ATMOSPHERE)',
+    '#if defined(ENABLE_DAYNIGHT_SHADING) || defined(GROUND_ATMOSPHERE)',
+    '#if defined(FOG) || defined(GROUND_ATMOSPHERE) || defined(UNDERGROUND_COLOR) || defined(TRANSLUCENT)',
+    '#if defined(GROUND_ATMOSPHERE) || defined(FOG)',
+    '#if defined(GROUND_ATMOSPHERE) || defined(FOG)',
+    '#if defined(GROUND_ATMOSPHERE) || defined(FOG) && defined(DYNAMIC_ATMOSPHERE_LIGHTING) && (defined(ENABLE_VERTEX_LIGHTING) || defined(ENABLE_DAYNIGHT_SHADING))',
+    '#ifdef GROUND_ATMOSPHERE',
+  ].sort());
+});
+
+// What GlobeSurfaceTileProvider asks before it gives the haze a colour.
+const coloured = (globe) => !(
+  CesiumMath.equalsEpsilon(globe.atmosphereHueShift, 0.0, CesiumMath.EPSILON7)
+  && CesiumMath.equalsEpsilon(globe.atmosphereSaturationShift, 0.0, CesiumMath.EPSILON7)
+  && CesiumMath.equalsEpsilon(globe.atmosphereBrightnessShift, 0.0, CesiumMath.EPSILON7)
+);
+
+check('the haze is off and has a colour from the start, whatever the weather writes', () => {
+  const globe = new Globe(Ellipsoid.WGS84);
+  assert.equal(coloured(globe), false, 'what Cesium does by itself');
+  steadyHaze(globe);
+  assert.equal(globe.showGroundAtmosphere, false);
+  assert.equal(coloured(globe), true);
+  for (let v = -1; v <= 1; v += 0.001) {
+    const got = shifted(v);
+    globe.atmosphereBrightnessShift = got;
+    assert.equal(coloured(globe), true, `${v} is written as ${got}`);
+    assert.notEqual(Math.fround(got), 0);
+    // A screen has 256 steps: this is a few thousandths of one at most.
+    assert.ok(Math.abs(got - v) <= 2e-6, `${v} became ${got}`);
+  }
+  for (const v of [0, -0, 1e-9, -1e-9, 5e-7]) {
+    globe.atmosphereBrightnessShift = shifted(v);
+    assert.equal(coloured(globe), true, `${v}`);
+  }
+  assert.equal(shifted(0.31), 0.31, 'a shift that is one is kept');
+  assert.equal(shifted(-0.9), -0.9);
+  // A globe somebody has already given a shift keeps it.
+  globe.atmosphereBrightnessShift = -0.4;
+  steadyHaze(globe);
+  assert.equal(globe.atmosphereBrightnessShift, -0.4);
+});
+
+check('the sea is on the globe before the sky is made, and it is the one the sky uses', () => {
+  // Cesium's Material asks whether a uniform is a picture; Node has none.
+  for (const name of ['HTMLCanvasElement', 'HTMLImageElement', 'HTMLVideoElement', 'ImageBitmap', 'OffscreenCanvas']) {
+    globalThis[name] ??= class {};
+  }
+  const viewer = { scene: { globe: { material: undefined }, frameState: { frameNumber: 0 } }, camera: {} };
+  const { sea, original } = laySea(viewer);
+  assert.equal(original, undefined);
+  assert.ok(sea.material, 'a material');
+  assert.equal(viewer.scene.globe.material, sea.material);
+  assert.equal(laySea(viewer).sea, sea, 'asked twice, made once');
+  // Taken off (the sky switched off) and asked again: back on, the same one.
+  viewer.scene.globe.material = undefined;
+  assert.equal(laySea(viewer).sea, sea);
+  assert.equal(viewer.scene.globe.material, sea.material);
+  // A globe with a material of its own keeps it.
+  const own = { scene: { globe: { material: { mine: true } }, frameState: { frameNumber: 0 } }, camera: {} };
+  assert.deepEqual(laySea(own).original, { mine: true });
+  assert.deepEqual(own.scene.globe.material, { mine: true });
+});
+
+const source = async (name) => readFile(new URL(`../src/fly/${name}`, import.meta.url), 'utf8');
+const [skySource, sceneSource, mainSource] = await Promise.all(['sky.js', 'scene.js', 'main.js'].map(source));
+
+check('nobody turns the haze on the ground back on, or writes its shifts bare', () => {
+  for (const [name, text] of [['sky.js', skySource], ['scene.js', sceneSource], ['main.js', mainSource]]) {
+    const writes = text.split('\n').filter((line) => /showGroundAtmosphere\s*=/.test(line) && !/^\s*(\/\/|\*)/.test(line));
+    for (const line of writes) assert.match(line, /=\s*false;/, `${name}: ${line.trim()}`);
+  }
+  // The one place the brightness shift is worked out from the weather.
+  const written = skySource.match(/scene\.globe\.atmosphereBrightnessShift = [^\n]*/g) ?? [];
+  assert.ok(written.length >= 2, 'sky.js no longer writes the shift where this test looks');
+  for (const line of written) assert.match(line, /= (shifted\(|clear\.globeBrightness;)/, line);
+});
+
+check('the page lays the sea and steadies the haze before its first frame', () => {
+  // scene.js makes the viewer and returns without waiting for anything
+  // after it, so what main.js does right after it comes before any frame.
+  const made = sceneSource.indexOf('new Viewer(');
+  assert.ok(made > 0);
+  assert.equal(/\bawait\b/.test(sceneSource.slice(made).replace(/\/\/[^\n]*/g, '')), false, 'scene.js waits after making the viewer');
+  assert.match(sceneSource.slice(made), /steadyHaze\(scene\.globe\);/);
+  const got = mainSource.indexOf('await createScene(');
+  const laid = mainSource.indexOf('laySea(viewer);', got);
+  assert.ok(got > 0 && laid > got);
+  const between = mainSource.slice(mainSource.indexOf(';', mainSource.indexOf('});', got)), laid).replace(/\/\/[^\n]*/g, '');
+  assert.equal(/\bawait\b/.test(between), false, 'main.js waits for something between the scene and the sea');
+});
+
 if (process.argv.includes('--page')) await page();
 
 if (failures) {
@@ -131,7 +262,7 @@ async function page() {
   const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
-    '--window-size=1024,640', 'about:blank',
+    `--window-size=${option('size', '1024x640').replace('x', ',')}`, 'about:blank',
   ], { stdio: 'ignore' });
   const stop = () => { http.kill(); chrome.kill(); };
   process.on('exit', stop);
@@ -229,6 +360,15 @@ async function page() {
     console.log(`  made a second or third time for the light alone: ${again}`);
     console.log(`  by light: ${JSON.stringify(pictured.reduce((o, p) => ({ ...o, [light(p)]: (o[light(p)] ?? 0) + 1 }), {}))}`);
     console.log(`  finest ground at noon: level ${noonLevel}; at the end gloom ${state.gloom?.toFixed?.(3)}, night ${state.night}`);
+    // The haze, its colour and the sea: all ground programs, the bare ones too.
+    const has = (p, define) => p.defines.includes(define);
+    const hazy = programs.filter((p) => has(p, 'GROUND_ATMOSPHERE'));
+    const dry = programs.filter((p) => !has(p, 'APPLY_MATERIAL'));
+    const halfColoured = programs.filter((p) => has(p, 'FOG') !== has(p, 'COLOR_CORRECT'));
+    const passing = new Set([...hazy, ...dry, ...halfColoured]);
+    console.log(`  all ground programs: ${programs.length}, ${ms(programs)} ms of linking`);
+    console.log(`  of those for a state of the first seconds only: ${passing.size}, ${ms([...passing])} ms`
+      + ` (Cesium's haze ${hazy.length}, no sea yet ${dry.length}, fog without its colour ${halfColoured.length})`);
     if (process.argv.includes('--list')) {
       for (const p of programs) console.log(`   ${String(p.at).padStart(7)} ms ${String(p.ms).padStart(6)}  ${p.units} pictures  ${p.defines.join(' ')}`);
     }
@@ -250,6 +390,15 @@ async function page() {
     });
     check('no ground program was made again for the light alone', () => {
       assert.equal(again, 0);
+    });
+    check("no ground program was made with Cesium's own haze on it", () => {
+      assert.equal(hazy.length, 0, `${hazy.length} of ${programs.length}, the first at ${hazy[0]?.at} ms`);
+    });
+    check('no ground program was made before the sea was laid', () => {
+      assert.equal(dry.length, 0, `${dry.length} of ${programs.length}, the last at ${dry.at(-1)?.at} ms`);
+    });
+    check('fog on the ground has its colour from the first program on', () => {
+      assert.equal(halfColoured.length, 0, `${halfColoured.length} of ${programs.length}, the last at ${halfColoured.at(-1)?.at} ms`);
     });
   } catch (error) {
     failures += 1;

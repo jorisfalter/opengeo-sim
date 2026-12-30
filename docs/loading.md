@@ -318,12 +318,70 @@ picture and per pixel. That is what every overcast day and every daylight
 hour already paid.
 
 What it does not fix is in the same list the test prints with `--list`: the
-first seconds still compile a few programs for a state that does not last
+first seconds still compiled a few programs for a state that does not last
 (Cesium's own ground haze until `air.js` takes the sky over, and the ground
-before the fog is set), and nightfall still adds the programs of the tiles
+before the fog is set; see the next section), and nightfall still adds the programs of the tiles
 that gain a picture, the lights of the towns (none in this run). Three of
 the fourteen fewer are such first-second programs that the old run happened
 to draw and the new one did not; the eleven are the light.
+
+## The ground's programs, and the first seconds (30 December 2026)
+
+Three more answers go into every ground program, and each of them changed
+once in the first seconds of a flight. A change is every ground program in
+use made again.
+
+- **Cesium's own haze on the ground** (`showGroundAtmosphere`) was on until
+  `air.js` had compiled and took the sky over, and off from then on. It is
+  off from the start now, with or without `air`. Nothing is lost with it:
+  on a tile with fog the shader takes the fog branch and never reaches the
+  haze, and on a tile without fog the haze is mixed in by a factor that is
+  zero until the camera is 3,600 km up (`lightingFadeOutDistance`). What it
+  did cost, on a browser where `air` cannot run, was the scattering worked
+  out per vertex on every near tile for a colour that was then multiplied
+  by zero.
+- **Whether the fog has a colour of its own** (`COLOR_CORRECT`): no while the
+  globe's three atmosphere shifts are zero, which they are until the first
+  weather is read; yes from then on, by day and by night. The brightness
+  shift is now never written nearer to zero than a millionth (`shifted` in
+  `sky.js`), so the answer is yes from the first frame.
+- **The sea** is a material on the whole globe (`water.js`), and it was laid
+  when the sky was made — after the start had been found, the runway
+  measured and the flight model loaded, with the first tiles already drawn
+  behind the loading screen. `main.js` lays it before the first frame
+  (`laySea`), and `createSky` picks the same one up.
+
+`npm run test:groundprograms` holds Cesium to the first point (the two
+distances, and the lay-out of the shader that was read) and the page to all
+three; with `-- --page` it fails if one ground program is linked with the
+haze on it, without the sea, or with fog and no colour.
+
+The same run as above, Chambéry at noon and then night, the build before and
+the build after, once in a window of 1024 × 640 and once in one of 400 × 250
+(which software draws several times faster, so more frames fall in the first
+seconds):
+
+| ground programs linked | before | now |
+|---|---|---|
+| for a state of the first seconds only, 1024 × 640 | 2 of 15 (161 ms of 2.9 s) | **0 of 14** |
+| the same, 400 × 250 | 2 of 21 (154 ms of 3.6 s) | **0 of 19** |
+
+That is less than the 44 of 63 that stood on the list for this since 25
+December. Most of those went when the camera stopped looking at the Earth
+behind the loading screen (above): there is now one kind of tile on the screen when
+the sea arrives, and one more before `air` is ready. A device that draws
+sixty frames a second and has its tiles sooner will have had more of them
+than a software renderer; how many was not measured. What is certain is the
+other half: none of the three can change during a flight any more, so none
+of them can cost a burst of compiling later.
+
+What is left in the list `--list` prints is not waste but variety: a program
+per number of pictures on a tile (2 to 6, and 12), times fog or not, times
+water or not, times inside the hole of a baked airfield or not. Each is
+linked the first time a tile needs it, 35 to 430 ms apiece in software, and
+they come in bursts of five to seven when the ground of the start arrives.
+That is the next thing to look at; it needs fewer kinds of tile, not fewer
+changes of mind.
 
 ## Which routes pass you (29 December 2026)
 

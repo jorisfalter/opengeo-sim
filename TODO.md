@@ -1,5 +1,14 @@
 # TODO
 
+## Grondprogramma's in de eerste seconden (2026-12-30)
+
+- [x] **De grond maakte bij de start programma's voor een toestand die een seconde later weg was** (2026-12-30)
+  Cesiums grondnevel (aan tot `air.js` de lucht overnam), de kleur van de mist (pas na het eerste weerbericht) en het zeemateriaal (pas bij `createSky`) liggen nu vast vóór het eerste beeld: `steadyHaze`, `shifted`, `laySea` in `sky.js`. Chambéry in software, venster 400 × 250: 2 van 21 programma's (circa 0,15 s van 4 s) → 0. Kleine winst; de "44 van de 63" van 25 december was al grotendeels weg. `npm run test:groundprograms` (`-- --page`), `docs/loading.md`. Review 2026-12-30: Cesiums shader nagelezen (nevel telt onder 3.600 km niet mee), oude en nieuwe build nagemeten, build en alle node-tests uit CI goed. Beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=lflb&time=12:00` en `?start=EHAM`: zien de eerste seconden er uit als eerst (nevel naar de horizon, zee en meren)?
+- [ ] randomlander melden (`sky.js` en `scene.js` samen overnemen) en `npm run check:vendor ../randomlander`.
+- [ ] Wat overblijft is variatie: een programma per aantal foto's op een tegel × mist × water × gat van een gebakken veld, in reeksen van 5–7 als de grond van de start binnenkomt. Minder soorten tegels is de volgende stap.
+- [ ] Niet gemeten op een echte videokaart of tablet.
+
 ## Startmenu met het toetsenbord (2026-12-30)
 
 - [x] **Typen, pijltjes en Enter in het startmenu, zonder muis** (2026-12-30)
@@ -600,7 +609,6 @@
 - [ ] Na live: bij LFLB, VOCB en HKJK kijken of de straten op de grond er nog zijn en niets anders van de grond verdween.
 - [ ] `npm run test:emptytiles` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] **Twee lagen schilderen dezelfde wegen** (#85 zoom 14 en #86 zoom 11–13, over elkaar). Buiten de luchtfotolanden: twee wegtexturen per tegel, vectortegels twee keer opgehaald en gedecodeerd. Joris kiest welke blijft.
-- [ ] **44 van de 63 grondshaders bij de start zijn voor een toestand die binnen 15 s weer weg is** (nog geen watermateriaal, camera onder het terrein, Cesiums grondatmosfeer tot `air.js` de lucht overneemt): 2,6 van 3,3 s compileren op de hoofddraad. In `sky.js`/`air.js`.
 - [ ] Wat een tablet wint van 3 in plaats van 5 texturen per grondpixel is niet gemeten (geen apparaat).
 
 ## De autopiloot vliegt naar de baan (2026-12-27)
