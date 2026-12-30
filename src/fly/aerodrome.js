@@ -67,6 +67,10 @@ const TOUCH_GAP_S = 75;
 // which is the half minute before the threshold at which the one behind is
 // sent round if it has not, and a little over.
 const VACATED_S = 45;
+// Somebody on final nearer than this, and the runway is not yours to take off from.
+const YOURS_OUT_M = 6500;
+// From lining up to over the threshold again, about: the take-off and once round.
+const CIRCUIT_S = 360;
 // And this far round, on its crosswind, before the next one behind it rolls.
 const CIRCUIT_CLEAR_M = 1500;
 const LINE_UP_S = 120; // the least time to the next arrival that a departure lines up in
@@ -1097,8 +1101,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
   // The stand the player has been sent to, if any: { spot, span }.
   let yours = null;
   /** A stand an arrival of this type may be given: free, and clear of yours by its own wing. */
-  const open = (s, type) => !s.taken && s.canArrive
-    && !(yours && metres(s.at, yours.spot) < (yours.span + spanOf(type)) / 2 + TIP_M);
+  const open = (s, type, mine = null) => !s.taken && s.canArrive
+    && !(yours && metres(s.at, yours.spot) < (yours.span + spanOf(type)) / 2 + TIP_M)
+    // Nor the place of somebody who is only out in the circuit.
+    && !crafts.some((c) => c.circuit && c.home === s && c !== mine);
   const holding = () => crafts.filter((c) => c.phase === 'hold').sort((a, b) => a.since - b.since);
   /** Who has the runway: rolling out, taking off, or lined up on it. */
   const using = (end) => crafts.find((c) => (['landing', 'lineup', 'ready', 'takeoff'].includes(c.phase)
@@ -1332,12 +1338,17 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     const when = eta(way.length, scale);
     const waiting = playerWaiting || crafts.some((o) => o.phase === 'hold' || o.phase === 'taxiOut');
     const stops = c.laps <= 0;
+    // You, at the hold, are given the runway when it is free and nobody is
+    // within YOURS_OUT_M of it (`conflict`): so behind whoever is ahead by
+    // the time that one has the runway and this one then takes to come that
+    // far, or a circuit full of them would keep you there all afternoon.
+    const forYou = (o) => (playerWaiting ? (o.circuit && o.laps > 0 ? TOUCH_GAP_S - 30 : rollS(o.perf, routes?.exit?.along ?? landing.lengthM - 60)) + eta(YOURS_OUT_M, scale) + 30 : 0);
     let slot = when;
     const others = crafts.filter((o) => o !== c && o.phase === 'final').map((o) => ({ o, t: eta(o.out, o.scale) })).sort((a, b) => a.t - b.t);
     for (const { o, t } of others) {
       // With somebody waiting to go, you or anybody, room for them first:
       // the same gap a new arrival leaves them.
-      const after = Math.max(waiting ? DEPARTURE_GAP_S + roomS : 0, behind(o, c.perf));
+      const after = Math.max(waiting ? DEPARTURE_GAP_S + roomS : 0, forYou(o), behind(o, c.perf));
       if (slot > t - behind(c, o.perf, stops) && slot < t + after) slot = t + after;
     }
     if (playerOn === 'final' || meeting(landing)) {
@@ -1353,9 +1364,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     }
     if (c.laps <= 0) {
       // The last one is to a full stop, and that needs somewhere to stand.
-      const free = routes ? routes.stands.filter((s) => open(s, c.type)) : [];
+      // Its own, the one it left, if nobody has been put there since.
+      const free = routes ? routes.stands.filter((s) => open(s, c.type, c)) : [];
       if (!free.length) return leave();
-      c.stand = pickStand(free, c.type); c.stand.taken = c;
+      c.stand = free.includes(c.home) ? c.home : pickStand(free, c.type); c.stand.taken = c;
       // A landing the field was owed anyway.
       nextArrival = Math.max(nextArrival, clock) + gap(1);
     }
@@ -1718,6 +1730,10 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const least = same && (playerWaiting || crafts.some((c) => c.phase === 'hold' || c.phase === 'taxiOut')) ? DEPARTURE_GAP_S + roomS : 0;
       let slot = when;
       for (const c of crafts) if (c.phase === 'final') slot = Math.max(slot, eta(c.out, c.scale) + Math.max(least, between(c, perf)));
+      // Behind somebody about to take off into the circuit, too: sent in
+      // now it would be beside them on the downwind, and one of the two
+      // would have to go somewhere else.
+      for (const c of crafts) if (c.circuit && ['lineup', 'ready', 'takeoff', 'climb'].includes(c.phase)) slot = Math.max(slot, CIRCUIT_S + between(c, perf));
       if (playerOn === 'final' || meeting(landing)) slot = Math.max(slot, playerOut / 70 + apart);
       // Not a light aircraft: its circuit begins nine kilometres out, and
       // sent further out it would be under the airliners on their final.
@@ -1755,7 +1771,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
           // Where circuits are flown, whoever leaves turns away from them
           // (an airliner turns towards where it is going, as it did).
           ready.turn = -CIRCUIT_SIDE * Math.abs(ready.turn);
-          if (piston(ready.type) && random() < training) { ready.circuit = true; ready.laps = SESSION.least + Math.floor(random() * (SESSION.most - SESSION.least + 1)); }
+          if (piston(ready.type) && random() < training) { ready.circuit = true; ready.home = ready.stand; ready.laps = SESSION.least + Math.floor(random() * (SESSION.most - SESSION.least + 1)); }
         }
         if (noTug(ready)) {
           ready.path = ready.stand.out; ready.stand.taken = null; ready.stand = null;
@@ -1859,7 +1875,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const busy = using(end);
       if (busy) return { kind: 'runway', craft: busy };
       const next = same || end === landing ? nextIn() : null;
-      return next && next.out < 6500 ? { kind: 'final', craft: next } : null;
+      return next && next.out < YOURS_OUT_M ? { kind: 'final', craft: next } : null;
     },
     /** How many are ahead of somebody this far out. */
     ahead: (out) => crafts.filter((c) => c.phase === 'final' && c.out < out),

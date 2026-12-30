@@ -8548,6 +8548,12 @@ What is done:
   downwind: the first version did that, and put a circuit and an arrival 42 m
   apart on the same downwind, because two aeroplanes on one line then had
   different distances to go. Sent round, it flies the next circuit.
+- A new arrival is not sent in while somebody is taking off into the circuit
+  (it would be beside them on the downwind a minute later, and one of the two
+  had to give up: on a grass strip three sessions in ten ended that way), and
+  the stand somebody left for the circuit is kept for them. With you at the
+  hold, the gap behind each landing is what the tower needs to give you the
+  runway (`forYou`), not what a departure of its own needs.
 - A departure waits until a touch-and-go ahead has turned crosswind, and
   where circuits are flown whoever leaves without a destination turns away
   from the circuit's side.
@@ -8567,21 +8573,24 @@ eight draws of four hours at the busiest hour):
 | field, as flown | movements the tower would count an hour | of them touch-and-goes | somebody in the air within 3 km | most in the circuit at once |
 |---|---|---|---|---|
 | Palo Alto, before | 17.4 | 0 | 58 % of the time | 0 |
-| Palo Alto, now | 26.0 | 2 × 3.8 | 76 % | 2 |
+| Palo Alto, now | 28.6 | 2 × 6.0 | 80 % | 3 |
 | Van Nuys, before | 17.5 | 0 | 66 % | 0 |
-| Van Nuys, now | 24.2 | 2 × 2.4 | 81 % | 2 |
+| Van Nuys, now | 25.7 | 2 × 3.4 | 81 % | 3 |
 | Deer Valley, before | 17.3 | 0 | 70 % | 0 |
-| Deer Valley, now | 27.0 | 2 × 4.3 | 85 % | 3 |
+| Deer Valley, now | 27.3 | 2 × 4.7 | 85 % | 3 |
 | Groningen, before | 5.8 | 0 | 27 % | 0 |
-| Groningen, now | 6.3 | 2 × 1.3 | 28 % | 1 |
+| Groningen, now | 6.4 | 2 × 1.5 | 28 % | 1 |
 
 Never two on the runway; the nearest anybody came to an aeroplane in the
-circuit at its own height was 2 km; go-arounds about as before (7 against 3 in 96
-hours). At the holding point of a field asked for 48 an hour you wait a
-median of 115 s for the runway (172 s without circuits), and on your own
-final it was free every time (12 of 12, both ways).
+circuit at its own height was 2 km; 9 go-arounds against 3 in 96 hours. On
+your own final the runway was free every time (40 of 40, with and without).
+At the holding point you wait longer at the busiest fields, because they are
+busier: a field asked for 24 without circuits, which is what those fields
+were, gave you the runway after a median of 42 s (nine in ten within 305 s,
+the longest 511 s of 40 draws); asked for 48 with circuits, 166 s (428 s,
+669 s). The same field asked for 48 without them: 130 s (305 s, 500 s).
 
-What is not done. Real Van Nuys does a hundred an hour and this does 24: an
+What is not done. Real Van Nuys does a hundred an hour and this does 26: an
 aeroplane gives up the circuit about once an hour at a busy field because no
 gap comes within two minutes, mostly behind light aircraft that roll the
 length of a long runway to the exit an airliner uses. The circuit is always
