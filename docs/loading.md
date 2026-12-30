@@ -344,8 +344,8 @@ two minutes. In software, a frame a second:
 | requests still out after the silence | 12, for ever | 0 |
 | pieces of ground waiting for a picture | 36 | 0 |
 | what is drawn meanwhile | no ground: the runway hangs in the haze | bare ground under the runway |
-| requests after the server answers again | 0 in 245 s | 52 |
-| pieces with the photograph on them | 0 after 245 s | 88 after 135 s |
+| requests after the server answers again | 0 in 245 s | 82 |
+| pieces with the photograph on them | 0 after 245 s | 215 after 150 s |
 
 `imagerypatience.js` gives a tile 45 s. One that is still silent then is
 taken back from Cesium's queue and reported as failed, which is what
@@ -356,7 +356,8 @@ gone silent (those get 15 s) and during whose wait the server said nothing to
 anybody. Then everything waiting fails at once, everything asked later fails
 without the server hearing of it, and the server gets one question after 30,
 60 and then every 120 s until it answers. In the page above it was down
-within 85 s of loading, having been asked for 18 tiles.
+65 s
+after loading, having been asked for 17 tiles.
 
 Not the first twelve by themselves, because a server that hangs on some
 tiles and answers the rest fills the queue with the ones it hangs on; with
@@ -374,8 +375,8 @@ the picture was there before a timer of zero, and at a frame a second PDOK's
 own answers beat that timer: the server had been back for 205 s and was still
 taken for down.
 
-The limit is counted in turns of a second that the page really had, not on
-the wall clock. A phone back from another app, or a page busy for half a
+The limit is counted in turns of five seconds that the page really had, not
+on the wall clock. A phone back from another app, or a page busy for half a
 minute, would otherwise give up on tiles whose answers were waiting to be
 read.
 

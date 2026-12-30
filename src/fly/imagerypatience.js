@@ -68,9 +68,11 @@ export const DOUBT_MS = SILENT_MS / 3;
  * The limit is counted in turns of this long rather than on the wall clock: a
  * page that stood still, a phone back from another app or a tablet busy
  * compiling, loses one turn and not its whole patience, so an answer that
- * came in meanwhile is read before the tile is given up on.
+ * came in meanwhile is read before the tile is given up on. Not shorter: each
+ * turn ends a frame late, and at seconds a frame 45 turns of one second were
+ * minutes.
  */
-const TURN_MS = 1000;
+const TURN_MS = 5000;
 /** How many of those take the server for down. */
 export const TRIP = 4;
 /** How long a server that is down is left alone before each next question. */
