@@ -7860,7 +7860,8 @@ Held against the baked files, which are Overpass's own answers:
 
 What differs: tiles have no `taxilane` (15.7 km at Kennedy), no surface and
 no taxiway width; of an apron in several parts our conversion of Overpass
-keeps the first only (Zürich). The tiles turn a closed taxiway into a surface,
+kept the first only (Zürich; put right on 30 December, see "The whole apron"
+at the end). The tiles turn a closed taxiway into a surface,
 whether it is a loop round grass or the outline of the asphalt; `SLAB_M` tells
 them apart by average width, and at Delhi, where nearly all of it is
 outlines, a fifth of the length is still an outline drawn as a line. A
@@ -8399,3 +8400,59 @@ read `spoilers` whoever raised them, which is what keeps the line at 25.
 combination; `npm run test:sky` writes the longest texts on the real glass and
 measures that none lies over another or over the heading tape (0 now; the old
 line in the same check: `config × wind 31×13 px`).
+
+## The whole apron (2026-12-30)
+
+OpenStreetMap draws a large apron as a relation: an outline put together from
+whatever ways were there (the apron's edge, a taxiway's edge, the terminal's
+wall), in any order and direction, often with several outlines for an apron
+in several parts. `surfacesFromOverpass` read the first `outer` member and
+called it the outline. So an apron in parts was its first part, and an
+outline in pieces was its first piece closed straight across.
+
+Counted on 30 December 2026, one question to Overpass for the whole world:
+1,040 apron relations, 641 of them with more than one outer way, at 334
+airfields in the index, 161 of those with a runway of 8,000 ft or more.
+
+`ringsOf` in `osmpaving.js` now joins the member ways of a role end to end
+into rings; every closed ring is a surface of its own (`r12`, `r12.2`, …) and
+a hole goes to the part that holds most of its corners. A piece that never
+closes is left out when another part does close. Apron area drawn from the
+relations, old reading against new, on the answer of the same question:
+
+| field | relations (in several ways) | before | now |
+|-------|-----------------------------|--------|-----|
+| LFPG  | 14 (9)  | 50 ha  | 141 ha in 32 parts |
+| LSZH  | 13 (13) | 18 ha  | 48 ha in 34 parts |
+| EHAM  | 3 (2)   | 22 ha  | 33 ha in 5 parts |
+| KORD  | 13 (12) | 32 ha, 8 outlines open  | 141 ha in 18 parts |
+| VHHH  | 10 (10) | 76 ha  | 164 ha in 33 parts |
+| LEMD  | 6 (5)   | 26 ha  | 63 ha in 18 parts |
+| YBBN  | 12 (12) | 1 ha, 12 open  | 107 ha in 12 parts |
+| EFHK  | 7 (7)   | nothing usable, 7 open | 103 ha in 7 parts |
+| KCLT  | 6 (6)   | 9 ha, 6 open   | 132 ha in 6 parts |
+| EDDM  | 3 (3)   | 8 ha   | 62 ha in 29 parts |
+| RKSI  | 4 (3)   | 84 ha, 3 open  | 151 ha in 6 parts |
+| SBGR  | 4 (4)   | 11 ha  | 20 ha in 8 parts |
+| LTFM  | 3 (3)   | 12 ha  | 21 ha in 7 parts |
+| KDEN  | 1 (1)   | nothing usable | 15 ha in 4 parts |
+
+No outline is left open in any of them now. All aprons of a baked field,
+ways and relations together, now come to what the vector tiles say, which is
+a second reading of the same map by other people's code: Zürich 30 → 60 ha
+(tiles 60), Schiphol 128 → 139 (139), Los Angeles 176 → 179 (179); Charles
+de Gaulle 319 → 410 ha. Those four baked files and Innsbruck's were read
+again from the answers they were baked from (`data/paving`), nothing asked;
+every surface that is not a relation is byte for byte what it was.
+
+The aprons also carry the floodlights at night (`nightfield.js`) and keep
+machine-traced roofs off the pavement (`pavedGround`), so both follow.
+
+An answer a browser shelved before this holds the old reading for up to a
+month. One with a relation in it is asked again (`reading` on the shelf
+record); one of ways alone was read the same then and stays, so most fields
+cost Overpass nothing extra.
+
+`npm run test:paving`: an apron in two parts with its outline in pieces, one
+backwards, holes in pieces and one touching the edge; an open piece beside a
+closed part; the shelf.
