@@ -175,7 +175,13 @@ console.log('\nLight aircraft at fields that have airlines');
   check('a hub stays the airlines\'', M.lightShare(hub, 14) > 0 && M.lightShare(hub, 14) < 0.08, pct(M.lightShare(hub, 14)));
   check('nobody flies one at night', M.lightShare(busy, 2) === 0 && M.lightShare(hub, 2) === 0);
   const props = (b, f) => Array.from({ length: 100 }, (_, i) => M.lightType(b, f, i / 100)).filter((t) => t === 'CNA').length;
-  check('with a propeller at a small field, business jets at a hub', props(busy, teb) > 40 && props(busy, teb) < 60 && props(hub, ams) === 0, `${props(busy, teb)} % and ${props(hub, ams)} %`);
+  // Where nobody counted: what is based at the FAA's long runways, one jet in
+  // ten without airlines and all of them at a hub. Every one used to be a jet
+  // on a long runway without airlines, and half of them beside the first airliner.
+  const long = { ident: 'none', country: 'US', runways: [{ lengthFt: 8000, surface: 'hard' }] };
+  const short = { ident: 'none', country: 'US', runways: [{ lengthFt: 3000, surface: 'hard' }] };
+  check('with a propeller at a small field, business jets at a hub', props(busy, teb) > 80 && props(busy, teb) <= 90 && props(hub, ams) === 0, `${props(busy, teb)} % and ${props(hub, ams)} %`);
+  check('a long runway without airlines is not all business jets', props(M.fieldTraffic(table, long), long) === 90 && props(M.fieldTraffic(table, short), short) === 100);
 
   // Flown together, on the drawn field with a light aircraft's apron: they
   // stand on it, the runway stays one aeroplane's, and nobody is run down.
@@ -200,6 +206,81 @@ console.log('\nLight aircraft at fields that have airlines');
   check('both kinds land and leave', landed.size === 4 && down > 30 && up > 30);
   check('nobody close in the air', close < 90, `${close} s`);
   check('light aircraft begin on the small stands', wrong === 0, `${wrong}`);
+}
+
+// --- Light aircraft where somebody counts them ------------------------------
+
+// public/airports/lightcounts.json (scripts/build-lightcounts.mjs): the FAA's
+// own count of general aviation and air taxi at some 3,200 American airports.
+console.log('\nLight aircraft where they are counted');
+{
+  const counts = JSON.parse(readFileSync('public/airports/lightcounts.json', 'utf8'));
+  const idents = Object.keys(counts.airports);
+  const known = new Map(raw.airports.map((row) => [row[0], row]));
+  const strange = idents.filter((id) => {
+    const [ga, taxi, jets] = counts.airports[id];
+    return !known.has(id) || !['US', 'PR', 'VI', 'GU', 'MP', 'AS'].includes(known.get(id)[5])
+      || ![ga, taxi, jets].every(Number.isInteger) || ga < 0 || ga > 3000 || taxi < 0 || taxi > 3000 || jets < -1 || jets > 100;
+  });
+  check('the counts are of fields the index has, in America, and are counts', idents.length > 3000 && strange.length === 0, `${idents.length} fields, ${strange.length} strange: ${strange.slice(0, 5).join(' ')}`);
+
+  // What the one figure per kind of field made of them, and what is flown now.
+  const with_ = (ident) => M.fieldTraffic(table, field(ident), counts.airports[ident]);
+  let near = 0; let third = 0; let rule = 0; let real = 0;
+  for (const ident of idents) {
+    const [was, now] = [M.fieldTraffic(table, field(ident)).light, with_(ident).light];
+    rule += was; real += now;
+    if (was > now / 2 && was < now * 2) near += 1;
+    if (was * 3 <= now) third += 1;
+  }
+  console.log(`       the rule alone: ${Math.round(rule)} a day at these fields against ${Math.round(real)} counted; within a factor two at ${pct(near / idents.length)}, a third or less at ${pct(third / idents.length)}`);
+  check('the rule for the rest of the world is not far off in the middle', near / idents.length > 0.35 && rule / real > 0.3 && rule / real < 1.5);
+
+  const [vny, teb, pao, lga, atl] = ['KVNY', 'KTEB', 'KPAO', 'KLGA', 'KATL'].map(with_);
+  const said = (b, ident) => `${Math.round(b.light)} a day, ${pct(M.jetShare(b, field(ident)))} jets`;
+  check('Van Nuys is one of the busiest fields there is, and half of it has a propeller', vny.light > 600 && M.jetShare(vny, field('KVNY')) > 0.3 && M.jetShare(vny, field('KVNY')) < 0.7, said(vny, 'KVNY'));
+  check('Teterboro has its business jets, the ones for hire too', teb.light > 350 && M.jetShare(teb, field('KTEB')) > 0.7, said(teb, 'KTEB'));
+  check('Palo Alto is a short runway full of Cessnas', pao.light > 300 && M.jetShare(pao, field('KPAO')) < 0.05, said(pao, 'KPAO'));
+  // The FAA counts the regional airlines as air taxi; the route table flies them already.
+  check('a hub\'s air taxi is its airlines and is not flown twice', lga.light < 40 && atl.light < 40 && atl.airline === M.fieldTraffic(table, field('KATL')).airline, `LaGuardia ${Math.round(lga.light)}, Atlanta ${Math.round(atl.light)}`);
+  check('and what calls at a hub with nothing based there is a jet', M.lightType(atl, field('KATL'), 0.5) === 'CNJ');
+  check('a field without a count is flown as it was', M.fieldTraffic(table, field('EHHO')).light === 10 && M.fieldTraffic(table, field('EHHO')).counted === false);
+  // Offutt's row is all noughts: not reported, so the rule, and not a dead field.
+  check('a row without a movement in it is no count', counts.airports.KOFF.slice(0, 2).join() === '0,0' && with_('KOFF').light === 40 && !with_('KOFF').counted);
+  // Lake Hood's gravel has jets on its books, and none can use it.
+  check('no jets off gravel or a runway too short for one', counts.airports.Z41[2] >= 0 && with_('Z41').jets > 0 && M.jetShare(with_('Z41'), field('Z41')) === 0 && M.jetShare(with_('5NK'), field('5NK')) === 0 && M.jetShare(with_('KSNA'), field('KSNA')) > 0.1);
+  const peak = (b) => M.perHour(b, 11);
+  check('so the tower there is asked for as many as it can fly at noon, not for one aeroplane in a quarter of an hour', peak(vny) === M.MOST_LIGHT && peak(pao) === M.MOST_LIGHT && peak(M.fieldTraffic(table, field('KVNY'))) < 6, `${Math.round(peak(vny))} an hour against ${peak(M.fieldTraffic(table, field('KVNY'))).toFixed(1)}`);
+
+  // Standing outside: one for every four movements a day, thirty at most.
+  const grass = M.fieldTraffic(table, field('EHHO'));
+  const paved = M.fieldTraffic(table, { ident: 'none', country: 'US', runways: [{ lengthFt: 3000, surface: 'hard' }] });
+  check('a strip has three outside, a paved field six, Van Nuys an apron full', M.lightOutside(grass) === 3 && M.lightOutside(paved) === 6 && M.lightOutside(vny) === 30,
+    `${M.lightOutside(grass)}, ${M.lightOutside(paved)}, ${M.lightOutside(vny)}`);
+  const sna = with_('KSNA');
+  check('beside airliners no more of them than there are small stands, or three', sna.airline > 0 && M.lightOutside(sna) === 30 && M.lightOutside(sna, 0) === 3 && M.lightOutside(sna, 12) === 12
+    && Math.round(M.onStands(sna, 12) - M.onStands(sna, 12, 0)) === 27, `John Wayne: ${M.lightOutside(sna, 0)} with none, ${M.lightOutside(sna, 12)} with twelve`);
+
+  // A field like that flown: nothing but light aircraft, as many as a field
+  // is ever asked for, as many of them jets as Van Nuys has.
+  const made = drawn();
+  made.graph.stands.forEach((s) => { s.pitch = 20; });
+  const random = seeded(4177); let n = 0; let two = 0; let nearest = Infinity; let down = 0; let up = 0;
+  const sim = createAerodrome({
+    ...made, perHour: M.MOST_LIGHT, parked: 8, random: seeded(90210), name: () => ({ sign: `N${(n += 1)}`, type: M.lightType(vny, field('KVNY'), random()) }),
+    say: (kind) => { if (kind === 'vacated') down += 1; if (kind === 'airborne') up += 1; },
+  });
+  const hours = 4;
+  for (let t = 0; t < hours * 3600; t += 1) {
+    sim.update(1);
+    if (sim.crafts.filter((c) => ['landing', 'takeoff', 'ready'].includes(c.phase) && c.alt < 3).length > 1) two += 1;
+    const air = sim.crafts.filter((c) => c.alt > 30);
+    for (let i = 0; i < air.length; i += 1) for (let j = i + 1; j < air.length; j += 1) if (Math.abs(air[i].alt - air[j].alt) < 100) nearest = Math.min(nearest, metres(air[i], air[j]));
+  }
+  // In a circuit a mile and a half long two light aircraft pass half a
+  // kilometre apart and that is the circuit; three hundred metres is a fright.
+  check('a busy field of light aircraft: the runway stays one aeroplane\'s, and nobody flies into anybody', two === 0 && nearest > 300, `${two} s two on it, nearest at one height ${Math.round(nearest)} m`);
+  check('and something lands or leaves every few minutes', (down + up) / hours > 12, `${(down / hours).toFixed(1)} landings and ${(up / hours).toFixed(1)} take-offs an hour, asked for ${M.MOST_LIGHT} movements`);
 }
 
 // --- The sky between fields --------------------------------------------------

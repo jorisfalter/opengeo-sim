@@ -1,5 +1,15 @@
 # TODO
 
+## Lichte toestellen zoals de FAA ze telt (2026-12-30)
+
+- [x] **Drukke Amerikaanse velden waren bijna leeg, en op een lange baan vlogen alleen zakenjets** (2026-12-30)
+  Eén getal per soort veld (10/24/40 per dag) zat op 40 % van 3.248 FAA-velden binnen een factor twee: Van Nuys 40 tegen 904, Palo Alto 24 tegen 410. Nu `public/airports/lightcounts.json` (FAA Terminal Area Forecast 2024, publiek domein, 19 kB over de lijn; `node scripts/build-lightcounts.mjs`), door `tower.js` opgehaald; elders de oude regel. Aandeel jets uit de telling, elders 10 % op een lange baan zonder lijndienst tot 100 % bij een hub (`jetShare`). Buiten geparkeerd: één per vier bewegingen per dag, hoogstens 30 (`lightOutside`). `test-traffic.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-30: rebase op #200 zonder conflict; hersteld: zakenjets op grind en op banen onder 3.000 ft, en 44 velden met een lege telling (o.a. Offutt) waren uitgestorven. Lijnverkeer en licht verkeer door elkaar nagevlogen (15 of 20 lijn + 24 licht per uur, 64 uur elk): nooit twee op de baan, nooit binnen 300 m. Beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=KVNY` en `?start=KPAO` overdag: geparkeerde lichte toestellen en om de drie à vier minuten een start of landing? `?start=KTEB`: vooral zakenjets?
+- [ ] Eén baan doet hoogstens ~17–20 lichte toestellen per uur (echt Van Nuys: 100): touch-and-go en een kortere tussenruimte tussen twee lichte toestellen. Daarom vraagt `perHour` er hoogstens 24 (`MOST_LIGHT`).
+- [ ] Alleen de VS heeft tellingen; voor de rest van de wereld geen open bron gevonden.
+- [ ] Beeldtijd op een tablet op een druk veld niet gemeten.
+- [ ] `build-lightcounts.mjs` heeft nog geen regel in `package.json`.
+
 ## Zoeken in je eigen taal (2026-12-30)
 
 - [x] **"den haag", "bruxelles", "genève", "москва" en "東京" vonden niets** (2026-12-30)

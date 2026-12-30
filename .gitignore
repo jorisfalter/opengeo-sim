@@ -27,3 +27,6 @@ public/airports/index.pack.json
 # then running `git add .`.
 public/keys.json
 dist/keys.json
+
+# The FAA download scripts/build-lightcounts.mjs reads: fifteen megabytes, fetched once.
+data/taf/

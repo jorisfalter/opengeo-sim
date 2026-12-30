@@ -12,7 +12,7 @@ import {
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset } from '../base.js';
-import { LEAD_IN_S, MOST_ON_ONE, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
+import { LEAD_IN_S, MOST_ON_ONE, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, ownStand, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
 import { HIDDEN, PROP, SHOWN, propScale } from './airframes.js';
 import {
   fieldTraffic, hash as unit, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
@@ -102,6 +102,12 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let asking = null;
   const loadTable = () => (asking ??= fetch(asset('airports/frequencies.json')).then((res) => (res.ok ? res.json() : null))
     .then((json) => { table = json?.airports ?? null; }).catch(() => { asking = null; }));
+  // How many light aircraft a day a field really has, where that is counted
+  // (movements.js); without the file every field has what its kind has.
+  let counts = null;
+  let counting = null;
+  const loadCounts = () => (counting ??= fetch(asset('airports/lightcounts.json')).then((res) => (res.ok ? res.json() : null))
+    .then((json) => { counts = json?.airports ?? null; }).catch(() => { counting = null; }));
   // Who you talk to: desks.js. What it says goes out under that desk's name,
   // which can be a field that is no longer drawn here.
   const desks = createDesks({
@@ -125,6 +131,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       groundAt(place_.lat, place_.lon).catch(() => null),
       traffic.load().catch(() => null),
       loadTable(),
+      loadCounts(),
     ]);
     const wind = report(place_);
     // An airport is flown from its runways of 1,400 m and more, as it was. A
@@ -154,18 +161,20 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     const { table } = traffic;
     // Who flies here and how often: movements.js, the same numbers the sky
     // between fields is flown with.
-    const busy = fieldTraffic(table, place_);
+    const busy = fieldTraffic(table, place_, counts?.[place_.ident]);
+    // Beside airliners the light aircraft stand where an airliner does not fit.
+    const room = (ground?.stands ?? []).filter(ownStand).length;
     // On the stands to begin with: as many as this field has on the ground
     // at this hour, so a hub's apron is full, fuller at night, and Lilongwe's
     // has one or two. The first of them are the ones that will move.
-    const there = Math.round(onStands(busy, localHour(place_.lon, when())));
+    const there = Math.round(onStands(busy, localHour(place_.lon, when()), room));
     let filling = true; // the stands, before anybody moves
     let n = Math.floor(Math.random() * 1000);
     const name = () => {
       n += 1;
       // An airliner or somebody's own aeroplane: on the stands as many of
       // those as stand outside, and after that as many as fly at this hour.
-      const small = filling ? lightOutside(busy) / Math.max(1, there) : lightShare(busy, localHour(place_.lon, when()));
+      const small = filling ? lightOutside(busy, room) / Math.max(1, there) : lightShare(busy, localHour(place_.lon, when()));
       const airliner = table && busy.routes.length && unit('light', place_.ident, n) >= small;
       // Each airline as often as it really flies here, so a field's types
       // and liveries come in the proportions its timetable has them.
