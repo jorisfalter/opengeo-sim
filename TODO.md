@@ -1,5 +1,15 @@
 # TODO
 
+## Velden zonder hoogte (2026-12-30)
+
+- [x] **1.023 velden lagen op zeeniveau omdat OurAirports de hoogte leeg laat** (2026-12-30)
+  De index schrijft een lege hoogte als 0; 740 van die velden liggen echt boven 300 ft (Dunhuang 3.684, Liupanshui 6.437). Glijpad en PAPI mikten daar onder de baan, de daling ging naar zeeniveau en de hoogtemeter werd niet gezet. Nu `public/airports/elevations.json` (13 kB, Copernicus DEM via Open-Meteo, `npm run build:elevations`), door `airports.js` alleen gebruikt waar de index 0 zegt. `npm run test:elevations` (ook in `test:approach`), `docs/flight-view.md`. Review 2026-12-30: 88 velden nagemeten met een ander terreinmodel (SRTM): mediaan 7 ft verschil, hoogstens 72.
+- [ ] **Joris kijkt**: `?start=ZLDH`: staat de hoogtemeter op de baan op ongeveer 3.700 ft, en toont de PAPI op een gewone nadering twee rood, twee wit?
+- [ ] randomlander melden (`airports.js` en `public/airports/elevations.json` samen overnemen) en `npm run check:vendor ../randomlander`.
+- [ ] 54 velden hebben een gemeten drempel die meer dan 300 ft van de eigen veldhoogte ligt (HKLK: drempels 1.510, veld 2.074; YTMB: veld 457, echt ~1.430): met hetzelfde terreinmodel beslissen welke van de twee klopt.
+- [ ] Na een nieuwe bouw van de index: `npm run build:elevations` (de test faalt als er een veld op 0 zonder rij is).
+- [ ] Een 5xx op `frequencies.json`, `lightcounts.json` (`tower.js`) of `names.json` (`airports.js`) wordt de rest van het bezoek onthouden: via `fetchData` laten lopen.
+
 ## Startmenu met het toetsenbord (2026-12-30)
 
 - [x] **Typen, pijltjes en Enter in het startmenu, zonder muis** (2026-12-30)
