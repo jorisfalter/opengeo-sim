@@ -26,8 +26,8 @@
 // climbs to the base and runs along it, and is let go after `LONGEST_M`.
 //
 // **What is chosen and not measured**: the twenty degrees, the four metres a
-// second at the mouth, the widening of half a metre per metre climbed, the
-// factor two between the middle of a plume and its average, and how many days
+// second at the mouth, the widening of 0.4 m per metre climbed, the
+// factor three between the middle of a plume and its average, and how many days
 // in ten a station of each kind is running. No open source says which unit
 // is on today.
 import { overWater } from './contrails.js';
@@ -63,9 +63,9 @@ export function kindOf(source) {
 export const EXCESS_C = 20; // tower air over the day's
 export const EXIT_MS = 4; // how fast it leaves
 export const CALM_MS = 1.5; // there is always this much air moving
-export const SPREAD = 0.5; // metres wider per metre climbed
+export const SPREAD = 0.4; // metres wider per metre climbed
 export const LEVEL_SPREAD = 0.06; // and per metre drifted once it is level
-export const CORE = 2; // the middle of a plume against its average
+export const CORE = 3; // the middle of a plume against its average
 export const TOP_M = 1500; // no higher above the rim than this
 export const LONGEST_M = 6000;
 export const SHORTEST_M = 15; // less than this is not a cloud

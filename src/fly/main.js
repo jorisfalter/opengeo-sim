@@ -4584,7 +4584,7 @@ async function main() {
     // `?temp=` and `?dew=` are the sky's, and the steam's with it.
     const steamAir = reportAt(aircraft);
     plumes.update(aircraft, {
-      report: steamAir && (tempForced !== null || dewForced !== null)
+      report: tempForced !== null || dewForced !== null
         ? { ...steamAir, ...(tempForced === null ? {} : { tempC: tempForced }), ...(dewForced === null ? {} : { dewC: dewForced }) } : steamAir,
       seconds: flightClock,
     });

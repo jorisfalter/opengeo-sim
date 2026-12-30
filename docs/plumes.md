@@ -68,8 +68,8 @@ The cloud is then followed downwind in steps of ten metres:
 
 - its height is Briggs' plume rise, the two-thirds law, over the wind speed,
   up to the final rise, 1,500 m, or the base of a reported cloud deck;
-- it widens by half a metre for every metre climbed, and its middle is taken
-  to be twice as rich in tower air as its average;
+- it widens by 0.4 m for every metre climbed, and its middle is taken to be
+  three times as rich in tower air as its average;
 - the air it climbs into is colder (6.5 °C a kilometre) and its dew point
   falls more slowly, so it is damper up there, but never more than 95 %:
   saturated air would be a cloud and would be in the report. At the base of a
@@ -79,25 +79,29 @@ The cloud is then followed downwind in steps of ten metres:
 
 What that gives for Doel's two large towers (`npm run test:plumes`):
 
-| | long | up | wide at the end |
+| | long | up | radius at the end |
 | --- | --- | --- | --- |
-| winter morning, 2 / 0 °C, 8 kt | 1,320 m | 742 m | 426 m |
-| grey day, 10 / 6 °C, 10 kt | 1,600 m | 669 m | 389 m |
-| spring, 20 / 8 °C, 10 kt | 120 m | 118 m | 114 m |
-| summer, 30 / 12 °C, 8 kt | 40 m | 70 m | 90 m |
+| winter morning, 2 / 0 °C, 8 kt | 2,750 m | 1,210 m | 539 m |
+| grey day, 10 / 6 °C, 10 kt | 3,330 m | 1,090 m | 491 m |
+| spring, 20 / 8 °C, 10 kt | 300 m | 217 m | 142 m |
+| summer, 30 / 12 °C, 8 kt | 120 m | 146 m | 113 m |
 | desert, 40 / 0 °C | nothing | | |
-| calm frost, -5 / -6 °C | 230 m | 809 m | 459 m |
+| calm frost, -5 / -6 °C | 480 m | 1,321 m | 583 m |
 | winter morning under a deck at 470 m | 6,000 m | 300 m | |
 
-So it does what the real one does: a leaning cloud a kilometre long on a damp
+(Radius at the end, where it has faded out. A small gas station's tower,
+mouth 14 m, on the grey day: see the test.)
+
+So it does what the real one does: a leaning cloud kilometres long on a damp
 winter day, a column in still frost, a puff over the rim in a dry summer, and
 a sheet under the overcast. The temperature, dew point, wind and cloud base
 are the ones the flight already has (the METAR or the model, `weather.js`).
 `?temp=` and `?dew=` change it as they change the sky.
 
 The twenty degrees, the four metres a second at the mouth, the widening, the
-factor two and the 95 % are chosen and not measured. No photograph was
-compared.
+factor three and the 95 % are chosen and not measured. The first choice (half
+a metre, factor two) gave Doel a 40 m puff on a summer day, smaller than its
+own tower, which is not what stands there. No photograph was compared.
 
 ## How it is drawn
 

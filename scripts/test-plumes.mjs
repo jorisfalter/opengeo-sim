@@ -55,13 +55,14 @@ const shapes = {};
 for (const [name, air] of Object.entries(days)) {
   shapes[name] = plumeShape(big, air);
   const s = shapes[name];
-  console.log(`      ${name}: ${s ? `${s.lengthM} m long, ${Math.round(s.riseM)} m up, ${Math.round(s.points.at(-1).r)} m wide at the end${s.cloud ? ', into cloud' : ''}` : 'nothing'}`);
+  console.log(`      ${name}: ${s ? `${s.lengthM} m long, ${Math.round(s.riseM)} m up, ${Math.round(s.points.at(-1).r)} m radius at the end${s.cloud ? ', into cloud' : ''}` : 'nothing'}`);
 }
 const [winter, grey, spring, summer, desert, frost] = Object.values(shapes);
 check('a winter morning: over a kilometre long and half a kilometre up, and it ends', winter && winter.lengthM > 1000 && winter.lengthM < LONGEST_M && winter.riseM > 500 && !winter.cloud,
   `${winter?.lengthM} m`);
-check('a grey day: some hundreds of metres', grey && grey.lengthM > 200 && grey.lengthM < 3000 && !grey.cloud, `${grey?.lengthM} m`);
-check('a dry spring day: a puff over the rim', spring && spring.lengthM >= 20 && spring.lengthM < 200, `${spring?.lengthM} m`);
+check('a grey day: kilometres too, and it ends', grey && grey.lengthM > 1000 && grey.lengthM < LONGEST_M && !grey.cloud, `${grey?.lengthM} m`);
+check('a dry spring day: a small cloud over the rim', spring && spring.lengthM >= 100 && spring.lengthM < 600 && spring.riseM < 400, `${spring?.lengthM} m`);
+check('a hot summer day: a puff', summer && summer.lengthM < 200 && summer.riseM < 200, `${summer?.lengthM} m`);
 check('each drier day it clears lower', winter.riseM > grey.riseM && grey.riseM > spring.riseM && spring.riseM > summer.riseM,
   [winter, grey, spring, summer].map((s) => Math.round(s.riseM)).join(' > '));
 check('in the desert there is none', desert === null);

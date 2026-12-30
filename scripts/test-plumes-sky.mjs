@@ -74,9 +74,9 @@ const check = (what, got, good) => {
 
 await send('Runtime.enable');
 await send('Page.enable');
-// Brussels at noon with every station running, whatever today's draw is. No
-// wind, so the air is the ordinary day plumelayer.js assumes without a report.
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EBBR&time=12:00&wind=0&coach=0&cloud=FEW200&vis=60000&plumes=2` });
+// Brussels at noon with every station running, whatever today's draw is, in
+// still air of 2 °C with a dew point of 0, whatever today's weather is.
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EBBR&time=12:00&wind=0&coach=0&cloud=FEW200&vis=60000&plumes=2&temp=2&dew=0` });
 for (let i = 0; i < 180 && !(await evaluate('!!window.__fly')); i += 1) await sleep(1);
 if (!(await evaluate('!!window.__fly'))) { console.error('niet geladen'); process.exit(1); }
 note('page loaded');
@@ -86,16 +86,16 @@ const read = async () => JSON.parse(await evaluate(`JSON.stringify((() => {
   return { on: !!sky.air?.state.on, drawn: sky.air?.state.plumes, ...plumes.state() };
 })())`));
 let real = null;
-for (const until = Date.now() + WATCH * 1000; Date.now() < until && !(real?.on && real.plumes?.length >= 3);) {
+for (const until = Date.now() + WATCH * 1000; Date.now() < until && !(real?.on && real.plumes?.length === 4);) {
   await sleep(2);
   real = await read();
 }
 note('the towers have their ground');
 check('the sky is drawn by the shader the plumes are in', real.on, real.on);
 check('the file came, and four are in reach of Brussels', `${real.towers} towers, ${real.near} near`, real.towers > 1000 && real.near === 4);
-check('the nearest is Vilvoorde, six kilometres off, and it steams', JSON.stringify(real.plumes[0]),
-  Math.abs(real.plumes[0].km - 6) < 1.5 && real.plumes[0].lengthM > 15 && real.plumes[0].show === 1);
-check('what the layer made is what the shader has', `${real.pieces} pieces, ${real.drawn} drawn`, real.pieces >= 6 && real.pieces <= 16 && real.drawn === real.pieces);
+check('the nearest is Vilvoorde, six kilometres off, and in still cold air its steam stands up', JSON.stringify(real.plumes[0]),
+  Math.abs(real.plumes[0].km - 6) < 1.5 && real.plumes[0].riseM > 200 && real.plumes[0].riseM > real.plumes[0].lengthM && real.plumes[0].show === 1);
+check('what the layer made is what the shader has', `${real.pieces} pieces, ${real.drawn} drawn`, real.pieces >= 8 && real.pieces <= 16 && real.drawn === real.pieces);
 
 // One made by hand across the middle of the picture, drawn and not drawn
 // inside one turn of the page, and the two pictures compared.
@@ -143,7 +143,8 @@ check('against the sky it is a white cloud, where it is', `${open.band.toFixed(1
 const down = await look('over-ground', { alt: 3000, pitch: -20, away: 4000 });
 check('looking down on one it is in front of the ground', `${down.band.toFixed(1)} lighter`, down.band > 60);
 const hill = await look('behind-ground', { alt: 1500, pitch: -12, away: 60000 });
-check('under the ground there is none', `${hill.changed} pixels changed`, hill.changed === 0);
+// A tile that sharpens between the two pictures is a few pixels; a plume is thousands.
+check('under the ground there is none', `${hill.changed} pixels changed`, hill.changed < 50 && Math.abs(hill.band) < 1);
 
 if (SHOTS) {
   // The real one: from over the field towards Vilvoorde.
@@ -155,7 +156,7 @@ if (SHOTS) {
     const t = plumes.state().plumes[0];
     const n = (t.lat - lat) * 111; const e = (t.lon - lon) * 111 * Math.cos(c.latitude);
     await new Promise((r) => setTimeout(r, 6000));
-    camera.setView({ destination: V.fromDegrees(lon, lat, 500), orientation: { heading: Math.atan2(e, n), pitch: 0.02, roll: 0 } });
+    camera.setView({ destination: V.fromDegrees(lon, lat, 300), orientation: { heading: Math.atan2(e, n), pitch: 0.05, roll: 0 } });
     scene.render(); scene.render();
     return scene.canvas.toDataURL('image/png');
   })()`);
