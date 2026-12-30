@@ -11,7 +11,8 @@ import { resolve } from 'node:path';
 
 import { cityOf, matchedAlias, nearestAirports, searchAirports, useAirports } from '../src/fly/airports.js';
 import { kmTo } from '../src/fly/gazetteer.js';
-import { allTowns, fieldsNear, fieldsNearYou, foldTown, forgetTowns, loadTowns, namesATown, searchRows, searchTowns, townWhere, townsReady, useTowns } from '../src/fly/towns.js';
+import { allTowns, fieldsNear, fieldsNearYou, foldTown, forgetTowns, loadTowns, namesATown, oneSlip, respell, searchForgiving, searchRows, searchTowns, townWhere, townsReady, useTowns } from '../src/fly/towns.js';
+import { typedSurvey } from './lib/typed-survey.mjs';
 
 const read = async (path) => JSON.parse(await readFile(resolve(path), 'utf8'));
 const index = await read('public/airports/index.json');
@@ -420,6 +421,67 @@ everyTown.forEach((each, i) => {
 });
 console.log(`  near me, from ${asked} towns on every continent: ${asked - lonely} have a field within 150 km`);
 ok('near me finds a field within 150 km of 95 towns in a hundred', lonely / asked < 0.05, `${lonely} of ${asked} do not`);
+
+// --- The way people actually type an airport: with the word "airport", with
+// its code beside its town, the words the other way round — and with a slip
+// of the finger. All of these found nothing.
+{
+  const firstOf = (query) => rowsFor(query)[0]?.airport.ident ?? null;
+  for (const [query, ident] of [
+    ['schiphol airport', 'EHAM'], ['amsterdam schiphol', 'EHAM'], ['Schiphol Amsterdam', 'EHAM'],
+    ['jfk airport', 'KJFK'], ['new york jfk', 'KJFK'], ['paris cdg', 'LFPG'], ['heathrow london', 'EGLL'],
+    ['flughafen zürich', 'LSZH'], ['aéroport de chambéry', 'LFLB'], ['FR-0278 airport', 'FR-0278'],
+    ['tokyo narita', 'RJAA'], ['idlewild airport', 'KJFK'],
+  ]) ok(`"${query}" is ${ident}`, firstOf(query) === ident, String(firstOf(query)));
+  // "… airport" is the query without it: the same rows as the bare word.
+  for (const word of ['paris', 'london', 'liege', 'innsbruck', 'ams']) {
+    ok(`"${word} airport" gives what "${word}" gives`, idents(`${word} airport`).join() === idents(word).join(),
+      `${idents(`${word} airport`).join(' ')} / ${idents(word).join(' ')}`);
+  }
+  ok('"airport" alone is still a word to look for', idents('airport').length === 8);
+  ok('one word finds what it found', top('schiphol').join() === 'EHAM' && top('qqzzxx').length === 0);
+  ok('the query in one piece stays in front of the words apart',
+    top('new york')[0] === 'KJFK' && top('san francisco')[0] === 'KSFO' && top('paris orly')[0] === 'LFPO');
+
+  ok('one slip: left out, doubled, wrong, swapped', oneSlip('amsterdm', 'amsterdam') && oneSlip('pariss', 'paris')
+    && oneSlip('barcelina', 'barcelona') && oneSlip('yrok', 'york'));
+  ok('…and not two, and not the word itself', !oneSlip('amstrdm', 'amsterdam') && !oneSlip('paris', 'paris')
+    && !oneSlip('yrko', 'york'));
+  const forgiving = (query) => searchForgiving(query, (text) => searchAirports(text, 8), nearestAirports, { limit: 8 });
+  for (const [query, meant, ident] of [
+    ['amsterdm', 'amsterdam', 'EHAM'], ['barcelna', 'barcelona', 'LEBL'], ['heatrow', 'heathrow', 'EGLL'],
+    ['new yrok', 'new york', 'KJFK'], ['los angles', 'los angeles', 'KLAX'], ['schipol airport', 'schiphol airport', 'EHAM'],
+    ['syndey', 'sydney', 'YSSY'], ['Zürih', 'zurich', 'LSZH'],
+  ]) {
+    const got = forgiving(query);
+    ok(`"${query}" is taken for "${meant}"`, got.meant === meant && got.rows[0]?.airport.ident === ident,
+      `${got.meant}: ${got.rows[0]?.airport.ident}`);
+  }
+  ok('a word that is found is not respelt', forgiving('paris').meant === null && forgiving('tokio').meant === null
+    && respell('paris').length === 0);
+  ok('nonsense stays nothing', forgiving('qqzzxx').rows.length === 0 && forgiving('qqzzxx').meant === null);
+  ok('a short word is left alone: four letters only swapped', respell('rmoe').join() === 'rome' && respell('rme').length === 0
+    && respell('roma').length === 0 && respell('nomw').length === 0);
+
+  const t4 = performance.now();
+  const kinds = typedSurvey(list, everyTown, (query) => forgiving(query).rows, { fields: 12, places: 12 });
+  const asked = Object.values(kinds).reduce((sum, kind) => sum + kind.asked, 0);
+  for (const [kind, { asked: of, found, missed }] of Object.entries(kinds)) {
+    console.log(`  typed, ${kind}: ${found} of ${of} in the first four rows${missed.length ? ` (not: ${missed.slice(0, 3).join(', ')})` : ''}`);
+  }
+  const share = (kind) => (kinds[kind] ? kinds[kind].found / kinds[kind].asked : 0);
+  // Before: 0 %, 4 %, 9 %, 24 %, 3 %, 3 %, and 4 % and 0 % for the two slips.
+  ok('code + "airport" finds the airport', share('code + airport') > 0.97);
+  ok('town + code finds the airport', share('town + code') > 0.97);
+  ok('town + "airport" finds a field there', share('town + airport') > 0.95);
+  ok('a word of the name + "airport" finds it', share('name + airport') > 0.85);
+  ok('town and name, either way round', share('town + name') > 0.97 && share('name + town') > 0.97);
+  ok('a letter left out of a large town still finds it, 7 in 10', share('a letter left out') > 0.7);
+  ok('two letters swapped, 8 in 10', share('two letters swapped') > 0.75);
+  const eachTyped = (performance.now() - t4) / asked;
+  console.log(`  typed: ${eachTyped.toFixed(1)} ms a query over ${asked}, misspelt ones included`);
+  ok('…and stays a keystroke', eachTyped < 80, `${eachTyped.toFixed(1)} ms`);
+}
 
 // And the towns have to stay a keystroke too.
 const t3 = performance.now();

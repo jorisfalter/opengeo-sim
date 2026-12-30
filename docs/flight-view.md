@@ -432,6 +432,56 @@ them). `node scripts/build-town-search.mjs <dir>` reads them from
 `countryInfo.txt`; without the directory it carries over the names the file
 already has. (2026-12-29)
 
+**Found by how you type it.** The whole query had to stand in the name, the
+town or the other names of a field in one piece. So the commonest ways of
+asking for an airport found nothing: "schiphol airport" (it is "Amsterdam
+Airport Schiphol"), "amsterdam schiphol", "jfk airport" and "paris cdg" (a code
+is in no name), and any slip of the finger — "amsterdm", "barcelna" — ended at
+"Nothing found", which reads as "this simulator does not have Amsterdam".
+Measured over the airports with a three-letter code and a runway of 8,000 ft
+or more, every third one, the field itself in the four rows that show without
+scrolling (for "town + airport": a field within 150 km):
+
+| typed | before | after |
+| --- | --- | --- |
+| code + "airport" ("jfk airport") | 0 of 308 | 308 |
+| town + code ("paris cdg") | 13 of 308 | 308 |
+| town + "airport" | 29 of 308 | 308 |
+| longest word of the name + "airport" ("schiphol airport") | 66 of 270 | 257 |
+| town + that word, and that word + town | 9 and 8 of 270 | 270 and 270 |
+| a large town with a letter left out of the middle | 13 of 339 | 263 |
+| the same with two letters swapped | 0 of 327 | 280 |
+
+Three things, in `airports.js` and `towns.js`. The words for "airport" in six
+languages are taken out of a query that says more than that (`withoutFiller`),
+so "paris airport" is "paris", rows and order. When fewer than four fields
+have the query in one piece, the fields that carry every word of it wherever
+it stands are added behind them (`searchByWords`): a word counts when a word
+of the field begins with it or when it is the field's code, and a word of two
+letters beside a longer one ("de", "of") may be missing. And when nothing
+answers at all, the query is looked for once more with one slip put right
+(`respell`, `searchForgiving`): a word that no town or airfield has becomes a
+word that one does, one letter left out, doubled, wrong or swapped away and
+beginning with the same letter, the word of the largest town first; up to
+three spellings are tried, because "los angles" is one slip from "angels" as
+well. A word of four letters is only ever two swapped ("new yrok"), shorter
+ones are left alone, and a word that is found is never respelt. The menu says
+what it did — "Nothing called “amsterdm”. Showing “amsterdam”:" — in the line
+a screen reader hears. One word that is spelt right finds exactly what it
+found before. Cost in Node on the build machine: a query of several words
+that has fewer than four hits reads the names a second time ("santa cruz de
+la sierra" 8 -> 21 ms; "new york", "paris" and every single word as before);
+a misspelt one is searched twice (11 -> 38 ms), and the first misspelt word
+of a letter reads the folded texts for the words that begin with it (60 ms
+once, 3 ms after), where listing the words of all 31,807 towns up front took
+half a second. The towns have to be loaded
+before a spelling is guessed, so nothing flashes by while the files arrive.
+Not done: two slips in one word, a wrong first letter, and places that are
+neither a town nor a field ("hawaii", "maldives", "matterhorn"); "paris
+beauvais" still finds nothing, because Beauvais is not filed under Paris.
+`npm run test:search` holds a floor under each row of the table, and
+`npm run test:startmenu` types two of them into the page. (2026-12-30)
+
 **Near me.** The same list without typing: the button beside the search box
 asks the browser where it is (permission is only asked after the press) and
 `fieldsNearYou` in `towns.js` answers with up to six fields, by the same

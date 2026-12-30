@@ -23,6 +23,7 @@
 // the site without it searches the way it always did.
 import { asset, fetchData } from '../base.js';
 import { bearingFrom, kmTo } from './gazetteer.js';
+import { airportTexts, withoutFiller } from './airports.js';
 import { isMilitary } from './military.js';
 
 const FT = 0.3048;
@@ -311,13 +312,17 @@ export function fieldsNearYou({ lat, lon }, nearest, { count = 6, fits } = {}) {
  * the airfields elsewhere that carry the word (see `meant` below).
  */
 export function searchRows(query, airports, nearest, { limit = 8, fits } = {}) {
-  const q = foldTown(query ?? '');
-  const whole = ` ${q} `;
+  const full = foldTown(query ?? '');
+  // "schiphol airport" asks for Schiphol and "paris airport" for Paris: the
+  // word for an airport is not part of the name of either.
+  const q = withoutFiller(full);
   const coded = (airport) => airport.ident.toLowerCase() === q || (airport.iata ?? '').toLowerCase() === q;
+  const whole = ` ${q} `;
   const named = (airport) =>
     coded(airport)
     || ` ${foldTown(`${airport.name} | ${airport.city ?? ''} | ${airport.other ?? ''}`)} `.includes(whole);
-  const ranked = rankedTowns(query, 3);
+  const asTyped = rankedTowns(full, 3);
+  const ranked = asTyped.length || q === full ? asTyped : rankedTowns(q, 3);
   const near = (wholeName) => {
     const rows = [];
     ranked.forEach(({ town, rank }, nth) => {
@@ -351,4 +356,107 @@ export function searchRows(query, airports, nearest, { limit = 8, fits } = {}) {
     rows.push(row);
   }
   return rows.slice(0, limit);
+}
+
+// ---------------------------------------------------------------- one slip
+//
+// "amsterdm", "barcelna", "heatrow": one letter left out, doubled, wrong or
+// swapped with its neighbour, and the box said "no airfield or town", which
+// reads as "this simulator does not have Amsterdam". Measured over the towns
+// of 300,000 people and more, a letter left out of the middle of the name:
+// 13 of 339 still found a field near the town, and none of 327 with two
+// letters swapped.
+
+// Shorter than this and one letter is too much of the word: "rome" is one
+// slip from "nome", "roma", "home" and "rose".
+const SLIP_FROM = 5;
+
+/** True when `typed` is `word` with one slip of the finger in it. */
+export function oneSlip(typed, word) {
+  const a = typed.length;
+  const b = word.length;
+  if (Math.abs(a - b) > 1 || typed === word) return false;
+  let i = 0;
+  while (i < a && i < b && typed[i] === word[i]) i += 1;
+  if (a < b) return typed.slice(i) === word.slice(i + 1);
+  if (a > b) return typed.slice(i + 1) === word.slice(i);
+  if (typed.slice(i + 1) === word.slice(i + 1)) return true;
+  return typed[i] === word[i + 1] && typed[i + 1] === word[i] && typed.slice(i + 2) === word.slice(i + 2);
+}
+
+const sameLetters = (a, b) => [...a].sort().join('') === [...b].sort().join('');
+
+// Every word of a town or an airfield that begins with a given letter. Read
+// out of the folded texts a letter at a time, and only once a search has
+// found nothing: taking 31,807 towns apart to list their words was half a
+// second in which the page stood still.
+let spellings = new Map();
+let spellingsOf = [];
+const wordsFrom = (letter) => {
+  const texts = airportTexts();
+  if (spellingsOf[0] !== places || spellingsOf[1] !== texts) {
+    spellings = new Map();
+    spellingsOf = [places, texts];
+  }
+  let words = spellings.get(letter);
+  if (!words) {
+    words = new Set();
+    // A word ends at a space, or at the `;` and `|` that hold the towns apart.
+    const safe = letter.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+    const from = new RegExp(`(?:^|[ ;|])(${safe}[^ ;|]{${SLIP_FROM - 2},})`, 'g');
+    const read = (text) => {
+      for (const found of text.matchAll(from)) words.add(found[1]);
+    };
+    for (const text of texts) read(text);
+    for (const place of places ?? []) read((place.text ??= fold(place.raw, true)));
+    spellings.set(letter, words);
+  }
+  return words;
+};
+
+/**
+ * The query with its misspelt words put right: up to three spellings, the
+ * likeliest first, and none when there is nothing to put right. A word is
+ * only touched when no town or airfield has it, and then it becomes a word
+ * one slip away that begins with the same letter — people get the first
+ * letter right — the word of the largest town first. Four letters are only
+ * ever two swapped ("yrok"). The spellings differ in the first misspelt
+ * word: "los angles" is one slip from "angels" as well as from "angeles",
+ * and only the search can tell which was meant.
+ */
+export function respell(query) {
+  const typed = foldTown(query ?? '').split(' ');
+  let choices = null;
+  const words = typed.map((word) => {
+    if (word.length < SLIP_FROM - 1) return word;
+    const known = wordsFrom(word[0]);
+    if (known.has(word)) return word;
+    const like = [...known]
+      .filter((other) => oneSlip(word, other) && (word.length >= SLIP_FROM || sameLetters(word, other)))
+      .map((other) => [other, rankedTowns(other, 1)[0]?.town.size ?? 0])
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, 3)
+      .map(([other]) => other);
+    if (!like.length) return word;
+    if (choices) return like[0];
+    choices = like;
+    return null;
+  });
+  return (choices ?? []).map((choice) => words.map((word) => word ?? choice).join(' '));
+}
+
+/**
+ * `searchRows`, and when that finds nothing, once more with the spelling put
+ * right. `search` is the airfield search (`searchAirports` with its limit).
+ * Returns { rows, meant }: `meant` is what was searched for instead, so the
+ * page can say so, and null when the query was searched as typed.
+ */
+export function searchForgiving(query, search, nearest, options) {
+  const rows = searchRows(query, search(query), nearest, options);
+  if (rows.length) return { rows, meant: null };
+  for (const meant of respell(query)) {
+    const again = searchRows(meant, search(meant), nearest, options);
+    if (again.length) return { rows: again, meant };
+  }
+  return { rows, meant: null };
 }
