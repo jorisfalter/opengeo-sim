@@ -22,10 +22,12 @@ export function spoken(text) {
     .replace(/\bstand ([A-Z]{0,2})(\d+)([A-Z]?)\b/g, (_, a, n, b) => `stand ${[...a].map((c) => ALPHA[c]).join(' ')} ${digits(n)} ${[...b].map((c) => ALPHA[c]).join(' ')}`.replace(/\s+/g, ' ').trim())
     .replace(/\bQNH (\d+)/g, (_, n) => `Q N H ${digits(n)}`)
     .replace(/(\d{3})°/g, (_, n) => `${digits(n)} degrees`)
+    .replace(/\b([1-9])00 feet/g, (_, h) => `${digits(h)} hundred feet`)
     .replace(/\b(\d{1,2})(\d)00 feet/g, (_, t, h) => `${digits(t)} thousand${h === '0' ? '' : ` ${digits(h)} hundred`} feet`)
     .replace(/(\d+) kt/g, (_, n) => `${digits(n)} knots`)
     .replace(/(\d+) mile/g, (_, n) => `${n.length > 1 ? n : digits(n)} mile`)
-    .replace(/\b\d{2,}\b/g, (n) => digits(n));
+    // "Twelve o'clock" is a place to look, not a number read out.
+    .replace(/\b\d{2,}\b(?! o'clock)/g, (n) => digits(n));
 }
 
 export const windWords = (report) => {

@@ -1,5 +1,13 @@
 # TODO
 
+## Verkeersinformatie op de radio (2026-12-30)
+
+- [x] **De verkeersleider zegt waar ander verkeer zit** (2026-12-30)
+  "traffic, 2 o'clock, 4 miles, crossing right to left, 1000 feet above, Boeing 737", antwoord "Looking out". Binnen 5 NM en 1.500 ft, naderend, tussen negen en drie uur; 40 s tussen twee meldingen, hetzelfde toestel eens per vier minuten. `trafficinfo.js`, `npm run test:trafficinfo` (in `test:veld`), `docs/trafficinfo.md`. Gesimuleerd: 18 van 22 toestellen genoemd in 144 min bij 30 bewegingen per uur (was 0). "600 feet" klinkt nu als "six hundred feet". Review 2026-12-30: bij 4× en 8× snelheid stapelden de meldingen zich op vóór een klaring; de 40 s gelden nu ook in echte tijd.
+- [ ] **Joris luistert**: `?start=EHAM` overdag, geluid aan, starten, `Y` bij de overdracht, rondvliegen op 2.000–4.000 ft: komt de melding, en zit het toestel waar hij zegt? Te vaak: `GAP_S`/`AGAIN_S` in `trafficinfo.js`.
+- [ ] "Traffic in sight" gaat op afstand, niet op zicht.
+- [ ] De toren laat je nog niemand volgen ("follow the Boeing on 3 mile final"); een veld zonder toren zegt niets.
+
 ## Watertorens, tanks en silo's (2026-12-30)
 
 - [x] **Watertorens, opslagtanks en silo's staan er nu, wereldwijd** (2026-12-30)
