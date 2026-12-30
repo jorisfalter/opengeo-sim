@@ -83,6 +83,7 @@ import {
 import { createPapi } from './papi.js';
 import { createLights } from './lights.js';
 import { createCraftLights } from './craftlights.js';
+import { ownCraft } from './craftlamps.js';
 import { MOST, MOST_TOUCH, trailAir } from './contrails.js';
 import { createWindsocks } from './windsocks.js';
 import { createControlTowers } from './controltowers.js';
@@ -3847,6 +3848,18 @@ async function main() {
       held = null;
     },
   });
+  // The lamps on the aeroplanes: the others', and from outside your own,
+  // which the film of a flight shows too.
+  let othersLit = [];
+  function lightUp(position) {
+    const mine = ownCraft(type.shape, aircraft, {
+      outside: view !== 'cockpit' || film.playing,
+      at: position,
+      onRunway: tower.onRunway,
+      landing: landingLamp(aircraft) > 0,
+    });
+    craftLights.update(mine ? othersLit.concat(mine) : othersLit, sky.state ?? null);
+  }
   function filmFrame(dt, wall) {
     const pose = film.step(dt, wall);
     if (!pose) return;
@@ -3856,8 +3869,10 @@ async function main() {
     detailFor(aircraft);
     if (aircraft.agl < 1500 && !googleWorld) wantStrip(aircraft.lat, aircraft.lon);
     model.setGear(aircraft.gear !== false);
-    model.update(drawnPlace(wall), aircraft.heading, aircraft.pitch, aircraft.bank,
+    const place = drawnPlace(wall);
+    model.update(place, aircraft.heading, aircraft.pitch, aircraft.bank,
       { ...pose, groundSpeed: pose.speed, legGround: stance.legs });
+    lightUp(place);
     film.look(pose);
     dressField();
     sound.update(aircraft, {});
@@ -4565,7 +4580,8 @@ async function main() {
       atHold: taxi.parked && taxi.kind === 'runway',
       way: wayDown(target),
     });
-    craftLights.update(tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit, sky.state ?? null);
+    othersLit = tower.lit.length ? tower.lit.concat(traffic.lit) : traffic.lit;
+    lightUp(position);
     // Your own plan wins the map whenever you have one; the scripted valley
     // route only shows while it is the thing being flown.
     if (!unseen) recorder.update(aircraft, {

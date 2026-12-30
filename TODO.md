@@ -8,6 +8,16 @@
 - [ ] Niet gemeten op een echte tablet.
 - [ ] Geprobeerd en teruggedraaid: hoogtes lezen uit terreintegels zonder watermasker (Schiphol 6,17 → 3,19 MB terrein in 40 s). De server maakt dan een ander net (mediaan 2–17 cm, 5 % tot 1 m, meters op kliffen), dus dingen zouden zweven of zakken. `docs/loading.md`.
 
+## Bruggen staan overeind (2026-12-29)
+
+- [x] **Bruggen zijn nu een dek op pijlers, wereldwijd** (2026-12-29)
+  Een brug was verf op de grond en boven water niets: auto's reden over de golven. Uit dezelfde OpenFreeMap-tegel als de auto's (`brunnel=bridge`), geen extra download: `bridgetiles.js` (welke, hoe hoog, het net), `bridges.js` (tekenen), in de cellen van `cars.js`; auto's en treinen rijden over het dek. `?bridges=0`. `node scripts/test-bridges.mjs` (via `test-cars.mjs` in `test:veld`), `docs/bridges.md`. Review 2026-12-29: rebase op #195 zonder conflict; hersteld: een viaduct zakte tot op de grond waar zijn `layer` wisselt (tien echte tegels: 294 uiteinden → 17), een brug met zijn eind net over een tegelrand was een muur (Lagos 546 % → 12 %), en auto's doken bij de tegelrand van het dek. Build, alle node-tests uit CI en `test-bridges-sky.mjs` (Lagos, software) groen.
+- [ ] **Joris kijkt**: `?lat=6.511&lon=3.405&alt=300&hdg=0` (Lagos) en `?lat=34.69&lon=135.5&alt=300&hdg=0` (Osaka, viaducten door de stad; niet in beeld bekeken): geloofwaardig? Soepel op de tablet (niet gemeten)?
+- [ ] Korte viaducten op vlak land zijn een bult (het terrein kent geen taluds); een vrachtwagen eronder rijdt door het dek. Een afrit die maar 20 m als brug op de kaart staat, valt in die 20 m naar de grond.
+- [ ] Een lang viaduct over een diep dal zakt op een tegelrand tot 6,5 m boven de dalbodem.
+- [ ] Geen bogen, kabels of torens; bruggen verschijnen pas op 3,5 km (1,5 km op touch) en niet boven 1.800 m.
+- [ ] Lantaarns blijven onder het dek op de grond; schepen en vliegtuigen gaan door een brug heen.
+- [ ] `test-bridges-sky.mjs` in `package.json` en in de `sky`-job van CI (`.github/`, wacht op Joris).
 ## Wachten voor de baan, op elk veld (2026-12-29)
 
 - [x] **Taxiënd verkeer stak op grote velden de baan over vóór een lander of starter** (2026-12-29)
@@ -102,7 +112,7 @@
 - [x] **Parkeerterreinen hebben nu asfalt en geparkeerde auto's, wereldwijd** (2026-12-28)
   Steekproef van 48 verharde velden: 38 hebben een parkeerterrein binnen 2,5 km, geen enkel werd getekend. Uit dezelfde Overture-tegel als de masten (geen extra download), `parktiles.js`/`parkedcars.js`, `?parked=0`, `docs/parked.md`. Niet onder een nationale luchtfoto. Vakken tegenover getelde vakken: mediaan 1,05 (41 terreinen). Review 2026-12-28: rebase op #163 zonder conflict; `test:parked -- --live` gaf dezelfde tabel; in Googles 3D-wereld bleven de auto's staan, nu uit; build, `test:pylons`, `test:approach`, `test:fdm`, `test:roads`, `test:groundpaint`, `test:veld` groen; beeld niet gezien.
 - [ ] **Joris kijkt**: `?start=EGKK`, `?start=LGAV`, `?start=FACT`: staan de auto's goed op het asfalt, en blijft het soepel op de tablet (niet gemeten)?
-- [ ] Bruggen liggen nog plat op het water: 27 van de 48 velden hebben er een langer dan 60 m, 14 een langer dan 150 m.
+- [x] Bruggen liggen nog plat op het water (2026-12-29): zie "Bruggen staan overeind".
 - [ ] Een weg door een parkeerterrein wordt niet vrijgehouden: er kan een auto op staan.
 - [ ] `test:parked` in de `build`-job en `test:parked:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 ## Grote velden drukker, en de toren maakt plaats voor jou (2026-12-28)
@@ -405,7 +415,10 @@
 
 - [x] **Verkeer draagt zijn lichten** (2026-12-28): rood/groen/wit volgens de bogen (110°/140°), rood knipperlicht, witte flitsers van baan tot baan, landingslicht; voor het verkeer van de toren, van de velden hiernaast en in de lucht. `craftlamps.js` (rekenwerk), `craftlights.js` (punten), `?craftlights=0`. `npm run test:craftlights`, `npm run test:craftlights:sky`, `docs/craftlights.md`. Review 2026-12-28: rebase op #127 zonder conflict; build, `test:craftlights` (58 goed), `test:lights`, `test:approach`, `test-traffic`, `test-terminal`, `test-station` groen; geen download erbij.
 - [ ] **Niemand heeft het gezien** (geen GPU bij bouw en review): Joris, `?start=EHAM&time=22:00`, een paar minuten wachten; ook overdag kijken of de flitsers niet te fel zijn. Knoppen: `PIXELS` in `craftlights.js`, `REACH_M` en `burn()` in `craftlamps.js`.
-- [ ] Je eigen toestel heeft geen lichten (buitenaanzicht 's nachts donker). Zelfde module: een tiende craft met de maten uit `fleet.js`.
+- [x] **Je eigen toestel draagt zijn lichten** (2026-12-29): in chase, top-down, free look en de film dezelfde negen lampen als het verkeer (`OWN_LAMPS`, `ownCraft` in `craftlamps.js`), per type op de eigen maten; flitsers op de baan (toren), vanaf 40 kt en in de lucht. Review 2026-12-29: de knipperlichten van de A380 zaten in de romp en de flitsers van A320, A380 en Concorde achter vleugel of winglet; verplaatst, en `npm run test:craftlights` (144 goed) kijkt nu langs het model zelf.
+- [ ] **Joris kijkt**: `?start=EHAM&time=22:00&view=chase`: wit staartlicht, rood knipperlicht op de staart, witte flitsers op de vleugeltips; met Free look rood links en groen rechts. Overdag: flitsers niet te fel? Knop: `OWN_GLOW` in `craftlamps.js`.
+- [ ] De lampen verlichten je toestel en de grond niet.
+- [ ] Onweer: een METAR met `TS` geeft alleen extra schokken (`bumps.js`), geen bliksem of donder (2026-12-29: 18 van 5.203 stations).
 - [x] Lichte toestellen (#95) hebben een eigen lampentabel op hun 11 m-vleugel (2026-12-28, tweede review).
 - [x] Tweede review 2026-12-28: na #95 was `craft.size` weg, dus de lamphoogte NaN (stopt de renderer); opgelost met `c.wheels`. Lampen schalen nu mee met `minimumPixelSize` van het model, anders zaten ze ver weg in de vergrote romp en zag je ze niet. Build, `test:craftlights`, `test:craftlights:sky` (software), `test:veld`, `test:lights`, `test:approach`, `test:traffic` groen.
 - [ ] `test:craftlights` in de `build`-job van CI (`.github/`, wacht op Joris).
