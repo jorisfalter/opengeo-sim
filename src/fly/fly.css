@@ -2003,6 +2003,45 @@ body {
   display: none;
 }
 
+/* The row Return will take, and that the arrows move (start.js). Only where
+   there is a keyboard to press Return on: on a finger a lit first row reads
+   as "already chosen". The room on the right is kept on every row, so a
+   long name does not wrap differently as the mark passes over it. */
+@media not all and (pointer: coarse) {
+  .fly-start .fly-picker__hits button {
+    position: relative;
+    padding-right: 76px;
+  }
+
+  .fly-start .fly-picker__hits button.is-active {
+    border-color: var(--fly-accent);
+    background: rgba(94, 200, 242, 0.14);
+  }
+
+  .fly-start .fly-picker__hits button.is-active::after {
+    content: 'Enter \21B5';
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    color: var(--fly-muted);
+    font-size: 11px;
+  }
+}
+
+/* The sheet takes the focus on a touch screen so that a screen reader starts
+   inside the dialog; it is not a control and needs no ring. The controls in
+   it get one that can be seen on the dark sheet, for whoever walks the menu
+   with Tab. */
+.fly-start .fly-picker__sheet:focus {
+  outline: none;
+}
+
+.fly-start button:focus-visible,
+.fly-start input:focus-visible {
+  outline: 2px solid var(--fly-accent);
+  outline-offset: 2px;
+}
+
 .fly-start [data-el='nohit']:not(:empty) + .fly-picker__hits:not(:empty) {
   margin-top: 8px;
 }

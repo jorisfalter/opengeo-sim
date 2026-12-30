@@ -45,11 +45,11 @@ export function askWhereToStart(params) {
   const menu = document.createElement('div');
   menu.className = 'fly-picker fly-start is-open';
   menu.innerHTML = `
-    <div class="fly-picker__sheet">
-      <h2>Where do you want to begin?</h2>
+    <div class="fly-picker__sheet" role="dialog" aria-modal="true" aria-labelledby="fly-start-title" tabindex="-1">
+      <h2 id="fly-start-title">Where do you want to begin?</h2>
       <p class="fly-start__lead">Pick a region for a hand-picked field, roll for one, or start near your own home.</p>
       <div class="fly-start__who">
-      <div class="fly-start__fleet" data-el="fleet">
+      <div class="fly-start__fleet" data-el="fleet" role="group" aria-label="Aeroplane">
         ${Object.values(FLEET)
           .map(
             (aircraft) =>
@@ -59,7 +59,7 @@ export function askWhereToStart(params) {
           )
           .join('')}
       </div>
-      <div class="fly-start__fleet fly-start__from" data-el="from">
+      <div class="fly-start__fleet fly-start__from" data-el="from" role="group" aria-label="Where on the airfield">
         <button type="button" data-from="runway"><strong>On the runway</strong><span>Lined up, ready to go</span></button>
         <button type="button" data-from="stand"><strong>At a stand</strong><span>On a parking position, taxi out yourself</span></button>
       </div>
@@ -67,7 +67,8 @@ export function askWhereToStart(params) {
       <div class="fly-start__where">
       <div class="fly-start__regions" data-el="regions">
         ${GROUPS.map(
-          (group) => `<button type="button" data-region="${escape(group)}">${escape(group)}</button>`,
+          (group) =>
+            `<button type="button" data-region="${escape(group)}" aria-expanded="false">${escape(group)}</button>`,
         ).join('')}
       </div>
       <ul data-el="fields"></ul>
@@ -78,12 +79,13 @@ export function askWhereToStart(params) {
       <p class="fly-start__ready" data-el="ready"></p>
       <form data-el="find">
         <label>Or any town or airfield:
-          <input name="q" placeholder="e.g. Paris or JFK" autocomplete="off" />
+          <input name="q" placeholder="e.g. Paris or JFK" autocomplete="off" autocapitalize="off" spellcheck="false"
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fly-start-hits" />
         </label>
         <button type="button" class="fly-start__near" data-el="near">Near me</button>
       </form>
       <p class="fly-start__nohit" data-el="nohit" role="status"></p>
-      <ul class="fly-picker__hits" data-el="hits"></ul>
+      <ul class="fly-picker__hits" data-el="hits" id="fly-start-hits" role="listbox" aria-label="Airfields found"></ul>
       </div>
       <p data-el="note">The terrain and the satellite imagery are worldwide. Aerial photography a few
         centimetres a pixel covers France and its islands overseas, Switzerland, Austria, South Tyrol, the Netherlands,
@@ -97,6 +99,7 @@ export function askWhereToStart(params) {
   const showRegion = (group) => {
     for (const button of menu.querySelectorAll('[data-region]')) {
       button.classList.toggle('is-on', button.dataset.region === group);
+      button.setAttribute('aria-expanded', String(button.dataset.region === group));
     }
     el('fields').innerHTML = PLACES.filter((place) => groupsOf(place).includes(group))
       .map(
@@ -115,6 +118,9 @@ export function askWhereToStart(params) {
   const showAircraft = () => {
     for (const button of menu.querySelectorAll('[data-aircraft]')) {
       button.classList.toggle('is-on', button.dataset.aircraft === aircraft.id);
+      // The colour says which one is chosen; this says it to whoever cannot
+      // see the colour.
+      button.setAttribute('aria-pressed', String(button.dataset.aircraft === aircraft.id));
     }
   };
   showAircraft();
@@ -157,6 +163,7 @@ export function askWhereToStart(params) {
   const showFrom = () => {
     for (const button of menu.querySelectorAll('[data-from]')) {
       button.classList.toggle('is-on', button.dataset.from === from);
+      button.setAttribute('aria-pressed', String(button.dataset.from === from));
     }
   };
   showFrom();
@@ -265,8 +272,8 @@ export function askWhereToStart(params) {
 
   el('find').addEventListener('submit', (event) => {
     event.preventDefault();
-    const first = el('hits').querySelector('button');
-    if (first) settle(first.dataset.ident);
+    const row = marked() ?? rows()[0];
+    if (row) settle(row.dataset.ident);
   });
   // What the box holds now. Two answers can be on their way for two
   // different spellings — the index for the first letters, the names for the
@@ -281,11 +288,39 @@ export function askWhereToStart(params) {
         (runway.lengthFt ?? 0) >= aircraft.minRunwayFt &&
         (runway.surface === 'hard' || (aircraft.unpaved && runway.surface === 'soft')),
     );
-  const draw = (rows) => {
-    el('hits').innerHTML = rows
+  // The row that Return will take. The box keeps the focus and the letters;
+  // the arrows move a mark down the list instead, the way an address bar
+  // does it. Before this the first row was what Return took and nothing on
+  // the screen said so, and the only way to the second row was the mouse.
+  //
+  // `wanted` is the field the mark is on, by its code, because the list is
+  // drawn up to three times for one spelling — the index, then the names,
+  // then the towns — and the row someone has walked down to must not jump
+  // back to the top when a file lands. A new spelling starts at the top.
+  let wanted = null;
+  const rows = () => [...el('hits').querySelectorAll('button')];
+  const marked = () => el('hits').querySelector('button.is-active');
+  const mark = (row, { show = false } = {}) => {
+    for (const other of rows()) {
+      other.classList.toggle('is-active', other === row);
+      other.setAttribute('aria-selected', String(other === row));
+    }
+    wanted = row?.dataset.ident ?? null;
+    findInput.setAttribute('aria-expanded', String(Boolean(row)));
+    if (row) findInput.setAttribute('aria-activedescendant', row.id);
+    else findInput.removeAttribute('aria-activedescendant');
+    // Only on a key: the list is 210 px high and holds eight rows, so the
+    // sixth is below its edge. Not when a list is merely drawn — that would
+    // scroll the sheet under someone who is still reading it.
+    if (show) row?.scrollIntoView({ block: 'nearest' });
+  };
+  const draw = (list) => {
+    el('hits').innerHTML = list
       .map(
-        ({ field, why }) =>
-          `<li><button type="button" data-ident="${escape(field.ident)}"><strong>${escape(
+        ({ field, why }, at) =>
+          `<li role="presentation"><button type="button" role="option" id="fly-start-hit-${at}" data-ident="${escape(
+            field.ident,
+          )}"><strong>${escape(
             field.ident,
           )}</strong> ${escape(field.name)}<span>${escape(
             why.filter(Boolean).join(' · '),
@@ -294,7 +329,9 @@ export function askWhereToStart(params) {
           )}${isCensored(field.ident) ? ' · photograph censored' : ''}</span></button></li>`,
       )
       .join('');
+    mark(rows().find((row) => row.dataset.ident === wanted) ?? rows()[0] ?? null);
   };
+  let drawnFor = '';
   const showHits = () => {
     const query = findInput.value.trim();
     // A search that was still waiting for its files when "Near me" emptied
@@ -304,6 +341,8 @@ export function askWhereToStart(params) {
     // are here — the fields around the town it names (towns.js).
     const found =
       query.length < 2 ? [] : searchRows(query, searchAirports(query, 8), nearestAirports, { limit: 8, fits });
+    if (query !== drawnFor) wanted = null;
+    drawnFor = query;
     draw(
       found.map(({ airport: field, from, town }) => {
         // Say why it answered, when the name does not: how far it is from the
@@ -335,9 +374,9 @@ export function askWhereToStart(params) {
     nearAsk += 1;
   };
   const showNear = () => {
-    const rows = fieldsNearYou(here, nearestAirports, { fits });
-    draw(rows.map(({ airport: field, from }) => ({ field, why: [from, field.iata, cityOf(field)] })));
-    return rows.length;
+    const fields = fieldsNearYou(here, nearestAirports, { fits });
+    draw(fields.map(({ airport: field, from }) => ({ field, why: [from, field.iata, cityOf(field)] })));
+    return fields.length;
   };
   // No button where it could only fail: a page that is not on https.
   near.hidden = !(window.isSecureContext && navigator.geolocation);
@@ -349,7 +388,7 @@ export function askWhereToStart(params) {
       near.scrollIntoView({ block: 'nearest' });
     };
     findInput.value = '';
-    el('hits').innerHTML = '';
+    draw([]);
     say('Your browser may ask if it can share your location…');
     const index = loadAirports().catch(() => null);
     const names = loadAirportNames().catch(() => null);
@@ -386,7 +425,34 @@ export function askWhereToStart(params) {
   // The names are 200 kB that only a search needs, so they are asked for when
   // the box is first touched, which is a second or two before the third
   // letter. The towns are 370 kB and wait for that third letter.
-  findInput.addEventListener('focus', () => loadAirportNames().catch(() => null), { once: true });
+  //
+  // "Touched" is a press or a key, not the focus: the box now has the focus
+  // from the moment the menu opens, and asking then would put those 200 kB on
+  // the line beside the engine for every visitor, including the ones who roll
+  // the dice.
+  const wantNames = () => loadAirportNames().catch(() => null);
+  findInput.addEventListener('pointerdown', wantNames, { once: true });
+  findInput.addEventListener('keydown', wantNames, { once: true });
+  findInput.addEventListener('keydown', (event) => {
+    // While a word is being composed (Japanese, Chinese, Korean) the arrows
+    // and Escape belong to the list of candidates, not to this one.
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const list = rows();
+      if (!list.length) return;
+      // Otherwise the caret jumps to the start or the end of the word.
+      event.preventDefault();
+      const at = list.indexOf(marked());
+      const next = Math.min(list.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)));
+      mark(list[next], { show: true });
+      return;
+    }
+    if (event.key === 'Escape' && (findInput.value || rows().length)) {
+      event.preventDefault();
+      findInput.value = '';
+      findInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
   findInput.addEventListener('input', async () => {
     forgetNear();
     const nohit = el('nohit');
@@ -414,6 +480,34 @@ export function askWhereToStart(params) {
         : `Nothing found for “${query}”. Try the nearest larger town, the three letters of ` +
           'the airport (JFK) or its four-letter code (KJFK).';
   });
+
+  // Tab stays in the menu. Behind it are the canvas and whatever the flight
+  // has already built, none of which can be seen or used yet.
+  menu.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    const stops = [...menu.querySelectorAll('button, input, summary, a[href]')].filter(
+      (node) => !node.disabled && node.getClientRects().length,
+    );
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const at = document.activeElement;
+    if (event.shiftKey ? at === first || !stops.includes(at) : at === last) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
+
+  // Where the keys go when the menu opens. The focus was on the page behind
+  // it, so "paris" typed at once went nowhere and a screen reader was not
+  // told a dialog had opened. With a keyboard and a mouse it goes to the
+  // search box: type, arrow down, Return. On a finger it goes to the sheet
+  // instead, because the focus in a text field raises a keyboard over half
+  // the menu. `preventScroll`: on a short window the box is below the fold of
+  // the sheet, and the menu should open at its heading.
+  // "A finger" is the test the rest of the simulator uses, a coarse pointer.
+  const finger = window.matchMedia?.('(pointer: coarse)').matches;
+  (finger ? menu.querySelector('.fly-picker__sheet') : findInput).focus({ preventScroll: true });
 
   return {
     chosen,

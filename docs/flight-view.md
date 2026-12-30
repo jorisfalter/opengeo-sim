@@ -7965,6 +7965,40 @@ stick a hair off centre would keep turning the aeroplane. The take-off steps and
 crash card speak of the mouse while it is flying. `npm run test:keys`, and
 `npm run test:sky` clicks in a real browser.
 
+## The start menu from the keyboard (2026-12-30)
+
+The menu's third way in is "Or any town or airfield", and at a desk the first
+thing anyone does with it is type. Measured in Chrome with real key presses
+and no click (`node scripts/test-startmenu.mjs`, after a build), before:
+
+- the focus was on `<body>` when the menu opened, so "paris" went nowhere
+  until the box had been clicked;
+- arrow-down in the box did nothing: the second row could only be had with
+  the mouse, and Return took the first row without anything on the screen
+  saying which row that was;
+- thirty Tabs forward and thirty back left the menu three times, for the page
+  behind it;
+- to a screen reader the sheet was not a dialog, and the chosen aeroplane and
+  start position were told by colour alone.
+
+Now (`start.js`): with a mouse and keyboard the search box has the focus as
+the menu opens, so it is type, arrow down, Return. The row Return will take is
+lit and carries "Enter ↵"; the arrows move that mark and the box keeps the
+focus and the caret (`aria-activedescendant`, the address-bar pattern). The
+mark follows the field, not the row number, because the list is drawn up to
+three times for one spelling as the index, the names and the towns land; a new
+spelling starts at the top. Escape empties the box. Tab stays in the menu. The
+sheet is `role="dialog"` named by its heading, the aeroplane and start
+position carry `aria-pressed`, the regions `aria-expanded`.
+
+On a coarse pointer the focus goes to the sheet and not to the box, because a
+focused text field raises the keyboard over half the menu, and no row is lit:
+on a finger a lit first row reads as "already chosen".
+
+The names file (200 kB) used to be asked for when the box got the focus. It
+now waits for a press or a key in the box, or the focus on opening would have
+put it on the line beside the engine for every visitor.
+
 ## Your own landing light on the runway (2026-12-28)
 
 After dark the runway in front of you was black right down to the wheels:
