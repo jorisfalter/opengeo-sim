@@ -1699,7 +1699,7 @@ async function main() {
   // The steam over the cooling towers of power stations, as long and as
   // slanted as today's air makes it. `?plumes=0` leaves it out, `?plumes=2`
   // has every station running; without air.js there is nothing to draw it.
-  const plumes = createPlumes(viewer, { air: () => sky.air, most: smallScreen ? 2 : 4, all: params.get('plumes') === '2' });
+  const plumes = createPlumes(viewer, { air: () => sky.air, most: smallScreen ? 2 : 4, all: params.get('plumes') === '2', build: () => !googleWorld });
   if (params.get('plumes') === '0') plumes.toggle(false);
   // And the towns beyond the field, which are too many lamps to place one by
   // one: NASA's night photograph of the earth, fading in as you climb away
@@ -4586,7 +4586,7 @@ async function main() {
     plumes.update(aircraft, {
       report: tempForced !== null || dewForced !== null
         ? { ...steamAir, ...(tempForced === null ? {} : { tempC: tempForced }), ...(dewForced === null ? {} : { dewC: dewForced }) } : steamAir,
-      seconds: flightClock,
+      seconds: flightClock, night: sky.state?.night ?? 0, light: sky.gloom ?? 1,
     });
     tower.update(delta, towerMe(), {
       going: dest.field,

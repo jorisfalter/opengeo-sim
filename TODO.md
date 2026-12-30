@@ -1,5 +1,17 @@
 # TODO
 
+## Stoom boven elektriciteitscentrales (2026-12-30)
+
+- [x] **Koeltorens hadden geen pluim, en stonden er meestal zelf ook niet** (2026-12-30)
+  Nu 1.711 pluimen boven 3.424 koeltorens uit OpenStreetMap (rond, ≥ 40 m, bij een centrale die nog `power=plant` is), `public/fly/plumes.json` 30 kB over de lijn. Lengte, hoogte en helling uit het weer van de vlucht (`plumes.js`), getekend in `air.js`; `?plumes=0` uit, `?plumes=2` alle centrales aan. Bij 1.148 van 10.190 verharde velden staat er een binnen 70 km. `npm run test:plumes` (in `test:veld`), `npm run test:plumes:sky`, `docs/plumes.md`. Review 2026-12-30: rebase op #202 zonder conflict; hersteld: de stoom hing bij 6 van de 10 groepen tussen twee torens in, en omdat maar 584 van 4.310 torens een hoogte hebben meestal honderd meter boven kale grond (nu staan de torens eronder); 244 rijen ventilatorcellen telden als toren; een verre pluim werd over een nabije getekend.
+- [ ] **Joris kijkt**: `?start=EBBR&plumes=2&temp=2&dew=0`, naar het noordwesten (Vilvoorde, 6 km) en op 3.000 ft naar het noorden (Doel): geloofwaardige wolk op een toren, niet te groot, niet te wit? Ook `&temp=30&dew=10` (pufje) en `&cloud=OVC015`. Soepel op de tablet (niet gemeten)? Knoppen: `SPREAD`, `CORE`, `EXCESS_C`, `TOP_M` in `plumes.js`; kleur in `plumes()` in `air.js`.
+- [ ] Welke centrale vandaag draait weet niemand open: een loting per soort en dag (kern 85 %, kolen 60 %, gas 40 %). Een centrale die uit staat krijgt ook geen getekende toren.
+- [ ] Een toren mét hoogte in OpenStreetMap staat dichtbij nog als recht blok om de getekende heen.
+- [ ] 's Nachts is de pluim een donkere vorm en heeft de toren geen rood licht; kleine cumulus verbergt de pluim niet; geen schaduw, geen schok, geen obstakel.
+- [ ] Geen rook uit schoorstenen, geen staalfabrieken of raffinaderijen, geen ventilatorcellen van gascentrales.
+- [ ] `test:plumes:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] **randomlander: `air.js` is veranderd** (achterwaarts compatibel). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de taak niet).
+
 ## Het hele platform (2026-12-30)
 
 - [x] **Grote velden hadden maar een stuk van hun platform** (2026-12-30)

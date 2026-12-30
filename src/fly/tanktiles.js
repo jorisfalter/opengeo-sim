@@ -183,15 +183,12 @@ export function profileOf({ kind, r, h, seed, open }) {
 }
 
 /**
- * One of them as a mesh, metres east, north and up from its foot. Round, so
- * the faces share their corners along the way round and the light runs
- * smoothly over them.
- *
- * @returns {{position: number[], normal: number[], colour: number[], index: number[]}}
+ * An outline turned round into a mesh.
+ * @param {number[][]} profile  profileOf's
+ * @param {(i: number, shade: number) => number[]} toneOf  the colour of the face that ends at corner i
+ * @param {number} [turn]  where round it the first corner is
  */
-export function tankMesh(thing) {
-  const profile = profileOf(thing);
-  const paint = paintOf(thing);
+export function turned(profile, toneOf, turn = 0) {
   const widest = Math.max(...profile.map(([r]) => r));
   const sides = widest > 14 ? 24 : widest > 5 ? 16 : 10;
   const mesh = { position: [], normal: [], colour: [], index: [] };
@@ -203,10 +200,9 @@ export function tankMesh(thing) {
     // Square to the outline, and outward.
     const [out, up] = [(z1 - z0) / long, (r0 - r1) / long];
     const first = mesh.position.length / 3;
-    // Water is not painted the tank's colour.
-    const tone = thing.open && i === profile.length - 1 ? [0.36, 0.40, 0.36] : paint.map((c) => c * shade);
+    const tone = toneOf(i, shade);
     for (let k = 0; k <= sides; k += 1) {
-      const a = (k / sides) * 2 * Math.PI + thing.seed;
+      const a = (k / sides) * 2 * Math.PI + turn;
       const [c, s] = [Math.cos(a), Math.sin(a)];
       for (const [r, zed] of [[r0, z0], [r1, z1]]) {
         mesh.position.push(c * r, s * r, zed);
@@ -221,4 +217,18 @@ export function tankMesh(thing) {
     }
   }
   return mesh;
+}
+
+/**
+ * One of them as a mesh, metres east, north and up from its foot. Round, so
+ * the faces share their corners along the way round and the light runs
+ * smoothly over them.
+ *
+ * @returns {{position: number[], normal: number[], colour: number[], index: number[]}}
+ */
+export function tankMesh(thing) {
+  const profile = profileOf(thing);
+  const paint = paintOf(thing);
+  // Water is not painted the tank's colour.
+  return turned(profile, (i, shade) => (thing.open && i === profile.length - 1 ? [0.36, 0.40, 0.36] : paint.map((c) => c * shade)), thing.seed);
 }

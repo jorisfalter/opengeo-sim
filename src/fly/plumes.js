@@ -112,9 +112,40 @@ export function running([lat, lon, , , kind], day) {
 }
 
 /**
+ * The towers of one row of the file, the one its steam starts from first.
+ * @returns {{lat: number, lon: number, foot: number, rim: number}[]}  `foot` a radius
+ */
+export function towersOf([lat, lon, , rim, , foot, ...others]) {
+  const out = [{ lat, lon, foot, rim }];
+  for (let i = 0; i + 3 < others.length; i += 4) {
+    const [east, north] = [others[i], others[i + 1]];
+    out.push({ lat: lat + north / M, lon: lon + east / (M * Math.cos(lat * DEG)), foot: others[i + 2], rim: others[i + 3] });
+  }
+  return out;
+}
+
+/**
+ * The outline of a natural-draught tower, [radius, height, shade] from the
+ * ground up as tanktiles.js turns them: a hyperbola with its waist at four
+ * fifths, and a dark mouth a little below the rim. The foot goes on into the
+ * ground, which is known to within some metres.
+ */
+export function towerProfile({ foot, rim }) {
+  const waist = 0.54 * foot;
+  const at = 0.8 * rim;
+  const bend = at / Math.sqrt((foot / waist) ** 2 - 1);
+  const radius = (z) => waist * Math.hypot(1, (z - at) / bend);
+  const out = [[foot, -15, 1]];
+  for (let i = 0; i <= 10; i += 1) out.push([radius((i / 10) * rim), (i / 10) * rim, 1]);
+  out.push([radius(rim) * 0.97, rim, 0.9], [radius(rim) * 0.95, rim * 0.95, 0.5], [0, rim * 0.95, 0.4]);
+  return out;
+}
+
+/**
  * The cloud over one tower in this air.
  *
- * @param {{mouthM: number, rimM: number}} tower
+ * @param {{mouthM: number, rimM: number, startM?: number}} tower
+ *   `mouthM` of all the towers under it together, `startM` of the one it starts from
  * @param {object} air
  * @param {number} air.tempC       at the ground
  * @param {number|null} [air.dewC] five degrees under the temperature if nobody says
@@ -124,7 +155,7 @@ export function running([lat, lon, , , kind], day) {
  *   `points` run from the mouth: metres downwind, metres above the rim, the
  *   radius there and how solid it is. `cloud` says it reached air that keeps it.
  */
-export function plumeShape({ mouthM, rimM }, { tempC, dewC = null, windMs = 0, ceilingM = null }) {
+export function plumeShape({ mouthM, rimM, startM = mouthM }, { tempC, dewC = null, windMs = 0, ceilingM = null }) {
   if (!Number.isFinite(tempC) || !(mouthM > 0)) return null;
   const dew = Number.isFinite(dewC) ? Math.min(dewC, tempC) : tempC - 5;
   // The wind at the height of the plume is more than at the mast (air.js
@@ -172,6 +203,7 @@ export function plumeShape({ mouthM, rimM }, { tempC, dewC = null, windMs = 0, c
   // one more where the cloud rounds off.
   const stops = [0, rising * 0.1, rising * 0.45, rising * 0.8, rising, length].filter((x, i, all) => i === 0 || x > all[i - 1] * 1.05 + 1);
   const points = stops.map((x, i) => ({ ...seen(x), a: i === stops.length - 1 ? 0 : 1 }));
+  points[0].r = Math.min(points[0].r, startM);
   return { lengthM: length, riseM: at(length).z, widestM: 2 * Math.max(...points.map((p) => p.r)), cloud: inDeck(at(length).z), points };
 }
 

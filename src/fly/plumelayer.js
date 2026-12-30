@@ -1,20 +1,29 @@
 // The steam over power stations, in the page. plumes.js is the arithmetic
 // and says why; air.js draws what this hands it.
 //
-// One file of 47 kB has every such tower on earth (scripts/build-plumes.mjs). It
+// One file of 77 kB has every such tower on earth (scripts/build-plumes.mjs). It
 // is fetched once the flight is going. The few nearest that are running today
 // are kept: each needs the height of the ground it stands on, which is one
 // coarse terrain tile, asked for once.
-import { Cartographic, sampleTerrain } from 'cesium';
+//
+// The towers under that steam are drawn here too. Six in seven have no height
+// in OpenStreetMap, so the building stream makes them 9 m boxes and the skyline
+// leaves them out, and beyond eight kilometres nothing stands at all: the cloud
+// hung a hundred metres and more above bare ground. One mesh a station.
+import { Cartesian2, Cartographic, sampleTerrain } from 'cesium';
 
 import { asset, fetchData } from '../base.js';
 import { PLUMES } from './air.js';
-import { nearest, piecesOf, plumeShape, towards } from './plumes.js';
+import { inNetherlands } from './buildingtiles.js';
+import { mouthOf, nearest, piecesOf, plumeShape, towards, towerProfile, towersOf } from './plumes.js';
+import { meshPrimitive, paintedAppearance, stand } from './tanks.js';
+import { turned } from './tanktiles.js';
 
 const GROUND_LEVEL = 11; // posts 300 m apart: a station stands on flat ground
 const PIECES_EACH = 5; // plumeShape gives no more
 const LOOK_S = 4; // how often to ask which are nearest
 const LUMPS_UP_MS = 2; // the billows climb while the wind carries them (air.js does that part)
+const CONCRETE = [0.70, 0.69, 0.66];
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /**
@@ -23,17 +32,18 @@ const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a
  * @param {() => (object|null)} o.air   sky.js' `air`, or null where it cannot run
  * @param {number} [o.most]             plumes at once
  * @param {boolean} [o.all]             every tower steams, whatever the day (`?plumes=2`)
+ * @param {() => boolean} [o.build]    whether to stand the towers: not in a world that has them
  * @param {typeof sampleTerrain} [o.sample]
  * @param {() => number} [o.day]        days since 1970
  */
 export function createPlumes(viewer, {
-  air, most = 4, all = false, sample = sampleTerrain, day = () => Math.floor(Date.now() / 86400000),
+  air, most = 4, all = false, build = () => true, sample = sampleTerrain, day = () => Math.floor(Date.now() / 86400000),
 }) {
   const count = Math.min(most, Math.floor(PLUMES / PIECES_EACH));
   let enabled = true;
   let rows = null;
   let asked = false;
-  /** @type {Map<number, number|null>} the ground under a tower; null while asked */
+  /** @type {Map<number, number[]|null>} the ground under each tower of a row; null while asked */
   const grounds = new Map();
   let picked = [];
   let lookedAt = -Infinity;
@@ -42,14 +52,37 @@ export function createPlumes(viewer, {
   let drawn = [];
   let pieces = [];
 
+  /** @type {Map<number, object>} the towers that stand, by row */
+  const standing = new Map();
+  const light = new Cartesian2(1, 0);
+  let paint = null;
+
+  const fell = (index) => {
+    if (!viewer.isDestroyed?.()) viewer.scene.primitives.remove(standing.get(index));
+    standing.delete(index);
+  };
+  const raise = (index, under) => {
+    // The Netherlands has them already, in PDOK's buildings.
+    if (!build() || standing.has(index) || inNetherlands(rows[index][0], rows[index][1])) return;
+    paint ??= paintedAppearance(light);
+    const into = { position: [], face: [], colour: [], index: [] };
+    towersOf(rows[index]).forEach((tower, i) => stand(into, { ...tower, ground: under[i] },
+      turned(towerProfile(tower), (_, shade) => CONCRETE.map((c) => c * shade))));
+    standing.set(index, viewer.scene.primitives.add(meshPrimitive(into, paint)));
+  };
+
   const groundOf = (index) => {
     if (grounds.has(index)) return grounds.get(index);
     grounds.set(index, null);
-    const [lat, lon] = rows[index];
-    const points = [Cartographic.fromDegrees(lon, lat)];
+    const points = towersOf(rows[index]).map(({ lat, lon }) => Cartographic.fromDegrees(lon, lat));
     Promise.resolve()
       .then(() => sample(viewer.terrainProvider, GROUND_LEVEL, points))
-      .then(() => { grounds.set(index, Number.isFinite(points[0].height) ? points[0].height : 0); lookedAt = -Infinity; })
+      .then(() => {
+        // One the tile has no answer for stands as high as its neighbour.
+        const known = points.find((p) => Number.isFinite(p.height))?.height ?? 0;
+        grounds.set(index, points.map((p) => (Number.isFinite(p.height) ? p.height : known)));
+        lookedAt = -Infinity;
+      })
       // Asked again the next time it is among the nearest, but not at once.
       .catch(() => { setTimeout(() => grounds.delete(index), 20000); });
     return null;
@@ -61,11 +94,16 @@ export function createPlumes(viewer, {
      * @param {object} o
      * @param {object|null} o.report   weather.js' report: wind, temperature, dew point
      * @param {number} o.seconds       the flight's clock, so a paused plume hangs still
+     * @param {number} [o.night]       0 to 1
+     * @param {number} [o.light]       what is left of the photograph's own light, for the towers
      */
-    update(me, { report = null, seconds = 0 } = {}) {
+    update(me, { report = null, seconds = 0, night = 0, light: left = 1 } = {}) {
+      light.x = left;
+      light.y = night;
       const sky = air();
       if (!sky?.enabled) return;
       if (!enabled) {
+        for (const index of [...standing.keys()]) fell(index);
         if (pieces.length) { pieces = []; drawn = []; sky.plumes(pieces); }
         return;
       }
@@ -90,22 +128,27 @@ export function createPlumes(viewer, {
         // climbing, and from above it nothing under it is seen.
         const deckM = sky.deckM;
         const hidden = deckM === null ? 0 : smooth(deckM, deckM + 150, me.alt);
-        pieces = [];
+        const clouds = [];
         drawn = [];
+        for (const index of [...standing.keys()]) if (!picked.some((p) => p.index === index)) fell(index);
         for (const { index, km, weight } of picked) {
-          const ground = groundOf(index);
-          if (ground === null) continue;
-          const [lat, lon, mouthM, rimM] = rows[index];
+          const under = groundOf(index);
+          if (under === null) continue;
+          raise(index, under);
+          const [ground] = under;
+          const [lat, lon, mouthM, rimM, , footM] = rows[index];
           // No report (the weather is off, or not in yet): an ordinary day.
           const tempC = report?.tempC ?? 15 - 0.0065 * Math.max(0, ground);
-          const shape = plumeShape({ mouthM, rimM }, {
+          const shape = plumeShape({ mouthM, rimM, startM: mouthOf(2 * footM) }, {
             tempC, dewC: report?.dewC ?? null, windMs, ceilingM: deckM === null ? null : deckM - ground,
           });
           if (!shape) continue;
           const show = weight * (1 - hidden);
-          if (show > 0.01) pieces.push(...piecesOf({ lat, lon, groundM: ground, rimM }, shape.points, towards(report?.windDeg, rows[index]), show));
+          if (show > 0.01) clouds.push(piecesOf({ lat, lon, groundM: ground, rimM }, shape.points, towards(report?.windDeg, rows[index]), show));
           drawn.push({ lat, lon, km: Math.round(km * 10) / 10, lengthM: shape.lengthM, riseM: Math.round(shape.riseM), cloud: shape.cloud, show });
         }
+        // The shader lays each over the one before: the nearest goes last.
+        pieces = clouds.reverse().flat();
       }
       sky.plumes(pieces, clock * LUMPS_UP_MS);
     },
@@ -118,7 +161,7 @@ export function createPlumes(viewer, {
 
     /** What stands, for scripts/ and the console. */
     state() {
-      return { on: enabled, towers: rows ? rows.length : null, near: picked.length, pieces: pieces.length, plumes: drawn };
+      return { on: enabled, towers: rows ? rows.length : null, near: picked.length, pieces: pieces.length, stations: standing.size, plumes: drawn };
     },
   };
 }

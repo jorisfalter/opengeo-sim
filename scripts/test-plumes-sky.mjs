@@ -96,6 +96,7 @@ check('the sky is drawn by the shader the plumes are in', real.on, real.on);
 check('the file came, and four are in reach of Brussels', `${real.towers} towers, ${real.near} near`, real.towers > 1000 && real.near === 4);
 check('the nearest is Vilvoorde, six kilometres off, and in still cold air its steam stands up', JSON.stringify(real.plumes[0]),
   Math.abs(real.plumes[0].km - 6) < 1.5 && real.plumes[0].riseM > 200 && real.plumes[0].riseM > real.plumes[0].lengthM && real.plumes[0].show === 1);
+check('and the towers under them', `${real.stations} stations`, real.stations === 4);
 check('what the layer made is what the shader has', `${real.pieces} pieces, ${real.drawn} drawn`, real.pieces >= 8 && real.pieces <= 20 && real.drawn === real.pieces);
 
 // One made by hand across the middle of the picture, drawn and not drawn
@@ -148,6 +149,26 @@ const hill = await look('behind-ground', { alt: 1500, pitch: -12, away: 60000 })
 check('under the ground there is none', `${hill.changed} pixels changed`, hill.changed < 50 && Math.abs(hill.band) < 1);
 
 if (SHOTS) {
+  // Close by, from the side, with the foot in the picture.
+  for (const [name, km, up, pitch] of [['tower-near', 0.9, 120, 0], ['tower-above', 0.6, 420, -0.5], ['tower-far', 5, 200, 0]]) {
+    const shot = await evaluate(`(async () => {
+      const { viewer, plumes } = window.__fly; const { scene, camera } = viewer;
+      const V = camera.positionWC.constructor;
+      const t = plumes.state().plumes[0];
+      const lat = t.lat - ${km} / 111.32;
+      const pin = () => {
+        const g = scene.globe.getHeight(scene.globe.ellipsoid.cartesianToCartographic(V.fromDegrees(t.lon, lat))) ?? 60;
+        camera.setView({ destination: V.fromDegrees(t.lon, lat, g + ${up}), orientation: { heading: 0, pitch: ${pitch}, roll: 0 } });
+      };
+      const off = scene.preRender.addEventListener(pin);
+      await new Promise((r) => setTimeout(r, 7000));
+      scene.render();
+      const url = scene.canvas.toDataURL('image/png');
+      off();
+      return url;
+    })()`);
+    writeFileSync(`${SHOTS}/${name}.png`, Buffer.from(shot.split(',')[1], 'base64'));
+  }
   // The real one: from over the field towards Vilvoorde.
   const url = await evaluate(`(async () => {
     const { viewer, sky, plumes, aircraft } = window.__fly; const { scene, camera } = viewer;
@@ -168,7 +189,7 @@ if (SHOTS) {
 await evaluate('window.__fly.plumes.toggle(false)');
 let off = null;
 for (let i = 0; i < 20 && off !== 0; i += 1) { await sleep(0.5); off = (await read()).drawn; }
-check('switched off there are none', `${off} drawn`, off === 0);
+check('switched off there are none, and no towers', `${off} drawn`, off === 0 && (await read()).stations === 0);
 check('nothing was thrown', problems.length ? problems[0].slice(0, 200) : 'no exceptions', problems.length === 0);
 
 stop();

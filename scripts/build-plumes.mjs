@@ -5,14 +5,18 @@
 //   node scripts/build-plumes.mjs              # two Overpass questions, cached in data/plumes/
 //   node scripts/build-plumes.mjs --refresh    # ask again
 //
-// Writes public/fly/plumes.json: `{ plumes: [[lat, lon, mouth, top, kind], ...] }`,
-// a place in degrees, the radius of the mouth and the height of the rim in
-// metres, and what the station burns (`KINDS` in plumes.js). Towers that
-// stand together are one row: their steam is one cloud a few hundred metres up.
+// Writes public/fly/plumes.json: `{ plumes: [[lat, lon, mouth, rim, kind, foot,
+// ...others], ...] }`: the place of a tower in degrees, the radius of the mouth
+// and the height of the rim in metres, what the station burns (`KINDS` in
+// plumes.js) and the radius of the tower's foot. Towers that stand together are
+// one row, because their steam is one cloud a few hundred metres up: the row is
+// at the one nearest their middle, its mouth is all theirs together, and the
+// others follow as metres east, metres north, foot and rim, four at a time.
 //
 // What is left out, and why:
 // - a tower narrower than 40 m at the foot: a row of fan cells on a roof, whose
 //   steam is gone within the length of the building;
+// - an outline that is not round: a long row of such cells on the ground;
 // - a tower that is not at a `power=plant` burning or splitting something. A
 //   station that has closed is retagged `disused:power` and falls out by
 //   itself, which is the point: Ratcliffe-on-Soar still has its eight towers
@@ -31,7 +35,7 @@ const TOGETHER_M = 350; // closer than this, one cloud
 const refresh = process.argv.includes('--refresh');
 
 const towers = await cachedOverpass(
-  '[out:json][timeout:150];(nwr["tower:type"="cooling"];nwr["man_made"="cooling_tower"];);out tags bb;',
+  '[out:json][timeout:150];(nwr["tower:type"="cooling"];nwr["man_made"="cooling_tower"];);out tags geom;',
   resolve('data/plumes/towers.json'), refresh,
 );
 const plants = await cachedOverpass(
@@ -48,7 +52,22 @@ const boxOf = ({ bounds: b }) => {
   return { lat, lon: (b.minlon + b.maxlon) / 2, tall: (b.maxlat - b.minlat) * M, wide: (b.maxlon - b.minlon) * east, east };
 };
 
-const seen = { towers: towers.elements.length, plants: plants.elements.length, small: 0, huge: 0, gone: 0, noPlant: 0, kept: 0 };
+/** Whether an outline is a circle, or near enough: a row of fan cells is not. */
+function isRound(element, box) {
+  const ring = element.geometry ?? element.members?.find((m) => m.geometry && m.role !== 'inner')?.geometry;
+  if (!ring) return false;
+  const at = ring.map((p) => [(p.lon - box.lon) * box.east, (p.lat - box.lat) * M]);
+  let twice = 0;
+  let round = 0;
+  for (let i = 1; i < at.length; i += 1) {
+    twice += at[i - 1][0] * at[i][1] - at[i][0] * at[i - 1][1];
+    round += Math.hypot(at[i][0] - at[i - 1][0], at[i][1] - at[i - 1][1]);
+  }
+  const area = Math.abs(twice) / 2;
+  return (4 * Math.PI * area) / round ** 2 > 0.8 && area > 0.75 * (Math.PI / 4) * Math.max(box.tall, box.wide) ** 2;
+}
+
+const seen = { towers: towers.elements.length, plants: plants.elements.length, small: 0, huge: 0, notRound: 0, gone: 0, noPlant: 0, kept: 0 };
 // Stations by a grid of a tenth of a degree, so that 7,000 towers do not each
 // read 17,000 stations.
 const grid = new Map();
@@ -76,6 +95,7 @@ for (const tower of towers.elements) {
   const foot = Math.max(box.tall, box.wide);
   if (foot < FOOT_M) { seen.small += 1; continue; }
   if (foot > 260) { seen.huge += 1; continue; } // an outline round a whole block of them (Cattenom's are 217 m)
+  if (!isRound(tower, box)) { seen.notRound += 1; continue; }
   const padLat = NEAR_PLANT_M / M;
   const padLon = NEAR_PLANT_M / box.east;
   const plant = (grid.get(`${Math.floor(box.lat * 10)},${Math.floor(box.lon * 10)}`) ?? []).find(({ bounds: b }) =>
@@ -83,14 +103,15 @@ for (const tower of towers.elements) {
   if (!plant) { seen.noPlant += 1; continue; }
   const said = parseFloat(String(tags.height ?? '').replace(',', '.'));
   kept.push({
-    lat: box.lat, lon: box.lon, mouth: mouthOf(foot), rim: rimOf(foot, said),
+    lat: box.lat, lon: box.lon, foot: foot / 2, mouth: mouthOf(foot), rim: rimOf(foot, said),
     kind: kindOf(plant.tags['plant:source']), plant: plant.tags.name ?? '',
   });
 }
 seen.kept = kept.length;
 
-// Towers that stand together are one cloud: as wide as their mouths together,
-// from the height of the tallest, over the middle of them.
+// Towers that stand together are one cloud, as wide as their mouths together.
+// It starts at the rim of the one nearest their middle: over the middle itself
+// it hung in the air between two towers, at six rows in ten.
 kept.sort((a, b) => b.mouth - a.mouth);
 const rows = [];
 const used = new Set();
@@ -105,10 +126,15 @@ for (const [i, first] of kept.entries()) {
     if (Math.hypot(north, east) < TOGETHER_M) { group.push(kept[j]); used.add(j); }
   }
   const area = group.reduce((sum, t) => sum + t.mouth ** 2, 0);
+  const lat = group.reduce((sum, t) => sum + t.lat * t.mouth ** 2, 0) / area;
+  const lon = group.reduce((sum, t) => sum + t.lon * t.mouth ** 2, 0) / area;
+  const metres = (t, from) => [(t.lon - from.lon) * M * Math.cos(from.lat * DEG), (t.lat - from.lat) * M];
+  group.sort((a, b) => Math.hypot(...metres(a, { lat, lon })) - Math.hypot(...metres(b, { lat, lon })));
+  const [middle, ...others] = group;
   rows.push({
-    lat: group.reduce((sum, t) => sum + t.lat * t.mouth ** 2, 0) / area,
-    lon: group.reduce((sum, t) => sum + t.lon * t.mouth ** 2, 0) / area,
-    mouth: Math.sqrt(area), rim: Math.max(...group.map((t) => t.rim)), kind: first.kind, plant: first.plant, towers: group.length,
+    lat: middle.lat, lon: middle.lon, mouth: Math.sqrt(area), rim: middle.rim, foot: middle.foot,
+    others: others.flatMap((t) => [...metres(t, middle), t.foot, t.rim]),
+    kind: first.kind, plant: first.plant, towers: group.length,
   });
 }
 rows.sort((a, b) => a.lat - b.lat || a.lon - b.lon);
@@ -117,8 +143,8 @@ const round = (v, n) => Math.round(v * 10 ** n) / 10 ** n;
 const out = {
   credit: '© OpenStreetMap contributors (cooling towers, power stations) ODbL',
   built: new Date().toISOString().slice(0, 10),
-  fields: ['lat', 'lon', 'mouthM', 'rimM', 'kind'],
-  plumes: rows.map((r) => [round(r.lat, 4), round(r.lon, 4), Math.round(r.mouth), Math.round(r.rim), r.kind]),
+  fields: ['lat', 'lon', 'mouthM', 'rimM', 'kind', 'footM', 'then for each other tower: eastM, northM, footM, rimM'],
+  plumes: rows.map((r) => [round(r.lat, 5), round(r.lon, 5), ...[r.mouth, r.rim, r.kind, r.foot, ...r.others].map((v) => Math.round(v))]),
 };
 const path = resolve('public/fly/plumes.json');
 writeFileSync(path, `${JSON.stringify(out)}\n`);

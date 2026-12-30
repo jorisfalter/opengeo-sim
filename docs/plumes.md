@@ -14,9 +14,9 @@ Counted on the airfield index (paved, 1,000 m or longer, 10,190 fields):
 
 | a steaming tower within | fields |
 | --- | --- |
-| 20 km | 355 |
-| 40 km | 757 |
-| 70 km | 1,328 (13 %) |
+| 20 km | 322 |
+| 40 km | 669 |
+| 70 km | 1,148 (11 %) |
 
 Brussels has one six kilometres from the runway (Vilvoorde) and ten within
 70 km.
@@ -29,22 +29,35 @@ questions, once, cached in `data/plumes/`: every cooling tower
 burns or splits something. It keeps a tower that
 
 - is 40 m or more across at the foot (the rest are fan cells on a roof, 2,412
-  of 6,935), and
+  of 6,935),
+- is round: 244 outlines are long rows of such cells on the ground, which by
+  their longest side passed for towers of over a hundred metres, and
 - stands in or within 300 m of such a station.
 
 The second rule is what keeps closed stations dark. When a station closes,
 OpenStreetMap retags it `disused:power=plant` and it is no longer in the
 answer, while its towers stand for years: Ratcliffe-on-Soar, West Burton,
 Isar, Grohnde and Gundremmingen have none in the file, and the test holds
-them there. It also leaves out the 804 towers of steelworks, refineries and
+them there. It also leaves out the 653 towers of steelworks, refineries and
 chemical plants.
 
 Towers within 350 m of each other are one row, because their steam is one
-cloud a few hundred metres up. The result is `public/fly/plumes.json`:
-1,767 plumes from 3,517 towers (1,312 coal, 298 gas, 79 nuclear, 78 other),
-47 kB, 17 kB packed. A row is a place, the radius of the mouth (0.28 of the
-foot), the height of the rim (the `height` tag, else 1.25 of the foot) and
-what the station runs on.
+cloud a few hundred metres up. It starts at the rim of the one nearest their
+middle, as wide as that one, and is as wide as all of them together a little
+further on. (Started over the middle itself, it hung in the air between two
+towers at six rows in ten.) The result is `public/fly/plumes.json`: 1,711
+plumes from 3,424 towers (1,303 coal, 271 gas, 74 nuclear, 63 other), 77 kB,
+30 kB packed. A row is a place, the radius of the mouths together (0.28 of the
+foot each), the height of the rim (the `height` tag, else 1.25 of the foot),
+what the station runs on, the radius of the foot, and the other towers.
+
+**The towers are drawn too**, as hyperboloids of concrete (`towerProfile`),
+one mesh a station, for the same nearest four and as far as the steam. Of
+4,310 towers of this size 584 have a height in OpenStreetMap, so the building
+stream makes the rest 9 m boxes, the skyline leaves them out, and past eight
+kilometres nothing stands: the cloud hung a hundred metres above bare ground.
+Not in the Netherlands, where PDOK has them, and not in Google's world. A tower
+that does have a height is still a block with straight walls near by.
 
 **Nobody publishes which unit is on today.** So a station runs a share of
 days that goes with what it is: nuclear 85 in a hundred, coal 60, gas 40,
@@ -142,7 +155,7 @@ in front of the ground below it, and that there is none through a hill.
 
 ## What it costs
 
-47 kB once (17 kB packed), one terrain tile per tower in reach, and in the
+77 kB once (30 kB packed), one terrain tile per tower in reach, and in the
 shader a loop of at most twenty pieces per pixel that ends at once for a
 pixel not near one. With no tower in reach the loop is not entered. Finding
 the nearest takes about a millisecond every four seconds; shaping a cloud
@@ -153,9 +166,9 @@ under a millisecond. The frame time on a tablet is not measured.
 - It does not know which station is running today.
 - No smoke from chimneys, no steam from the fan-cell towers of gas stations,
   no steelworks or refineries.
-- The tower itself is only there if the building stream has it (within about
-  1.5 km, as a block) or the skyline does; from far away the steam stands on
-  the photograph.
+- A station that is off today has no tower drawn here, and of a group only the
+  middle one is seen to steam at its mouth.
+- No red lights on the towers, and they are no obstacle.
 - It casts no shadow on the ground and does not bump the aeroplane that flies
   through it.
 - Small cumulus between you and it does not hide it; only a broken or closed

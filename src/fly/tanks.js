@@ -51,6 +51,53 @@ void main() {
   out_FragColor = vec4(v_colour * lit * u_light.x + v_colour * 0.05 * u_light.y, 1.0);
 }`;
 
+/** What they are painted with; `light` is what is left of the day, and the night. */
+export function paintedAppearance(light) {
+  const appearance = new Appearance({
+    translucent: false, closed: false, vertexShaderSource: VERTEX, fragmentShaderSource: FRAGMENT,
+    renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } },
+  });
+  appearance.uniforms = { u_light: light };
+  return appearance;
+}
+
+/** Puts a mesh of tanktiles.js, standing at a place, behind what `into` has already. */
+export function stand(into, { lat, lon, ground }, mesh) {
+  const at = new Cartesian3();
+  const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(lon, lat, ground));
+  const first = into.position.length / 3;
+  for (let k = 0; k < mesh.position.length; k += 3) {
+    Matrix4.multiplyByPoint(frame, Cartesian3.fromArray(mesh.position, k, at), at);
+    into.position.push(at.x, at.y, at.z);
+    Matrix4.multiplyByPointAsVector(frame, Cartesian3.fromArray(mesh.normal, k, at), at);
+    into.face.push(at.x, at.y, at.z);
+  }
+  for (const value of mesh.colour) into.colour.push(value);
+  for (const k of mesh.index) into.index.push(first + k);
+}
+
+/** What `stand` has gathered, as one draw call. */
+export function meshPrimitive({ position, face, colour, index }, appearance) {
+  const attribute = (values, componentsPerAttribute, componentDatatype = ComponentDatatype.FLOAT) =>
+    new GeometryAttribute({ values, componentsPerAttribute, componentDatatype });
+  const positions = new Float64Array(position);
+  return new Primitive({
+    geometryInstances: new GeometryInstance({
+      geometry: new Geometry({
+        attributes: {
+          position: attribute(positions, 3, ComponentDatatype.DOUBLE),
+          face: attribute(new Float32Array(face), 3),
+          colour: attribute(new Float32Array(colour), 3),
+        },
+        indices: new Uint32Array(index),
+        primitiveType: PrimitiveType.TRIANGLES,
+        boundingSphere: BoundingSphere.fromVertices(positions),
+      }),
+    }),
+    appearance, asynchronous: false, allowPicking: false, compressVertices: false, releaseGeometryInstances: true,
+  });
+}
+
 /**
  * @param {object} viewer
  * @param {object} options
@@ -62,11 +109,7 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
   const budget = phone ? { reach: 3000, maxCells: 10, cap: 150 } : { reach: 4500, maxCells: 20, cap: 400 };
   const cells = new Map(); // 'z/x/y' -> cell
   const light = new Cartesian2(1, 0);
-  const appearance = new Appearance({
-    translucent: false, closed: false, vertexShaderSource: VERTEX, fragmentShaderSource: FRAGMENT,
-    renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } },
-  });
-  appearance.uniforms = { u_light: light };
+  const appearance = paintedAppearance(light);
   let enabled = true;
   let started = false;
   let gone = false;
@@ -106,8 +149,7 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
    * It stops for breath every SLICE_MS; `stopped` says it is no longer wanted.
    */
   async function raise(cell, things, stopped) {
-    const [position, face, colour, index] = [[], [], [], []];
-    const at = new Cartesian3();
+    const gathered = { position: [], face: [], colour: [], index: [] };
     let began = performance.now();
     for (const thing of things) {
       if (performance.now() - began > SLICE_MS) {
@@ -115,37 +157,10 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
         if (stopped()) return;
         began = performance.now();
       }
-      const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(thing.lon, thing.lat, thing.ground));
-      const mesh = tankMesh(thing);
-      const first = position.length / 3;
-      for (let k = 0; k < mesh.position.length; k += 3) {
-        Matrix4.multiplyByPoint(frame, Cartesian3.fromArray(mesh.position, k, at), at);
-        position.push(at.x, at.y, at.z);
-        Matrix4.multiplyByPointAsVector(frame, Cartesian3.fromArray(mesh.normal, k, at), at);
-        face.push(at.x, at.y, at.z);
-      }
-      for (const value of mesh.colour) colour.push(value);
-      for (const k of mesh.index) index.push(first + k);
+      stand(gathered, thing, tankMesh(thing));
     }
-    const attribute = (values, componentsPerAttribute, componentDatatype = ComponentDatatype.FLOAT) =>
-      new GeometryAttribute({ values, componentsPerAttribute, componentDatatype });
-    const positions = new Float64Array(position);
-    cell.corners = positions.length / 3;
-    cell.primitive = scene().primitives.add(new Primitive({
-      geometryInstances: new GeometryInstance({
-        geometry: new Geometry({
-          attributes: {
-            position: attribute(positions, 3, ComponentDatatype.DOUBLE),
-            face: attribute(new Float32Array(face), 3),
-            colour: attribute(new Float32Array(colour), 3),
-          },
-          indices: new Uint32Array(index),
-          primitiveType: PrimitiveType.TRIANGLES,
-          boundingSphere: BoundingSphere.fromVertices(positions),
-        }),
-      }),
-      appearance, asynchronous: false, allowPicking: false, compressVertices: false, releaseGeometryInstances: true,
-    }));
+    cell.corners = gathered.position.length / 3;
+    cell.primitive = scene().primitives.add(meshPrimitive(gathered, appearance));
   }
 
   function request(cell) {
