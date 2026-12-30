@@ -495,7 +495,7 @@ export function askWhereToStart(params) {
     const { query, found, meant } = showHits({ forgive: true });
     // Said, not done silently: the rows are for another word than the one in
     // the box, and somebody who did mean "Barcelna" should know why.
-    if (meant) nohit.textContent = `Nothing called “${query}”. Showing “${meant}”:`;
+    if (meant) nohit.textContent = `Nothing called “${query}”. Showing “${meant}” instead:`;
     if (query.length < 2 || found.length) return;
     nohit.textContent = !list
       ? 'The list of airfields would not load. The regions and the dice above work without it.'

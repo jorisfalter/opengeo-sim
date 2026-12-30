@@ -466,7 +466,7 @@ beginning with the same letter, the word of the largest town first; up to
 three spellings are tried, because "los angles" is one slip from "angels" as
 well. A word of four letters is only ever two swapped ("new yrok"), shorter
 ones are left alone, and a word that is found is never respelt. The menu says
-what it did — "Nothing called “amsterdm”. Showing “amsterdam”:" — in the line
+what it did — "Nothing called “amsterdm”. Showing “amsterdam” instead:" — in the line
 a screen reader hears. One word that is spelt right finds exactly what it
 found before. Cost in Node on the build machine: a query of several words
 that has fewer than four hits reads the names a second time ("santa cruz de
@@ -479,6 +479,9 @@ before a spelling is guessed, so nothing flashes by while the files arrive.
 Not done: two slips in one word, a wrong first letter, and places that are
 neither a town nor a field ("hawaii", "maldives", "matterhorn"); "paris
 beauvais" still finds nothing, because Beauvais is not filed under Paris.
+And a word the files do not have at all is guessed at like any other:
+"africa" shows Arica and "toscana" a strip called Tosana, where there used
+to be nothing — the sentence above the rows is what keeps that honest.
 `npm run test:search` holds a floor under each row of the table, and
 `npm run test:startmenu` types two of them into the page. (2026-12-30)
 
