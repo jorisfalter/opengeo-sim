@@ -28,7 +28,7 @@ import {
   wallonianLayer,
   terrainProvider,
 } from './providers.js';
-import { holdStars, steadyGround } from './sky.js';
+import { holdStars, steadyGround, steadyHaze } from './sky.js';
 
 Ion.defaultAccessToken = '';
 
@@ -201,7 +201,9 @@ export async function createScene(container, { time, persistence }) {
   RequestScheduler.maximumRequestsPerServer = 12;
   scene.globe.depthTestAgainstTerrain = true;
   scene.globe.enableLighting = false;
-  scene.globe.showGroundAtmosphere = true;
+  // Off, and said once, here, so that the ground's programs are made once:
+  // below 3,600 km it draws nothing (see `steadyHaze` in sky.js).
+  steadyHaze(scene.globe);
   // Detail is set per frame in main.js: sharp near the ground, relaxed at
   // height, because the tile count grows with the square of this number and
   // nobody can see 20 cm orthophotography from eight kilometres up.

@@ -98,7 +98,7 @@ import { createFilm } from './film.js';
 import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
 import { createCityLights } from './citylights.js';
-import { createSky, cloudName } from './sky.js';
+import { createSky, cloudName, laySea } from './sky.js';
 import { createSnow, SNOW_CREDIT } from './snow.js';
 import { createRain } from './rain.js';
 import { createSnowfall } from './snowfall.js';
@@ -320,6 +320,13 @@ async function main() {
     time: sceneTime,
     persistence: { tries: GROUND_TRIES, onWait: groundIsLate },
   });
+  // The sea is a material on the whole globe, and a globe that gets one
+  // makes every ground program again. So it is laid now, before the first
+  // frame, and not seconds later with the sky, when the tiles of the start
+  // have been drawn behind the loading screen. Here and not in scene.js: a
+  // page that takes that file and no sky would get a sea nobody lights.
+  // `?sky=0` has no sea at all, so it gets none to take away again.
+  if (params.get('sky') !== '0') laySea(viewer);
   // No world until there is a place to see it from. Cesium starts with its
   // camera in space over the Americas and draws that every frame, behind a
   // loading screen that is opaque, for as long as the loading lasts; and it
