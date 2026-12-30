@@ -146,21 +146,45 @@ function layWith(ring, volts, seed) {
 
   const first = -length / 2 + EDGE_M + 1;
   const last = length / 2 - room - 1;
-  const rows = Math.max(1, Math.floor((last - first) / gear.rows) + 1);
-  const pitch = rows > 1 ? (last - first) / (rows - 1) : 0;
-  const columns = Math.max(2, Math.floor((span - 2 * EDGE_M) / gear.bay) + 1);
-  const start = (b0 + b1) / 2 - ((columns - 1) * gear.bay) / 2;
-  for (let r = 0; r < rows && last >= first; r += 1) {
-    const a = at(rows > 1 ? first + r * pitch : (first + last) / 2);
-    // The longest run of legs that stand inside the fence.
-    let [best, run] = [[], []];
-    for (let k = 0; k <= columns; k += 1) {
-      if (k < columns && clear(a, start + k * gear.bay)) { run.push(k); continue; }
-      if (run.length > best.length) best = run;
-      run = [];
-    }
+  if (last < first) return yard;
+  // The rows with everything `wider` apart than the voltage asks, and of each
+  // the longest run of legs that stand inside the fence.
+  const gridOf = (wider) => {
+    const bay = gear.bay * wider;
+    const rows = Math.floor((last - first) / (gear.rows * wider)) + 1;
+    const pitch = rows > 1 ? (last - first) / (rows - 1) : 0;
+    const columns = Math.max(2, Math.floor((span - 2 * EDGE_M) / bay) + 1);
+    const start = (b0 + b1) / 2 - ((columns - 1) * bay) / 2;
+    const runs = Array.from({ length: rows }, (_, r) => {
+      const a = at(rows > 1 ? first + r * pitch : (first + last) / 2);
+      let [best, run] = [[], []];
+      for (let k = 0; k <= columns; k += 1) {
+        if (k < columns && clear(a, start + k * bay)) { run.push(k); continue; }
+        if (run.length > best.length) best = run;
+        run = [];
+      }
+      return { a, best };
+    });
+    return { bay, rows, pitch, start, runs };
+  };
+  // A leg, its beam and two of switchgear for each. Where that is more than
+  // one yard may have, everything stands further apart: filled row by row to
+  // the limit, a large yard would be bare gravel over half its length.
+  // It starts from what half the ground would hold, so that a large yard with a
+  // low voltage does not try a hundred thousand legs first.
+  const most = MOST_BOXES - 8;
+  let wider = Math.max(1, Math.sqrt((area * 0.5 * 4) / (gear.bay * gear.rows * most)));
+  let grid = gridOf(wider);
+  for (let tries = 0; tries < 30; tries += 1) {
+    const pieces = grid.runs.reduce((sum, { best }) => sum + best.length * 4, 0);
+    if (pieces <= most) break;
+    wider *= Math.max(1.05, Math.sqrt(pieces / most) * 0.97);
+    grid = gridOf(wider);
+  }
+  const { bay, rows, pitch, start, runs } = grid;
+  for (const [r, { a, best }] of runs.entries()) {
     if (best.length < 2 || boxes() + best.length * 2 > MOST_BOXES) continue;
-    const feet = best.map((k) => foot(a, start + k * gear.bay));
+    const feet = best.map((k) => foot(a, start + k * bay));
     for (const f of feet) yard.legs.push([f, gear.tall]);
     for (let k = 1; k < feet.length; k += 1) yard.beams.push([feet[k - 1], feet[k], gear.tall]);
     // The switchgear of each bay, in two lines towards the next row: breakers
@@ -168,7 +192,7 @@ function layWith(ring, volts, seed) {
     if (r === rows - 1 && rows > 1) continue;
     const gap = rows > 1 ? pitch : Math.min(gear.rows, last - first);
     for (let k = 1; k < best.length; k += 1) {
-      const b = start + (best[k] - 0.5) * gear.bay;
+      const b = start + (best[k] - 0.5) * bay;
       [[0.33, 0.3], [0.66, 0.22]].forEach(([part, height]) => {
         const along = a + flip * gap * part;
         if (boxes() >= MOST_BOXES || !clear(along, b, 1.5)) return;

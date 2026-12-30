@@ -122,6 +122,13 @@ check('the rows run along the fence, whichever way it lies', yardT.legs.length =
 const huge = layYard(rect(480, 480), 110000, 0.3);
 const boxes = (yard) => yard.legs.length + yard.beams.length + yard.blocks.length;
 check(`never more than ${MOST_BOXES} pieces, also on 23 hectares`, boxes(huge) <= MOST_BOXES && boxes(huge) > MOST_BOXES / 2, boxes(huge));
+for (const [w, h, volts] of [[480, 480, 110000], [260, 200, 110000], [450, 300, 0], [500, 60, 20000]]) {
+  const yard = layYard(rect(w, h), volts, 0.3);
+  const along = yard.legs.map(([f]) => yard.feet[f][0]).sort((a, b) => a - b);
+  const bare = Math.max(...along.slice(1).map((v, i) => v - along[i]), Math.min(...sideOf(yard, transformers(yard))) - along.at(-1));
+  check(`${w} by ${h} m is filled from end to end, not up to the limit and bare beyond it`, boxes(yard) <= MOST_BOXES && along[0] < -w / 2 + 10 && bare < w * 0.25,
+    `${boxes(yard)} pieces, at most ${bare.toFixed(0)} m between rows`);
+}
 
 console.log('The mesh');
 for (const [name, yard] of [['110 kV', yard110], ['400 kV', yard400], ['a transformer', small], ['the L', yardL]]) {

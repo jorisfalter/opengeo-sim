@@ -108,7 +108,8 @@ satellite picture. A national photograph has the yard in it.
 
 No download. The reach is that of the tanks: 4.5 km, 3 km on a touch screen,
 nothing above 3,000 m; at most 60 yards in a cell (25 on a touch screen), the
-largest first, and at most 420 boxes in one yard. The nine fields above come
+largest first, and at most 420 boxes in one yard; a yard that would need more
+has its rows and bays further apart, so that it is filled from end to end. The nine fields above come
 to 780 to 6,540 corners in all; laying out and meshing the yards of nine
 tiles took 1 to 28 ms in Node. Most cells have none, and then nothing is
 made.
