@@ -69,6 +69,7 @@ const tile = tileOf([
   point(2200, 3000, tagged('water_tower', { height: '41,5' })),
   point(2400, 3000, tagged('water_tower', { height: '3.3' })),
   point(2600, 3000, tagged('water_tower', { building: 'yes' })),
+  point(3400, 3000, tagged('water_tower', { height: '100 ft' })),
   round(2800, 3000, 6, tagged('water_tower')),
   point(-20, 3000, tagged('water_tower')),
   point(2003, 3004, tagged('water_tower')), // the same one again, 6 m off
@@ -80,7 +81,7 @@ const of = (kind) => all.filter((t) => t.kind === kind);
 const near = (list, r) => list.find((t) => Math.abs(t.r - r) < 0.6);
 
 console.log('Reading a tile');
-check('six tanks, two silos, three water towers', of(KIND.tank).length === 6 && of(KIND.silo).length === 2 && of(KIND.tower).length === 3,
+check('six tanks, two silos, four water towers', of(KIND.tank).length === 6 && of(KIND.silo).length === 2 && of(KIND.tower).length === 4,
   [KIND.tank, KIND.silo, KIND.tower].map((k) => of(k).length).join('/'));
 const oil = of(KIND.tank).filter((t) => Math.abs(t.r - 20) < 0.6);
 const [, west, , east] = tileBounds(Z, X, Y);
@@ -99,10 +100,11 @@ check('a point is a small tank', of(KIND.tank).some((t) => t.r === 3.5 && t.h ==
 check('a silo is tall for its width', near(of(KIND.silo), 4)?.h === siloHeight(near(of(KIND.silo), 4).r) && near(of(KIND.silo), 4).h > 20, near(of(KIND.silo), 4)?.h);
 check('and 18 m where a mapper said so', of(KIND.silo).some((t) => t.h === 18));
 const towers = of(KIND.tower);
+check('one of 100 ft is 30.5 m', towers.some((t) => Math.abs(t.h - 30.48) < 1e-6));
 check('a water tower nobody measured is 17 to 30 m', towers.filter((t) => t.h >= TOWER_M[0] && t.h <= TOWER_M[1]).length === 2, towers.map((t) => t.h.toFixed(1)).join(' '));
 check('a measured one is as tall as measured, comma and all', towers.some((t) => t.h === 41.5));
 check('a "water tower" of 3.3 m is a tank on the ground', of(KIND.tank).some((t) => t.h === 3.3 && t.r === 4));
-check('one mapped twice stands once', towers.length === 3 && of(KIND.tank).filter((t) => t.r === 3.5).length === 1);
+check('one mapped twice stands once', towers.length === 4 && of(KIND.tank).filter((t) => t.r === 3.5).length === 1);
 check('the largest first, for the cap', all[0].r > 19 && all[all.length - 1].h * Math.max(4, all[all.length - 1].r) <= all[0].h * all[0].r);
 check('the same on the next visit', JSON.stringify(readTanks(tile, Z, X, Y)) === JSON.stringify(all));
 check('an empty tile has none', readTanks(tileOf([point(5, 5, { class: 'bench' })]), Z, X, Y).length === 0);
@@ -136,6 +138,7 @@ for (const [name, thing] of examples) {
     const [x, y] = [mesh.position[i * 3], mesh.position[i * 3 + 1]];
     if (mesh.normal[i * 3] * x + mesh.normal[i * 3 + 1] * y < -1e-6) inward += 1;
   }
+  check('  and its foot stays in the ground on a slope of one in four', Math.min(...zs) <= -2 - 0.25 * profile[0][0]);
   check('  and faces outward', thing.open ? inward > 0 && inward < n / 3 : inward === 0, inward);
   check('  it ends on its own axis: closed on top', profile[profile.length - 1][0] === 0 && profile.every(([r]) => r >= 0));
   if (thing.kind === KIND.tower) {

@@ -1,5 +1,17 @@
 # TODO
 
+## Watertorens, tanks en silo's (2026-12-30)
+
+- [x] **Watertorens, opslagtanks en silo's staan er nu, wereldwijd** (2026-12-30)
+  Steekproef van 48 verharde velden (seed 127): 248 gemapt binnen ~7 km, 140 stonden al als gebouw, 108 nergens (34 van de 42 watertorens), op 18 velden. Uit dezelfde Overture-tegel als de masten (geen extra tegel), `tanktiles.js`/`tanks.js`, `?tanks=0`, `docs/tanks.md`. `npm run test:tanks` (in `test:veld`), `npm run test:tanks:sky`. Review 2026-12-30: rebase op #201 zonder conflict; hersteld: een brede tank kon op een helling aan de lage kant los van de grond staan, een oliehaven (Antwerpen 127 in één cel) werd in één beeld gebouwd, en een hoogte in voet werd als meter gelezen. Beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=KCTZ`, `?start=FTTJ`, `?start=LPPD`, met en zonder `&tanks=0`: kloppen vorm, hoogte en kleur van de watertorens en tanks?
+- [ ] Waar een machine een omtrek onder een tank zonder `building`-tag tekende, staat het blok van de gebouwenstroom in de tank (Boston: 29 van 30; meestal lager dan de tank, soms steken hoeken uit).
+- [ ] Een tank met `building`-tag blijft een blok met plat dak en geraden hoogte: ronde tanks uit de gebouwenstroom halen en hier tekenen.
+- [ ] Geen rood licht op een hoge watertoren, en geen obstakel: je vliegt erdoorheen.
+- [ ] Beeldtijd op een tablet niet gemeten.
+- [ ] `test:tanks:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Volgende kandidaten uit dezelfde steekproef: onderstations (30 van 48), hekken (34), zonneparken (16), pieren (12), houten palen (23).
+
 ## Lichte toestellen zoals de FAA ze telt (2026-12-30)
 
 - [x] **Drukke Amerikaanse velden waren bijna leeg, en op een lange baan vlogen alleen zakenjets** (2026-12-30)

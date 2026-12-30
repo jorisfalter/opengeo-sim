@@ -20,7 +20,9 @@ const KINDS = { storage_tank: KIND.tank, silo: KIND.silo, water_tower: KIND.towe
 
 const ROUND = 0.62; // of the circle round it: less is a basin, a bullet tank or a whole depot
 const WIDEST_M = 60; // the largest oil tanks there are, as a radius
-const SINK_M = 2.5; // into the ground: the ground drawn far off is coarser
+// Into the ground: the ground drawn far off is coarser, and on a slope the
+// low side of a wide one lies well below its middle.
+const sinkOf = (r) => 2.5 + r * 0.25;
 /**
  * A water tower nobody measured, shortest and tallest. The three in the
  * sample that were (France, by IGN) are 16, 17 and 22 m.
@@ -39,7 +41,8 @@ const tagsOf = (props) => {
 };
 const numberIn = (value) => {
   const n = parseFloat(String(value ?? '').replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
+  if (!Number.isFinite(n)) return null;
+  return /\d\s*(ft|feet|')/i.test(value) ? n * 0.3048 : n;
 };
 const between = (value, low, high) => (value !== null && value >= low && value <= high ? value : null);
 
@@ -152,14 +155,14 @@ export function profileOf({ kind, r, h, seed, open }) {
       const rim = Math.min(0.5, r * 0.1);
       const level = Math.max(0.3, h - 0.8);
       // A wall with a walkway, and what it holds a little below the rim.
-      return [[r, -SINK_M, 1], [r, h, 0.85], [r - rim, h, 0.8], [r - rim, level, 0.6], [0, level, 0.42]];
+      return [[r, -sinkOf(r), 1], [r, h, 0.85], [r - rim, h, 0.8], [r - rim, level, 0.6], [0, level, 0.42]];
     }
     // A roof that is hardly a cone.
-    return [[r, -SINK_M, 1], [r, h, 1], [0, h + Math.min(2.5, r * 0.09), 0.9]];
+    return [[r, -sinkOf(r), 1], [r, h, 1], [0, h + Math.min(2.5, r * 0.09), 0.9]];
   }
   if (kind === KIND.silo) {
     const cone = Math.min(h * 0.2, r * 0.7);
-    return [[r, -SINK_M, 1], [r, h - cone, 1], [r * 0.2, h, 0.82], [0, h, 0.82]];
+    return [[r, -sinkOf(r), 1], [r, h - cone, 1], [r * 0.2, h, 0.82], [0, h, 0.82]];
   }
   if (seed < 0.5) {
     // A ball on a stalk, as they are welded in America and Australia.
@@ -168,7 +171,7 @@ export function profileOf({ kind, r, h, seed, open }) {
     const [low, top] = [h - 1.7 * b, h];
     const at = (t) => [b * Math.sin(Math.PI * t), low + (top - low) * (1 - Math.cos(Math.PI * t)) / 2];
     return [
-      [s * 2.4, -SINK_M, 1], [s * 2.4, 0, 1], [s, h * 0.1, 0.95], [s, low + (top - low) * 0.1, 1],
+      [s * 2.4, -sinkOf(s * 2.4), 1], [s * 2.4, 0, 1], [s, h * 0.1, 0.95], [s, low + (top - low) * 0.1, 1],
       [...at(0.22), 0.86], [...at(0.36), 0.92], [...at(0.5), 1], [...at(0.64), 1], [...at(0.8), 0.97], [0, top, 0.94],
     ];
   }
@@ -176,7 +179,7 @@ export function profileOf({ kind, r, h, seed, open }) {
   // in concrete in Europe, Africa and Asia.
   const s = Math.max(1.8, h * 0.075);
   const b = Math.min(10, Math.max(3.8, h * 0.2));
-  return [[s, -SINK_M, 1], [s, h * 0.6, 0.97], [b * 0.8, h * 0.72, 0.84], [b, h * 0.93, 1], [b * 0.45, h, 0.9], [0, h, 0.9]];
+  return [[s, -sinkOf(s), 1], [s, h * 0.6, 0.97], [b * 0.8, h * 0.72, 0.84], [b, h * 0.93, 1], [b * 0.45, h, 0.9], [0, h, 0.9]];
 }
 
 /**

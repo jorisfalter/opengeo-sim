@@ -84,14 +84,16 @@ same one every visit.
 
 `src/fly/tanks.js` makes one mesh and one draw call of a zoom-13 cell, lit by
 the sun as the buildings and the control towers are, and dark at night. They
-stand 2.5 m into the ground, on the terrain sampled under each.
+stand 2.5 m and a quarter of their radius into the ground, so that a wide one
+does not hang free on a slope, on the terrain sampled under each.
 
 ## What it costs
 
 No download. The reach is that of the pylons: 4.5 km, 3 km on a touch screen,
 nothing above 3,000 m; at most 400 in a cell (150 on a touch screen), the
 largest first. The twelve fields above come to 306 to 2,104 corners in all.
-Most cells have none, and then nothing is made.
+Most cells have none, and then nothing is made. An oil port has over a hundred
+in a cell (Antwerp 127, Jurong 107); the mesh is built 3 ms a frame.
 
 ## Not done
 

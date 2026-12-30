@@ -21,6 +21,7 @@ const RETRY_MS = 30000;
 const HIGH_AGL_M = 3000; // as pylons.js
 const GROUND_LEVEL = 13; // of the terrain, as pylons.js
 const COARSE_LEVEL = 11;
+const SLICE_MS = 3; // of building a frame, as pylons.js: an oil port has a hundred in a cell
 const M = 111320;
 
 const VERTEX = `
@@ -100,11 +101,20 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
     return known;
   }
 
-  /** A cell's things as one mesh in earth coordinates, standing in the world. */
-  function raise(cell, things) {
+  /**
+   * A cell's things as one mesh in earth coordinates, standing in the world.
+   * It stops for breath every SLICE_MS; `stopped` says it is no longer wanted.
+   */
+  async function raise(cell, things, stopped) {
     const [position, face, colour, index] = [[], [], [], []];
     const at = new Cartesian3();
+    let began = performance.now();
     for (const thing of things) {
+      if (performance.now() - began > SLICE_MS) {
+        await new Promise((done) => { setTimeout(done, 16); });
+        if (stopped()) return;
+        began = performance.now();
+      }
       const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(thing.lon, thing.lat, thing.ground));
       const mesh = tankMesh(thing);
       const first = position.length / 3;
@@ -147,8 +157,10 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
         // PDOK's 3D tiles have every water tower in the Netherlands already.
         const mine = found.filter((t) => !inNetherlands(t.lat, t.lon)).slice(0, budget.cap);
         const standing = mine.length ? await footings(mine) : [];
-        if (signal.aborted || gone || !scene()) return;
-        if (standing.length) raise(cell, standing);
+        const stopped = () => signal.aborted || gone || !scene();
+        if (stopped()) return;
+        if (standing.length) await raise(cell, standing, stopped);
+        if (stopped()) return;
         cell.count = [KIND.tank, KIND.silo, KIND.tower].map((kind) => standing.filter((t) => t.kind === kind).length);
         cell.status = 'built';
       })
