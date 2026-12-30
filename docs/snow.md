@@ -81,8 +81,8 @@ the sky, `sky.snow(look)` in `src/fly/sky.js`. Test: `npm run test:snow`
   by height. In the mountains there is a snow line now (below). What is
   left: when the aeroplane's own cell is white, every photograph is, down
   to a valley floor that may be bare.
-- Lakes do not freeze, roofs and trees carry no snow, and the runway is
-  always cleared.
+- Lakes do not freeze, trees carry no snow, and the runway is always
+  cleared. (Roofs do since round 136, see the end of this page.)
 - Sea ice: the model says nothing over water and nothing is drawn.
 - The model's snow is a forecast model's snow. It is not checked against a
   station; a SYNOP or METAR remark would be the place to look.
@@ -243,3 +243,56 @@ and none without, they fall, and paused they hang).
 - Not seen on a GPU. Two software frames on the runway at Bodø are all
   that was looked at: round soft flakes of three sizes over the runway,
   nothing else changed. The lines in flight have not been seen at all.
+
+## Snow on the roofs (round 136, 30 December 2026)
+
+The round looked at the picture from the cockpit against photographs of the
+same thing. In a photograph of a village in winter the roofs are the whitest
+thing in it. Here the ground went white and every building kept the roof
+that was read off a summer photograph (`roofcolour.js`) or dealt from the
+palette: brown and red boxes standing in a snowfield. That was so wherever
+snow lay (one field in four north of 40° N on 27 December, above) and on
+the alpine fields this project started with, whose villages are above the
+snow line all winter.
+
+### What was built
+
+`src/fly/roofsnow.js` holds the sum, once in GLSL and once in JavaScript for
+the test; `facade.js`, the one shader the baked boxes, the building stream
+and the skyline share, lays it.
+
+- A roof is white where the ground is: by the cover under the aeroplane
+  (`snow.js`), and above the snow line where there is one, over the same
+  band of 110 m to either side as the ground. The roof's own height is
+  worked out per pixel from the eye's height, so a town in the valley keeps
+  its roofs while the hamlet 600 m above it is white.
+- By slope: everything flatter than 32 degrees is covered, nothing steeper
+  than 52 degrees holds any, a wall none. `npm run test:roofs` prints what
+  that gives the roofs `roofs.js` builds, under full cover: Seville's 22
+  degrees 100 %, Regina's 25 degrees 100 %, Munich's 35 degrees 100 % (its
+  steepest eighth 95 %), Tromsø's 36 degrees 99 % (89 %).
+- A thin cover (1 to 4 cm, and the band of the snow line) is patches, a
+  different pattern on every house, not a grey wash. From some two
+  kilometres off, where a patch is smaller than a pixel, it is the average.
+- The white is lit by the same two terms as the snow on the mountain
+  (`water.js`): sky blue where the roof faces away from the sun, the sun's
+  warmth where it faces it. Under a closed deck there is no sun on it and
+  it is grey and a quarter darker, as the ground is. At night it is dimmed
+  with the walls.
+- One vector of four numbers for every wall in the world, set once a frame
+  in `main.js` (`snowOnRoofs`); all zero in summer, and then the shader
+  skips the branch. No texture, no triangle, no request.
+- `?roofsnow=0` leaves the roofs as they were; `?snow=20` and
+  `?snowline=1200` work on roofs as on the ground.
+
+### What it does not do
+
+- Only what `facade.js` draws: houses and blocks. Terminals, hangars drawn
+  by the airport, control towers, tanks, bridges, the Dutch 3D tiles and
+  the landmarks keep their summer tops; so do the trees.
+- The line on the roofs is a contour. The line on the ground is ragged and
+  hangs lower on the shaded side, so within the band a white roof can stand
+  on bare ground or the other way round.
+- With the sky switched off (`?sky=0`) there is no line on the ground and
+  none on the roofs; the cover under the aeroplane still shows on both.
+- Not seen on a GPU.

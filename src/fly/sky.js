@@ -1265,6 +1265,8 @@ export function createSky(viewer) {
         damp: Math.round((tint?.damp ?? 0) * 100) / 100,
         inCloud,
         veil,
+        // How closed the cloud above is, 0 to 1: what the snow on the roofs is lit by.
+        under,
         precipTopM: deckTopM ?? anyTopM,
         layers: layers.length,
         volume: volume.state,

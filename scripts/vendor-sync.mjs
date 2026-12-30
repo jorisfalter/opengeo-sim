@@ -111,6 +111,8 @@ const PUBLISHED = [
   ['src/fly/trees.js', 'src/vendor/opengeo/trees.js'],
   // The walls of what scenery.js builds, which imports it.
   ['src/fly/facade.js', 'src/vendor/opengeo/facade.js'],
+  // Snow on the roofs, which facade.js imports: the sum and its GLSL.
+  ['src/fly/roofsnow.js', 'src/vendor/opengeo/roofsnow.js'],
   // Where a lit window goes, shared by scenery.js and the building stream.
   ['src/fly/windowspots.js', 'src/vendor/opengeo/windowspots.js'],
   // The sloping roofs of the same houses: which and where, and the drawing.
