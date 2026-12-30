@@ -9,6 +9,9 @@
 // first, nothing above HIGH_AGL_M, and one cell at a time. The tile is the one
 // the pylons read, so there is no download for them.
 // `?tanks=0` leaves them out. `__fly.tanks.state()` says what stands.
+//
+// `createStanding` is the part of this that is not about tanks: substations.js
+// raises its steel with it.
 import {
   Appearance, BoundingSphere, Cartesian2, Cartesian3, Cartographic, ComponentDatatype, Geometry, GeometryAttribute,
   GeometryInstance, Matrix4, Primitive, PrimitiveType, Transforms, sampleTerrain,
@@ -57,9 +60,43 @@ void main() {
  * @param {{load: Function}} options.loader  pylons.js' `pylonSource`, which the pylons share
  * @param {Promise<unknown>} [options.ready]  the towns go first
  */
-export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
+export const createTanks = (viewer, options) => createStanding(viewer, {
+  ...options,
+  ask: { tanks: true },
+  // PDOK's 3D tiles have every water tower in the Netherlands already.
+  keep: (t) => !inNetherlands(t.lat, t.lon),
+  meshOf: tankMesh,
+  tally: (standing) => ({
+    tanks: standing.filter((t) => t.kind === KIND.tank).length,
+    silos: standing.filter((t) => t.kind === KIND.silo).length,
+    towers: standing.filter((t) => t.kind === KIND.tower).length,
+  }),
+});
+
+/**
+ * Things of the pylons' tile that stand on the ground, a mesh a cell: the
+ * tanks above, and the substations of substations.js.
+ *
+ * @param {object} viewer
+ * @param {object} options
+ * @param {{load: Function}} options.loader
+ * @param {Promise<unknown>} [options.ready]
+ * @param {object} options.ask  what to ask the loader for, beside the cell
+ * @param {(thing: object) => boolean} [options.keep]
+ * @param {(thing: object) => number[][]} [options.feetOf]  more points of a thing to ask the ground for,
+ *   [east, north] in metres from it; their heights above its own ground come back as `thing.lift`
+ * @param {(thing: object) => {position: number[], normal: number[], colour: number[], index: number[]}} options.meshOf
+ * @param {(standing: object[]) => Record<string, number>} options.tally  what `state()` counts
+ * @param {number[]} [options.caps]  the most in a cell, with a mouse and on a touch screen
+ * @param {(cell: object, standing: object[]) => void} [options.built]
+ * @param {(cell: object) => void} [options.dropped]
+ */
+export function createStanding(viewer, {
+  loader, ready = Promise.resolve(), ask, keep = () => true, feetOf = () => [], meshOf, tally, caps = [400, 150],
+  built = () => {}, dropped = () => {},
+}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-  const budget = phone ? { reach: 3000, maxCells: 10, cap: 150 } : { reach: 4500, maxCells: 20, cap: 400 };
+  const budget = phone ? { reach: 3000, maxCells: 10, cap: caps[1] } : { reach: 4500, maxCells: 20, cap: caps[0] };
   const cells = new Map(); // 'z/x/y' -> cell
   const light = new Cartesian2(1, 0);
   const appearance = new Appearance({
@@ -79,6 +116,7 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
     cell.control?.abort();
     if (cell.primitive) scene()?.primitives.remove(cell.primitive);
     cell.primitive = null;
+    dropped(cell);
     cells.delete(cell.key);
   };
   const dropAll = () => {
@@ -88,16 +126,25 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
 
   /** The ground under each of them; one it cannot be had for is left out. */
   async function footings(things) {
-    const ask = async (list, level) => {
-      const points = list.map((t) => Cartographic.fromDegrees(t.lon, t.lat));
+    const sample = async (list, level) => {
+      const points = list.flatMap((t) => {
+        const east = M * Math.cos((t.lat * Math.PI) / 180);
+        return [[0, 0], ...feetOf(t)].map(([e, n]) => Cartographic.fromDegrees(t.lon + e / east, t.lat + n / M));
+      });
       await sampleTerrain(viewer.terrainProvider, level, points);
-      list.forEach((t, i) => { t.ground = points[i].height; });
+      let i = 0;
+      for (const t of list) {
+        const heights = points.slice(i, i += 1 + feetOf(t).length).map((p) => p.height);
+        [t.ground] = heights;
+        // A foot the ground is not known under stands as high as the middle.
+        t.lift = heights.slice(1).map((h) => (Number.isFinite(h) ? h - t.ground : 0));
+      }
     };
-    await ask(things, GROUND_LEVEL).catch(() => {});
+    await sample(things, GROUND_LEVEL).catch(() => {});
     const missing = things.filter((t) => !Number.isFinite(t.ground));
-    if (missing.length) await ask(missing, COARSE_LEVEL);
+    if (missing.length) await sample(missing, COARSE_LEVEL);
     const known = things.filter((t) => Number.isFinite(t.ground));
-    if (!known.length) throw new Error('no ground under the tanks');
+    if (!known.length) throw new Error('no ground under them');
     return known;
   }
 
@@ -116,7 +163,7 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
         began = performance.now();
       }
       const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(thing.lon, thing.lat, thing.ground));
-      const mesh = tankMesh(thing);
+      const mesh = meshOf(thing);
       const first = position.length / 3;
       for (let k = 0; k < mesh.position.length; k += 3) {
         Matrix4.multiplyByPoint(frame, Cartesian3.fromArray(mesh.position, k, at), at);
@@ -152,17 +199,18 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
     cell.status = 'loading';
     cell.control = new AbortController();
     const { signal } = cell.control;
-    loader.load({ x: cell.x, y: cell.y, tanks: true }, signal)
+    loader.load({ x: cell.x, y: cell.y, ...ask }, signal)
       .then(async (found) => {
-        // PDOK's 3D tiles have every water tower in the Netherlands already.
-        const mine = found.filter((t) => !inNetherlands(t.lat, t.lon)).slice(0, budget.cap);
+        const mine = found.filter(keep).slice(0, budget.cap);
         const standing = mine.length ? await footings(mine) : [];
         const stopped = () => signal.aborted || gone || !scene();
         if (stopped()) return;
         if (standing.length) await raise(cell, standing, stopped);
         if (stopped()) return;
-        cell.count = [KIND.tank, KIND.silo, KIND.tower].map((kind) => standing.filter((t) => t.kind === kind).length);
+        cell.count = tally(standing);
         cell.status = 'built';
+        // What goes with it is not worth losing it over, nor building it again.
+        try { built(cell, standing); } catch { /* it stands without */ }
       })
       .catch(() => {
         if (signal.aborted || gone) return;
@@ -213,13 +261,14 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
     /** What is loaded and standing, for a test or the console. */
     state() {
       const all = [...cells.values()];
-      const sum = (i) => all.reduce((total, c) => total + (c.count?.[i] ?? 0), 0);
+      const counts = {};
+      for (const c of all) for (const [name, n] of Object.entries(c.count ?? {})) counts[name] = (counts[name] ?? 0) + n;
       return {
         enabled,
         cells: all.length,
         built: all.filter((c) => c.status === 'built').length,
         failed: all.filter((c) => c.status === 'failed').length,
-        tanks: sum(KIND.tank), silos: sum(KIND.silo), towers: sum(KIND.tower),
+        ...tally([]), ...counts,
         corners: all.reduce((total, c) => total + (c.corners ?? 0), 0),
       };
     },

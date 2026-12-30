@@ -104,8 +104,8 @@ in a cell (Antwerp 127, Jurong 107); the mesh is built 3 ms a frame.
 - No red lamp on a tall water tower at night, and it is not an obstacle: you
   fly through it.
 - The Netherlands are left out: PDOK's 3D tiles have the water towers.
-- Substations, solar farms, fences, piers and the wooden poles are still not
-  drawn; the table above is where to go next.
+- Solar farms, fences, piers and the wooden poles are still not drawn; the
+  substations stand since round 134 (docs/substations.md).
 
 `?tanks=0` leaves all of it out. Tests: `npm run test:tanks` (offline, in
 `test:veld`) and `npm run test:tanks:sky` (in a browser).

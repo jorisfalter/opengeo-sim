@@ -91,6 +91,7 @@ import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
 import { createParkedCars } from './parkedcars.js';
+import { createSubstations } from './substations.js';
 import { createTanks } from './tanks.js';
 import { createShips } from './ships.js';
 import { SHIPS_CREDIT } from './shiptracks.js';
@@ -1691,6 +1692,10 @@ async function main() {
   // sharp photograph shows them already (parkedcars.js). `?parked=0`.
   const parked = createParkedCars(viewer, { ready: boxesReady, loader: things, photographed: roads.photographed });
   if (params.get('parked') === '0') parked.toggle(false);
+  // The substations the power lines end in, of the same tile (substations.js),
+  // with their gravel where no sharp photograph shows it. `?substations=0`.
+  const substations = createSubstations(viewer, { ready: boxesReady, loader: things, photographed: roads.photographed });
+  if (params.get('substations') === '0') substations.toggle(false);
   // Ships on the lanes and ferries on their lines. `?ships=0` leaves them out.
   const ships = createShips(viewer);
   if (params.get('ships') === '0') ships.toggle(false);
@@ -1921,6 +1926,7 @@ async function main() {
       skyline.toggle(false);
       pylons.toggle(false);
       tanks.toggle(false);
+      substations.toggle(false);
       parked.toggle(false);
       ships.toggle(false);
       nightscape.toggle(false);
@@ -3739,6 +3745,7 @@ async function main() {
         seconds: flightClock,
       });
       tanks.update(aircraft, { night: sky.state?.night ?? 0, light: sky.gloom ?? 1 });
+      substations.update(aircraft, { night: sky.state?.night ?? 0, light: sky.gloom ?? 1 });
       cars.update(aircraft.lat, aircraft.lon, delta, {
         night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
@@ -4916,6 +4923,7 @@ async function main() {
     trees,
     pylons,
     tanks,
+    substations,
     nightglow,
     citylights,
     sky,
