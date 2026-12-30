@@ -26,6 +26,7 @@ import { phrase, windWords } from './radio.js';
 import { landsHere, letsGo, nextStation, saidName, wantedField } from './station.js';
 import { createDesks } from './desks.js';
 import { byCompass } from './compass.js';
+import { GAP_S, createTrafficInfo } from './trafficinfo.js';
 
 const FT = 0.3048;
 const DEG = Math.PI / 180;
@@ -125,6 +126,22 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   const label = (desk) => `${desk.name}${desk.mhz ? ` ${desk.mhz}` : ''}`;
   const passing = (me) => (Number.isFinite(me.altFt) ? heightWords(me.altFt) : 'with you');
   const enroute = area ? createEnroute({ desks, area, say: (kind, from, extra) => transmit(kind, from, extra) }) : null;
+  // Whoever has you says who is coming near: trafficinfo.js. The field's own
+  // aeroplanes that are off the ground, and the sky's when that is drawn.
+  // Its own gap is in simulated seconds; at eight times the speed that is five
+  // real ones, and a call takes twelve to say, so the wall clock has a say too.
+  let pointedOut = -Infinity;
+  const trafficInfo = createTrafficInfo({
+    say: (text, back) => { pointedOut = performance.now(); transmit('instruct', desks.desk, { text, back }); },
+  });
+  const inTheAir = () => [
+    ...(sim ? sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({
+      id: `${field?.ident}/${c.id}`, lat: c.lat, lon: c.lon, ft: (c.alt / FT) + (field?.elevationFt ?? 0), heading: c.heading, type: c.type, aglM: c.alt,
+    })) : []),
+    ...(traffic.list ?? []).filter((c) => !c.onGround).map((c) => ({
+      id: `s${c.callsign}`, lat: c.lat, lon: c.lon, ft: c.ft, heading: c.heading / DEG, type: c.type,
+    })),
+  ];
 
   async function open(place_) {
     const [ground] = await Promise.all([
@@ -654,6 +671,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         });
       }
       if (dt > 0) enroute?.update(dt, me, { going, way, towered: going ? longestM(going) > TOWER_M : false });
+      // Not while you are between two controllers: nobody has you then.
+      if (dt > 0) trafficInfo.update(dt, me, inTheAir, Boolean(desks.desk) && !desks.due && now - pointedOut > GAP_S * 1000);
       blindLanding(me, going);
       const { desk, due } = desks;
       radio.station(desk ? label(desk) : building && !me.onGround ? 'Changing…' : talk && !me.onGround ? 'No frequency' : null, !me.onGround);
