@@ -168,8 +168,9 @@ a counter that did not answer.
 
 `npm run test:firstpaint` holds the engine back at the server and looks
 whether the page has been drawn; `-- --measure` prints the first paint on a
-10 Mbit/s line and a processor slowed four times. What it does not change:
-the start menu is part of the program and still comes after the engine.
+10 Mbit/s line and a processor slowed four times. What it did not change:
+the start menu was part of the program and still came after the engine
+(until the section after next).
 
 | first paint, three runs each | before | now |
 |---|---|---|
@@ -328,11 +329,96 @@ places wherever the dice fall and thirty of the table's own fields. Every
 route and both ends of every stretch must be the same, and the new way at
 least twice as quick (it is five to six times, all places together).
 
+## The start menu before the engine (29 December 2026)
+
+"Where do you want to begin?" is the first thing a visitor without a link
+can answer, and it stood behind the engine: the menu was part of the same
+program as the simulator, and the simulator cannot be read before `Cesium`
+exists. So the question waited for 1.8 MB to come down and 6 MB of script to
+run, with "Loading flight…" on the screen, and needs none of it: the menu,
+the dice, the search and the airfield index import nothing of Cesium.
+
+The page's program is now `src/fly/boot.js`: the menu and what the menu
+reads, 33 kB compressed. It is an `async` module, which is what lets it run
+before the deferred engine. When the engine's script has run it imports
+`main.js`, which asks for the menu again and is given the one that is
+already up (`askWhereToStart` in `start.js`), with whatever has been chosen
+in it. So that the simulator does not come down *after* the engine now
+instead of beside it, the build writes a `modulepreload` for it into the
+page (`scripts/lib/engine-tag.mjs`).
+
+One thing had to be held back. The menu rolls its dice as it opens, and the
+first roll reads the airfield index, a megabyte. Up before the engine, that
+megabyte shared the line with the engine, and the simulator began later
+than it used to (first try, same measurement as below: 3.6–3.9 s on visits
+where the build before took 2.9–3.8 s, and 7.4 s once). The first
+roll now waits for the engine, which is when it happened before; pressing
+the dice or typing in the search box does not wait.
+
+`npm run test:firstpaint -- --measure`, a line of 10 Mbit/s with 60 ms there
+and back and a processor slowed four times, nothing cached, three visits in
+a row, the build before and the build after turn and turn about, three
+times each:
+
+| `fly.html`, no start in the link | before | after |
+|---|---|---|
+| the start menu is on the screen | 2.7–2.9 s (5.5, 5.4 and 4.8 s on the first visit of each three) | **0.36–0.51 s** (1.6 s once) |
+| the simulator begins (`main.js` runs) | 2.7–2.9 s (5.4, 5.3, 4.7 s) | 2.7–3.0 s (8.4, 5.3, 5.1 s; 6.7 s once) |
+| first paint | 0.26–0.33 s | 0.24–0.44 s (2.4 s once) |
+
+The first visit of each three is slow in both builds: the browser has just
+been started. The three "once" are one visit, the second of the first three
+after, on a server shared with other work: its first paint, which this
+change does not touch, took 2.4 s as well. All nine visits after: menu 0.51,
+1.61, 0.41, 0.48, 0.43, 0.38, 0.40, 0.42, 0.36 s; simulator 8.4, 6.7, 2.8,
+5.3, 3.0, 2.7, 5.1, 2.8, 2.9 s. Before: menu 5.5, 2.9, 2.9, 5.4, 2.9, 2.8,
+4.8, 2.8, 2.7 s; simulator 5.4, 2.9, 2.8, 5.3, 2.8, 2.7, 4.7, 2.8, 2.7 s.
+A link that names its start (`?start=EHAM`) has no menu and gains nothing;
+it loads as before.
+
+`npm run test:firstpaint` holds the engine back at the server and checks
+that the menu is there, that it answers (a region opens its fields, the
+other aeroplane can be picked), that the simulator then starts under that
+same menu, and that the page preloads the simulator.
+
+Found in review: `main.js` registered the tile cupboard (`sw.js`) on the
+window's `load`, and an `import()` does not hold `load` up, so that moment
+could be over before `main.js` had its turn and no tiles were kept between
+visits. It now registers at once when the page has already loaded. Anything
+else in `main.js` that waits for `load` has to do the same. And an engine that
+fails before `boot.js` listens is noticed when the page has loaded.
+
+## Tried and dropped: heights without the water mask (29 December 2026)
+
+`npm run measure:load -- "fly.html?start=EHAM"`: 6.17 MB of terrain in 167
+tiles in the first forty seconds, 132 of them at level 14 — more than the
+engine compressed. Most are not drawn: the platform under the field, houses,
+trees, lamps and cars each ask for the finest tile to read a height off it,
+and get the 64 kB water mask with it (a tile at Schiphol: 69 kB with the
+mask, 3 kB without; the server does not compress).
+
+Asking for those tiles without the mask, from a second provider under an
+address of its own, took the same forty seconds from 6.17 MB to 3.19 MB: 56
+height tiles in 0.21 MB. It was not kept, because **the server builds a
+different mesh when the mask is asked for**. Nine tiles fetched both ways and
+compared on a grid of 40,000 points each: identical on flat polder, but
+elsewhere a median of 2–17 cm apart, 5 % of points more than 0.05–1.0 m,
+and metres on cliffs (one tile on the shore of Lac du Bourget, 7 m of
+relief: 1 % of points more than 1.2 m apart). Heights read from one mesh
+would put wheels, houses and cars above or below the ground drawn from the
+other. Two more things anyone trying this again should know: the server
+tells the two kinds apart by the `Accept` header and sends no `Vary`, so
+under one address the browser (and the tile cupboard in `sw.js`) would hand
+the globe a cached tile without its sea; and a query parameter is ignored
+by the server, which is what makes a second address possible. What would
+work is the server compressing the mask, or sending the same mesh either
+way; that is theirs to change.
+
 ## Still on the list
 
-- **The start menu before the engine**: it needs none of Cesium itself, but it
-  is in the same bundle. As an entry of its own it could be answered while
-  the engine is still coming down.
+- **The simulator before the engine has run.** With the menu up first, the
+  loading line under it still waits for the engine; nothing to do about
+  that short of a smaller engine.
 - **The engine**: `Cesium.js` is 1.79 MB compressed and no world is drawn
   before it. A build with only the modules this page uses is a decision about the
   build, not a change inside it.

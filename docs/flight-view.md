@@ -10,7 +10,8 @@ the 18.6% slope at Courchevel Altiport, short final into it, or anywhere on
 earth — the terrain and the satellite imagery are global, and the menu takes
 coordinates too. The autopilot is a button, not the default.
 
-Entry point: `fly.html` → `src/fly/main.js`.
+Entry point: `fly.html` → `src/fly/boot.js` (the start menu, before the 3D
+engine is in) → `src/fly/main.js` (the simulator, once it is).
 
 ## Run it
 

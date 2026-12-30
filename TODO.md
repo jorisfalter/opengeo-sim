@@ -1,5 +1,13 @@
 # TODO
 
+## Snelheid: het startmenu vóór de motor (2026-12-29)
+
+- [x] **Het startmenu wachtte op de 3D-motor (1,8 MB gzip) die het niet nodig heeft** (2026-12-29)
+  Nu `src/fly/boot.js` als programma van de pagina (`async`, 33 kB gzip): eerst het menu, `main.js` zodra de motor gedraaid heeft, met een `modulepreload` uit `scripts/lib/engine-tag.mjs`. De eerste worp van de dobbelstenen (veldenindex, 1 MB) wacht op de motor. 10 Mbit/s, processor ÷4: menu 2,7–2,9 s → 0,36–0,51 s, simulator begint even laat. `npm run test:firstpaint` (`-- --measure` voor tijden), `docs/loading.md`. Review 2026-12-29: rebase op #196 zonder conflict; hersteld: de tegelkast (`sw.js`) werd niet meer aangemeld omdat `load` al voorbij was, en een motor die vroeg faalt wordt nu gemeld; beide in de test, de eerste faalt op de eerste versie. Nagemeten: menu 2,8–5,6 s → 0,34–0,49 s, simulator 2,7–5,5 s → 2,7–5,3 s. Build en alle node-tests uit CI groen, `test:sky` aan CI.
+- [ ] **Joris kijkt**, tablet of telefoon, privévenster: `fly.html` zonder start. Staat het menu er meteen, en start de vlucht na een snelle keuze zoals eerst?
+- [ ] Niet gemeten op een echte tablet.
+- [ ] Geprobeerd en teruggedraaid: hoogtes lezen uit terreintegels zonder watermasker (Schiphol 6,17 → 3,19 MB terrein in 40 s). De server maakt dan een ander net (mediaan 2–17 cm, 5 % tot 1 m, meters op kliffen), dus dingen zouden zweven of zakken. `docs/loading.md`.
+
 ## Bruggen staan overeind (2026-12-29)
 
 - [x] **Bruggen zijn nu een dek op pijlers, wereldwijd** (2026-12-29)
@@ -328,7 +336,7 @@
 - [ ] Joris, op de tablet in een privévenster: staat de voorpagina er meteen, en na de tik op Flight meteen "Loading flight…"?
 - [ ] `/cesium/` heeft op de server geen eigen `Cache-Control` (alleen `/assets/`); het voorladen leunt op ETag/heuristiek. Overwegen: `expires` voor `/cesium/` in nginx.
 - [ ] `test:firstpaint` in de `sky`-job van CI (`.github/`, wacht op Joris).
-- [ ] Volgende stap: het startmenu vóór de motor (`start.js` gebruikt geen Cesium), als eigen ingang.
+- [x] Volgende stap: het startmenu vóór de motor (`start.js` gebruikt geen Cesium), als eigen ingang. (2026-12-29, zie "Snelheid: het startmenu vóór de motor")
 
 ## Fuerteventura: drempel, stuur, gebouwen, PC-24 (2026-12-28)
 

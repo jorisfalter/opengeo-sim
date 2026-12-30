@@ -238,9 +238,11 @@ for (const [name, width, height, mobile] of [
   // already be on its way: it is the one large file every flight needs, and
   // asked for only after the choice it was three requests in a row between
   // the click and the aeroplane. Asked once per run, on the first screen.
+  // The menu is up before the 3D engine now (boot.js) and the flight model is
+  // asked for by the simulator, which follows the engine: so a little longer.
   let engine = null;
   if (seen && !menuLayout.length) {
-    for (let i = 0; i < 40 && !engine; i += 1) {
+    for (let i = 0; i < 80 && !engine; i += 1) {
       engine = await evaluate(`performance.getEntriesByType('resource')
         .some((entry) => entry.name.endsWith('jsbsim_wasm.wasm') && entry.responseEnd > 0)`);
       if (!engine) await new Promise((r) => setTimeout(r, 500));
