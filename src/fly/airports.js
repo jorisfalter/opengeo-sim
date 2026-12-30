@@ -737,6 +737,8 @@ export function searchAirports(query, limit = 12) {
 const FILLER = new Set(
   'airport airfield aerodrome aeroport aeropuerto aeroporto flughafen flugplatz luchthaven vliegveld'.split(' '),
 );
+const GRAMMAR = new Set('de of di da do du la le el am'.split(' '));
+
 /**
  * What is left of a folded query once the words for "airport" are out of it;
  * the query itself when that is all it says, or when it has none.
@@ -758,7 +760,7 @@ export function withoutFiller(q) {
  * plus the word of its name 9 of 270.
  *
  * A word counts when a word of the field begins with it, or when it is the
- * field's ident or three-letter code; "de" and "of" need not be there. Only
+ * field's ident or three-letter code; "de" and "of" (`GRAMMAR`) need not be there. Only
  * for a query of several words — one word is what `searchAirports` already
  * did — and behind everything that had the query in one piece: nothing that
  * was found before moves.
@@ -770,6 +772,7 @@ function searchByWords(q, skip, limit) {
   const starts = words.map((word) => ` ${word}`);
   const wholes = words.map((word) => ` ${word} `);
   const codes = words.map((word) => word.toUpperCase());
+  const initials = words.map((word) => (word.length === 2 ? ` ${word[0]} ${word[1]} ` : ` ${word}`));
   const texts = searchTexts();
   const hits = [];
   for (let i = 0; i < texts.length; i += 1) {
@@ -780,9 +783,11 @@ function searchByWords(q, skip, limit) {
     for (let w = 0; w < words.length; w += 1) {
       if (text.includes(starts[w])) continue;
       if (airport.ident === codes[w] || airport.iata === codes[w]) coded += 1;
-      // "aéroport de chambéry", "isle of man airport": a word of two letters
-      // beside a longer one is grammar, and may be missing.
-      else if (words[w].length > 2 || words[0].length <= 2) {
+      // "aéroport de chambéry", "aeroporto di linate": grammar beside a longer
+      // word may be missing. Not any two letters: "paris tx" and "portland or"
+      // say which one, and got Charles de Gaulle and Maine. And "or tambo" is
+      // written "O.R. Tambo".
+      else if (!(GRAMMAR.has(words[w]) && words[0].length > 2) && !text.includes(initials[w])) {
         all = false;
         break;
       }

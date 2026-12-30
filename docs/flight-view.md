@@ -457,8 +457,9 @@ languages are taken out of a query that says more than that (`withoutFiller`),
 so "paris airport" is "paris", rows and order. When fewer than four fields
 have the query in one piece, the fields that carry every word of it wherever
 it stands are added behind them (`searchByWords`): a word counts when a word
-of the field begins with it or when it is the field's code, and a word of two
-letters beside a longer one ("de", "of") may be missing. And when nothing
+of the field begins with it or when it is the field's code, and a short list
+of grammar ("de", "of", "di") may be missing beside a longer word — not any
+two letters, because "paris tx" and "portland or" say which one. And when nothing
 answers at all, the query is looked for once more with one slip put right
 (`respell`, `searchForgiving`): a word that no town or airfield has becomes a
 word that one does, one letter left out, doubled, wrong or swapped away and

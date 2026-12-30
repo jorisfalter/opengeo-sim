@@ -1,5 +1,15 @@
 # TODO
 
+## Zoeken zoals je typt (2026-12-30)
+
+- [x] **"schiphol airport", "amsterdam schiphol", "jfk airport", "paris cdg" en "amsterdm" vonden niets** (2026-12-30)
+  De hele zoekvraag moest aaneen in naam, stad of bijnaam staan. Nu (`airports.js`, `towns.js`, `start.js`): het woord voor "vliegveld" (zes talen) telt niet mee; bij minder dan vier treffers komen velden erbij die elk woord dragen, in welke volgorde ook, of het als code hebben; vindt niets iets, dan wordt één tikfout per woord hersteld en zegt het menu dat. `npm run test:search`, `npm run test:startmenu`, `docs/flight-view.md` ("Found by how you type it"). Review 2026-12-30: elk woord van twee letters mocht ontbreken, dus "paris tx" gaf ook Charles de Gaulle en "portland or" Maine; nu alleen lidwoorden en voorzetsels, en "or tambo" vindt Johannesburg.
+- [ ] **Joris kijkt**: `/fly.html`, typ `schiphol airport`, `paris cdg`, `amsterdm`: Schiphol, Charles de Gaulle, en bij de derde de regel "Showing “amsterdam” instead"?
+- [ ] randomlander melden (`airports.js`: exports `withoutFiller` en `airportTexts`, extra rijen bij meerdere woorden) en `npm run check:vendor ../randomlander`.
+- [ ] Een woord dat nergens in de bestanden staat wordt ook geraden: "africa" → Arica. Stoort dat, dan `SLIP_FROM` in `towns.js` omhoog.
+- [ ] Nog niet: landen en streken ("hawaii", "nederland"), bergen, een veld onder een andere stad ("paris beauvais", "st moritz"), twee tikfouten in één woord.
+- [ ] Startmenu op touch: de regioknoppen zijn 30 px hoog, de dobbelstenen 41 px op een tablet.
+
 ## Startmenu met het toetsenbord (2026-12-30)
 
 - [x] **Typen, pijltjes en Enter in het startmenu, zonder muis** (2026-12-30)

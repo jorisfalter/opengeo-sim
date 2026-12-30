@@ -438,6 +438,12 @@ ok('near me finds a field within 150 km of 95 towns in a hundred', lonely / aske
     ok(`"${word} airport" gives what "${word}" gives`, idents(`${word} airport`).join() === idents(word).join(),
       `${idents(`${word} airport`).join(' ')} / ${idents(word).join(' ')}`);
   }
+  // Two letters that say which one are not grammar: no Charles de Gaulle
+  // behind the fields of Paris, Texas, no Maine behind Portland, Oregon.
+  for (const [query, not] of [['paris tx', 'LFPG'], ['portland or', 'KPWM'], ['london on', 'EGLL']]) {
+    ok(`"${query}" does not list ${not}`, idents(query).length > 0 && !idents(query).includes(not), idents(query).join(' '));
+  }
+  ok('"or tambo" is O.R. Tambo', firstOf('or tambo') === 'FAOR', String(firstOf('or tambo')));
   ok('"airport" alone is still a word to look for', idents('airport').length === 8);
   ok('one word finds what it found', top('schiphol').join() === 'EHAM' && top('qqzzxx').length === 0);
   ok('the query in one piece stays in front of the words apart',
