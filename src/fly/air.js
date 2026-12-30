@@ -1096,8 +1096,16 @@ export function createAir(viewer) {
         .sort((a, b) => a.height - b.height)[0];
       u.lid.x = deck ? deck.height : 1e6;
       u.lid.y = deck ? Math.max(deck.cover === 'OVC' ? 1 : 0.6, smooth(0.35, 0.8, under)) : 0;
-      // Steam stands under that deck, in its shade.
-      Cartesian3.multiplyByScalar(u.sunColor, 1 - 0.5 * u.lid.y, u.plumeSun);
+      // Steam stands under that deck, in its shade. And it is whiter than the
+      // low sun on it: thick cloud scatters every colour many times over. The
+      // first picture, with the December sun at 15 degrees, had it tan.
+      const grey = (u.sunColor.x + u.sunColor.y + u.sunColor.z) / 3;
+      const dimmed = 1 - 0.5 * u.lid.y;
+      Cartesian3.fromElements(
+        (u.sunColor.x + (grey - u.sunColor.x) * 0.45) * dimmed,
+        (u.sunColor.y + (grey - u.sunColor.y) * 0.45) * dimmed,
+        (u.sunColor.z + (grey - u.sunColor.z) * 0.45) * dimmed, u.plumeSun,
+      );
       u.shade.z = (1 - night) * (1 - 0.6 * under);
       u.shade.x = 0.52 * smooth(2, 12, sunDeg) * (1 - 0.75 * under);
 
