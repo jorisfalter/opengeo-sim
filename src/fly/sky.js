@@ -442,6 +442,53 @@ export function steadyGround(imageryLayers) {
   imageryLayers.layerAdded.addEventListener(steady);
 }
 
+// The same again for the three other questions that are asked of every piece
+// of ground at once, and were answered differently in the first seconds of a
+// flight than for the rest of it. Each change of answer is every ground
+// program compiled and linked once more, on the main thread, while the
+// visitor is looking at the runway for the first time.
+//
+// Cesium's own haze on the ground (`showGroundAtmosphere`). It was on until
+// `air` had compiled and took the sky over, a second or so into the flight,
+// and then off. It is off from the start now, with or without `air`,
+// because below 3,600 km it draws nothing: on ground near enough to have no
+// fog it is mixed in by a factor that is zero until the camera is that far
+// out (`lightingFadeOutDistance`, a quarter of the way round the planet),
+// and on ground with fog the shader takes the fog and never reaches it.
+// `test:groundprograms` holds Cesium to both.
+//
+// Whether the haze has a colour of its own (`COLOR_CORRECT`): no while the
+// three shifts are zero, which they are until the first weather is read, and
+// yes from then on by day and by night. `shifted` keeps the brightness a
+// millionth off zero, which is no colour at all and the same answer always.
+//
+// And what the ground is made of. The sea (water.js) is a material on the
+// whole globe, and it was laid when the sky was made, seconds after the
+// first tiles had been drawn behind the loading screen. `laySea` lays it
+// before them; `createSky` picks the same one up.
+const NEVER_ZERO = 1e-6;
+/** One of the globe's three atmosphere shifts as it may be written. */
+export const shifted = (value) => (Math.abs(value) < NEVER_ZERO ? NEVER_ZERO : value);
+/** Before the first frame: the ground's haze asks its shader the same thing all flight. */
+export function steadyHaze(globe) {
+  globe.showGroundAtmosphere = false;
+  globe.atmosphereBrightnessShift = shifted(globe.atmosphereBrightnessShift);
+}
+const seas = new WeakMap();
+/**
+ * The sea of this viewer, on the globe from the first call on unless the
+ * globe had a material of its own. `original` is what was there before.
+ */
+export function laySea(viewer) {
+  let laid = seas.get(viewer);
+  if (!laid) {
+    laid = { sea: createSea(viewer), original: viewer.scene.globe.material };
+    seas.set(viewer, laid);
+  }
+  if (!laid.original) viewer.scene.globe.material = laid.sea.material;
+  return laid;
+}
+
 // The stars, and when to fetch them.
 //
 // Cesium puts a star map behind every scene: six JPEGs of 1024 pixels square,
@@ -485,10 +532,10 @@ export function releaseStars(scene) {
 
 export function createSky(viewer) {
   const scene = viewer.scene;
-  const sea = createSea(viewer);
+  // Already there where the page laid it before the first frame.
+  const { sea, original: originalMaterial } = laySea(viewer);
   const water = sea.material;
-  const originalMaterial = scene.globe.material;
-  if (!originalMaterial) scene.globe.material = water;
+  steadyHaze(scene.globe);
   // Before the first cloud exists, because the thing being fixed is the
   // class and not the collection. See cesiumfix.js: without this there is no
   // weather on an iPhone, there is a black screen.
@@ -609,7 +656,7 @@ export function createSky(viewer) {
     if (over === owned) return;
     owned = over;
     scene.skyAtmosphere.show = !over;
-    scene.globe.showGroundAtmosphere = !over;
+    // Not the haze on the ground: that is off either way, see `steadyHaze`.
     if (scene.sun) scene.sun.show = !over;
     if (over) {
       clouds.removeAll();
@@ -1149,9 +1196,9 @@ export function createSky(viewer) {
       scene.globe.atmosphereSaturationShift = clamp(
         -1 * (inCloud ? 1 : mist) - 0.5 * night + hue.skySaturation * 0.7, -1, 1,
       );
-      scene.globe.atmosphereBrightnessShift = clamp(
+      scene.globe.atmosphereBrightnessShift = shifted(clamp(
         0.75 * murk - 0.9 * night + hue.skyBrightness * 1.2, -1, 1,
-      );
+      ));
       // Under an overcast the ground loses about a quarter of its light, and
       // the only lamp in this scene that can be turned down is the imagery
       // itself: the globe is drawn unlit, so there is no sun to dim.
