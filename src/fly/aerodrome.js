@@ -212,6 +212,8 @@ export const spanOf = (type) => (propScale(type) ? PROP.span * propScale(type) :
 // span and three metres, and for a widebody the 7.5 m that code E asks for
 // and a little, which also keeps it off a stand built for an A321.
 const ROOM_M = [0.46, 0.8, 1, 1.55].map((size) => SPAN_M * size + (size > 1 ? 7.5 : 3));
+/** A stand an airliner does not fit on: a light aircraft's own. */
+export const ownStand = (stand) => Number.isFinite(stand?.pitch) && stand.pitch < ROOM_M[2];
 const TIP_M = 3; // the least air between two wingtips
 // Nose to tail as drawn, at size 1: liners/*.glb and light/*.glb.
 const LINER_LENGTH_M = 43;
@@ -1018,7 +1020,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
    * where an airliner does not fit, when there is such a place: it is on the
    * light aircraft's apron, and not between two airliners at the terminal.
    */
-  const own = (s) => Number.isFinite(s.at.pitch) && s.at.pitch < ROOM_M[2];
+  const own = (s) => ownStand(s.at);
   const pickStand = (free, type) => {
     const tight = light(type) ? free.filter(own) : [];
     const from = tight.length ? tight : free;

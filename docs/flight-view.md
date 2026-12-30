@@ -7717,6 +7717,114 @@ airports, and flies six hours of both kinds on one runway. Busy business
 fields are still far short: Teterboro really has about 480 a day and has 47
 here, because one figure per kind of field knows nothing about New York.
 
+## Light aircraft as the FAA counts them (30 December 2026)
+
+A field's light aircraft were one figure per kind of field, the same all over
+the world: 10 movements a day on grass, 24 on a paved runway, 40 on a long
+one. Fields of a kind are nothing alike. The FAA's Terminal Area Forecast
+(taf.faa.gov, public domain) has the count for 3,319 American airports;
+against the 3,007 of them the index has under their own code, for 2024
+(general aviation itinerant and local, and air taxi where no airline flies):
+
+| kind of field here | airports | the rule | counted a day: 10th, 25th, 50th, 75th, 90th percentile | rule out by more than a factor two |
+|---|---|---|---|---|
+| grass | 85 | 10 | 0, 1, 3, 6, 15 | 79 % |
+| paved, under 6,000 ft | 2,057 | 24 | 6, 13, 27, 62, 125 | 55 % |
+| long, no airline | 542 | 40 | 12, 29, 66, 136, 262 | 61 % |
+| long, with airlines | 288 | 40 | 18, 36, 65, 117, 193 | 52 % |
+
+The middle is right and nearly everything else is not: the rule flew 42 % of
+what is really flown there in a day (83,600 of 201,000 movements), 679 fields
+had a third of their traffic or less, and the 212 fields with more than 200
+light movements a day, which are the ones anybody has heard of, all had 24 or
+40. Van Nuys 40 against 904, Palo Alto 24 against 410, Montgomery-Gibbs 24
+against 1,021, Teterboro 40 against 473.
+
+And what flew was the wrong aeroplane. On a long runway without airlines
+every light aircraft was a business jet, and beside airlines half of them.
+Of the aeroplanes based at those airports (single, multi and jet) the jets are:
+
+| long runway, airline movements a day here | airports | jets among the based aeroplanes, mean |
+|---|---|---|
+| none | 515 | 8 % |
+| up to 40 | 147 | 13 % |
+| 40–160 | 71 | 24 % |
+| 160–500 | 33 | 54 % |
+| 500–800 | 9 | 61 % |
+| more | 12 | 77 % |
+
+On a runway under 6,000 ft it is 2 %, on grass none.
+
+What is done:
+
+- `scripts/build-lightcounts.mjs` reads the FAA's download (a zip of
+  spreadsheets; no dependency, the zip and the XML are read with `zlib`) and
+  writes `public/airports/lightcounts.json`: 3,248 fields, 55 kB, 19 kB
+  compressed, each with its general aviation movements a day, its air taxi
+  movements a day and the jets among its based aeroplanes in per cent. A
+  field is matched by its code and has to lie within 5 km of where the index
+  has it; 241 more are found by their place alone (within 1.5 km), 71 are
+  not in the index.
+- `tower.js` fetches it with the frequencies, when a field is first opened,
+  and hands the field's row to `fieldTraffic` (`movements.js`). With a row
+  the light movements are the count; without one, or without the file, the
+  field is flown by the rule as before.
+- Air taxi is two things in the FAA's books: at Teterboro the business jets
+  for hire (273 a day), at a hub the regional airlines, which the route table
+  flies already. So only what is left of it over the airline movements here
+  is light: Teterboro 207 + 266, LaGuardia 15 + 0.
+- `jetShare` is the jets among the based aeroplanes where that is counted
+  (seven in ten of the air taxi counted as jets), and where it is not, the
+  table above as a line: a tenth on a long runway without airlines, rising to
+  all of them at 1,000 airline movements a day; none on a shorter runway.
+  That line is the rule for the whole world, so a long runway anywhere is
+  now mostly propellers.
+- `lightOutside`, how many stand in the open, was three at every field. Now
+  one for every four movements a day, thirty at most (the FAA's fields have a
+  median of 20 aeroplanes based where 27 movements a day are flown, and about
+  a third stand outside): three on grass, six on a paved runway, ten on a
+  long one, thirty at Van Nuys. Beside airliners no more than the field has
+  stands too small for an airliner (`ownStand` in `aerodrome.js`), or the
+  three there were, so that they do not fill the gates.
+
+What that asks of the field and what the field does are two numbers. At noon
+the rule asked Van Nuys for 4.4 movements an hour and the count asks for 99.
+Flown for six hours on the drawn field of `test-traffic.mjs`, one runway and
+thirty small stands, half of them jets:
+
+| asked an hour | landings an hour | take-offs an hour | sent round | two on the runway |
+|---|---|---|---|---|
+| 4.4 (Van Nuys before) | 2.5 | 1.8 | 0 | 0 s |
+| 24 | 8.7 | 7.3 | 0 | 0 s |
+| 44 | 10.7 | 9.7 | 1 | 0 s |
+| 64 | 11.5 | 10.3 | 0 | 0 s |
+| 2.6, on 745 m (Palo Alto before) | 1.5 | 1.0 | 0 | 0 s |
+| 24, on 745 m | 8.8 | 6.5 | 0 | 0 s |
+
+About twenty an hour is all one runway does with light aircraft however many
+are asked for, because each lands, leaves the runway and parks, and whoever
+waits to go is given two hundred seconds behind every landing, the gap an
+airliner needs. And asking for more than it does has a price. Sixteen draws of
+four hours each, three in ten of them jets, counting the seconds two were
+within 300 m of each other and 100 m in height:
+
+| asked an hour | movements in 64 hours | within 300 m |
+|---|---|---|
+| 10 | 607 | never |
+| 16 | 903 | never |
+| 24 | 1,094 | never |
+| 44 | 1,265 | once, 9 s, a jet climbing out behind a Cessna, 75 m |
+
+So `perHour` asks for 24 light aircraft an hour at most (`MOST_LIGHT`), on
+top of the airliners. A busy field goes from an aeroplane every quarter of an
+hour to one every three or four minutes, and stops there. The real Van Nuys
+does a hundred, most of it circuits. That is the next thing: touch-and-go, and
+a shorter gap between two light aircraft.
+
+Not looked at in a picture. `node scripts/test-traffic.mjs` (in `test:veld`)
+checks the file, the fields named above, the hub, and that a field without a
+count is flown as it was.
+
 ## Taxiways and aprons when Overpass does not answer (28 December 2026)
 
 An airport without a baked file has its taxiways and aprons from Overpass, a
