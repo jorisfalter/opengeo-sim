@@ -325,6 +325,51 @@ that gain a picture, the lights of the towns (none in this run). Three of
 the fourteen fewer are such first-second programs that the old run happened
 to draw and the new one did not; the eleven are the light.
 
+## A photograph nobody answered (29 December 2026)
+
+The photograph on the ground was the one thing left that had no limit on
+silence. `imageryretry.js` asks again for a tile that *failed*; a request
+that is taken and never answered neither comes nor fails, and Cesium fetches
+a picture with a plain XMLHttpRequest that waits as long as the browser does.
+It keeps twelve requests per server, and a place is free again only when its
+request ends. So twelve silent tiles were the last that server was asked for.
+
+`npm run test:beeld:hang` opens Nairobi, where the only photograph is the
+global one, leaves every request for it unanswered, and lets the server
+answer again (new requests only) once the page has given up on it, or after
+two minutes. In software, a frame a second:
+
+| | before | now |
+| --- | --- | --- |
+| requests still out after the silence | 12, for ever | 0 |
+| pieces of ground waiting for a picture | 36 | 0 |
+| what is drawn meanwhile | no ground: the runway hangs in the haze | bare ground under the runway |
+| requests after the server answers again | 0 in 245 s | 62 |
+| pieces with the photograph on them | 0 after 245 s | 88 after 145 s |
+
+`imagerypatience.js` gives a tile 45 s. One that is still silent then is
+taken back from Cesium's queue and reported as failed, which is what
+`imageryretry.js` already knows how to make good. Each tile waiting out its
+own 45 s, twelve at a time, would still be minutes for a field, so the server
+itself can be taken for down: four tiles that were asked after another had
+gone silent (those get 15 s) and during whose wait the server said nothing to
+anybody. Then everything waiting fails at once, everything asked later fails
+without the server hearing of it, and the server gets one question after 30,
+60 and then every 120 s until it answers. In the page above it was down 35 s
+after the page had loaded, having been asked for 17 tiles.
+
+Not the first twelve by themselves, because a server that hangs on some
+tiles and answers the rest fills the queue with the ones it hangs on; with
+one tile in five never answered, `npm run test:beeld` has the other four
+fifths on the ground and the server never taken for down.
+
+The national photographs get the same limit, and NAIP three times as much:
+its tiles are mosaicked to order and take up to 51 s. A national tile that
+was given up on is asked for again when its server answers; any other
+failure there still means "not our country" and is left alone.
+
+Not covered: the corner map draws its own tiles and has no limit.
+
 ## Which routes pass you (29 December 2026)
 
 The other aeroplanes in the sky, and the condensation trails that are drawn

@@ -11,12 +11,15 @@ import {
   JulianDate,
   Math as CesiumMath,
   Matrix4,
+  Request,
   RequestState,
+  RequestType,
   Transforms,
   sampleTerrain,
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { createScene } from './scene.js';
+import { SILENT_MS, limitImagery, wasSilent } from './imagerypatience.js';
 import { retryImagery } from './imageryretry.js';
 import {
   DEFAULT_TIME,
@@ -342,11 +345,29 @@ async function main() {
   // it does not arrive; Cesium on its own asks once and leaves the ground
   // bare or blurred. Done here, before the first frame is drawn, rather than
   // in providers.js: that file is copied by randomlander, and this needs
-  // nothing from it. Only this layer — on the national ones a failed tile is
-  // how "not our country" is said. See imageryretry.js.
-  retryImagery(viewer.imageryLayers.get(0).imageryProvider, {
-    cancelled: (request) => request?.state === RequestState.CANCELLED,
-  });
+  // nothing from it. See imageryretry.js.
+  //
+  // And every photograph, the national ones too, is given up on when nobody
+  // answers: the server is asked for twelve tiles at a time, and twelve that
+  // never end were the last it was asked for. See imagerypatience.js. Under
+  // the retry, so that a tile given up on is a tile owed; on a national
+  // layer only those are, where any other failure is how "not our country"
+  // is said.
+  const photoPatience = [];
+  const withdrawn = (request) => request?.state === RequestState.CANCELLED;
+  for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
+    const provider = viewer.imageryLayers.get(i).imageryProvider;
+    const url = String(provider.url ?? '');
+    limitImagery(provider, {
+      // NAIP mosaics each tile to order: 4 to 51 s, see providers.js.
+      silentMs: url.includes('USGSNAIPPlus') ? 3 * SILENT_MS : SILENT_MS,
+      probeRequest: () => new Request({ throttle: false, throttleByServer: false, type: RequestType.IMAGERY }),
+      // The retry need not find out by itself, up to half a minute later.
+      onBack: () => provider.answered(),
+    });
+    retryImagery(provider, i > 0 ? { cancelled: withdrawn, owes: wasSilent } : { cancelled: withdrawn });
+    photoPatience.push({ host: url.replace(/^https?:\/\//, '').replace(/[/?].*$/, ''), state: provider.patience });
+  }
 
   /** Fills in the heights of `points`, or throws when not one of them came. */
   const sampleGround = (points) => persist(async () => {
@@ -4879,6 +4900,8 @@ async function main() {
   window.__places = PLACES;
   window.__fly = {
     viewer,
+    /** Per photograph server, whether it is taken for down: imagerypatience.js. */
+    photoPatience,
     own: model,
     /** Where the plan ends and the runway in use there, for scripts/. */
     get destination() {

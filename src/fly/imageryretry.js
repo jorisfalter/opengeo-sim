@@ -52,15 +52,19 @@ const BOOK = 4096;
  * Watch `provider.requestImage` and reload the layer once the server answers
  * again after tiles failed. Returns the provider, with `retried()` (probes
  * sent), `reloads()` and `owed()` (failed tiles not yet made good) on it for
- * the tests.
+ * the tests, and `answered()` to say the server has been heard.
  *
  * `cancelled(request)` says whether Cesium withdrew the request itself; that
- * is not a failure and Cesium asks again on its own.
+ * is not a failure and Cesium asks again on its own. `owes(error)` says
+ * whether a failure is one to make good: on a national photograph a 404 is
+ * "not our country" and only a tile nobody answered (imagerypatience.js) is
+ * owed.
  */
 export function retryImagery(provider, {
   later = (fn, ms) => setTimeout(fn, ms),
   now = () => Date.now(),
   cancelled = () => false,
+  owes = () => true,
   reload = () => provider._reload?.(),
   probeMs = PROBE_MS,
   reloadMs = RELOAD_MS,
@@ -177,10 +181,16 @@ export function retryImagery(provider, {
         return image;
       },
       (error) => {
-        if (!cancelled(request)) failed(x, y, level);
+        if (!cancelled(request) && owes(error)) failed(x, y, level);
         throw error;
       },
     );
+  };
+  // For whoever hears the server answer before this does: imagerypatience.js
+  // asks a server it took for down, and need not wait for the next probe here.
+  provider.answered = () => {
+    answers += 1;
+    if (owed.size) up();
   };
   provider.retried = () => probes;
   provider.reloads = () => reloads;
