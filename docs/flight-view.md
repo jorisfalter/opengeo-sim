@@ -7987,7 +7987,9 @@ lit and carries "Enter ↵"; the arrows move that mark and the box keeps the
 focus and the caret (`aria-activedescendant`, the address-bar pattern). The
 mark follows the field, not the row number, because the list is drawn up to
 three times for one spelling as the index, the names and the towns land; a new
-spelling starts at the top. Escape empties the box. Tab stays in the menu. The
+spelling starts at the top. Only a row the arrows chose is remembered: the
+first version remembered the default top row as well, and "paris" kept Orly
+lit under Charles de Gaulle once the names had landed. Escape empties the box. Tab stays in the menu. The
 sheet is `role="dialog"` named by its heading, the aeroplane and start
 position carry `aria-pressed`, the regions `aria-expanded`.
 

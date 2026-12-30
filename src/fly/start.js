@@ -293,10 +293,14 @@ export function askWhereToStart(params) {
   // does it. Before this the first row was what Return took and nothing on
   // the screen said so, and the only way to the second row was the mouse.
   //
-  // `wanted` is the field the mark is on, by its code, because the list is
-  // drawn up to three times for one spelling — the index, then the names,
-  // then the towns — and the row someone has walked down to must not jump
-  // back to the top when a file lands. A new spelling starts at the top.
+  // `wanted` is the field someone has walked the mark to, by its code,
+  // because the list is drawn up to three times for one spelling — the
+  // index, then the names, then the towns — and that row must not jump back
+  // to the top when a file lands. Only a row the arrows chose is remembered:
+  // the top row gets the mark by default, and when the names land and put a
+  // better field on top, the mark belongs on the new top row (measured:
+  // "paris" kept Orly lit under Charles de Gaulle). A new spelling starts at
+  // the top.
   let wanted = null;
   const rows = () => [...el('hits').querySelectorAll('button')];
   const marked = () => el('hits').querySelector('button.is-active');
@@ -305,7 +309,6 @@ export function askWhereToStart(params) {
       other.classList.toggle('is-active', other === row);
       other.setAttribute('aria-selected', String(other === row));
     }
-    wanted = row?.dataset.ident ?? null;
     findInput.setAttribute('aria-expanded', String(Boolean(row)));
     if (row) findInput.setAttribute('aria-activedescendant', row.id);
     else findInput.removeAttribute('aria-activedescendant');
@@ -388,6 +391,7 @@ export function askWhereToStart(params) {
       near.scrollIntoView({ block: 'nearest' });
     };
     findInput.value = '';
+    wanted = null;
     draw([]);
     say('Your browser may ask if it can share your location…');
     const index = loadAirports().catch(() => null);
@@ -445,6 +449,8 @@ export function askWhereToStart(params) {
       const at = list.indexOf(marked());
       const next = Math.min(list.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)));
       mark(list[next], { show: true });
+      // Back at the top is the default again, not a choice.
+      wanted = next ? list[next].dataset.ident : null;
       return;
     }
     if (event.key === 'Escape' && (findInput.value || rows().length)) {
