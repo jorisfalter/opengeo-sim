@@ -1,5 +1,14 @@
 # TODO
 
+## Sneeuw op de daken (2026-12-30)
+
+- [x] **Daken zijn wit waar sneeuw ligt** (2026-12-30)
+  De grond werd wit, elk dak hield de kleur van een zomerfoto. Nu legt `facade.js` (gebakken vakken, gebouwenstroom, skyline) sneeuw op daken met dezelfde bedekking en sneeuwgrens als de grond (`roofsnow.js`, `snowOnRoofs` in `main.js`): tot 32° helemaal, boven 52° niets, muren niets. Geen verzoek, geen textuur. `?roofsnow=0` uit, `npm run test:roofs` (in `test:veld`), `docs/snow.md`. Review 2026-12-30: rebase op #206 zonder conflict; hersteld: onder een gesloten wolkendek bleven de daken zonnig wit naast grauwe sneeuw, dunne sneeuw kon in de verte fonkelen, en de hoogte van een dak zat op 10 km tot 33 m mis. Shader in Chrome gecompileerd en nagerekend; beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=CYQR&snow=20`, `?start=LOWI&snowline=700`, met en zonder `&roofsnow=0`: geloofwaardig wit, niet te blauw in de schaduw (`roofSnowColour` in `roofsnow.js`)?
+- [ ] Terminals, verkeerstorens, tanks, bruggen, de Nederlandse 3D-tegels, bekende gebouwen en bomen houden hun zomerkleur.
+- [ ] Rond de sneeuwgrens (±110 m) kan een wit dak op kale grond staan of andersom.
+- [ ] randomlander melden: `facade.js` vraagt nu `roofsnow.js` (staat in `vendor-sync.mjs`); daarna `npm run check:vendor ../randomlander`.
+
 ## Startmenu met het toetsenbord (2026-12-30)
 
 - [x] **Typen, pijltjes en Enter in het startmenu, zonder muis** (2026-12-30)
@@ -492,7 +501,7 @@
   Hetzelfde ene verzoek vraagt nu ook 16 modelcellen op 12 en 35 km (`elevation=nan`); `snowLineOf` legt de grens tussen de hoogste kale en de laagste witte cel, of nergens als de cellen niet op hoogte sorteren. `water.js` tekent de sneeuw erboven, belicht door de zon, rafelig en dun op steile wanden. `?snowline=1200` dwingt hem af. Review 28 dec: live Innsbruck 1.084 m, Chambéry 1.249, Sion 1.321; Regina, Samedan, Schiphol, Nairobi, Queenstown geen grens. Shader los gecompileerd en nagerekend; wanden boven 81° werden wit, hersteld. Build, `test:snow` en alle node-tests uit CI groen. Tweede review na rebase op #136: zelfde grenzen live gemeten; dal, meer en zee blijven in de shader precies zoals ze waren. Browsertests aan CI gelaten.
 - [ ] **Joris moet kijken naar de sneeuwgrens**: `?start=LOWI`, `?start=LFLB`, `?start=LSGS` overdag (of `&snowline=1200`), tegenover `&snow=0`. Helderheid en rafelrand zijn op redenering afgesteld (`SNOW_*` en de kleuren in `water.js`).
 - [ ] Sneeuwgrens, wat rest: geschilderde wegen erboven verdwijnen onder de sneeuw en bos is er even wit als wei; is de cel onder het toestel wit, dan wordt nog steeds ook een kale dalbodem wit; 's nachts maar 30 % getekend om de stadslichten te sparen; niets met `?sky=0`.
-- [ ] Meren bevriezen niet; daken en bomen dragen geen sneeuw; de hoekkaart blijft zomer.
+- [ ] Meren bevriezen niet; bomen dragen geen sneeuw; de hoekkaart blijft zomer.
 - [ ] De sneeuwdiepte is die van het model; vergelijken met stations (SYNOP) is niet gedaan. `snow_depth` kan mee in het weerverzoek van `weather.js` (nu een eigen verzoek).
 - [ ] **randomlander: `sky.js` en `water.js` zijn veranderd** (nieuwe methode `snow()`, `sea.update` kent `snow` en `light`, achterwaarts compatibel; `groundpaintlayer.js`/`roaddrape.js` zetten `layer.drawn`). Melden met `bot-msg` + `npm run check:vendor ../randomlander`.
 - [ ] `npm run test:snow` in de `build`-job van CI (`.github/`, wacht op Joris).

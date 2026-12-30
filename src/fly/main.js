@@ -100,6 +100,7 @@ import { createNightglow } from './nightglow.js';
 import { createCityLights } from './citylights.js';
 import { createSky, cloudName } from './sky.js';
 import { createSnow, SNOW_CREDIT } from './snow.js';
+import { snowOnRoofs } from './facade.js';
 import { createRain } from './rain.js';
 import { createSnowfall } from './snowfall.js';
 import { createOptics, shakeAt } from './optics.js';
@@ -2000,6 +2001,7 @@ async function main() {
   // `?snowline=1200` puts the snow line at 1,200 m above the sea whatever the
   // model says, which is how to see the Alps in winter in July.
   const snowLineForced = params.has('snowline') ? Number(params.get('snowline')) : null;
+  const roofSnow = params.get('roofsnow') !== '0';
   const snow = createSnow({
     enabled: !googleMode && snowForced !== 0,
     depthM: Number.isFinite(snowForced) && snowForced > 0 ? snowForced / 100 : null,
@@ -3802,6 +3804,10 @@ async function main() {
     const white = snow.update(aircraft.lat, aircraft.lon);
     whiteGround = white.cover;
     sky.snow(white);
+    // And on the roofs that stand on it. The line on the mountains is drawn
+    // by the sky's ground material, so with the sky off the roofs up there
+    // stay bare with the ground. `?roofsnow=0` leaves every roof as it was.
+    snowOnRoofs(!roofSnow ? null : sky.enabled ? white : { cover: white.cover }, datum, sky.enabled ? sky.state?.under : 0);
     // The sky has its own switch. Turning the *wind* off is about what the
     // aeroplane feels, not about what the weather is doing: the cloud and
     // the visibility stay where the observation put them.

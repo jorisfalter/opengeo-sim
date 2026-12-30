@@ -12,9 +12,10 @@
 // Positions are taken relative to the camera, plus the low half of the
 // camera's own split position: whole coordinates from the centre of the
 // earth have half a metre of rounding in them, and a window is one metre.
-import { Color, PerInstanceColorAppearance } from 'cesium';
+import { Cartesian4, Color, PerInstanceColorAppearance } from 'cesium';
+import { ROOF_SNOW, roofSnowOf } from './roofsnow.js';
 
-export const FACADE = `
+export const FACADE = `${ROOF_SNOW}
 float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float fNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -23,7 +24,8 @@ float fNoise(vec2 p) {
 // 'own' is 1.0 for a building whose colour was read off the photograph it
 // stands on (roofcolour.js) and 0.0 for one from the palette. The first is
 // the colour of a roof, the second of a render: they are drawn differently.
-vec3 facade(vec3 base, float own, vec3 normalEC, vec3 positionEC) {
+// 'snow' says where snow lies (roofsnow.js); all zero is a summer.
+vec3 facade(vec3 base, float own, vec3 normalEC, vec3 positionEC, vec4 snow) {
   vec3 n = normalize(czm_inverseViewRotation * normalEC);
   vec3 rel = czm_inverseViewRotation * positionEC;
   vec3 camera = czm_encodedCameraPositionMCHigh + czm_encodedCameraPositionMCLow;
@@ -54,7 +56,15 @@ vec3 facade(vec3 base, float own, vec3 normalEC, vec3 positionEC) {
     vec2 plant = floor(r / 13.0);
     float unit = step(0.90, fHash(plant + 3.0)) * step(0.30, fract(r.x / 13.0)) * step(fract(r.x / 13.0), 0.55) * step(0.35, fract(r.y / 13.0)) * step(fract(r.y / 13.0), 0.65);
     c = mix(c, vec3(0.55), unit * (1.0 - pitched) * 0.5 * (1.0 - smoothstep(1.5, 5.0, mpp)));
-    return c * lit;
+    c *= lit;
+    // Snow lies on it where it lies on the ground. Patchy while it is thin
+    // or the roof is steep, and the patches are not the same on every house.
+    if (snow.x + snow.y > 0.0) {
+      // Patches smaller than a pixel would glitter: there it is the average.
+      float patchy = mix(fNoise(r * 0.31 + seed * 17.0), 0.5, smoothstep(0.8, 3.0, mpp));
+      c = mix(c, roofSnowColour(flat_, dot(n, sun), day, snow.w), roofSnow(snow, positionEC, flat_, patchy));
+    }
+    return c;
   }
   vec3 side = normalize(cross(up, n));
   float x = dot(side, low);
@@ -120,6 +130,20 @@ export const colourOf = (b) => (READ_ROOFS && Number.isInteger(b.roof)
   ? new Color(((b.roof >> 16) & 255) / 255, ((b.roof >> 8) & 255) / 255, (b.roof & 255) / 255, READ_ALPHA)
   : pick(b.lat, b.lon));
 
+// Where snow lies, for every roof drawn with wallAppearance: one vector that
+// all of them read, so the baked boxes, the stream and the skyline turn
+// white together. Zero until somebody calls snowOnRoofs(), which is a summer.
+const SNOW = new Cartesian4(0, 0, 0, 0);
+
+/**
+ * Lay snow on the roofs, or take it off: every frame, with what snow.js
+ * says lies (`look`, or null for none), sea level above the ellipsoid and
+ * how closed the cloud above is.
+ */
+export function snowOnRoofs(look, seaM = 0, shade = 0) {
+  return Cartesian4.fromArray(roofSnowOf(look, seaM, shade), 0, SNOW);
+}
+
 /** The facade shader on per-instance colours, dimmed by `uniforms.wallLight` at dusk. */
 export function wallAppearance(uniforms) {
   const appearance = new PerInstanceColorAppearance({
@@ -130,13 +154,15 @@ export function wallAppearance(uniforms) {
       in vec3 v_normalEC;
       in vec4 v_color;
       uniform float wallLight;
+      uniform vec4 roofSnowLies;
       ${FACADE}
       void main() {
         float own = step(v_color.a, ${((1 + READ_ALPHA) / 2).toFixed(2)});
-        out_FragColor = vec4(facade(v_color.rgb, own, normalize(v_normalEC), v_positionEC) * wallLight, 1.0);
+        out_FragColor = vec4(facade(v_color.rgb, own, normalize(v_normalEC), v_positionEC, roofSnowLies) * wallLight, 1.0);
       }
     `,
   });
+  uniforms.roofSnowLies = SNOW;
   appearance.uniforms = uniforms;
   return appearance;
 }

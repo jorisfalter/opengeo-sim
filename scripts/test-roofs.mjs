@@ -10,15 +10,22 @@
 //   - the end walls close what the slopes leave open;
 //   - an L gets two ridges and the wing's runs into the main roof's slope;
 //   - what the data says about the roof wins, and Cairo stays flat;
-//   - the mesh handed to Cesium faces outward and stands where the house does.
+//   - the mesh handed to Cesium faces outward and stands where the house does;
+//   - snow (roofsnow.js): none in summer, a white roof wherever the ground is
+//     white and above the snow line, never on a wall, and the shader in
+//     facade.js is given the same sum and the numbers main.js sets.
 //
 // `--live` reads one Overture tile a town and prints how many buildings get
 // a slope, the triangles each costs and the time it took: the numbers in
 // docs/buildings.md.
 import assert from 'node:assert/strict';
-import { Cartesian3, Cartographic, Color } from 'cesium';
+import { Cartesian3, Cartesian4, Cartographic, Color } from 'cesium';
 import { degreeMetres, roofOf, slopingShare, steepness } from '../src/fly/roofs.js';
 import { roofGeometry } from '../src/fly/roofmesh.js';
+import {
+  HELD_FROM, HELD_FULL, ROOF_BAND_M, ROOF_SNOW, roofHeight, roofSnowAt, roofSnowOf,
+} from '../src/fly/roofsnow.js';
+import { FACADE, snowOnRoofs, wallAppearance } from '../src/fly/facade.js';
 
 let failures = 0;
 const check = (name, fn) => {
@@ -157,6 +164,102 @@ check('the mesh: on its house to the centimetre, and facing outward', () => {
     assert.ok(Cartesian3.dot(n, Cartesian3.subtract(face, middle, new Cartesian3())) > 0, `triangle ${i / 3} faces in`);
   }
   assert.equal(roofGeometry([]), null);
+});
+
+// Snow on the roofs. `level` is the cosine of the pitch, as the shader has it.
+const levelOf = (rise) => 1 / Math.hypot(1, rise);
+const NOISES = Array.from({ length: 101 }, (_, i) => i / 100);
+/** The share of a roof that is white, over everything the noise can be. */
+const whiteShare = (snow, heightM, level) => NOISES.reduce((sum, n) => sum + roofSnowAt(snow, heightM, level, n), 0) / NOISES.length;
+
+check('summer: no look, bare ground and a snow line that is not drawn leave every roof alone', () => {
+  for (const look of [null, undefined, {}, { cover: 0 }, { cover: 0, lineM: 1200, line: 0 }, { cover: NaN, lineM: NaN }]) {
+    const snow = roofSnowOf(look, 50);
+    assert.deepEqual(snow, [0, 0, 0, 0]);
+    for (const level of [1, 0.9, 0.7, 0]) for (const n of [0, 0.5, 1]) assert.equal(roofSnowAt(snow, 3000, level, n), 0);
+  }
+});
+
+check('white ground under the aeroplane: flat roofs and the roofs roofs.js builds are white, walls are not', () => {
+  const snow = roofSnowOf({ cover: 1 }, 50);
+  assert.equal(whiteShare(snow, 0, 1), 1, 'a flat roof');
+  const rows = [];
+  for (const [name, lat, lon] of [['Seville', 37.4, -6], ['Regina', 50.4, -104.6], ['Munich', ...MUNICH], ['Tromso', 69.7, 19]]) {
+    const rise = steepness(lat, lon);
+    const share = whiteShare(snow, 0, levelOf(rise));
+    const steepest = whiteShare(snow, 0, levelOf(rise * 1.125));
+    rows.push(`${name} ${(Math.atan(rise) * 180 / Math.PI).toFixed(0)} deg ${(share * 100).toFixed(0)} % (steepest ${(steepest * 100).toFixed(0)} %)`);
+    assert.ok(share > 0.97, `${name}: ${share}`);
+    assert.ok(steepest > 0.8, `${name}, its steepest: ${steepest}`);
+  }
+  console.log(`      white under full cover: ${rows.join(', ')}`);
+  // A church roof at 55 degrees has shed it, and nothing lies on a wall.
+  assert.equal(whiteShare(snow, 0, Math.cos(55 * Math.PI / 180)), 0);
+  for (const n of NOISES) assert.equal(roofSnowAt(snow, 0, 0, n), 0);
+  for (const n of NOISES) assert.equal(roofSnowAt(snow, 0, HELD_FROM, n), 0);
+  assert.ok(HELD_FROM < HELD_FULL && HELD_FULL < 1);
+});
+
+check('a thin cover is patches, and more snow never makes a roof less white', () => {
+  const half = whiteShare(roofSnowOf({ cover: 0.5 }), 0, 1);
+  assert.ok(half > 0.3 && half < 0.7, `half a cover: ${half}`);
+  for (const level of [1, 0.9, 0.8, 0.7]) {
+    for (const n of [0, 0.3, 0.5, 0.8, 1]) {
+      let last = 0;
+      for (let cover = 0; cover <= 1.0001; cover += 0.05) {
+        const now = roofSnowAt(roofSnowOf({ cover }), 0, level, n);
+        assert.ok(now >= last - 1e-12 && now >= 0 && now <= 1, `cover ${cover}, level ${level}`);
+        last = now;
+      }
+    }
+  }
+});
+
+check('the snow line: the village below it keeps its roofs, the one above is white, with the geoid counted', () => {
+  // Innsbruck on 28 December 2026: the line at 1,135 m, sea level 47 m above the ellipsoid.
+  const snow = roofSnowOf({ cover: 0, lineM: 1135, line: 1 }, 47);
+  assert.deepEqual(snow, [0, 1, 1182, 0]);
+  assert.equal(whiteShare(snow, 580 + 47, 1), 0, 'the town in the valley');
+  assert.equal(whiteShare(snow, 1182 - ROOF_BAND_M, 1), 0, 'the foot of the band');
+  assert.equal(whiteShare(snow, 1182 + ROOF_BAND_M, 1), 1, 'the top of the band');
+  assert.equal(whiteShare(snow, 1900 + 47, 1), 1, 'a hut on the alp');
+  const at = whiteShare(snow, 1182, 1);
+  assert.ok(at > 0.3 && at < 0.7, `on the line: ${at}`);
+  // A line that is fading in is drawn that far, and white ground wins over a line above it.
+  assert.ok(whiteShare(roofSnowOf({ cover: 0, lineM: 1135, line: 0.5 }, 47), 2000, 1) < 0.7);
+  assert.equal(whiteShare(roofSnowOf({ cover: 1, lineM: 1135, line: 1 }, 47), 627, 1), 1);
+  // No geoid known is no geoid, not no snow.
+  assert.deepEqual(roofSnowOf({ cover: 0.2, lineM: 900 }, NaN), [0.2, 1, 900, 0]);
+  // No sky yet is a clear one.
+  assert.equal(roofSnowOf({ cover: 1 }, 47, undefined)[3], 0);
+});
+
+check('a roof ten kilometres off is measured from the ground there, not from the eye\'s level', () => {
+  near(roofHeight(1500, -300, 0), 1200, 1e-9, 'under the eye');
+  near(roofHeight(1500, -300, 10000) - 1200, 7.85, 0.05, 'the drop of the earth at 10 km');
+});
+
+check('the shader does the same sum, and every wall drawn reads the one vector main.js sets', () => {
+  assert.ok(FACADE.includes(ROOF_SNOW), 'facade.js carries the snow');
+  for (const piece of [`-${ROOF_BAND_M}.0, ${ROOF_BAND_M}.0`, `smoothstep(${HELD_FROM.toFixed(2)}, ${HELD_FULL.toFixed(2)}, level)`, 'czm_eyeHeight + dot(czm_eyeEllipsoidNormalEC, fromEye) + dot(fromEye, fromEye) / 12742000.0', 'smoothstep(0.25, 0.75, lying * held + (patchy - 0.5) * 0.5)']) {
+    assert.ok(ROOF_SNOW.includes(piece), piece);
+  }
+  assert.match(FACADE, /vec3 facade\(vec3 base, float own, vec3 normalEC, vec3 positionEC, vec4 snow\)/);
+  assert.match(FACADE, /roofSnow\(snow, positionEC, flat_, patchy\)/);
+  // The snow is laid in the roof's branch only: before the walls begin.
+  assert.ok(FACADE.indexOf('roofSnow(snow') < FACADE.indexOf('vec3 side = normalize(cross(up, n));'));
+  const one = {}; const other = { wallLight: 0.5 };
+  const source = wallAppearance(one).fragmentShaderSource;
+  wallAppearance(other);
+  assert.match(source, /uniform vec4 roofSnowLies;/);
+  assert.match(source, /v_positionEC, roofSnowLies\) \* wallLight/);
+  assert.equal(one.roofSnowLies, other.roofSnowLies, 'one vector for the boxes, the stream and the skyline');
+  assert.deepEqual(Cartesian4.pack(one.roofSnowLies, []), [0, 0, 0, 0], 'a summer until told otherwise');
+  snowOnRoofs({ cover: 0.6, lineM: 1135, line: 1 }, 47, 0.8);
+  assert.deepEqual(Cartesian4.pack(other.roofSnowLies, []), [0.6, 1, 1182, 0.8]);
+  assert.equal(other.wallLight, 0.5);
+  snowOnRoofs(null);
+  assert.deepEqual(Cartesian4.pack(one.roofSnowLies, []), [0, 0, 0, 0]);
 });
 
 if (process.argv.includes('--live')) {
