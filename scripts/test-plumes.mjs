@@ -55,7 +55,7 @@ const shapes = {};
 for (const [name, air] of Object.entries(days)) {
   shapes[name] = plumeShape(big, air);
   const s = shapes[name];
-  console.log(`      ${name}: ${s ? `${s.lengthM} m long, ${Math.round(s.riseM)} m up, ${Math.round(s.points.at(-1).r)} m radius at the end${s.cloud ? ', into cloud' : ''}` : 'nothing'}`);
+  console.log(`      ${name}: ${s ? `${s.lengthM} m long, ${Math.round(s.riseM)} m up, ${Math.round(s.widestM)} m across at its widest${s.cloud ? ', into cloud' : ''}` : 'nothing'}`);
 }
 const [winter, grey, spring, summer, desert, frost] = Object.values(shapes);
 check('a winter morning: over a kilometre long and half a kilometre up, and it ends', winter && winter.lengthM > 1000 && winter.lengthM < LONGEST_M && winter.riseM > 500 && !winter.cloud,
@@ -88,12 +88,16 @@ check('in still frost it stands up: higher than it is long', frost && frost.rise
 for (const [name, s] of Object.entries(shapes)) {
   if (!s) continue;
   const p = s.points;
-  const good = p.length >= 2 && p.length - 1 <= 4 && p[0].x === 0 && p[0].z === 0 && near(p[0].r, big.mouthM, 1e-9)
-    && p.every((q, i) => !i || (q.x > p[i - 1].x && q.z >= p[i - 1].z && q.r > p[i - 1].r))
+  const widest = p.findIndex((q) => q.r * 2 === s.widestM);
+  const good = p.length >= 2 && p.length - 1 <= 5 && p[0].x === 0 && p[0].z === 0 && near(p[0].r, big.mouthM, 1e-9)
+    && p.every((q, i) => !i || (q.x > p[i - 1].x && q.z >= p[i - 1].z && q.r > 0 && Number.isFinite(q.r)))
+    // Wider up to its widest and narrower from there; under a deck it never narrows.
+    && p.every((q, i) => !i || (i <= widest ? q.r >= p[i - 1].r : q.r < p[i - 1].r))
+    && (s.cloud ? widest === p.length - 1 : p.at(-1).r < 0.5 * p[widest].r)
     && p.at(-1).a === 0 && p.slice(0, -1).every((q) => q.a === 1) && near(p.at(-1).x, s.lengthM, 1e-9);
-  check(`${name}: from the mouth outwards, wider all the way, fading at the end`, good, `${p.length - 1} pieces`);
+  check(`${name}: from the mouth outwards, widening and then coming to a point`, good, `${p.length - 1} pieces`);
 }
-check('four plumes fit the shader', 4 * 4 <= PLUMES);
+check('four plumes fit the shader', 4 * 5 <= PLUMES);
 {
   // How far the straight pieces leave the curve they stand for: two-thirds
   // power up to where it stops climbing, level from there.

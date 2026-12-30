@@ -69,6 +69,7 @@ export const CORE = 3; // the middle of a plume against its average
 export const TOP_M = 1500; // no higher above the rim than this
 export const LONGEST_M = 6000;
 export const SHORTEST_M = 15; // less than this is not a cloud
+export const THINNEST_END = 0.15; // of the plume's width, where it has all but cleared
 export const DAMPEST = 0.95; // clear air is no damper than this: saturated air is a cloud, and would be reported
 const LAPSE = 0.0065; // degrees a metre, the standard atmosphere's
 const DEW_LAPSE = 0.0018;
@@ -119,7 +120,7 @@ export function running([lat, lon, , , kind], day) {
  * @param {number|null} [air.dewC] five degrees under the temperature if nobody says
  * @param {number} [air.windMs]    at ten metres
  * @param {number|null} [air.ceilingM]  base of the lowest broken or closed deck, above the ground
- * @returns {null | {lengthM: number, riseM: number, cloud: boolean, points: {x: number, z: number, r: number, a: number}[]}}
+ * @returns {null | {lengthM: number, riseM: number, widestM: number, cloud: boolean, points: {x: number, z: number, r: number, a: number}[]}}
  *   `points` run from the mouth: metres downwind, metres above the rim, the
  *   radius there and how solid it is. `cloud` says it reached air that keeps it.
  */
@@ -139,27 +140,39 @@ export function plumeShape({ mouthM, rimM }, { tempC, dewC = null, windMs = 0, c
     const z = lift * Math.min(x, level) ** (2 / 3);
     return { x, z, r: mouthM + SPREAD * z + LEVEL_SPREAD * Math.max(0, x - level) };
   };
+  const inDeck = (z) => lid < TOP_M && z >= lid - 1;
+  // How thin the air there lets it get: colder, and its dew point falls more
+  // slowly, so it is damper. At the base of a reported deck it is saturated.
+  const needAt = (z) => {
+    if (inDeck(z)) return 0;
+    const t = tempC - LAPSE * (rimM + z);
+    return thinnest(t, Math.min(dew - DEW_LAPSE * (rimM + z), dewOf(DAMPEST * overWater(t))));
+  };
   let length = 0;
-  let cloud = false;
   for (let x = 0; x <= LONGEST_M; x += 10) {
     const { z, r } = at(x);
-    const height = rimM + z;
-    // The air there: colder, and its dew point falls more slowly, so it is
-    // damper. At the base of a reported deck it is saturated.
-    const t = tempC - LAPSE * height;
-    const inDeck = lid < TOP_M && z >= lid - 1;
-    const need = inDeck ? 0 : thinnest(t, Math.min(dew - DEW_LAPSE * height, dewOf(DAMPEST * overWater(t))));
+    const need = needAt(z);
     // Air in which even the mouth shows nothing; or thinned past showing.
     if (need >= 1 || Math.min(1, CORE * (mouthM / r) ** 2) < need) break;
     length = x;
-    cloud = inDeck;
   }
   if (length < SHORTEST_M) return null;
+  // What is seen is the part still rich enough, and that shrinks from the
+  // edge inwards: richness falls off from the middle as a bell, so the
+  // cloud is as wide as the plume while its middle is e times richer than
+  // it need be, and comes to a point where the middle clears.
+  const seen = (x) => {
+    const { z, r } = at(x);
+    const need = needAt(z);
+    const spare = need > 0 ? Math.log((CORE * (mouthM / r) ** 2) / need) : 1;
+    return { x, z, r: r * Math.max(THINNEST_END, Math.sqrt(Math.min(1, Math.max(0, spare)))) };
+  };
   const rising = Math.min(length, level);
-  // Straight pieces that keep to the curve: short where it bends most.
-  const stops = [0, rising * 0.1, rising * 0.45, rising, length].filter((x, i, all) => i === 0 || x > all[i - 1] * 1.05 + 1);
-  const points = stops.map((x, i) => ({ ...at(x), a: i === stops.length - 1 ? 0 : 1 }));
-  return { lengthM: length, riseM: at(length).z, cloud, points };
+  // Straight pieces that keep to the curve: short where it bends most, and
+  // one more where the cloud rounds off.
+  const stops = [0, rising * 0.1, rising * 0.45, rising * 0.8, rising, length].filter((x, i, all) => i === 0 || x > all[i - 1] * 1.05 + 1);
+  const points = stops.map((x, i) => ({ ...seen(x), a: i === stops.length - 1 ? 0 : 1 }));
+  return { lengthM: length, riseM: at(length).z, widestM: 2 * Math.max(...points.map((p) => p.r)), cloud: inDeck(at(length).z), points };
 }
 
 /**

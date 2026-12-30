@@ -106,7 +106,7 @@ export function sunlight(elevationDeg, heightM = 0, haze = 0.05) {
 // As many trails as the shader has room for.
 export const TRAILS = 16;
 // And as many straight pieces of steam over cooling towers (plumes.js).
-export const PLUMES = 16;
+export const PLUMES = 20;
 
 const COMMON = `
 precision highp float;

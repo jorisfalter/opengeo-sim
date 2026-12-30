@@ -75,22 +75,25 @@ The cloud is then followed downwind in steps of ten metres:
   saturated air would be a cloud and would be in the report. At the base of a
   reported deck it *is* saturated, and there the plume runs along the deck
   for six kilometres;
-- it ends where its middle is thinner than `thinnest` of the air there.
+- it ends where its middle is thinner than `thinnest` of the air there;
+- what is seen is the part still rich enough, which shrinks from the edge
+  inwards (richness falls off from the middle as a bell): the cloud widens
+  with the plume and then comes to a point. The first picture of Vilvoorde
+  had it widest where it faded out, a funnel standing on its tip.
 
 What that gives for Doel's two large towers (`npm run test:plumes`):
 
-| | long | up | radius at the end |
+| | long | up | across at its widest |
 | --- | --- | --- | --- |
-| winter morning, 2 / 0 °C, 8 kt | 2,750 m | 1,210 m | 539 m |
-| grey day, 10 / 6 °C, 10 kt | 3,330 m | 1,090 m | 491 m |
-| spring, 20 / 8 °C, 10 kt | 300 m | 217 m | 142 m |
-| summer, 30 / 12 °C, 8 kt | 120 m | 146 m | 113 m |
+| winter morning, 2 / 0 °C, 8 kt | 2,750 m | 1,210 m | 628 m |
+| grey day, 10 / 6 °C, 10 kt | 3,330 m | 1,090 m | 576 m |
+| spring, 20 / 8 °C, 10 kt | 300 m | 217 m | 159 m |
+| summer, 30 / 12 °C, 8 kt | 120 m | 146 m | 135 m |
 | desert, 40 / 0 °C | nothing | | |
-| calm frost, -5 / -6 °C | 480 m | 1,321 m | 583 m |
+| calm frost, -5 / -6 °C | 480 m | 1,321 m | 682 m |
 | winter morning under a deck at 470 m | 6,000 m | 300 m | |
 
-(Radius at the end, where it has faded out. A small gas station's tower,
-mouth 14 m, on the grey day: see the test.)
+(A small gas station's tower, mouth 14 m, on the grey day: 440 m long.)
 
 So it does what the real one does: a leaning cloud kilometres long on a damp
 winter day, a column in still frost, a puff over the rim in a dry summer, and
@@ -108,7 +111,7 @@ own tower, which is not what stands there. No photograph was compared.
 `src/fly/plumelayer.js` fetches the file once the flight is going, keeps the
 four nearest running towers within 70 km (two on a touch screen), asks the
 terrain once for the ground under each (level 11, one tile), and hands
-`air.js` each cloud as at most four straight pieces that keep within 3 % of
+`air.js` each cloud as at most five straight pieces that keep within 3 % of
 the rise of the curve.
 
 They are drawn in the last stage of `air.js`, where the condensation trails
@@ -140,7 +143,7 @@ in front of the ground below it, and that there is none through a hill.
 ## What it costs
 
 47 kB once (17 kB packed), one terrain tile per tower in reach, and in the
-shader a loop of at most sixteen pieces per pixel that ends at once for a
+shader a loop of at most twenty pieces per pixel that ends at once for a
 pixel not near one. With no tower in reach the loop is not entered. Finding
 the nearest takes about a millisecond every four seconds; shaping a cloud
 under a millisecond. The frame time on a tablet is not measured.

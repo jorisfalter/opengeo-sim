@@ -12,7 +12,7 @@ import { PLUMES } from './air.js';
 import { nearest, piecesOf, plumeShape, towards } from './plumes.js';
 
 const GROUND_LEVEL = 11; // posts 300 m apart: a station stands on flat ground
-const PIECES_EACH = 4; // plumeShape gives no more
+const PIECES_EACH = 5; // plumeShape gives no more
 const LOOK_S = 4; // how often to ask which are nearest
 const LUMPS_UP_MS = 2; // the billows climb while the wind carries them (air.js does that part)
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
