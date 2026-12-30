@@ -13,13 +13,15 @@
 //
 // Writes public/airports/lightcounts.json:
 //
-//   { source, year, fields, airports: { KVNY: [809, 94, 45], ... } }
+//   { source, year, fields, airports: { KVNY: [809, 94, 45, 39], ... } }
 //
 // per field the general aviation movements a day, the air-taxi movements a
 // day (business jets on charter at Teterboro, the regional airlines at a hub:
 // movements.js decides which by what the route table already flies there),
 // and the jets among the aeroplanes based there in per cent, -1 where too few
-// are based to say.
+// are based to say; and how many of the general aviation movements, in per
+// cent, are local: flown by somebody who stays within sight of the field,
+// which is circuits. The tower counts each touch-and-go as two.
 //
 // No dependency does the reading: the download is a zip of spreadsheets, a
 // spreadsheet is a zip of XML, and both are read here with zlib.
@@ -114,7 +116,7 @@ function latest(name, pick) {
   }
   return out;
 }
-const operations = latest('AirportsOperations', (r) => ({ ga: Number(r.itn_ga) + Number(r.loc_ga), taxi: Number(r.itn_at) }));
+const operations = latest('AirportsOperations', (r) => ({ ga: Number(r.itn_ga) + Number(r.loc_ga), local: Number(r.loc_ga), taxi: Number(r.itn_at) }));
 const based = latest('BasedAircraft', (r) => ({ jet: Number(r.jet), all: Number(r.single) + Number(r.multi) + Number(r.jet) }));
 
 const index = JSON.parse(readFileSync('public/airports/index.json', 'utf8')).airports;
@@ -130,6 +132,7 @@ const keep = (field, row, count) => {
   airports[field[0]] = [
     Math.round(count.ga / 365), Math.round(count.taxi / 365),
     home && home.all >= LEAST_BASED ? Math.round((100 * home.jet) / home.all) : -1,
+    count.ga > 0 ? Math.round((100 * count.local) / count.ga) : 0,
   ];
   year = Math.max(year, count.year);
 };
@@ -158,7 +161,8 @@ const sorted = Object.fromEntries(Object.entries(airports).sort(([a], [b]) => (a
 const text = `${JSON.stringify({
   source: 'FAA Terminal Area Forecast (taf.faa.gov), public domain',
   year,
-  fields: ['general aviation movements a day', 'air taxi movements a day', 'jets among the based aeroplanes in per cent, -1 unknown'],
+  fields: ['general aviation movements a day', 'air taxi movements a day', 'jets among the based aeroplanes in per cent, -1 unknown',
+    'of the general aviation movements, those that stay at the field (circuits) in per cent'],
   airports: sorted,
 }).replace(/\],"/g, '],\n"')}\n`;
 writeFileSync('public/airports/lightcounts.json', text);

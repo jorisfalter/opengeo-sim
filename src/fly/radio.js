@@ -52,6 +52,7 @@ export function phrase(kind, o) {
   switch (kind) {
     case 'inbound': return [pilot(`${o.tower ?? 'Tower'}, ${o.miles ?? 9} mile final ${rwy}`), atc(`continue approach ${rwy}, ${wind}`)];
     case 'clearedLand': return [atc(`${rwy}, cleared to land, ${wind}`), pilot(`Cleared to land ${rwy}`)];
+    case 'clearedTouchAndGo': return [atc(`${rwy}, cleared touch-and-go, ${wind}`), pilot(`Cleared touch-and-go ${rwy}`)];
     case 'vacated': return [atc(`${stand ? `taxi to stand ${stand}` : 'taxi to the apron'}`), pilot(stand ? `Stand ${stand}` : 'Taxi to the apron')];
     case 'push': return [pilot(`${stand ? `Stand ${stand}, ` : ''}request pushback`), atc(`pushback approved, ${rwy} in use`)];
     case 'taxi': return [atc(`taxi to holding point ${rwy}${qnh ? `, QNH ${qnh}` : ''}`), pilot(`Holding point ${rwy}`)];

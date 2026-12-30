@@ -218,9 +218,9 @@ console.log('\nLight aircraft where they are counted');
   const idents = Object.keys(counts.airports);
   const known = new Map(raw.airports.map((row) => [row[0], row]));
   const strange = idents.filter((id) => {
-    const [ga, taxi, jets] = counts.airports[id];
+    const [ga, taxi, jets, local] = counts.airports[id];
     return !known.has(id) || !['US', 'PR', 'VI', 'GU', 'MP', 'AS'].includes(known.get(id)[5])
-      || ![ga, taxi, jets].every(Number.isInteger) || ga < 0 || ga > 3000 || taxi < 0 || taxi > 3000 || jets < -1 || jets > 100;
+      || ![ga, taxi, jets, local].every(Number.isInteger) || ga < 0 || ga > 3000 || taxi < 0 || taxi > 3000 || jets < -1 || jets > 100 || local < 0 || local > 100;
   });
   check('the counts are of fields the index has, in America, and are counts', idents.length > 3000 && strange.length === 0, `${idents.length} fields, ${strange.length} strange: ${strange.slice(0, 5).join(' ')}`);
 
@@ -250,7 +250,19 @@ console.log('\nLight aircraft where they are counted');
   // Lake Hood's gravel has jets on its books, and none can use it.
   check('no jets off gravel or a runway too short for one', counts.airports.Z41[2] >= 0 && with_('Z41').jets > 0 && M.jetShare(with_('Z41'), field('Z41')) === 0 && M.jetShare(with_('5NK'), field('5NK')) === 0 && M.jetShare(with_('KSNA'), field('KSNA')) > 0.1);
   const peak = (b) => M.perHour(b, 11);
-  check('so the tower there is asked for as many as it can fly at noon, not for one aeroplane in a quarter of an hour', peak(vny) === M.MOST_LIGHT && peak(pao) === M.MOST_LIGHT && peak(M.fieldTraffic(table, field('KVNY'))) < 6, `${Math.round(peak(vny))} an hour against ${peak(M.fieldTraffic(table, field('KVNY'))).toFixed(1)}`);
+  check('so the tower there is asked for as many as it can fly at noon, not for one aeroplane in a quarter of an hour', peak(vny) === M.MOST_LIGHT + M.MOST_LOCAL && peak(pao) > M.MOST_LIGHT + 10 && Math.abs(peak(teb) - M.MOST_LIGHT) < 0.5 && peak(M.fieldTraffic(table, field('KVNY'))) < 6,
+    `Van Nuys ${Math.round(peak(vny))} an hour against ${peak(M.fieldTraffic(table, field('KVNY'))).toFixed(1)}, Palo Alto ${Math.round(peak(pao))}, Teterboro ${Math.round(peak(teb))}`);
+
+  // Circuits: the count says how much of a field's general aviation is local.
+  const odds = (b, ident) => M.circuitOdds(b, field(ident));
+  check('half of Van Nuys and most of Palo Alto never leaves the circuit; at Teterboro and Atlanta nobody flies one', vny.local > 0.4 && vny.local < 0.65 && pao.local > 0.55 && teb.local === 0 && atl.local === 0 && odds(teb, 'KTEB') === 0 && odds(atl, 'KATL') === 0,
+    `local: Van Nuys ${pct(vny.local)}, Palo Alto ${pct(pao.local)}, Teterboro ${pct(teb.local)}`);
+  const [hoogeveen, schiphol, groningen] = ['EHHO', 'EHAM', 'EHGG'].map((ident) => M.fieldTraffic(table, field(ident)));
+  check('where nobody counted: half at a field without airlines, none at a hub', hoogeveen.local === 0.5 && schiphol.local === 0 && groningen.local > 0.4, `Hoogeveen ${pct(hoogeveen.local)}, Groningen ${pct(groningen.local)}, Schiphol ${pct(schiphol.local)}`);
+  // Two to six touch-and-goes are ten movements on average against two.
+  check('so one propeller in six that leaves its stand there stays in the circuit', Math.abs(odds(hoogeveen, 'EHHO') - 1 / 6) < 1e-9 && odds(schiphol, 'EHAM') === 0 && odds(pao, 'KPAO') > 0.2 && odds(pao, 'KPAO') < 0.35 && odds(vny, 'KVNY') > odds(hoogeveen, 'EHHO'),
+    `Hoogeveen ${odds(hoogeveen, 'EHHO').toFixed(2)}, Palo Alto ${odds(pao, 'KPAO').toFixed(2)}, Van Nuys ${odds(vny, 'KVNY').toFixed(2)} of its propellers`);
+  check('a count without that column is flown by the rule', M.fieldTraffic(table, field('KPAO'), counts.airports.KPAO.slice(0, 3)).local === 0.5);
 
   // Standing outside: one for every four movements a day, thirty at most.
   const grass = M.fieldTraffic(table, field('EHHO'));
@@ -281,6 +293,31 @@ console.log('\nLight aircraft where they are counted');
   // kilometre apart and that is the circuit; three hundred metres is a fright.
   check('a busy field of light aircraft: the runway stays one aeroplane\'s, and nobody flies into anybody', two === 0 && nearest > 300, `${two} s two on it, nearest at one height ${Math.round(nearest)} m`);
   check('and something lands or leaves every few minutes', (down + up) / hours > 12, `${(down / hours).toFixed(1)} landings and ${(up / hours).toFixed(1)} take-offs an hour, asked for ${M.MOST_LIGHT} movements`);
+
+  // The same field with its circuits (scripts/measure-circuits.mjs flies it):
+  // what Van Nuys is asked for now, and a field nobody counted at its noon.
+  const { fly, waits } = await import('./measure-circuits.mjs');
+  const sum = (runs, key) => runs.reduce((a, r) => a + r[key], 0);
+  const seeds = [1, 2, 3, 4];
+  const ask = M.MOST_LIGHT + M.MOST_LOCAL;
+  const without = seeds.map((seed) => fly({ perHour: ask, circuits: 0, seed, jets: 0.45 }));
+  const busy = seeds.map((seed) => fly({ perHour: ask, circuits: M.circuitOdds(vny, field('KVNY')), seed, jets: 0.45 }));
+  const counted = (runs) => sum(runs, 'movements') / runs.length;
+  check('without circuits nobody touches and goes', sum(without, 'touches') === 0 && sum(without, 'left') === 0);
+  check('with them a busy field has several in the circuit, and the tower counts a good many more movements', Math.max(...busy.map((r) => r.most)) >= 2 && sum(busy, 'touches') / 16 > 2.5 && counted(busy) > counted(without) * 1.12,
+    `${counted(without).toFixed(1)} → ${counted(busy).toFixed(1)} movements an hour, ${(sum(busy, 'touches') / 16).toFixed(1)} of them touch-and-goes twice; up to ${Math.max(...busy.map((r) => r.most))} in the circuit`);
+  check('the runway is still one aeroplane\'s, nobody in the circuit flies into anybody, jumps, or is low anywhere but on final', sum(busy, 'two') === 0 && Math.min(...busy.map((r) => r.nearestCircuit)) > 300 && sum(busy, 'jump') === 0 && sum(busy, 'low') === 0,
+    `${sum(busy, 'two')} s two on it, nearest to one of them at its height ${Math.round(Math.min(...busy.map((r) => r.nearestCircuit)))} m, ${sum(busy, 'rounds')} sent round in 16 hours`);
+  // Counted in kilometres, "on final" was three minutes of every Cessna in the
+  // circuit: a median of 385 s here, and one in ten longer than twenty minutes.
+  const { seconds, landedOn } = waits({ perHour: ask, circuits: 0.3, seeds: Array.from({ length: 40 }, (_, i) => i + 1), jets: 0.3 });
+  check('and you at its holding point are given the runway in a few minutes, with nobody landing on you', seconds[20] < 210 && seconds[36] < 660 && landedOn === 0,
+    `median ${seconds[20]} s, nine in ten within ${seconds[36]} s, longest ${seconds[39]} s; ${landedOn} landed on you`);
+  // A quiet field: the same number of movements, some of them flown round and round.
+  const quiet = seeds.map((seed) => fly({ perHour: 6, circuits: 1 / 6, seed, lengthM: 1000 }));
+  const asBefore = seeds.map((seed) => fly({ perHour: 6, circuits: 0, seed, lengthM: 1000 }));
+  check('a quiet field is no busier for it: as many movements, some of them round and round', sum(quiet, 'touches') > 0 && counted(quiet) < counted(asBefore) * 1.25 && counted(quiet) > counted(asBefore) * 0.8 && sum(quiet, 'two') === 0,
+    `${counted(asBefore).toFixed(1)} → ${counted(quiet).toFixed(1)} an hour asked for 6, ${sum(quiet, 'touches')} touch-and-goes in 16 hours`);
 }
 
 // --- The sky between fields --------------------------------------------------

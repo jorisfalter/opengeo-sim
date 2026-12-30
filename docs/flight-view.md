@@ -7759,9 +7759,10 @@ What is done:
 
 - `scripts/build-lightcounts.mjs` reads the FAA's download (a zip of
   spreadsheets; no dependency, the zip and the XML are read with `zlib`) and
-  writes `public/airports/lightcounts.json`: 3,248 fields, 55 kB, 19 kB
+  writes `public/airports/lightcounts.json`: 3,248 fields, 65 kB, 23 kB
   compressed, each with its general aviation movements a day, its air taxi
-  movements a day and the jets among its based aeroplanes in per cent. A
+  movements a day, the jets among its based aeroplanes in per cent and (see
+  "Circuits" below) the local part of its general aviation in per cent. A
   field is matched by its code and has to lie within 5 km of where the index
   has it; 241 more are found by their place alone (within 1.5 km), 71 are
   not in the index.
@@ -8494,3 +8495,121 @@ cost Overpass nothing extra.
 `npm run test:paving`: an apron in two parts with its outline in pieces, one
 backwards, holes in pieces and one touching the edge; an open piece beside a
 closed part; the shelf.
+
+## Circuits: touch-and-go at every field that has them (30 December 2026)
+
+Every light aircraft here either arrived from somewhere and parked, or left
+its stand and flew away. At a real airfield half of what moves does neither:
+it takes off, flies round the field, touches down, opens the throttle and goes
+round again. The FAA counts that apart, as "local" general aviation, and a
+tower counts each touch-and-go as two movements. Over the 3,248 counted
+fields (`lightcounts.json`, which now carries the figure as a fourth column):
+
+| kind of field here, airline movements a day | airports | local share of general aviation: 25th, 50th, 75th percentile |
+|---|---|---|
+| grass, none | 69 | 13, 47, 67 % |
+| paved under 6,000 ft, none | 2,105 | 43, 57, 71 % |
+| long, none | 559 | 35, 50, 62 % |
+| long, up to 40 | 167 | 31, 43, 56 % |
+| long, 40–160 | 79 | 24, 34, 42 % |
+| long, 160–500 | 36 | 0, 4, 38 % |
+| long, more | 32 | 0, 0, 0 % |
+
+Van Nuys 57 %, Palo Alto 62 %, Deer Valley 82 %, Teterboro and Atlanta none.
+It is why `MOST_LIGHT` said that a field could not be asked for what Van Nuys
+does: "most of it circuits flown touch-and-go, which aerodrome.js does not
+fly".
+
+What is done:
+
+- `fieldTraffic` has `local`: the counted share where there is a count, and
+  elsewhere the table as a line, half of the light movements, falling to none
+  between 100 and 500 airline movements a day.
+- `circuitOdds` turns that into what the aerodrome needs: of the propeller
+  aircraft that leave a stand, the part that stays in the circuit. A session
+  is two to six touch-and-goes (`SESSION`), ten movements on average against
+  the two of a departure and somebody else's arrival, so a field where half
+  of the movements are local sends one departure in six round. Jets fly none.
+- `aerodrome.js` (`circuits`): such an aeroplane takes off like anybody, and
+  at 130 m turns into `circuitRoute` — upwind, a left-hand crosswind, the
+  downwind 1,400 m out at the 460 m a light arrival flies it, and the same
+  base turn and final. It is an arrival from then on, so everything that
+  keeps arrivals apart and off an occupied runway holds for it. Over the
+  numbers it touches down, rolls four seconds, and takes off again from where
+  it is (`touchAndGo`); on its last time round it is given a stand and lands
+  to stay. The radio says "cleared touch-and-go".
+- It fits itself into the arrivals (`joinCircuit`): behind whoever is ahead
+  by as long as that one needs the runway (`behind`: a Cessna landing at the
+  start of three kilometres of runway is on it for two minutes, a
+  touch-and-go for half a minute), as far ahead of whoever follows, and with
+  the same room for a waiting departure, or for you at the hold, that a new
+  arrival leaves. To wait it flies further upwind before it turns, up to two
+  minutes; past that it gives up the circuit and leaves. Not a longer
+  downwind: the first version did that, and put a circuit and an arrival 42 m
+  apart on the same downwind, because two aeroplanes on one line then had
+  different distances to go. Sent round, it flies the next circuit.
+- A new arrival is not sent in while somebody is taking off into the circuit
+  (it would be beside them on the downwind a minute later, and one of the two
+  had to give up: on a grass strip three sessions in ten ended that way), and
+  the stand somebody left for the circuit is kept for them. With you at the
+  hold, the gap behind each landing is what the tower needs to give you the
+  runway (`forYou`), not what a departure of its own needs.
+- A departure waits until a touch-and-go ahead has turned crosswind, and
+  where circuits are flown whoever leaves without a destination turns away
+  from the circuit's side.
+- The count stays the count. Each touch-and-go puts the field's next arrival
+  and next departure off by one, so a quiet field is not busier for its
+  circuits: the same movements, some of them flown round and round.
+- A busy one is, because a touch-and-go needs no taxiway, no stand and half
+  a minute of runway. `perHour` asks for the local part on top of the 24
+  (`MOST_LOCAL`, as many again), which 189 of the counted fields want.
+- None where the runway is landed on one way and left the other (Courchevel),
+  nor where arrivals and departures have a runway each.
+
+Measured (`node scripts/measure-circuits.mjs`, and the same harness on the
+figures of real fields; a runway with a parallel taxiway and ten stands,
+eight draws of four hours at the busiest hour):
+
+| field, as flown | movements the tower would count an hour | of them touch-and-goes | somebody in the air within 3 km | most in the circuit at once |
+|---|---|---|---|---|
+| Palo Alto, before | 17.4 | 0 | 58 % of the time | 0 |
+| Palo Alto, now | 28.6 | 2 × 6.0 | 80 % | 3 |
+| Van Nuys, before | 17.5 | 0 | 66 % | 0 |
+| Van Nuys, now | 25.7 | 2 × 3.4 | 81 % | 3 |
+| Deer Valley, before | 17.3 | 0 | 70 % | 0 |
+| Deer Valley, now | 27.3 | 2 × 4.7 | 85 % | 3 |
+| Groningen, before | 5.8 | 0 | 27 % | 0 |
+| Groningen, now | 6.4 | 2 × 1.5 | 28 % | 1 |
+
+Never two on the runway; the nearest anybody came to an aeroplane in the
+circuit at its own height was 2 km; 9 go-arounds against 3 in 96 hours. On
+your own final the runway was free every time (40 of 40, with and without).
+Over every setting of the script the nearest to an aeroplane in the circuit is
+1.4 km. Two departures climbing out pass within 300 m of each other about once
+in twenty hours of the very busiest field (48 an hour); at 24 they did not.
+
+At the holding point the first version kept you waiting a good deal longer,
+because "somebody on final" was counted in kilometres: 6.5 km is a minute and
+a half of an airliner and three minutes of a Cessna, most of its circuit. It
+is now the same time for both (`within`), and so is the clearance to land,
+which has to come after it: nobody cleared to land goes round for you. You at
+the hold, 60 draws, three in ten jets on the long runway (`waits`):
+
+| asked | rule | median | nine in ten | longest |
+|---|---|---|---|---|
+| 24, no circuits (as it was) | kilometres | 217 s | 646 s | 1,102 s |
+| 48, circuits | kilometres | 385 s | 1,215 s | over 1,500 s |
+| 24, no circuits | time | 85 s | 268 s | 488 s |
+| 48, circuits (now) | time | 127 s | 406 s | 641 s |
+
+Nobody landed on you while you lined up and rolled, in any of them.
+
+What is not done. Real Van Nuys does a hundred an hour and this does 26: an
+aeroplane gives up the circuit about once an hour at a busy field because no
+gap comes within two minutes, mostly behind light aircraft that roll the
+length of a long runway to the exit an airliner uses. The circuit is always
+left-hand and 460 m above the field whatever the terrain beside it. Only the
+United States has the count.
+
+`npm run test:traffic` (in `test:veld`): the shares and the odds, a busy field
+with and without circuits, a quiet one.

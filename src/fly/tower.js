@@ -15,7 +15,7 @@ import { asset } from '../base.js';
 import { LEAD_IN_S, MOST_ON_ONE, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, ownStand, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
 import { HIDDEN, PROP, SHOWN, propScale } from './airframes.js';
 import {
-  fieldTraffic, hash as unit, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
+  circuitOdds, fieldTraffic, hash as unit, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
 } from './movements.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
@@ -238,7 +238,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const flat = Math.abs(sides[0].off - sides[1].off) < 0.5;
       apron = { side: flat ? (unit('apron', place_.ident) < 0.5 ? 1 : -1) : sides[0].off < sides[1].off ? 1 : -1, airline };
     }
-    made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M) });
+    made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M), circuits: circuitOdds(busy, place_) });
     made.still = made.stands.length ? standing(ground?.stands, {
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.flatMap((s) => [s.at, { ...s.spot, heading: s.at.heading }]),
     }) : [];
@@ -293,7 +293,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     const works = desks.at(field, ['push', 'taxi', 'vacated'].includes(kind) ? 'ground' : 'tower');
     if (!desks.is(field, works.unit)) return;
     const words = {
-      sign: craft.sign, runway: ['inbound', 'clearedLand'].includes(kind) ? sim.landing.runway : sim.departing.runway,
+      sign: craft.sign, runway: ['inbound', 'clearedLand', 'clearedTouchAndGo'].includes(kind) ? sim.landing.runway : sim.departing.runway,
       wind: windSaid(), qnh: qnh(), stand: craft.stand?.ref, tower: works.name, side: craft.turn < 0 ? 'left' : 'right',
       backtrack: sim.backtrack,
     };
