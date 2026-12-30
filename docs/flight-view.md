@@ -8494,3 +8494,59 @@ cost Overpass nothing extra.
 `npm run test:paving`: an apron in two parts with its outline in pieces, one
 backwards, holes in pieces and one touching the edge; an open piece beside a
 closed part; the shelf.
+
+## A field without an elevation is not at sea level (2026-12-30)
+
+OurAirports leaves a field's elevation blank when nobody has typed it in, and
+`build-airport-index.mjs` writes a blank as 0. So 1,023 fields in the index
+lay at sea level, 921 of them with a runway an approach is hung on, and 886
+of those with no surveyed threshold either, so that 0 was the only height the
+simulator had for them.
+
+Asked of a terrain model (Copernicus DEM GLO-90, through Open-Meteo's
+elevation API, at the middle of the first runway):
+
+| of the 1,023 | fields |
+|---|---|
+| really above 300 ft | 740 |
+| really above 1,000 ft | 330 |
+| really above 3,000 ft | 22 |
+| highest | 6,788 ft |
+
+Seven in ten are Australian (728), most of them strips in the outback. But
+51 are in China and those are airline airports: Dunhuang (ZLDH, 3,684 ft),
+Pu'er, Yan'an, Liupanshui (ZUPS, 6,437 ft). The rest are spread over the
+world, air bases among them (King Faisal, 2,421 ft).
+
+What 0 did there. `approachEnds` gives a threshold the field elevation when
+it has no surveyed one, so the glide path and the PAPI aimed at a point under
+the runway by the field's whole height: on a correct three-degree approach to
+Dunhuang, five kilometres out, the needle stood 18 dots high and all four
+lamps were white, down to the ground. The descent was planned to sea level.
+And the altimeter was never set: `setDatum` in `main.js` rightly refuses a
+field elevation that puts the geoid outside -110 to +90 m, so the tape went
+on showing the datum of wherever the page had been before.
+
+`public/airports/elevations.json` (13 kB, 6 kB over the line) now has the
+ground's height for each of them, `fromIndexRow` in `airports.js` uses it
+where the index says 0 and nowhere else, and `loadAirports` asks for it beside
+the index the way it asks for `runwayfixes.json`: a copy of the site without
+the file, or a request that fails, loads the index as it was. A record that is
+completed upstream is the published number again by itself.
+
+How good the model is, measured two ways. At the 40 zero fields where both
+thresholds *are* surveyed, the table is 10 ft off them at the median and 110
+at most (the Yorkshire Gliding Club, on the edge of an escarpment). At 100 fields drawn at random from
+those with a published elevation, model minus published is 10 ft at the
+median and 36 ft at nine in ten; the largest, 977 ft, is Tambo in Queensland,
+where the record says 457 and the town lies at 1,430: the record lost a digit.
+
+That last one is the next thing in the same corner and is not solved here: 54
+fields have a surveyed threshold more than 300 ft from their own field
+elevation (Lokichogio: thresholds 1,510, field 2,074), and nothing in the
+index says which of the two is wrong. The same terrain model can.
+
+`node scripts/build-elevations.mjs` writes the table (eleven requests, a
+pause between them, only for fields not in it yet). `npm run test:elevations`,
+which `npm run test:approach` now runs as well, fails when the index has a
+field at 0 the table does not cover.

@@ -47,6 +47,9 @@ const PUBLISHED = [
   // OpenStreetMap's asphalt. Without it the index loads as OurAirports has
   // it, so a consumer that lacks it is wrong quietly rather than broken.
   ['public/airports/runwayfixes.json', 'public/airports/runwayfixes.json'],
+  // And to know how high a field lies whose record does not say. Optional
+  // in the same way: without it those fields are at sea level, as before.
+  ['public/airports/elevations.json', 'public/airports/elevations.json'],
   // And what its search reads to find a field by its town or its three
   // letters. Optional in the same way: without it the search finds idents
   // and official names, as it did before the file existed.
