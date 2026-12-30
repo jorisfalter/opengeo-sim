@@ -116,7 +116,7 @@ const world = (indexAnswers) => {
     wait: async () => {},
     fetchImpl: async (url) => {
       asked.push(url);
-      if (url.endsWith('runwayfixes.json')) return http(404);
+      if (url.endsWith('runwayfixes.json') || url.endsWith('elevations.json')) return http(404);
       // A copy of the site without the packed index: section 5 has the rest.
       if (url.endsWith('index.pack.json')) return http(404);
       const answer = indexAnswers[Math.min(n, indexAnswers.length - 1)];

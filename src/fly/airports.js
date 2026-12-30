@@ -319,16 +319,38 @@ function placed(lat, lon, ends) {
 }
 
 /**
- * One row of public/airports/index.json, as every reader of the index sees
- * it. `fixes` is the `fields` table of runwayfixes.json, or nothing.
+ * How high a field lies when its record does not say:
+ * public/airports/elevations.json, baked by `scripts/build-elevations.mjs`.
+ *
+ * OurAirports leaves the elevation blank at a thousand fields and the index
+ * writes a blank as 0, so each of them was at sea level: Dunhuang, 3,700 ft
+ * up in the Gobi, Liupanshui at 6,400, and three hundred more above 1,000 ft.
+ * Everything that is measured from the field was then measured from a point
+ * far under it — the glide path and the PAPI led into the ground short of
+ * the runway, the descent was planned to sea level, and the altimeter was
+ * never set at all, because 0 ft under a kilometre of ground is no datum.
+ *
+ * The table has the height of the ground there from a terrain model, which
+ * agrees with a published elevation to 10 ft at the median (36 ft at nine
+ * fields in ten). It is only read where the index says 0, so a record that
+ * is completed upstream is the published number again by itself, and a field
+ * that does lie at sea level gets the model's few feet.
  */
-export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runways], fixes = null) {
+const fieldElevation = (ident, published, heights) =>
+  (published === 0 && Number.isFinite(heights?.[ident]) ? heights[ident] : published);
+
+/**
+ * One row of public/airports/index.json, as every reader of the index sees
+ * it. `fixes` is the `fields` table of runwayfixes.json and `heights` that
+ * of elevations.json, or nothing.
+ */
+export function fromIndexRow([ident, name, lat, lon, elevationFt, country, runways], fixes = null, heights = null) {
   return {
     ident,
     name,
     lat,
     lon,
-    elevationFt,
+    elevationFt: fieldElevation(ident, elevationFt, heights),
     country,
     runways: onLand(runways).map(
       ([
@@ -477,11 +499,11 @@ const breathe = () => new Promise((resolve) => {
 });
 
 /** Rows into fields, a few milliseconds at a time. `rows` may hold nulls: see `packRows`. */
-async function inSlices(rows, fixes, pause, now) {
+async function inSlices(rows, fixes, heights, pause, now) {
   const out = [];
   let since = now();
   for (const row of rows) {
-    if (row) out.push(fromIndexRow(row, fixes));
+    if (row) out.push(fromIndexRow(row, fixes, heights));
     if (now() - since >= SLICE_MS) {
       await pause();
       since = now();
@@ -504,6 +526,11 @@ export function loadAirports({
   const fixing = fetchData(at('airports/runwayfixes.json'), { fetchImpl, wait })
     .then((data) => data?.fields ?? null)
     .catch(() => null);
+  // And so are the elevations of the fields that have none: without the file
+  // those fields lie at sea level, as they did before there was one.
+  const lifting = fetchData(at('airports/elevations.json'), { fetchImpl, wait })
+    .then((data) => data?.fields ?? null)
+    .catch(() => null);
   // The packed index first. A copy of the site that does not have it — a
   // project that borrows this module with only index.json beside it, a
   // checkout nobody ran the packer in — is told so by a 404 or handed its
@@ -518,18 +545,18 @@ export function loadAirports({
     },
   );
   const whole = () => fetchData(at('airports/index.json'), { fetchImpl, wait }).then((data) => data.airports);
-  const mine = Promise.all([packed, fixing]).then(async ([text, fixes]) => {
+  const mine = Promise.all([packed, fixing, lifting]).then(async ([text, fixes, heights]) => {
     let fields = null;
     if (text) {
       // A packed file that arrived and cannot be read (cut short by a proxy
       // that still said 200, written by a newer packer) is not the end of
       // the flight while the plain one is there.
-      fields = await inSlices(packRows(text), fixes, pause, now).catch((error) => {
+      fields = await inSlices(packRows(text), fixes, heights, pause, now).catch((error) => {
         console.warn('airports: packed index unreadable, reading index.json', error);
         return null;
       });
     }
-    fields ??= await inSlices(await whole(), fixes, pause, now);
+    fields ??= await inSlices(await whole(), fixes, heights, pause, now);
     index = fields;
     return index;
   });
@@ -612,8 +639,8 @@ export function loadAirportNames() {
  * For tests and tools that have the two files in hand and no page to fetch
  * them into: the rows of index.json, and optionally those of names.json.
  */
-export function useAirports(rows, names = null, fixes = null) {
-  index = rows.map((row) => fromIndexRow(row, fixes));
+export function useAirports(rows, names = null, fixes = null, heights = null) {
+  index = rows.map((row) => fromIndexRow(row, fixes, heights));
   byIata = new Map();
   if (names) setNames(names);
   return index;
