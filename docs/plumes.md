@@ -123,7 +123,8 @@ own tower, which is not what stands there. No photograph was compared.
 
 `src/fly/plumelayer.js` fetches the file once the flight is going, keeps the
 four nearest running towers within 70 km (two on a touch screen), asks the
-terrain once for the ground under each (level 11, one tile), and hands
+terrain once for the ground under each (level 11, one tile; when that does not
+arrive nothing is drawn and it is asked again later), and hands
 `air.js` each cloud as at most five straight pieces that keep within 3 % of
 the rise of the curve.
 

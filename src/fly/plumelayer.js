@@ -27,6 +27,22 @@ const CONCRETE = [0.70, 0.69, 0.66];
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /**
+ * How high the ground is under each of these places, in metres above the
+ * ellipsoid. Throws when the terrain has no answer: a tile that did not
+ * arrive is not sea level, and taken for it a station stood under the ground
+ * in Johannesburg and eighty metres above it in India.
+ */
+export async function groundsUnder(terrain, places, sample = sampleTerrain) {
+  // Not a number until the tile says otherwise; Cesium would start them at 0.
+  const points = places.map(({ lat, lon }) => Cartographic.fromDegrees(lon, lat, NaN));
+  await sample(terrain, GROUND_LEVEL, points, true); // true: a failed tile is an error
+  // One the tile has no answer for stands as high as its neighbour.
+  const known = points.find((p) => Number.isFinite(p.height))?.height;
+  if (known === undefined) throw new Error('no terrain under the station');
+  return points.map((p) => (Number.isFinite(p.height) ? p.height : known));
+}
+
+/**
  * @param {import('cesium').Viewer} viewer
  * @param {object} o
  * @param {() => (object|null)} o.air   sky.js' `air`, or null where it cannot run
@@ -45,6 +61,7 @@ export function createPlumes(viewer, {
   let asked = false;
   /** @type {Map<number, number[]|null>} the ground under each tower of a row; null while asked */
   const grounds = new Map();
+  const missed = new Map(); // how often the terrain had no answer, by row
   let picked = [];
   let lookedAt = -Infinity;
   let last = null;
@@ -74,17 +91,15 @@ export function createPlumes(viewer, {
   const groundOf = (index) => {
     if (grounds.has(index)) return grounds.get(index);
     grounds.set(index, null);
-    const points = towersOf(rows[index]).map(({ lat, lon }) => Cartographic.fromDegrees(lon, lat));
-    Promise.resolve()
-      .then(() => sample(viewer.terrainProvider, GROUND_LEVEL, points))
-      .then(() => {
-        // One the tile has no answer for stands as high as its neighbour.
-        const known = points.find((p) => Number.isFinite(p.height))?.height ?? 0;
-        grounds.set(index, points.map((p) => (Number.isFinite(p.height) ? p.height : known)));
-        lookedAt = -Infinity;
-      })
-      // Asked again the next time it is among the nearest, but not at once.
-      .catch(() => { setTimeout(() => grounds.delete(index), 20000); });
+    groundsUnder(viewer.terrainProvider, towersOf(rows[index]), sample)
+      .then((under) => { grounds.set(index, under); lookedAt = -Infinity; })
+      // Asked again the next time it is among the nearest, but not at once,
+      // and each time after a longer while.
+      .catch(() => {
+        const misses = (missed.get(index) ?? 0) + 1;
+        missed.set(index, misses);
+        setTimeout(() => grounds.delete(index), 20000 * 2 ** Math.min(misses - 1, 5));
+      });
     return null;
   };
 

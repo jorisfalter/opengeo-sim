@@ -9,6 +9,7 @@
 // against stations known to be running and known to be closed.
 import { readFile } from 'node:fs/promises';
 import { PLUMES } from '../src/fly/air.js';
+import { groundsUnder } from '../src/fly/plumelayer.js';
 import { overWater } from '../src/fly/contrails.js';
 import { turned } from '../src/fly/tanktiles.js';
 import {
@@ -146,6 +147,20 @@ check('four plumes fit the shader', 4 * 5 <= PLUMES);
   }
   check('what it burns', kindOf('nuclear') === 0 && kindOf('coal;gas') === 1 && kindOf('lignite') === 1 && kindOf('gas;oil') === 2 && kindOf('biomass') === 3 && kindOf(undefined) === 3);
   check('a tower from its foot', near(mouthOf(138), 38.6, 0.1) && rimOf(138) === 172.5 && rimOf(138, 170) === 170 && rimOf(138, 3) === 172.5 && rimOf(400) === 200);
+}
+
+// ---- the ground they stand on -------------------------------------------------
+{
+  const two = [{ lat: -26.09, lon: 28.97 }, { lat: -26.091, lon: 28.971 }];
+  const says = (...heights) => async (terrain, level, points) => { heights.forEach((h, i) => { if (h !== null) points[i].height = h; }); };
+  const refused = (sample) => groundsUnder({}, two, sample).then(() => false, () => true);
+  check('the ground as the terrain has it', JSON.stringify(await groundsUnder({}, two, says(1600, 1605))) === '[1600,1605]');
+  check('one without an answer stands as high as its neighbour', JSON.stringify(await groundsUnder({}, two, says(null, 1605))) === '[1605,1605]');
+  check('no answer at all is not sea level', await refused(says(null, null)) && await refused(says(undefined, undefined)));
+  // Cesium's own sampler, with a terrain whose tile does not arrive.
+  const { GeographicTilingScheme } = await import('cesium');
+  const broken = { tilingScheme: new GeographicTilingScheme(), requestTileGeometry: () => Promise.reject(new Error('502')) };
+  check('nor is a tile that did not arrive', await groundsUnder(broken, two).then(() => false, () => true));
 }
 
 // ---- 4. the file --------------------------------------------------------------
