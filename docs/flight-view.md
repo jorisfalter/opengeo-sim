@@ -8494,3 +8494,63 @@ cost Overpass nothing extra.
 `npm run test:paving`: an apron in two parts with its outline in pieces, one
 backwards, holes in pieces and one touching the edge; an open piece beside a
 closed part; the shelf.
+
+## The strip itself (2026-12-30)
+
+More than half the fields in the index have a runway that is not paved
+(15,575 of 29,460; 14,374 have nothing else), and 16,862 of the 34,829
+runways are `soft`. Since 27 December such a runway has white markers down
+each side and nothing else, on the reasoning that the photograph is the
+surface. That holds on a national photograph of 20 to 50 cm. Everywhere else
+the ground is Sentinel-2 at ten metres to the pixel and a strip is 18 to 30 m
+wide.
+
+Measured on 30 December with `python3 scripts/strip-survey.py`: 48 unpaved
+strips drawn at random from the index, eight per continent (seed 2026), the
+grey of the photograph on the strip against the ground 50 to 90 m to either
+side, at twenty stations along it. The index line is not always on the
+strip, so the strip is looked for up to 40 m either side and the best place
+counts. A strip is "found" when it differs from its surroundings by 8 grey
+levels of 255 and by more than they differ among themselves.
+
+| continent     | found in the photograph |
+|---------------|-------------------------|
+| Europe        | 1 of 8 |
+| Africa        | 4 of 8 |
+| Asia          | 5 of 8 |
+| North America | 4 of 8 |
+| South America | 3 of 8 |
+| Oceania       | 3 of 8 |
+| all           | 20 of 48 |
+
+So at 28 of 48 the runway a pilot is looking for from the circuit is not in
+the picture, and the markers (6 m by 2 m) are specks from there.
+
+Now the band is drawn (`stripBands` and `stripWash` in `paving.js`, laid by
+`pavement.js` under everything else): a wash over the photograph rather than
+a slab, so the ground keeps its own colour and becomes paler, which is what
+both mown grass and worn earth are. Five rings side by side that do not
+overlap: the middle 40 % of the width, where the wheels run, at full
+strength; the sides at 62 % of that; a fringe 3 m beyond the edge at 25 %,
+so the edge is not a ruled line.
+
+| surface (OpenStreetMap's word) | colour | strength of the middle |
+|--------------------------------|--------|------------------------|
+| grass, turf                    | `#b4bc7c` | 0.34 |
+| dirt, earth, ground, soil, clay | `#b49270` | 0.52 |
+| gravel, compacted              | `#aaa294` | 0.52 |
+| sand                           | `#d6c4a0` | 0.52 |
+| the index's `soft` (which does not say) | `#bab08a` | 0.40 |
+| snow, ice                      | none | |
+
+From the index alone that is 16,703 strips at 15,450 fields, every one that
+has markers; where OpenStreetMap has the runway its line and its `surface`
+are used instead, as for the markers. The strengths and colours were set by
+reasoning and one look in software rendering, not on a GPU.
+
+Not drawn in `?paving=paint` (the setting for a photograph sharp enough to
+be the surface). It is drawn under the national photographs' fields too:
+`pavement.js` does not know which photograph lies under it, and where the
+index line lies beside the real grass the wash is beside it, as the markers
+already are. At night it goes dark with the rest of the drawn ground.
+`npm run test:paving` ("de strook zelf").

@@ -28,5 +28,8 @@ public/airports/index.pack.json
 public/keys.json
 dist/keys.json
 
+# The Sentinel-2 tiles scripts/strip-survey.py reads across unpaved runways.
+data/strip-survey/
+
 # The FAA download scripts/build-lightcounts.mjs reads: fifteen megabytes, fetched once.
 data/taf/

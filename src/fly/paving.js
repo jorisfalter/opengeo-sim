@@ -1061,6 +1061,90 @@ export function stripMarkers(xy, widthM) {
   return out;
 }
 
+// ---- the strip itself --------------------------------------------------------
+
+// The markers say where a strip is to somebody standing on it. From the air
+// they are specks, and the strip is what a pilot looks for: the band where
+// the grass is mown short or the earth is worn bare, paler than what lies
+// either side of it. On a photograph of ten metres to the pixel a strip
+// eighteen metres wide is two pixels and more often than not nothing at
+// all: read across 48 unpaved strips on six continents, the photograph
+// shows 20 of them (scripts/strip-survey.py; docs/flight-view.md, "The
+// strip itself").
+//
+// So the band is drawn, but not as a slab: a wash over the photograph, thin
+// enough that the ground still shows through it and keeps its own colour.
+// Red earth stays red and becomes lighter; a meadow stays green and becomes
+// the yellower green of mown grass. The middle, where the wheels run, is
+// worn harder than the sides, and the edge is not a ruled line.
+//
+// Colour and strength by what the strip is made of. `strength` is the alpha
+// of the middle; the sides are STRIP_SIDE of it and the fringe STRIP_FRINGE.
+export const STRIP_WASHES = {
+  grass: { colour: '#b4bc7c', strength: 0.34 },
+  earth: { colour: '#b49270', strength: 0.52 },
+  gravel: { colour: '#aaa294', strength: 0.52 },
+  sand: { colour: '#d6c4a0', strength: 0.52 },
+  // The index's `soft`, which does not say which of these it is: between
+  // grass and earth, and thin enough to be wrong about either.
+  unknown: { colour: '#bab08a', strength: 0.4 },
+};
+const WASH_OF = {
+  grass: 'grass', turf: 'grass', grass_paver: 'grass',
+  dirt: 'earth', earth: 'earth', ground: 'earth', soil: 'earth', mud: 'earth', clay: 'earth',
+  gravel: 'gravel', fine_gravel: 'gravel', compacted: 'gravel', pebblestone: 'gravel',
+  sand: 'sand',
+  unpaved: 'unknown',
+};
+/** The share of the width that is the worn middle. */
+export const STRIP_MIDDLE = 0.4;
+export const STRIP_SIDE = 0.62;
+export const STRIP_FRINGE = 0.25;
+/** How far the fringe reaches beyond the edge, in metres. */
+export const STRIP_FRINGE_M = 3;
+
+/**
+ * The wash of an unpaved runway, or null where none is drawn: a paved
+ * surface, and snow and ice, which are the colour of what lies around them.
+ *
+ * @returns {{key: string, colour: string, strength: number}|null}
+ */
+export function stripWash(surface) {
+  const key = WASH_OF[surfaceBase(surface?.surface)];
+  return key ? { key, ...STRIP_WASHES[key] } : null;
+}
+
+/**
+ * The band of an unpaved runway, as five rings side by side that do not
+ * overlap: fringe, side, middle, side, fringe. Side by side rather than one
+ * over the other, because two washes over each other are a darker wash and
+ * the join would move with the order they are drawn in.
+ *
+ * @param {Array<[number, number]>} xy  the centreline, in metres
+ * @param {number} widthM
+ * @returns {Array<{part: 'middle'|'side'|'fringe', ring: Array<[number, number]>}>}
+ */
+export function stripBands(xy, widthM) {
+  const points = xy.filter((p, i) => i === 0
+    || Math.hypot(p[0] - xy[i - 1][0], p[1] - xy[i - 1][1]) > 0.01);
+  if (points.length < 2 || lengthOf(points) < 100 || !(widthM > 0)) return [];
+  // The normal at each point, ninety degrees to port: ribbon()'s own rule.
+  const normals = points.map((_, i) => {
+    const before = points[Math.max(0, i - 1)];
+    const after = points[Math.min(points.length - 1, i + 1)];
+    const len = Math.hypot(after[0] - before[0], after[1] - before[1]) || 1;
+    return [-(after[1] - before[1]) / len, (after[0] - before[0]) / len];
+  });
+  const half = widthM / 2;
+  const inner = half * STRIP_MIDDLE;
+  // Each edge is worked out once and used by the ring on either side of it,
+  // so neighbours share their points exactly.
+  const edges = [half + STRIP_FRINGE_M, half, inner, -inner, -half, -half - STRIP_FRINGE_M]
+    .map((off) => points.map((p, i) => [p[0] + normals[i][0] * off, p[1] + normals[i][1] * off]));
+  const parts = ['fringe', 'side', 'middle', 'side', 'fringe'];
+  return parts.map((part, i) => ({ part, ring: edges[i].concat([...edges[i + 1]].reverse()) }));
+}
+
 /**
  * Which surfaces are drawn, and in what order.
  *

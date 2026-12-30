@@ -56,8 +56,12 @@ import {
   runwayMarks,
   runwaysOf,
   shadeFor,
+  STRIP_FRINGE,
+  STRIP_SIDE,
   sortSurfaces,
+  stripBands,
   stripMarkers,
+  stripWash,
   stripWidthOf,
   unpaved,
   widthOf,
@@ -122,7 +126,7 @@ export function createPavement(viewer, { source = null } = {}) {
   // The field that last came back empty: only that one waits before it is
   // asked again, not the next field along.
   let retryFor = null;
-  let counts = { surfaces: 0, strips: 0, paint: 0, drawn: 0 };
+  let counts = { surfaces: 0, strips: 0, worn: 0, paint: 0, drawn: 0 };
   // Where the payload came from, when the source says: baked, shelf,
   // network, or index for the drawn runway alone.
   let origin = null;
@@ -138,7 +142,7 @@ export function createPavement(viewer, { source = null } = {}) {
     layers = [];
     aimed = [];
     tinted = [];
-    counts = { surfaces: 0, strips: 0, paint: 0, drawn: 0 };
+    counts = { surfaces: 0, strips: 0, worn: 0, paint: 0, drawn: 0 };
   };
 
   /**
@@ -301,7 +305,9 @@ export function createPavement(viewer, { source = null } = {}) {
      *   It may carry `displaced`, metres of displaced threshold per runway
      *   end (`{ '18R': 270 }`, from the index), and then the rubber is laid
      *   from the real thresholds rather than from the ends of the pavement.
-     *   This module still does not read the index itself.
+     *   This module still does not read the index itself. `sharp: true`
+     *   says the photograph under the field shows an unpaved strip as it
+     *   is, and then the strip's own band is not drawn.
      */
     set(data) {
       drop();
@@ -334,6 +340,32 @@ export function createPavement(viewer, { source = null } = {}) {
       // a piece that is not in one line with the others on its own.
       for (const mark of runwayMarks(runways, surfaces, to)) {
         paint.push(instance(ringToPositions(mark, from), PAINT));
+      }
+      // The strip itself, under everything else: the worn or mown band of
+      // a runway that is not paved, as a wash over the photograph (see
+      // paving.js). Not where only the paint is drawn, nor where the
+      // payload says the photograph is `sharp`: a national photograph of
+      // half a metre shows the strip as it is, and a wash laid from a line
+      // that is thirty metres off would be a second strip beside it.
+      // One primitive per colour and strength: a ground primitive whose
+      // instances differ in colour needs more of the GPU than one that
+      // does not, and there are at most three or four of them at a field.
+      if (slabs && !data.sharp) {
+        const washes = new Map();
+        for (const surface of surfaces) {
+          if (surface.kind !== 'runway' || surface.area || !unpaved(surface)) continue;
+          const wash = stripWash(surface);
+          const bands = wash ? stripBands(surface.points.map(to), stripWidthOf(surface)) : [];
+          for (const { part, ring } of bands) {
+            const alpha = wash.strength * (part === 'middle' ? 1 : part === 'side' ? STRIP_SIDE : STRIP_FRINGE);
+            const key = `${wash.key}:${part}`;
+            if (!washes.has(key)) washes.set(key, { colour: Color.fromCssColorString(wash.colour).withAlpha(alpha), batch: [] });
+            const held = washes.get(key);
+            held.batch.push(instance(ringToPositions(ring, from), held.colour));
+          }
+          if (bands.length) counts.worn += 1;
+        }
+        for (const { batch } of washes.values()) layer(batch);
       }
       for (const kind of LAYERS) {
         // One primitive per runway and one per material, rather than one per

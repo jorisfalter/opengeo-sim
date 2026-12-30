@@ -52,6 +52,14 @@ import {
   STRIP_MARKER_LENGTH_M,
   STRIP_MARKER_SPACING_M,
   STRIP_MARKER_WIDTH_M,
+  STRIP_FRINGE,
+  STRIP_FRINGE_M,
+  STRIP_MIDDLE,
+  STRIP_SIDE,
+  STRIP_WASHES,
+  UNPAVED,
+  stripBands,
+  stripWash,
   stripMarkers,
   stripWidthOf,
   unpaved,
@@ -989,6 +997,42 @@ console.log('Gras en grind: bakens, geen beton en geen verf');
   check(bent.length === stripMarkers([[0, 0], [800, 0]], 20).length, 'een geknikte lijn krijgt er evenveel');
   check(stripWidthOf({ kind: 'runway', width: 18 }) === 18 && stripWidthOf({ kind: 'runway', width: null }) === 25,
     'een grasbaan zonder breedte is 25 m, niet de 45 m van een onbekende verharde baan');
+
+  // The strip itself: a wash over the photograph, five rings side by side.
+  {
+    const bands = stripBands(line, 30);
+    const spans = bands.map(({ part, ring }) => ({ part, ...box(ring) }));
+    check(bands.map((b) => b.part).join() === 'fringe,side,middle,side,fringe',
+      'de strook zelf: rafelrand, zijkant, midden, zijkant, rafelrand');
+    check(spans.every((b) => near(b.x0, 0) && near(b.x1, 800)), 'elk deel loopt van eind tot eind');
+    check(spans.every((b, i) => i === 0 || near(b.y1, spans[i - 1].y0)),
+      'de delen liggen naast elkaar: geen overlap en geen kier');
+    const middle = spans[2];
+    check(near(middle.y1 - middle.y0, 30 * STRIP_MIDDLE) && near(middle.y0 + middle.y1, 0),
+      'het midden is het gesleten spoor, op de hartlijn', `${(middle.y1 - middle.y0).toFixed(0)} m`);
+    check(near(spans[1].y1, 15) && near(spans[3].y0, -15) && near(spans[0].y1, 15 + STRIP_FRINGE_M) && near(spans[4].y0, -15 - STRIP_FRINGE_M),
+      'de zijkanten eindigen op de rand van de strook, de rafelrand 3 m erbuiten');
+    check(near(bands.reduce((sum, b) => sum + area(b.ring), 0), 800 * (30 + 2 * STRIP_FRINGE_M)),
+      'samen precies de strook plus de rand', `${bands.reduce((sum, b) => sum + area(b.ring), 0).toFixed(0)} m²`);
+    check(stripBands([[0, 0], [60, 0]], 30).length === 0 && stripBands(line, 0).length === 0,
+      'een stukje van 60 m of een strook zonder breedte krijgt er geen, net als de bakens');
+    const bentBands = stripBands([[0, 0], [400, 0], [400, 0], [400, 400]], 20);
+    check(bentBands.length === 5 && bentBands.every((b) => b.ring.length === 6 && !ringCrossesItself(b.ring)),
+      'een geknikte lijn (met een dubbel punt) geeft vijf delen die zichzelf niet kruisen');
+    const key = (word) => stripWash({ surface: word })?.key ?? null;
+    check(key('grass') === 'grass' && key('grass:mown') === 'grass' && key('Turf') === 'grass'
+      && key('dirt') === 'earth' && key('ground') === 'earth' && key('gravel') === 'gravel' && key('compacted') === 'gravel'
+      && key('sand') === 'sand' && key('unpaved') === 'unknown',
+      'gras, aarde, grind en zand elk hun eigen tint; `unpaved` (de index) een tussentint');
+    check(key('asphalt') === null && key(null) === null && key('snow') === null && key('ice') === null,
+      'asfalt, onbekend, sneeuw en ijs krijgen geen tint');
+    for (const word of UNPAVED) {
+      if (word !== 'snow' && word !== 'ice' && !stripWash({ surface: word })) fail(`${word} is onverhard maar heeft geen tint`);
+    }
+    check(Object.values(STRIP_WASHES).every((w) => /^#[0-9a-f]{6}$/.test(w.colour) && w.strength > 0.2 && w.strength <= 0.6)
+      && STRIP_FRINGE < STRIP_SIDE && STRIP_SIDE < 1,
+      'elke tint is een dunne laag (de grond schijnt erdoor), het midden het sterkst');
+  }
 
   // The index: a grass field has its strip drawn as markers, on its line.
   const M = 111320;
