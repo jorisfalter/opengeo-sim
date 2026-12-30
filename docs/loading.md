@@ -368,6 +368,18 @@ its tiles are mosaicked to order and take up to 51 s. A national tile that
 was given up on is asked for again when its server answers; any other
 failure there still means "not our country" and is left alone.
 
+Whether the provider made a picture itself is read from the request: Cesium
+writes the address on it the moment it takes it. It was first told by whether
+the picture was there before a timer of zero, and at a frame a second PDOK's
+own answers beat that timer: the server had been back for 205 s and was still
+taken for down.
+
+Two things pass for an answer on a national layer and are not one. Below its
+floor and outside its outline the provider hands out a blank tile by itself;
+that neither lays the layer again nor counts against the tiles still owed.
+And a silent tile that turns out to be a 404 when it is asked for again is
+settled, where it would have been asked for every 30 s for the whole visit.
+
 `-- --national` does the same to PDOK at Groningen: down after 14 requests,
 and 205 s after it answered again its photograph was on 79 pieces of ground,
 with the finer tiles still arriving (software).

@@ -72,6 +72,7 @@ function world({ says = () => 'picture', limit = true, options = {} } = {}) {
         w.refused += 1;
         return undefined;
       }
+      if (request) request.url = key; // as Cesium does, before it returns
       w.server.push(key);
       w.onWire += 1;
       w.mostOnWire = Math.max(w.mostOnWire, w.onWire);
@@ -84,7 +85,8 @@ function world({ says = () => 'picture', limit = true, options = {} } = {}) {
         };
         // Taken back: the place is free, and the promise fails as Cesium's does.
         if (request) request.cancel = () => end(reject, new Error('Request cancelled'));
-        if (what === 'picture') later(() => end(resolve, { key }), 200);
+        if (what === 'at once') end(resolve, { key });
+        else if (what === 'picture') later(() => end(resolve, { key }), 200);
         else if (what === '404') later(() => end(reject, Object.assign(new Error('404'), { statusCode: 404 })), 200);
         else if (what === 'dropped') later(() => end(reject, new Error('net::ERR_FAILED')), 5);
         else if (typeof what === 'number') later(() => end(resolve, { key }), what);
@@ -343,6 +345,18 @@ console.log('\n9. Met imageryretry.js erboven: de wereldfoto');
   check('and all hundred tiles are on the ground', w.count('ready'), 100);
 }
 
+{
+  // A page that draws a frame a second: a picture can be there before a
+  // timer of zero gets its turn. It is still the server's answer.
+  const w = world({ says: () => 'silent' });
+  w.want(tiles(100));
+  await w.advance(DOWN_MS + 1000);
+  check('(the server is down)', w.provider.patience().down, true);
+  w.says = () => 'at once';
+  await w.advance(REST_MS[0] + 1000);
+  check('an answer that beats every timer still brings the server back', w.provider.patience().down, false);
+}
+
 console.log('\n10. Een landsfoto: alleen wat zweeg is verschuldigd');
 {
   // A phone in a tunnel: what is on the wire is never answered, and half a
@@ -380,6 +394,52 @@ console.log('\n10. Een landsfoto: alleen wat zweeg is verschuldigd');
   check('a 404 is not owed', w.provider.owed(), 0);
   check('nor asked for again', w.server.length, 100);
   check('nor a reason to lay the layer again', reloads, 0);
+}
+
+{
+  // Below its floor and outside its outline a national layer answers blank by
+  // itself (providers.js), and every reload asks for those again. They must
+  // not pass for the server answering: each would be a reason to lay the
+  // layer again, and after three the silent tiles are nobody's any more.
+  const w = world({ says: (key) => (key.startsWith('12/') ? 'blank' : 'silent') });
+  let reloads = 0;
+  w.provider._reload = () => { reloads += 1; w.reload(); };
+  retryImagery(w.provider, {
+    later: (fn, ms) => { w.timers.push({ at: w.clock + ms, fn }); },
+    now: () => w.clock,
+    owes: wasSilent,
+    own: w.provider.ownTile,
+  });
+  w.want([...tiles(40), ...tiles(20, 12)]);
+  for (let i = 100; i < 700; i += 1) {
+    w.want([`12/${i}/3`]);
+    await w.advance(1000);
+  }
+  check('blank tiles are no reason to lay a silent layer again', reloads, 0);
+  w.says = (key) => (key.startsWith('12/') ? 'blank' : 'picture');
+  await w.advance(REST_MS[2] + SILENT_MS + 10000);
+  check('and once it answers all forty tiles are on the ground', w.tiles.size && tiles(40).filter((k) => w.tiles.get(k) === 'ready').length, 40);
+}
+{
+  // A few tiles go silent just over the border; asked again they are a 404.
+  // That settles them: the server must not be asked for them for ever.
+  const w = world({ says: () => 'silent' });
+  let reloads = 0;
+  w.provider._reload = () => { reloads += 1; w.reload(); };
+  retryImagery(w.provider, {
+    later: (fn, ms) => { w.timers.push({ at: w.clock + ms, fn }); },
+    now: () => w.clock,
+    owes: wasSilent,
+    own: w.provider.ownTile,
+  });
+  w.want(tiles(3));
+  await w.advance(1000);
+  w.says = () => '404';
+  await w.advance(SILENT_MS + 60000);
+  check('a silent tile that turns out a 404 is no longer owed', w.provider.owed(), 0);
+  const before = w.server.length;
+  await w.advance(10 * 60000);
+  check('and not asked for in the next ten minutes', w.server.length - before, 0);
 }
 
 if (fails.length) {

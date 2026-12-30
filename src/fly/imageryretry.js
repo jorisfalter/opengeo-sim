@@ -58,13 +58,15 @@ const BOOK = 4096;
  * is not a failure and Cesium asks again on its own. `owes(error)` says
  * whether a failure is one to make good: on a national photograph a 404 is
  * "not our country" and only a tile nobody answered (imagerypatience.js) is
- * owed.
+ * owed. `own(image)` says whether the provider made a picture itself, without
+ * asking: that tile is settled, but it does not mean the server is up.
  */
 export function retryImagery(provider, {
   later = (fn, ms) => setTimeout(fn, ms),
   now = () => Date.now(),
   cancelled = () => false,
   owes = () => true,
+  own = () => false,
   reload = () => provider._reload?.(),
   probeMs = PROBE_MS,
   reloadMs = RELOAD_MS,
@@ -151,13 +153,26 @@ export function retryImagery(provider, {
     } catch (error) {
       asked = Promise.reject(error);
     }
-    asked.then((image) => image !== undefined, () => false).then((ok) => {
+    asked.then(
+      (image) => {
+        if (!own(image)) return image !== undefined;
+        owed.delete(page.key);
+        return false;
+      },
+      (error) => {
+        // The server spoke, and what it said is not a failure to make good:
+        // a 404 on a national photograph. This tile is settled.
+        if (!Number.isFinite(error?.statusCode) || owes(error)) return false;
+        owed.delete(page.key);
+        return true;
+      },
+    ).then((ok) => {
       probing = false;
       if (ok) {
         // The picture itself is not used: Cesium has this tile down as
         // failed. It is in the browser's cache now, and the reload reads it.
         answers += 1;
-        up();
+        if (owed.size) up();
       } else {
         step += 1;
         schedule();
@@ -177,6 +192,7 @@ export function retryImagery(provider, {
     return asked.then(
       (image) => {
         if (image === undefined) failed(x, y, level);
+        else if (own(image)) owed.delete(`${level}/${x}/${y}`);
         else arrived(`${level}/${x}/${y}`);
         return image;
       },

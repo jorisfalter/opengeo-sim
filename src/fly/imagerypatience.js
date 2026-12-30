@@ -45,7 +45,10 @@
 //   that fails without one (no connection at all) is neither silence nor an
 //   answer. And what the provider answers by itself, without asking anybody
 //   — providers.js hands out a blank tile outside a layer's own ground — is
-//   not the server's word either: it is there before a timer of zero is.
+//   not the server's word either. Cesium writes the address on a request
+//   the moment it takes it, so one without an address was never asked. (Not
+//   told by how soon the answer is there: on a page that draws a frame a
+//   second a real picture can arrive before a timer of zero runs.)
 //
 // No Cesium in here, so scripts/test-imagery-patience.mjs can run it in node.
 
@@ -79,7 +82,7 @@ export const wasSilent = (error) => error?.silent === true;
 /**
  * Puts a limit on `provider.requestImage`. Returns the provider, with
  * `patience()` on it for the tests and the console: `{ down, silent, probes,
- * waiting }`.
+ * waiting }`, and `ownTile(image)` for imageryretry.js.
  *
  * `giveUp(request)` takes a request back from Cesium; `probeRequest()` makes
  * one for a question of our own, so that it can be given up on as well.
@@ -104,6 +107,7 @@ export function limitImagery(provider, {
   // second were never put to it, and may be blank tiles of our own.
   const stuck = [];
   const turnedAway = [];
+  const ownTiles = new WeakSet(); // pictures the provider made without asking
   let down = false;
   let heard = 0; // answers from the server, ever
   let inRow = 0; // silent tiles since the last of those
@@ -158,12 +162,11 @@ export function limitImagery(provider, {
     const asked = ask(x, y, level, request);
     // Undefined is Cesium's "too many on the wire, ask again".
     if (!asked || typeof asked.then !== 'function') return asked;
+    // Read now: a request's address is written before `ask` returns.
+    const addressed = request?.url !== undefined;
     return new Promise((resolve, reject) => {
       let open = true;
-      // What is there before the next turn of the clock was never asked of
-      // anybody: a blank tile from providers.js.
-      let own = true;
-      later(() => { own = false; }, 0);
+      const own = request !== undefined && !addressed;
       const doubted = inRow > 0 && !ours;
       const heardThen = heard;
       const entry = {
@@ -190,8 +193,9 @@ export function limitImagery(provider, {
         never(timer);
         waiting.delete(entry);
         if (spoke && !own) back();
+        else if (own && value && typeof value === 'object') ownTiles.add(value);
         // Answered without the server: no use asking for this one again.
-        else if (ours && own) forget(turnedAway, x, y, level);
+        if (ours && own) forget(turnedAway, x, y, level);
         hand(value);
       };
       asked.then(
@@ -232,6 +236,8 @@ export function limitImagery(provider, {
     }
     return limited(x, y, level, request);
   };
+  /** Whether a picture came from the provider itself: no word of the server's. */
+  provider.ownTile = (image) => ownTiles.has(image);
   provider.patience = () => ({ down, silent, probes, waiting: waiting.size });
   return provider;
 }

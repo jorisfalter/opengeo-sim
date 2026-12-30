@@ -365,7 +365,11 @@ async function main() {
       // The retry need not find out by itself, up to half a minute later.
       onBack: () => provider.answered(),
     });
-    retryImagery(provider, i > 0 ? { cancelled: withdrawn, owes: wasSilent } : { cancelled: withdrawn });
+    retryImagery(provider, {
+      cancelled: withdrawn,
+      own: provider.ownTile,
+      ...(i > 0 && { owes: wasSilent }),
+    });
     photoPatience.push({ host: url.replace(/^https?:\/\//, '').replace(/[/?].*$/, ''), state: provider.patience });
   }
 
