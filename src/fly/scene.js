@@ -190,14 +190,14 @@ export async function createScene(container, { time, persistence }) {
   // levels: a photograph of the US in a second, sharpened when NAIP arrives.
   for (const layer of usCachedLayers()) viewer.imageryLayers.add(layer);
   viewer.imageryLayers.add(usLayer());
-  // Cesium limits itself to six requests per host, which is an HTTP/1 rule.
-  // Every service we use speaks HTTP/2, where a dozen streams share a single
-  // connection — so the tiles arrive in half the wall-clock time at no extra
-  // cost to the server. Twelve rather than thirty: these are public services.
   // Every photograph, and each that comes later, asks the ground's shader the
   // same questions from the first frame on, so the programs compiled behind
   // the loading screen are the ones the flight keeps (see sky.js).
   steadyGround(viewer.imageryLayers);
+  // Cesium limits itself to six requests per host, which is an HTTP/1 rule.
+  // Every service we use speaks HTTP/2, where a dozen streams share a single
+  // connection — so the tiles arrive in half the wall-clock time at no extra
+  // cost to the server. Twelve rather than thirty: these are public services.
   RequestScheduler.maximumRequestsPerServer = 12;
   scene.globe.depthTestAgainstTerrain = true;
   scene.globe.enableLighting = false;

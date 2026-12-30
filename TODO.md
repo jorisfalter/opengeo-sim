@@ -8,6 +8,16 @@
 - [ ] "Traffic in sight" gaat op afstand, niet op zicht.
 - [ ] De toren laat je nog niemand volgen ("follow the Boeing on 3 mile final"); een veld zonder toren zegt niets.
 
+## Geen hapering als het licht verandert (2026-12-30)
+
+- [x] **Elk grondprogramma werd opnieuw gecompileerd zodra het licht veranderde** (2026-12-30)
+  Cesium maakt een ander programma voor een foto met helderheid, verzadiging of gamma precies 1, en `sky.js` schrijft alle drie. Dus alles opnieuw bij het eerste weerbericht, onder de eerste wolk en bij schemering, in één klap op de hoofddraad. Nu nooit precies 1 (`applied`, `steadyGround` in `sky.js`, aangeroepen in `scene.js`). `npm run test:groundprograms` (`-- --page` voor de browser), `docs/loading.md`. Review 2026-12-30: rebase op #203, alleen `TODO.md` botste; nagemeten in Chambéry, middag en dan nacht, softwarematig: `main` 28 grondprogramma's waarvan 11 opnieuw bij het donker worden, nu 14 en 0. Build en node-tests groen; beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=lflb&time=17:30` door de schemering vliegen, en op een heldere dag onder een wolkendek door: hapert het beeld nog als het licht verandert?
+- [ ] randomlander melden (`sky.js` en `scene.js` samen overnemen) en `npm run check:vendor ../randomlander`.
+- [ ] `test:groundprograms` in de `build`-job van CI (`.github/`, wacht op Joris).
+- [ ] Niet gemeten op een GPU of tablet: wat de vermenigvuldiging per grondpixel kost die nu altijd aan staat.
+- [ ] `test-traffic.mjs` (in `test:veld`) faalt soms: de controle op propellerbladen heeft toeval nodig om een geparkeerde turboprop te zien (2026-12-30, 1 van 5 keer; niet door deze wijziging).
+
 ## Watertorens, tanks en silo's (2026-12-30)
 
 - [x] **Watertorens, opslagtanks en silo's staan er nu, wereldwijd** (2026-12-30)
