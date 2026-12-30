@@ -1,5 +1,14 @@
 # TODO
 
+## Startmenu met het toetsenbord (2026-12-30)
+
+- [x] **Typen, pijltjes en Enter in het startmenu, zonder muis** (2026-12-30)
+  De focus stond bij openen op `body`, pijl-omlaag in het zoekveld deed niets, en voor een schermlezer was het menu geen dialoog. Nu (`start.js`): focus in het zoekveld (op touch op het sheet, dus geen toetsenbord), pijltjes verplaatsen een verlichte rij ("Enter ↵"), Escape leegt het veld, Tab blijft in het menu, `role="dialog"`, `aria-pressed` op toestel en startpositie. `names.json` pas bij een toets of druk in het veld. `npm run test:startmenu` na een build, `docs/flight-view.md`. Review 2026-12-30: rebase op #205 zonder conflict; hersteld: na "Near me" stond er "Enter ↵" op de eerste rij terwijl Enter opnieuw naar de locatie vroeg.
+- [ ] **Joris kijkt**: `/fly.html` op de laptop, niet klikken, typ `paris`, twee keer pijl-omlaag, Enter: start op de derde rij? Op de telefoon: geen toetsenbord bij openen?
+- [ ] `test:startmenu` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Niet met een echte schermlezer of een Japans of Chinees toetsenbord geprobeerd.
+- [ ] Dezelfde pijltjes in de springlijst en het vluchtplan tijdens de vlucht (`main.js`).
+
 ## Het hele platform (2026-12-30)
 
 - [x] **Grote velden hadden maar een stuk van hun platform** (2026-12-30)
@@ -115,7 +124,7 @@
   De regel "gear · flaps 1 · ground · brake" liep over de wind (`347/02`) op dezelfde rij, bij elke start en elke uitrol, op elk apparaat. Nu twee regels (`configLines` in `panel.js`): "gear · flaps 1" naast de wind, "ground · brake · spoilers" op de onderste rij; stuurwet en g een rij omhoog, trim naast de invoer. Op de grond heet het altijd `spoilers`. `npm run test:glass` (in `test:veld`), één controle in `test:sky`, `docs/flight-view.md`. Review 2026-12-29: al op #173, geen conflict; het echte paneel met `fly.css` in Chrome, zonder 3D, op 1280, 1180, 844 en 667 px breed: de oude regel op zijn langst liep over de wind én het koersgetal, de nieuwe raakt niets; build en alle node-tests uit CI groen, `test:sky` aan CI gelaten. Tweede review 2026-12-29: rebase op #186, conflicten in `package.json`, `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; de nieuwe MAG/TRU naast de koers staat rechts van de wind, raakt de regels niet; build, `test:glass`, `test:veld`, `test:approach` groen.
 - [ ] **Joris kijkt**: `?start=lflb`, linksonder op het glas: vier nette rijen, en staat de wind links van de koers vrij?
 - [ ] Bovenbalk op touch: knoppen maar 30 px hoog (gemeten door de schrijver). Naar 44 px verschuift de coachregel, de veldkaart en de kaart eronder: eigen ronde.
-- [ ] Startmenu: bij openen staat de focus op `body`; geen `role="dialog"`, geen `aria-pressed`; pijl-omlaag vanuit het zoekveld doet niets (`start.js`).
+- [x] Startmenu: focus, `role="dialog"`, `aria-pressed` en pijl-omlaag (2026-12-30): zie "Startmenu met het toetsenbord".
 - [ ] Het glas zegt "keyboard" op een tablet tot de eerste duim; de × van de coach is 40 × 40 px op touch.
 
 ## Eén taxibaan naar het midden van de baan (2026-12-29)
@@ -495,7 +504,7 @@
 - [ ] Op een telefoon nakijken hoe een lange regel ("36 km NW of Depok, West Java, Indonesia · CGK · 3660 m hard") afbreekt.
 - [ ] Plaatsen onder 15.000 inwoners (St. Moritz); namen in de landstaal: klaar, zie "Zoeken in je eigen taal".
 - [ ] Hetzelfde zoeken in de springlijst en het vluchtplan tijdens de vlucht (`main.js`): nu alleen in het startmenu.
-- [ ] Rijen verspringen één keer als de plaatsen binnenkomen; pijltjestoetsen door de treffers ontbreken nog.
+- [ ] Rijen verspringen één keer als de plaatsen binnenkomen. Pijltjestoetsen door de treffers: klaar (2026-12-30).
 - [ ] `public/places/search.json` opnieuw bouwen na `build-places.py` (`node scripts/build-town-search.mjs`); nog geen regel in `package.json`.
 - [ ] `test:search` in de `build`-job van CI (`.github/`, wacht op Joris).
 
@@ -849,7 +858,7 @@
 - [x] **Startmenu in het midden en heel op een telefoon** (2026-12-25)
   Elk sheet stond op schermen breder dan ~730 px tegen de linkerrand: de grid-track is zo breed als het scherm, dus `place-content` centreerde niets. Nu `justify-self: center` (1280×800: links/rechts 24/576 → 300/300 px; ATC 260/340 → 300/300). Op een telefoon van 390×844 begon het zoekveld onder de vouw; nu kaarten twee per rij, dobbelstenen naast elkaar, het sheet krijgt de hele hoogte: zoekveld eindigt op 643 van 828 px. Zoekvelden 16 px op touch tegen de iOS-zoom. `npm run test:sky` controleert beide (nagelopen door review, voor/na gefotografeerd op 5 schermmaten).
 - [x] **Startmenu op een telefoon in landschap** (2026-12-26): zie "Telefoon op zijn kant" hierboven.
-- [ ] **Startmenu toegankelijk maken**: `role="dialog"`, focus in het menu, `aria-pressed` op toestel en startpositie (nu alleen kleur).
+- [x] **Startmenu toegankelijk maken** (2026-12-30): zie "Startmenu met het toetsenbord" bovenaan.
 - [ ] Zoekveld-zoom op een echte iPhone nakijken (16 px op `pointer: coarse`).
 - [ ] Het Flight plan-sheet is maar 358 px breed ("No / waypoints / yet." op drie regels); was al zo vóór deze wijziging.
 

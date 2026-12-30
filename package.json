@@ -51,6 +51,7 @@
     "build:airports": "node scripts/build-airport-index.mjs",
     "build:names": "node scripts/build-airport-names.mjs",
     "test:search": "node scripts/test-search.mjs",
+    "test:startmenu": "node scripts/test-startmenu.mjs",
     "build:windsocks": "node scripts/build-windsocks.mjs",
     "test:windsocks": "node scripts/test-windsocks.mjs",
     "test:windsocks:sky": "node scripts/test-windsocks-sky.mjs",
