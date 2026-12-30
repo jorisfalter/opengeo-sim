@@ -312,6 +312,18 @@ console.log('\n7. Een dienst die op sommige tegels blijft hangen');
   check('a slow server with a longer limit loses nothing', w.count('ready'), 30);
 }
 
+{
+  // The page stands still for 50 s (another app, a shader): the wall clock is
+  // past the limit, but the page has not waited that long.
+  const w = world({ says: () => 55000 });
+  w.want(tiles(12));
+  await w.advance(1000);
+  w.clock += 50000;
+  await w.advance(6000);
+  check('a page that stood still gives up on nothing', w.provider.patience().silent, 0);
+  check('and has its pictures', w.count('ready'), 12);
+}
+
 console.log('\n8. "Vraag het later nog eens"');
 {
   const w = world();

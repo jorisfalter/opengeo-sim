@@ -64,6 +64,13 @@ export const SILENT_MS = 45000;
  * it, also where the limit is longer because the server is slower.
  */
 export const DOUBT_MS = SILENT_MS / 3;
+/**
+ * The limit is counted in turns of this long rather than on the wall clock: a
+ * page that stood still, a phone back from another app or a tablet busy
+ * compiling, loses one turn and not its whole patience, so an answer that
+ * came in meanwhile is read before the tile is given up on.
+ */
+const TURN_MS = 1000;
 /** How many of those take the server for down. */
 export const TRIP = 4;
 /** How long a server that is down is left alone before each next question. */
@@ -181,11 +188,20 @@ export function limitImagery(provider, {
           reject(silence());
         },
       };
-      const timer = later(() => {
+      let left = doubted ? doubtMs : silentMs;
+      let timer;
+      const turn = () => {
         if (!open) return;
+        if (left > 0) {
+          const ms = Math.min(TURN_MS, left);
+          left -= ms;
+          timer = later(turn, ms);
+          return;
+        }
         entry.fail();
         if (!ours) wentSilent(doubted && heard === heardThen);
-      }, doubted ? doubtMs : silentMs);
+      };
+      turn();
       waiting.add(entry);
       const settle = (spoke, hand, value) => {
         if (!open) return;

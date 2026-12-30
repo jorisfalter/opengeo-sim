@@ -374,6 +374,11 @@ the picture was there before a timer of zero, and at a frame a second PDOK's
 own answers beat that timer: the server had been back for 205 s and was still
 taken for down.
 
+The limit is counted in turns of a second that the page really had, not on
+the wall clock. A phone back from another app, or a page busy for half a
+minute, would otherwise give up on tiles whose answers were waiting to be
+read.
+
 Two things pass for an answer on a national layer and are not one. Below its
 floor and outside its outline the provider hands out a blank tile by itself;
 that neither lays the layer again nor counts against the tiles still owed.
