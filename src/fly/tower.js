@@ -521,6 +521,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     },
     /** The moving aeroplanes as drawn this frame, for their lamps (craftlights.js). */
     get lit() { return enabled && sim ? lit : []; },
+    /** Whether the field has you on a runway: your strobes go on there (craftlamps.js). */
+    get onRunway() { return Boolean(enabled && sim && sim.player.on === 'runway'); },
     /** For the map. */
     get list() {
       return sim ? sim.crafts.filter((c) => Number.isFinite(c.lat)).map((c) => ({

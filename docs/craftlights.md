@@ -61,6 +61,50 @@ propeller airliner, 26.3 m for
 `airliner.glb`, at scale 1) that many pixels across, capped at the
 `maximumScale`.
 
+## Your own aeroplane (2026-12-29)
+
+Until round 123 the one aeroplane in the sky without a lamp was yours: from
+the chase view, the top view, free look and the film of a flight it carried
+nothing, after dark or by day, with every other aeroplane lit around it.
+
+It is now the same nine lamps through the same code: `ownCraft` in
+`craftlamps.js` makes your aeroplane an entry in the list `craftlights.js`
+draws, with a table of its own per type (`OWN_LAMPS`), in metres from the
+centre of gravity. The PC-24's are where `scripts/build-pc24.mjs` paints its
+lamps on the model; the A320's, the A380's and Concorde's are read off the
+shapes in `aircraft.js`. `npm run test:craftlights` holds each table against
+the span in `fleet.js`, and follows the line from the chase camera, the
+sides, ahead, above and below to the lamps that should show there through the
+triangles of the model itself. That is how the review found the A380's
+beacons half a metre inside its fuselage and its strobes behind the winglets.
+
+| | on the ground | on the runway, or rolling ≥ 40 kt, or flying |
+| --- | --- | --- |
+| red, green, white | on | on |
+| beacon | on | on |
+| strobes | off | on (twice on the Airbuses, once on the others) |
+| landing light | the taxi light | with the gear, below 1,000 m (`landingbeam.js`) |
+
+"On the runway" is the tower's word (`tower.onRunway`); where there is no
+tower, forty knots on the ground is a runway. From the flight deck nothing is
+drawn: no lamp of your own can be seen from there, and the light on the
+ground ahead is `landinglight.js`.
+
+What you see from the chase camera is what the arcs say you should from
+behind: the white tail lamp, the beacon, the strobes, and no red or green
+until the camera comes round the wing (free look, the film). By day the
+position lamps are off and beacon and strobes flash faintly, as on the
+others. The points are drawn 1.4 times the others' size (`OWN_GLOW`): the
+camera is tens of metres away and not kilometres.
+
+From straight above (the top-down view) a bearing off the nose means
+nothing, so there all three position lamps show and the landing light does
+not; that holds for the other aeroplanes too.
+
+Cost: nine more points, in the outside views only. Seen once, in software
+rendering, a still at `?start=EHAM&time=22:00&view=chase`: the white lamp on
+the end of the PC-24's fuselage. The flashing has not been watched on a GPU.
+
 ## What it costs
 
 Nine points per moving aeroplane in one `PointPrimitiveCollection`, kept and
@@ -71,8 +115,6 @@ tablet: there was none.
 
 ## What it does not do
 
-- Your own aeroplane has no lamps, so the outside view of it at night is
-  still dark.
 - The lamps sit where the narrowbody model has its wingtips, scaled; the
   widebody shape differs by a metre or two. Light aircraft have their own.
 - A lamp is a point: it does not light the ground, the fuselage or the cloud

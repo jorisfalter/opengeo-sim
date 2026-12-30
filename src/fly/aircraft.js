@@ -366,7 +366,7 @@ function a320Engine(side, fraction, { radius, length, drop }) {
   ];
 }
 
-const SHAPES = {
+export const SHAPES = {
   pc24: () => [
     { colour: WHITE, faces: loft(PC24_FUSELAGE.map(([x, r, z]) => ring(x, r, z, SIDES, 0.92))) },
     {
