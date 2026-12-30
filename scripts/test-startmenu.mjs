@@ -207,6 +207,21 @@ const cleared = await until((s) => !s.rows.length, 8);
 yes('Escape empties the box and the list', cleared.typed === '' && !cleared.rows.length && cleared.expanded === 'false' && cleared.points === null,
   `"${cleared.typed}" ${cleared.rows.length} rows`);
 
+// The way an airport is actually asked for, and a slip of the finger. Both
+// used to end at "Nothing found".
+await type('schiphol airport');
+const worded = await until((s) => s.rows.length >= 1 && s.names);
+yes('"schiphol airport" is Schiphol', worded.rows[0] === 'EHAM' && worded.said === '', `${worded.rows.join()} "${worded.said}"`);
+await press('Escape');
+await until((s) => !s.rows.length, 8);
+await type('amsterdm');
+const slipped = await until((s) => s.rows.length >= 1 && s.said !== '');
+yes('"amsterdm" shows Amsterdam, and says which word it took', slipped.rows[0] === 'EHAM' && slipped.said.includes('“amsterdam”')
+  && slipped.said.includes('“amsterdm”') && slipped.marked.join() === 'EHAM', `${slipped.rows.join()} "${slipped.said}"`);
+await press('Escape');
+const unsaid = await until((s) => !s.rows.length && s.said === '', 8);
+yes('Escape takes the rows and the sentence away again', !unsaid.rows.length && unsaid.said === '', `"${unsaid.said}"`);
+
 let outside = 0;
 for (let i = 0; i < 30; i += 1) {
   await press('Tab');

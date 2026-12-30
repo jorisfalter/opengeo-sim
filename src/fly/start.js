@@ -14,7 +14,7 @@
 // link that worked before still works and lands where it says.
 import { GROUPS, PLACES, groupsOf } from './places.js';
 import { cityOf, loadAirportNames, loadAirports, matchedAlias, nearestAirports, searchAirports } from './airports.js';
-import { fieldsNearYou, loadTowns, namesATown, searchRows, townWhere } from './towns.js';
+import { fieldsNearYou, loadTowns, namesATown, searchForgiving, searchRows, townWhere } from './towns.js';
 import { DEFAULT_TYPE, FLEET, typeFor } from './fleet.js';
 import { createDice, isCensored } from './dice.js';
 
@@ -337,15 +337,24 @@ export function askWhereToStart(params) {
     mark(rows().find((row) => row.dataset.ident === wanted) ?? rows()[0] ?? null);
   };
   let drawnFor = '';
-  const showHits = () => {
+  // `forgive`: when nothing answers, look once more with the spelling put
+  // right ("amsterdm"). Only for the last drawing of a keystroke, when the
+  // names and the towns are in — before that "nothing" may only mean "not
+  // loaded yet", and a guess would flash by.
+  const showHits = ({ forgive = false } = {}) => {
     const query = findInput.value.trim();
     // A search that was still waiting for its files when "Near me" emptied
     // the box may not empty the list that took its place.
-    if (here) return { query, found: [] };
+    if (here) return { query, found: [], meant: null };
     // The airfields that answer to the query themselves, and — once the towns
     // are here — the fields around the town it names (towns.js).
-    const found =
-      query.length < 2 ? [] : searchRows(query, searchAirports(query, 8), nearestAirports, { limit: 8, fits });
+    const search = (text) => searchAirports(text, 8);
+    const { rows: found, meant } =
+      query.length < 2
+        ? { rows: [], meant: null }
+        : forgive
+          ? searchForgiving(query, search, nearestAirports, { limit: 8, fits })
+          : { rows: searchRows(query, search(query), nearestAirports, { limit: 8, fits }), meant: null };
     if (query !== drawnFor) wanted = null;
     drawnFor = query;
     draw(
@@ -353,13 +362,13 @@ export function askWhereToStart(params) {
         // Say why it answered, when the name does not: how far it is from the
         // town that was typed, or else the field's own town, its three
         // letters, or the other name that matched.
-        const alias = matchedAlias(field, query);
+        const alias = matchedAlias(field, meant ?? query);
         const where = [cityOf(field), field.country].filter(Boolean).join(', ');
         const why = town ? [[from, townWhere(town)].filter(Boolean).join(', '), field.iata] : [field.iata, alias, where];
         return { field, why };
       }),
     );
-    return { query, found };
+    return { query, found, meant };
   };
 
   // The airfields around the visitor, without a letter typed. Most people's
@@ -483,7 +492,10 @@ export function askWhereToStart(params) {
     await named;
     showHits();
     await towns;
-    const { query, found } = showHits();
+    const { query, found, meant } = showHits({ forgive: true });
+    // Said, not done silently: the rows are for another word than the one in
+    // the box, and somebody who did mean "Barcelna" should know why.
+    if (meant) nohit.textContent = `Nothing called “${query}”. Showing “${meant}” instead:`;
     if (query.length < 2 || found.length) return;
     nohit.textContent = !list
       ? 'The list of airfields would not load. The regions and the dice above work without it.'

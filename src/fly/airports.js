@@ -662,7 +662,7 @@ export const cityOf = (airport) => (airport.city ?? '').replace(/\s*\(.*$/, '');
  * the other name that matched ("Idlewild", "Lukla"), or nothing.
  */
 export function matchedAlias(airport, query) {
-  const q = fold(query);
+  const q = withoutFiller(fold(query));
   if (!q || !airport.other) return '';
   if (fold(airport.name).includes(q) || fold(airport.city ?? '').includes(q)) return '';
   return airport.other.split(', ').find((word) => fold(word).includes(q)) ?? '';
@@ -678,8 +678,14 @@ export function searchAirports(query, limit = 12) {
   // ident, and folded it would be two words. Every ident in the index is
   // upper case, so the query is raised once rather than 29,460 idents
   // lowered.
-  const code = query.trim().toUpperCase();
-  const q = fold(query);
+  //
+  // "schiphol airport" and "jfk airport" are searched as "schiphol" and
+  // "jfk": see `withoutFiller`.
+  const typed = fold(query);
+  const q = withoutFiller(typed);
+  const code = (q === typed ? query : query.split(/\s+/).filter((word) => !FILLER.has(fold(word))).join(' '))
+    .trim()
+    .toUpperCase();
   if (!code) return [];
   const exact = [];
   const byIdent = [];
@@ -715,8 +721,96 @@ export function searchAirports(query, limit = 12) {
     .map((i) => ({ airport: index[i], loose: loose(named[i]), length: longest(index[i]) }))
     .sort((a, b) => a.loose - b.loose || b.length - a.length)
     .map((hit) => hit.airport);
-  return [...head, ...ranked].slice(0, limit);
+  const found = [...head, ...ranked];
+  // Four rows show without scrolling. With those filled by fields that have
+  // the query in one piece, the words apart would add a row nobody asked for
+  // at the price of reading every name again.
+  if (found.length >= Math.min(limit, 4)) return found.slice(0, limit);
+  return [...found, ...searchByWords(q, new Set(found), limit - found.length)];
 }
+
+// Words that say "an airport" and nothing about which one. People type them
+// all the same — "schiphol airport", "jfk airport", "flughafen zürich" — and
+// until this they had to be in the field's name, next to the other words: its
+// code plus "airport" found 0 of 308 large airports. A field that is called
+// an airfield, an air base or an altiport is still what was asked for.
+const FILLER = new Set(
+  'airport airfield aerodrome aeroport aeropuerto aeroporto flughafen flugplatz luchthaven vliegveld'.split(' '),
+);
+const GRAMMAR = new Set('de of di da do du la le el am'.split(' '));
+
+/**
+ * What is left of a folded query once the words for "airport" are out of it;
+ * the query itself when that is all it says, or when it has none.
+ */
+export function withoutFiller(q) {
+  if (!q.includes(' ')) return q;
+  const words = q.split(' ');
+  const kept = words.filter((word) => !FILLER.has(word));
+  return kept.length && kept.length < words.length ? kept.join(' ') : q;
+}
+
+/**
+ * The fields that carry every word of the query, wherever each word stands.
+ *
+ * The whole query had to be in the name, the town or the other names in one
+ * piece, so "amsterdam schiphol" found nothing (it is "Amsterdam Airport
+ * Schiphol") and neither did "paris cdg" (the code is in no name). Measured
+ * over every third large airport: its town plus its code 13 of 308, its town
+ * plus the word of its name 9 of 270.
+ *
+ * A word counts when a word of the field begins with it, or when it is the
+ * field's ident or three-letter code; "de" and "of" (`GRAMMAR`) need not be there. Only
+ * for a query of several words — one word is what `searchAirports` already
+ * did — and behind everything that had the query in one piece: nothing that
+ * was found before moves.
+ */
+function searchByWords(q, skip, limit) {
+  if (!q.includes(' ')) return [];
+  // The longest word first: it is the one fewest fields have.
+  const words = q.split(' ').sort((a, b) => b.length - a.length);
+  const starts = words.map((word) => ` ${word}`);
+  const wholes = words.map((word) => ` ${word} `);
+  const codes = words.map((word) => word.toUpperCase());
+  const initials = words.map((word) => (word.length === 2 ? ` ${word[0]} ${word[1]} ` : ` ${word}`));
+  const texts = searchTexts();
+  const hits = [];
+  for (let i = 0; i < texts.length; i += 1) {
+    const text = texts[i];
+    const airport = index[i];
+    let coded = 0;
+    let all = true;
+    for (let w = 0; w < words.length; w += 1) {
+      if (text.includes(starts[w])) continue;
+      if (airport.ident === codes[w] || airport.iata === codes[w]) coded += 1;
+      // "aéroport de chambéry", "aeroporto di linate": grammar beside a longer
+      // word may be missing. Not any two letters: "paris tx" and "portland or"
+      // say which one, and got Charles de Gaulle and Maine. And "or tambo" is
+      // written "O.R. Tambo".
+      else if (!(GRAMMAR.has(words[w]) && words[0].length > 2) && !text.includes(initials[w])) {
+        all = false;
+        break;
+      }
+    }
+    if (!all || skip.has(airport)) continue;
+    let whole = 0;
+    for (const word of wholes) if (text.includes(word)) whole += 1;
+    hits.push({ airport, coded, whole });
+  }
+  // A code that was typed first, then the most whole words, then — as by
+  // name — the longest runway.
+  const longest = (airport) => Math.max(0, ...airport.runways.map((r) => r.lengthFt ?? 0));
+  return hits
+    .sort((a, b) => b.coded - a.coded || b.whole - a.whole || longest(b.airport) - longest(a.airport))
+    .slice(0, limit)
+    .map((hit) => hit.airport);
+}
+
+/**
+ * What every airfield can be found by, one folded text each: for whoever
+ * wants to know which words exist at all (`respell` in towns.js).
+ */
+export const airportTexts = () => (index ? searchTexts() : []);
 
 // The last answer per question, reused while the aeroplane has moved less
 // than thirty metres. Several parts of the frame loop each ask "which field
