@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The start menu from the keyboard, in the page.
 //
-//   npm run build && node scripts/test-startmenu.mjs
+//   npm run build && npm run test:startmenu
 //
 // The first thing a visitor at a desk does with "Or any town or airfield" is
 // type. Measured before this test existed: the focus was on <body> when the
@@ -238,6 +238,26 @@ const flown = await until((s) => s.gone, 40);
 yes('arrow down and Return start at the second row, not the first',
   flown.gone === true && flown.start === before.rows[1] && second === before.rows[1] && again.rows.length >= 3,
   `start=${flown.start}, rows ${before.rows.slice(0, 3).join(' ')}`);
+
+console.log('\n"Near me" at a desk, in Utrecht');
+await send('Browser.setPermission', {
+  permission: { name: 'geolocation' }, setting: 'granted', origin: `http://127.0.0.1:${PORT}`,
+});
+await send('Emulation.setGeolocationOverride', { latitude: 52.09, longitude: 5.12, accuracy: 100 });
+await open();
+await type('paris');
+await until((s) => s.rows.length >= 3, 360);
+await evaluate(`document.querySelector('.fly-start [data-el="near"]').focus()`);
+yes('no row says Enter while a button has the focus', (await state()).lit === false);
+await press('Enter');
+const close = await until((s) => /Airfields near you/.test(s.said), 360);
+yes('the focus goes back to the box, where Return takes the lit row',
+  close.focus === 'box' && close.lit === true && close.marked[0] === close.rows[0], `${close.focus}, ${close.rows.join(' ')}`);
+await press('ArrowDown');
+await press('Enter');
+const nearby = await until((s) => s.gone, 40);
+yes('arrow down and Return start at the second field near you', nearby.gone === true && nearby.start === close.rows[1],
+  `start=${nearby.start}`);
 
 console.log('\nOn a phone, 390 × 844');
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

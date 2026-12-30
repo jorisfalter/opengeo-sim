@@ -7969,7 +7969,7 @@ crash card speak of the mouse while it is flying. `npm run test:keys`, and
 
 The menu's third way in is "Or any town or airfield", and at a desk the first
 thing anyone does with it is type. Measured in Chrome with real key presses
-and no click (`node scripts/test-startmenu.mjs`, after a build), before:
+and no click (`npm run test:startmenu`, after a build), before:
 
 - the focus was on `<body>` when the menu opened, so "paris" went nowhere
   until the box had been clicked;
@@ -7989,8 +7989,10 @@ mark follows the field, not the row number, because the list is drawn up to
 three times for one spelling as the index, the names and the towns land; a new
 spelling starts at the top. Only a row the arrows chose is remembered: the
 first version remembered the default top row as well, and "paris" kept Orly
-lit under Charles de Gaulle once the names had landed. Escape empties the box. Tab stays in the menu. The
-sheet is `role="dialog"` named by its heading, the aeroplane and start
+lit under Charles de Gaulle once the names had landed. The row is lit only
+while the box has the focus (on a button, Return presses that button), and
+"Near me" hands the focus back to the box when its list lands. Escape empties
+the box. Tab stays in the menu. The sheet is `role="dialog"` named by its heading, the aeroplane and start
 position carry `aria-pressed`, the regions `aria-expanded`.
 
 On a coarse pointer the focus goes to the sheet and not to the box, because a

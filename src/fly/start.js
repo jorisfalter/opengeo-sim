@@ -279,6 +279,8 @@ export function askWhereToStart(params) {
   // different spellings — the index for the first letters, the names for the
   // rest — and only the one for what is in the box may be drawn.
   const findInput = el('find').querySelector('input');
+  // The test the rest of the simulator uses for "a finger": a coarse pointer.
+  const finger = window.matchMedia?.('(pointer: coarse)').matches;
   // A field the chosen aeroplane can take off from. Only the fields offered
   // for a town are sorted by it; a field asked for by name is shown whatever
   // is parked on the menu.
@@ -423,6 +425,10 @@ export function askWhereToStart(params) {
     }
     here = found;
     const count = showNear();
+    // The press left the focus on this button, where Return would ask for the
+    // position again rather than take the lit row. Not if the visitor has
+    // gone elsewhere meanwhile, and not on a finger (no keyboard).
+    if (count && !finger && document.activeElement === near) findInput.focus({ preventScroll: true });
     say(count ? 'Airfields near you. This page does not store or send your location.' : 'No airfield found near you.');
     el('hits').scrollIntoView({ block: 'nearest' });
   });
@@ -511,8 +517,6 @@ export function askWhereToStart(params) {
   // instead, because the focus in a text field raises a keyboard over half
   // the menu. `preventScroll`: on a short window the box is below the fold of
   // the sheet, and the menu should open at its heading.
-  // "A finger" is the test the rest of the simulator uses, a coarse pointer.
-  const finger = window.matchMedia?.('(pointer: coarse)').matches;
   (finger ? menu.querySelector('.fly-picker__sheet') : findInput).focus({ preventScroll: true });
 
   return {
