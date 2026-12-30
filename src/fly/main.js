@@ -91,6 +91,7 @@ import { createNightscape } from './nightscape.js';
 import { createStreetLights } from './streetlights.js';
 import { createCars } from './cars.js';
 import { createParkedCars } from './parkedcars.js';
+import { createTanks } from './tanks.js';
 import { createShips } from './ships.js';
 import { SHIPS_CREDIT } from './shiptracks.js';
 import { createFilm } from './film.js';
@@ -1496,9 +1497,12 @@ async function main() {
   // And the high-voltage lines, the wind turbines and the radio masts, which
   // nothing else here draws (pylons.js). They wait for the boxes only so that
   // the towns go first. `?pylons=0` leaves them out.
-  const things = pylonSource(); // one worker and one download for these and the car parks
+  const things = pylonSource(); // one worker and one download for these, the tanks and the car parks
   const pylons = createPylons(viewer, { ready: boxesReady, loader: things });
   if (params.get('pylons') === '0') pylons.toggle(false);
+  // The water towers, tanks and silos of the same tile (tanks.js). `?tanks=0`.
+  const tanks = createTanks(viewer, { ready: boxesReady, loader: things });
+  if (params.get('tanks') === '0') tanks.toggle(false);
 
   // The roads everywhere the photograph is too coarse to show them
   // (roaddrape.js): painted from OpenStreetMap onto a layer directly above
@@ -1916,6 +1920,7 @@ async function main() {
       controlTowers.toggle(false);
       skyline.toggle(false);
       pylons.toggle(false);
+      tanks.toggle(false);
       parked.toggle(false);
       ships.toggle(false);
       nightscape.toggle(false);
@@ -3733,6 +3738,7 @@ async function main() {
         visibility: sky.enabled ? sky.state?.visibility ?? 60000 : 60000,
         seconds: flightClock,
       });
+      tanks.update(aircraft, { night: sky.state?.night ?? 0, light: sky.gloom ?? 1 });
       cars.update(aircraft.lat, aircraft.lon, delta, {
         night: sky.state?.night ?? 0, agl: aircraft.agl ?? 0, hour: trafficClock / 3600 + aircraft.lon / 15,
       });
@@ -4909,6 +4915,7 @@ async function main() {
     film,
     trees,
     pylons,
+    tanks,
     nightglow,
     citylights,
     sky,
