@@ -513,6 +513,58 @@ What is left is in the second row: every coarser tile still brings its 64 kB.
 The same trick one level further (12 from 11, 10 from 9) would take half of
 that as well, for the same halving of the shoreline further out.
 
+## An apron full of aeroplanes (31 December 2026)
+
+Every aeroplane of the field's traffic was drawn one paint at a time: fuselage,
+belly, fin, glass, metal, engines, fan, struts, tyres, shadow. Ten draw calls
+for a jet and twelve for a turboprop, and a busy airport shows up to thirty
+aeroplanes that move and sixty that stand (twelve and twelve on a touch
+screen). Each of those calls is a command that Cesium updates, sorts and hands
+to the graphics driver in every frame, on the main thread.
+
+`scripts/lib/craft-glb.mjs`, which now writes the models for `build:liners`
+and `build-light.mjs`, puts everything solid in a node into one primitive.
+The base colour is in the vertices and the shine (metallic, roughness) in a
+strip of eight pixels, so the shader is given the numbers it had from the
+materials. The gear, the shadow and the propellers are still nodes of their
+own, because they are shown and hidden. It also writes each corner once: the
+grids the shapes are made of wrote it up to four times.
+
+| | before | now |
+|---|---|---|
+| draw calls, a jet or a light aircraft | 10 | **3** |
+| draw calls, a turboprop | 12 | **5** |
+| a jet's file, and what each airline in sight holds | 312 kB | **187 kB** |
+| the same, compressed | 76 kB | 60 kB |
+| a turboprop's file | 235 kB | 148 kB |
+| a light aircraft's file | 81 kB | 53 kB |
+
+`npm run measure:apron -- --against <the old models>` puts rows of them on a
+bare globe the way `tower.js` does and times whole frames on the main thread.
+Headless Chrome on a busy shared server, medians; three runs, because the time
+depends on what else that server does:
+
+| | draw calls | main thread, a frame |
+|---|---|---|
+| 20 aeroplanes, before | 200 | 9.1, 10.4, 15.0 ms |
+| 20 aeroplanes, now | **76** | **6.3, 7.9, 8.3 ms** |
+| 80 aeroplanes, before | 812 | 22.4, 29.1, 29.9 ms |
+| 80 aeroplanes, now | **268** | **11.9, 15.9, 20.1 ms** |
+
+A third to nearly a half less with 80 of them, in every run. What a tablet
+gains was not measured; its processor is slower and it shows 24 at most.
+
+The picture is the same one. All 70,216 triangles of the sixteen files have
+the corners, normals, colours and paint they had, and the same script takes
+each kind from five sides in both sets: of 187,035 pixels of aeroplane not one
+is more than 2 of 255 different. It takes the old set twice as well, which
+must differ by nothing, and waits until each picture stands still: on a page
+just opened the light is still being worked out, and a first version that did
+not wait saw a difference that was the page's and not the models'.
+
+`node scripts/test-liveries.mjs` (in `test:veld`) holds the files to those
+calls and every vertex to the shine of its paint.
+
 ## Still on the list
 
 - **The start menu before the engine**: it needs none of Cesium itself, but it

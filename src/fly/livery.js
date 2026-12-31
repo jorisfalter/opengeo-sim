@@ -13,10 +13,10 @@
 // hundred metres of apron lets through anyway.
 //
 // The models are the two scripts/build-liners.mjs writes, the jet and the
-// propeller airliner, and their paint is four materials: `skin` (the fuselage above the windows' belt, tailplane and
+// propeller airliner, and their paint has four names: `skin` (the fuselage above the windows' belt, tailplane and
 // pylons), `belly`, `paint` (fin and tail cone) and `paint2` (nacelles and
 // winglets). A colour scheme is those four base colours and nothing else, so
-// a new scheme is the same file with four numbers changed in its JSON chunk:
+// a new scheme is the same file with other colours on its vertices:
 // `repaint` does that on the bytes, and the browser keeps one copy an
 // airline. Nothing is added to the download: an airline not listed here is
 // drawn from the eight files as before.
@@ -101,44 +101,40 @@ export function liveryOf(icao) {
 /** Every airline with colours of its own: for the test and the documentation. */
 export const painted = () => Object.keys(AIRLINES);
 
-// The same step from a screen colour to a material's base colour as
-// build-liners.mjs takes, so `#0b2a66` here is the blue it is there.
+// The same step from a screen colour to a base colour as
+// scripts/lib/craft-glb.mjs takes, so `#0b2a66` here is the blue it is there.
 const linear = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
 
 /**
- * A copy of a binary glTF with some of its materials given another base
- * colour. `colours` is by material name; a name the file does not have, or a
- * null, changes nothing. Only the JSON chunk is rewritten: the geometry that
- * follows it is the same bytes, and since it is addressed from the start of
- * its own chunk it does not mind the JSON before it changing length.
+ * A copy of a binary glTF with some of its paints in another colour. `colours`
+ * is by paint name; a name the file does not have, or a null, changes nothing.
+ *
+ * Everything solid in one of these models is a single primitive, so that an
+ * aeroplane is three draw calls and not ten (scripts/lib/craft-glb.mjs), and
+ * the paint is in its vertices: `COLOR_0`, four numbers of sixteen bits, with
+ * `extras.paints` saying which vertices are whose. So this writes those
+ * numbers and nothing else; the file keeps its length and its shape.
  */
 export function repaint(glb, colours) {
-  const bytes = glb instanceof Uint8Array ? glb : new Uint8Array(glb);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(16, true) !== 0x4e4f534a) {
+  const out = new Uint8Array(glb); // a copy, of a buffer and of bytes alike
+  const view = new DataView(out.buffer);
+  if (out.length < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(16, true) !== 0x4e4f534a) {
     throw new Error('not a binary glTF');
   }
   const jsonLength = view.getUint32(12, true);
-  const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)));
-  for (const material of gltf.materials ?? []) {
-    const hex = colours?.[material.name];
-    if (!hex) continue;
-    const pbr = (material.pbrMetallicRoughness ??= {});
-    pbr.baseColorFactor = [...linear(hex), pbr.baseColorFactor?.[3] ?? 1];
+  const gltf = JSON.parse(new TextDecoder().decode(out.subarray(20, 20 + jsonLength)));
+  const bin = 20 + jsonLength + 8; // past the header of the chunk with the geometry
+  for (const { attributes, extras } of (gltf.meshes ?? []).flatMap((mesh) => mesh.primitives)) {
+    for (const [name, [first, count]] of Object.entries(extras?.paints ?? {})) {
+      const hex = colours?.[name];
+      if (!hex) continue;
+      const rgb = linear(hex).map((v) => Math.round(v * 65535));
+      const from = bin + gltf.bufferViews[gltf.accessors[attributes.COLOR_0].bufferView].byteOffset;
+      for (let v = first; v < first + count; v += 1) {
+        rgb.forEach((value, i) => view.setUint16(from + v * 8 + i * 2, value, true));
+      }
+    }
   }
-  let json = new TextEncoder().encode(JSON.stringify(gltf));
-  // A chunk is a multiple of four bytes long, and JSON is padded with spaces.
-  const padded = new Uint8Array(Math.ceil(json.length / 4) * 4).fill(0x20);
-  padded.set(json);
-  json = padded;
-  const rest = bytes.subarray(20 + jsonLength);
-  const out = new Uint8Array(20 + json.length + rest.length);
-  out.set(bytes.subarray(0, 20));
-  out.set(json, 20);
-  out.set(rest, 20 + json.length);
-  const head = new DataView(out.buffer);
-  head.setUint32(8, out.length, true);
-  head.setUint32(12, json.length, true);
   return out;
 }
 

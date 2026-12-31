@@ -16,6 +16,7 @@
 // high wing, two turboprops and a T-tail, 27 metres each way. One flight in
 // nine is flown by one, and at three airline fields in ten most of them are.
 import { mkdir, writeFile } from 'node:fs/promises';
+import { craftGlb } from './lib/craft-glb.mjs';
 
 const L = 37.6;
 const R = 1.98;
@@ -30,7 +31,6 @@ const SCHEMES = [
   ['#0b2a66', '#0b2a66'], ['#c4122e', '#c4122e'], ['#0098d8', '#00467f'], ['#f26a1b', '#f26a1b'],
   ['#0a6b3d', '#c9a227'], ['#1c1c22', '#8a8f98'], ['#ffd200', '#0a3a82'], ['#5b2a86', '#d8d8de'],
 ];
-const linear = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
 
 let parts = { body: {}, gear: {}, shade: {} };
 let into = 'body';
@@ -182,48 +182,12 @@ for (const s of [1, -1]) {
   soft([[s * 0.4, -13], [s * 6.3, -16.6], [s * 6.3, -18.2], [s * 0.4, -17]], [s * 2.6, -16.2]);
 }
 
-// ---- glb ----------------------------------------------------------------
-const pad = (b, fill = 0) => (b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - (b.length % 4), fill)]) : b);
-const chunk = (data, type) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, data]); };
-function glb([one, two], parts) {
-  const names = Object.keys(mats);
-  const bufs = []; const views = []; const accessors = []; let at = 0;
-  const add = (arr, target, type, componentType, bounds) => {
-    const b = pad(Buffer.from(arr.buffer)); views.push({ buffer: 0, byteOffset: at, byteLength: arr.byteLength, target });
-    bufs.push(b); at += b.length;
-    accessors.push({ bufferView: views.length - 1, componentType, count: arr.length / ({ VEC3: 3, VEC4: 4 }[type] ?? 1), type, ...bounds });
-    return accessors.length - 1;
-  };
-  const nodes = Object.keys(parts);
-  const meshes = nodes.map((key) => ({ name: key, primitives: Object.entries(parts[key]).map(([mat, m]) => {
-    // Half a turn about the vertical: glTF's forward is -Z.
-    const turn = (list) => Float32Array.from(list, (v, i) => (i % 3 === 1 ? v : -v));
-    const p = turn(m.p); const lo = [9e9, 9e9, 9e9]; const hi = [-9e9, -9e9, -9e9];
-    p.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); });
-    return {
-      attributes: { POSITION: add(p, 34962, 'VEC3', 5126, { min: lo, max: hi }), NORMAL: add(turn(m.n), 34962, 'VEC3', 5126), ...(m.c && { COLOR_0: add(Float32Array.from(m.c), 34962, 'VEC4', 5126) }) },
-      indices: add(Uint16Array.from(m.i), 34963, 'SCALAR', 5123), material: names.indexOf(mat),
-    };
-  }) }));
-  const materials = names.map((name) => {
-    const [r, g, b, metal, rough] = mats[name] ?? [...linear(name === 'paint' ? one : two), 0.1, 0.3];
-    return { name, doubleSided: true, ...(name === 'shade' && { alphaMode: 'BLEND', extensions: { KHR_materials_unlit: {} } }), pbrMetallicRoughness: { baseColorFactor: [r, g, b, 1], metallicFactor: metal, roughnessFactor: rough } };
-  });
-  const bin = Buffer.concat(bufs);
-  const json = pad(Buffer.from(JSON.stringify({
-    extensionsUsed: ['KHR_materials_unlit'], asset: { version: '2.0', generator: 'opengeo-sim build-liners' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }],
-    nodes: nodes.map((name, i) => ({ mesh: i, name })), meshes, materials, accessors, bufferViews: views,
-    buffers: [{ byteLength: bin.length }],
-  })), 0x20);
-  const a = chunk(json, 0x4e4f534a); const b = chunk(bin, 0x004e4942);
-  const head = Buffer.alloc(12); head.write('glTF', 0, 'ascii'); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + a.length + b.length, 8);
-  return Buffer.concat([head, a, b]);
-}
+// ---- the files ----------------------------------------------------------
 async function write(folder, schemes, made) {
   await mkdir(folder, { recursive: true });
   let bytes = 0;
   for (const [i, scheme] of schemes.entries()) {
-    const file = glb(scheme, made); bytes = file.length;
+    const file = craftGlb({ scheme, parts: made, mats, generator: 'opengeo-sim build-liners' }); bytes = file.length;
     await writeFile(`${folder}/${i}.glb`, file);
   }
   const triangles = Object.values(made).flatMap(Object.values).reduce((n, m) => n + m.i.length / 3, 0);

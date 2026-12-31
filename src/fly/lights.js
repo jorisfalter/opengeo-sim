@@ -22,6 +22,11 @@
 //     runway of 1,800 m or more only, because that is where they are in life
 //     (`hasApproachLights` in runwaylamps.js, measured there). A club strip
 //     has its edge lights and its bars and nothing out in the fields.
+//     Each station is a bar of five lamps, as it is in life.
+//   - **Centreline and touchdown lights**, at an airport with the airline
+//     traffic for them: a line down the middle that turns red towards the
+//     end, a white carpet over the first 900 m, and red rows either side of
+//     the last of the approach (`runwaySystem` in runwaylamps.js).
 //   - **Sequenced flashers** over the outer 600 m of that, where there is
 //     one: a strobe at every station from 300 m out to 900 m, firing in turn
 //     from the far end inwards, twice a second. Pilots call it the rabbit.
@@ -65,6 +70,8 @@ import {
   murkOf,
   murkRange,
   runwayLamps,
+  runwaySystem,
+  FINE_RANGE_M,
   HALO_MAX_ALPHA,
   HALO_PIXELS,
   LAMP_RANGE_M,
@@ -99,9 +106,20 @@ const offset = (point, course, along, across) => {
   };
 };
 
-export function createLights(viewer, terrain) {
+// The closely packed lamps are smaller and shrink sooner: a runway three miles
+// off is a dozen pixels wide and has to keep its two edges.
+const FINE_SIZE = 4;
+const FINE_SCALE = new NearFarScalar(150, 1.1, 4000, 0.4);
+
+/**
+ * @param {(ident: string) => number|null} [routesAt]  how many airline routes
+ *   leave an airport, null while that is not known. Without it no runway has
+ *   centreline or touchdown lights.
+ */
+export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
   const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
   let key = null;
+  let laid = null; // the system the lamps on the ground were laid for
   let installing = null;
   let retryAt = 0;
   let enabled = true;
@@ -116,6 +134,7 @@ export function createLights(viewer, terrain) {
   // them: which opacity floor they have (an approach light has a day
   // setting, an edge light does not) and how big they are drawn.
   let lamps = [];
+  let fines = []; // those of them that stand metres apart
   let murk = { halo: -1, reach: -1 };
   let glow = { show: -1 };
 
@@ -126,9 +145,12 @@ export function createLights(viewer, terrain) {
     flashers = [];
     halos = [];
     lamps = [];
+    fines = [];
     murk = { halo: -1, reach: -1 };
     glow = { show: -1 };
   };
+
+  const systemOf = (approach, routes) => Object.values(runwaySystem(approach, routes)).join();
 
   /**
    * Puts the lamps on the ground.
@@ -140,9 +162,10 @@ export function createLights(viewer, terrain) {
    * at a field with a flat platform under it (see field.js) they would also
    * disagree with the platform the wheels are touching.
    */
-  async function install(approach) {
+  async function install(approach, routes) {
     const wanted = `${approach.ident}/${approach.runway}`;
     key = wanted;
+    laid = systemOf(approach, routes);
     const displaced = approach.displacedM ?? 0;
     const stations = [-displaced, approach.lengthM / 2 - displaced, approach.lengthM - displaced];
     const probes = stations.map((along) => {
@@ -174,9 +197,10 @@ export function createLights(viewer, terrain) {
     flashers = [];
     halos = [];
     lamps = [];
+    fines = [];
     murk = { halo: -1, reach: -1 };
     glow = { show: -1 };
-    for (const lamp of runwayLamps(approach)) {
+    for (const lamp of runwayLamps(approach, routes)) {
       const spot = offset(approach, approach.course, lamp.along, lamp.across);
       const flashing = lamp.flash !== undefined;
       const colour = COLOURS[lamp.colour];
@@ -184,7 +208,7 @@ export function createLights(viewer, terrain) {
       // with, so that the two are not one point fighting itself for depth.
       const up = LAMP_HEIGHT + (flashing ? 0.15 : 0);
       const position = Cartesian3.fromDegrees(spot.lon, spot.lat, heightAt(lamp.along) + up);
-      if (!flashing) {
+      if (!flashing && !lamp.fine) {
         // The glow, laid down first and left invisible. update() gives it an
         // opacity once it knows how thick the air is; in clear weather it
         // stays at zero and costs a point that is never drawn.
@@ -200,7 +224,7 @@ export function createLights(viewer, terrain) {
           colour,
         });
       }
-      const size = flashing ? 9 : 6;
+      const size = flashing ? 9 : lamp.fine ? FINE_SIZE : 6;
       const point = points.add({
         position,
         // Dark until update() has been told what hour it is. One frame, and
@@ -211,7 +235,7 @@ export function createLights(viewer, terrain) {
         // Smaller than the PAPI's eight pixels, because there are a hundred
         // of them and at two miles they must read as two converging rows
         // rather than as a white smear.
-        scaleByDistance: new NearFarScalar(400, 1.2, 18000, 0.45),
+        scaleByDistance: lamp.fine ? FINE_SCALE : new NearFarScalar(400, 1.2, 18000, 0.45),
         translucencyByDistance: new NearFarScalar(12000, 1, 26000, 0.3),
         distanceDisplayCondition: new DistanceDisplayCondition(0, LAMP_RANGE_M),
       });
@@ -222,6 +246,7 @@ export function createLights(viewer, terrain) {
         // not. Which is which comes from runwaylamps.js, because a displaced
         // threshold puts runway edge lights in front of the threshold too.
         lamps.push({ point, colour, size, approach: lamp.approach === true });
+        if (lamp.fine) fines.push(point);
       }
     }
     count = points.length;
@@ -300,9 +325,12 @@ export function createLights(viewer, terrain) {
         return;
       }
       const wanted = `${approach.ident}/${approach.runway}`;
-      if (wanted !== key) {
+      // The route table can come in after the lamps are down: then they are
+      // laid again, and the old ones burn until the new ones are there.
+      const routes = routesAt(approach.ident);
+      if (wanted !== key || systemOf(approach, routes) !== laid) {
         if (installing || now < retryAt) return;
-        installing = install(approach).finally(() => {
+        installing = install(approach, routes).finally(() => {
           installing = null;
         });
         return;
@@ -338,6 +366,13 @@ export function createLights(viewer, terrain) {
           const point = points.get(i);
           point.translucencyByDistance = fade;
           point.distanceDisplayCondition = visible;
+        }
+        const reach = murkRange(FINE_RANGE_M, visibility);
+        const fineFade = new NearFarScalar(reach * 0.62, 1, reach, 0);
+        const fineVisible = new DistanceDisplayCondition(0, reach);
+        for (const point of fines) {
+          point.translucencyByDistance = fineFade;
+          point.distanceDisplayCondition = fineVisible;
         }
       }
 

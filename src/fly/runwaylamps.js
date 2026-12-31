@@ -15,7 +15,9 @@
 // The figures are the real ones. Runway edge lights at most 60 m apart,
 // amber over the last 600 m of a runway long enough to need the warning.
 // Approach centreline lights every 30 m for 900 m, with a crossbar at 300.
-// Sequenced flashers over the outer 600 m, twice a second.
+// Sequenced flashers over the outer 600 m, twice a second. What lies in the
+// runway's own surface, and the rows of red beside the last of the approach,
+// is further down: `runwaySystem`.
 
 // Spacings and extents, in metres.
 export const EDGE_STEP = 60;
@@ -119,6 +121,50 @@ export const HALO_MAX_ALPHA = 0.34;
 // costs a terrain probe.
 export const RANGE_M = 45000;
 
+// What a big airport's runway has besides its edges, and what a landing there
+// after dark is mostly made of: a line of lamps down the middle, a carpet of
+// them where the wheels go down, and red rows either side of the last 300 m
+// in front of it. ICAO's Annex 14 and the FAA's AIM 2-1-5 give the figures.
+//
+// Centreline lamps every 15 m; white, then red and white by turns from 900 m
+// before the end, then red for the last 300 m.
+export const CENTRE_STEP = 15;
+export const CENTRE_MIXED = 900;
+export const CENTRE_RED = 300;
+// Barrettes of three either side of the middle, every 30 m for 900 m, or to
+// the middle of a runway too short for that.
+export const TOUCHDOWN_STEP = 30;
+export const TOUCHDOWN_RUN = 900;
+export const TOUCHDOWN_LAMPS = [9, 10.5, 12];
+// In front of the threshold: each station is a bar of five lamps rather than
+// one, and the crossbar is filled in. With touchdown lights behind it there
+// are red rows out to 270 m, in line with them, and a second crossbar at 150.
+export const BARRETTE_LAMPS = [1, 2];
+export const SIDE_ROW_RUN = 270;
+export const INNER_BAR_AT = 150;
+// A precision runway's threshold is a line of green, not seven lamps.
+export const THRESHOLD_STEP = 3;
+
+// Which runways have the lamps in the surface. Nothing open says so for the
+// whole world, but how long a runway is and how many airline routes leave its
+// airport (public/airports/routes.json) come close. Against the FAA's NASR
+// file (26 November 2026), over the 2,828 ends of lit paved runways of
+// 1,800 m or more: 535 have centreline lights and 301 touchdown lights.
+//
+//                                   drawn at   of which really have them
+//   centreline, 2,100 m, 10 routes    488            360
+//   touchdown,  2,700 m, 30 routes    238            131
+//
+// So nearly half of the touchdown carpets in America are one too many: there
+// most runways have one at one end, and the index cannot say which.
+export const CENTRE_MIN_LENGTH = 2100;
+export const CENTRE_MIN_ROUTES = 10;
+export const TOUCHDOWN_MIN_LENGTH = 2700;
+export const TOUCHDOWN_MIN_ROUTES = 30;
+// How far the closely packed lamps are drawn in clear air. They are set in
+// the ground and stand metres apart: further out they are one white smear.
+export const FINE_RANGE_M = 9000;
+
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 
 /**
@@ -135,16 +181,38 @@ export function hasApproachLights(approach) {
 }
 
 /**
- * Every lamp for one runway, as `{ along, across, colour, approach?, flash? }`.
+ * What a runway has beyond its edge lights and bars.
+ *
+ * @param {{lengthM: number, surface?: string}} approach
+ * @param {number|null} [routes]  airline routes leaving the airport, null
+ *        while nobody knows: then it is lit as if there were none
+ * @returns {{approach: boolean, centreline: boolean, touchdown: boolean}}
+ */
+export function runwaySystem(approach, routes = null) {
+  const front = hasApproachLights(approach);
+  const length = Math.round(approach.lengthM);
+  const least = (metres, count) => front && length >= metres && (routes ?? 0) >= count;
+  return {
+    approach: front,
+    centreline: least(CENTRE_MIN_LENGTH, CENTRE_MIN_ROUTES),
+    touchdown: least(TOUCHDOWN_MIN_LENGTH, TOUCHDOWN_MIN_ROUTES),
+  };
+}
+
+/**
+ * Every lamp for one runway, as `{ along, across, colour, approach?, flash?, fine? }`.
  *
  * `colour` is a name and not a colour, so that this file need not know what
  * a Color is. `flash` is present only on the strobes, and is the order in
  * which they fire: 0 is the lamp furthest from the field, because the sweep
- * runs inwards.
+ * runs inwards. `fine` is on the lamps that stand metres apart, which are
+ * drawn smaller, nearer and without a glow each.
  *
  * @param {{lengthM: number, widthM: number, displacedM?: number, surface?: string}} approach
+ * @param {number|null} [routes]  as for `runwaySystem`
  */
-export function runwayLamps(approach) {
+export function runwayLamps(approach, routes = null) {
+  const system = runwaySystem(approach, routes);
   const out = [];
   const half = Math.max(9, approach.widthM / 2);
   const displaced = approach.displacedM ?? 0;
@@ -160,9 +228,29 @@ export function runwayLamps(approach) {
   // The bars, seven lamps across each, which is what makes them read as a bar
   // rather than as two more edge lights.
   for (let i = 0; i < 7; i += 1) {
-    const across = -half + (i * (half * 2)) / 6;
-    out.push({ along: 0, across, colour: 'green' });
-    out.push({ along: finish, across, colour: 'red' });
+    out.push({ along: finish, across: -half + (i * (half * 2)) / 6, colour: 'red' });
+  }
+  const gaps = system.approach ? Math.max(6, Math.ceil((half * 2) / THRESHOLD_STEP)) : 6;
+  for (let i = 0; i <= gaps; i += 1) {
+    out.push({ along: 0, across: -half + (i * (half * 2)) / gaps, colour: 'green' });
+  }
+  const fine = (along, across, colour) => out.push({ along, across, colour, fine: true });
+  const pair = (along, across, colour) => {
+    fine(along, -across, colour);
+    fine(along, across, colour);
+  };
+  if (system.centreline) {
+    for (let i = 1; i * CENTRE_STEP < finish; i += 1) {
+      const left = finish - i * CENTRE_STEP;
+      const red = left <= CENTRE_RED || (left <= CENTRE_MIXED && i % 2 === 0);
+      fine(i * CENTRE_STEP, 0, red ? 'red' : 'white');
+    }
+  }
+  if (system.touchdown) {
+    const run = Math.min(TOUCHDOWN_RUN, finish / 2);
+    for (let along = TOUCHDOWN_STEP; along <= run; along += TOUCHDOWN_STEP) {
+      for (const across of TOUCHDOWN_LAMPS) pair(along, across, 'white');
+    }
   }
   // In front of the threshold.
   // These say so about themselves rather than being recognised by having a
@@ -170,7 +258,7 @@ export function runwayLamps(approach) {
   // when the threshold is displaced: on a runway with four hundred metres of
   // displacement that test called fourteen edge lights approach lights, and
   // they would have kept an approach light's day setting in bright sunshine.
-  if (!hasApproachLights(approach)) return out;
+  if (!system.approach) return out;
   for (let along = -APPROACH_STEP; along >= -APPROACH_RUN; along -= APPROACH_STEP) {
     out.push({ along, across: 0, colour: 'white', approach: true });
   }
@@ -179,6 +267,20 @@ export function runwayLamps(approach) {
     out.push({
       along: -CROSSBAR_AT, across: (i * CROSSBAR_HALF) / 2, colour: 'white', approach: true,
     });
+  }
+  // What makes a row of dots into bars. These have no day setting: five
+  // faint lamps on top of each other at two miles would be a bright one.
+  for (let along = -APPROACH_STEP; along >= -APPROACH_RUN; along -= APPROACH_STEP) {
+    for (const across of BARRETTE_LAMPS) pair(along, across, 'white');
+  }
+  for (let across = 4.5; across < CROSSBAR_HALF; across += 1.5) {
+    if (across !== CROSSBAR_HALF / 2) pair(-CROSSBAR_AT, across, 'white');
+  }
+  if (system.touchdown) {
+    for (let along = -APPROACH_STEP; along >= -SIDE_ROW_RUN; along -= APPROACH_STEP) {
+      for (const across of TOUCHDOWN_LAMPS) pair(along, across, 'red');
+    }
+    for (const across of [4.5, 6, 7.5]) pair(-INNER_BAR_AT, across, 'white');
   }
   // The rabbit.
   let order = 0;
