@@ -116,6 +116,7 @@ import { NO_DECK_TOP_M, isSnow } from './snowflakes.js';
 import { GROUPS, PLACES, findPlace, groupsOf, placeFor } from './places.js';
 import { coachSeen, createCoach, deviceOf, lineFor } from './coach.js';
 import { createCrashCard, createImpactWatch, describeCrash } from './crash.js';
+import { createLoop, createRedraw, describeStop, resumeAddress } from './keepgoing.js';
 import { createLandingCard, createLandingWatch, describeLanding, whereOnRunway } from './landing.js';
 import { askWhereToStart } from './start.js';
 import { FLEET, typeFor, vrefFor } from './fleet.js';
@@ -320,7 +321,55 @@ async function main() {
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
     time: sceneTime,
     persistence: { tries: GROUND_TRIES, onWait: groundIsLate },
+    showDrawErrors: false,
   });
+  // A picture that fails is followed by the next one, and a flight that
+  // really cannot go on says so and offers the way back (keepgoing.js).
+  // `flightNow` is where the aeroplane is, once there is one.
+  let flightNow = () => null;
+  let onStopped = () => {};
+  const stopFlight = (kind) => {
+    viewer.useDefaultRenderLoop = false;
+    try {
+      onStopped();
+    } catch (error) {
+      console.error('stop', error); // the card comes whatever else fails
+    }
+    const place = flightNow();
+    const at = place && {
+      ...place,
+      leastKias: vrefFor(type, 0) + 20,
+      field: place.onGround ? nearestAirports(place.lat, place.lon, 1, 5)[0]?.ident : undefined,
+    };
+    const text = describeStop(kind, { flying: Boolean(at) && !at.onGround });
+    const card = createCrashCard({
+      name: 'stopped',
+      onAgain: () => {
+        card.busy('Loading…');
+        const to = resumeAddress(window.location.href, at);
+        // The same address again is not a visit to it in every browser.
+        if (to === window.location.href) window.location.reload();
+        else window.location.replace(to);
+      },
+      onMenu: () => backToStart(),
+    });
+    card.show(text);
+  };
+  // Off while scripts/ measure the sound: then nothing is wrong with a loop
+  // that has ended, and it is not started again.
+  let drawingWanted = true;
+  const redraw = createRedraw({
+    // Two frames on: Cesium's loop looks once more whether it is still wanted
+    // and then ends. Set going before that, there would be two of them.
+    restart: (done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!redraw.over && drawingWanted) viewer.useDefaultRenderLoop = true;
+      done();
+    })),
+    onLost: stopFlight,
+  });
+  scene.renderError.addEventListener((_, error) => redraw.failed(error));
+  scene.postRender.addEventListener(() => redraw.drew());
+  scene.canvas.addEventListener('webglcontextlost', () => redraw.lost('graphics'));
   // The sea is a material on the whole globe, and a globe that gets one
   // makes every ground program again. So it is laid now, before the first
   // frame, and not seconds later with the sky, when the tiles of the start
@@ -2997,7 +3046,7 @@ async function main() {
   // `from` out of the URL, so both come back selected the way you left them.
   function backToStart() {
     const url = new URL(window.location.href);
-    for (const key of ['start', 'lat', 'lon', 'alt', 'bare', 'gate']) url.searchParams.delete(key);
+    for (const key of ['start', 'lat', 'lon', 'alt', 'hdg', 'speed', 'bare', 'gate']) url.searchParams.delete(key);
     window.location.href = url.toString();
   }
 
@@ -3161,7 +3210,7 @@ async function main() {
   const apArm = { hdg: false, alt: false, spd: false };
   let apSeeded = false;
   let rateIndex = RATES.indexOf(1);
-  let paused = false;
+  let paused = redraw.over; // the picture can be gone before the flight began
   let brakes = start.onGround;
   let softAt = 0; // when the ground under the wheels was last looked up
   let standInAt = 0; // when a stand-in for the field's layout was last checked for the real one
@@ -3355,7 +3404,7 @@ async function main() {
           break;
         case 'Space':
           // A flight that ended in the ground does not resume from there.
-          if (crashed) break;
+          if (crashed || redraw.over) break;
           paused = !paused;
           panel.notice(paused ? 'Paused' : 'Running');
           break;
@@ -3904,6 +3953,24 @@ async function main() {
 
   // ---- the loop -----------------------------------------------------------
   let hiddenLoad = null;
+  // How often the flight model has stepped, and where the aeroplane last was:
+  // a position that is no longer a number is no place to come back to.
+  let steps = 0;
+  let lastAt = null;
+  flightNow = () => {
+    const a = aircraft;
+    if ([a.lat, a.lon, a.alt, a.heading].every(Number.isFinite)) {
+      lastAt = {
+        lat: a.lat, lon: a.lon, mslM: a.alt - datum, aglM: a.agl,
+        headingDeg: a.heading / DEG, kias: a.kias, onGround: Boolean(a.onGround),
+      };
+    }
+    return lastAt;
+  };
+  onStopped = () => {
+    film.stop(); // while it plays, the page shows nothing else
+    paused = true;
+  };
   // `unseen`: drawn in a hidden tab, only to fetch the world (background.js).
   // The clock stands still, nothing makes a sound, and the next picture is not
   // this one's to ask for.
@@ -3917,7 +3984,6 @@ async function main() {
     last = now;
     if (film.playing && !unseen) {
       filmFrame(real, wall);
-      requestAnimationFrame(seen);
       return;
     }
     // The rate you asked for, and the rate you get: near the ground it is held
@@ -4132,6 +4198,8 @@ async function main() {
       updateWeather(delta, flightClock);
       feedDice();
       sim.step(input, delta, groundHeight(aircraft.lat, aircraft.lon));
+      steps += 1;
+      flightNow();
       // The point-mass model keeps no height above ground and has its own
       // idea of a hard landing; this is about the real one.
       const hit = useJsbsim && !crashed ? impact.step(aircraft, delta) : null;
@@ -4630,10 +4698,17 @@ async function main() {
       ground: fieldGround,
       taxi: taxiState?.points ?? null,
     });
-    if (!unseen) requestAnimationFrame(seen);
   }
-  // requestAnimationFrame hands over a time and nothing else.
-  const seen = (now) => frame(now);
+  // Asks for the next frame itself, also when this one went wrong.
+  const loop = createLoop({
+    frame: (now) => {
+      if (drawingWanted) redraw.check(viewer.useDefaultRenderLoop);
+      frame(now);
+    },
+    progress: () => steps,
+    idle: () => paused || film.playing,
+    onStuck: () => redraw.lost('loop'),
+  });
 
   // ---- buttons ------------------------------------------------------------
   // Steering is held, not clicked, so the rudder buttons work on press and
@@ -5063,6 +5138,12 @@ async function main() {
     pause: (value) => {
       paused = value;
     },
+    // Stops the drawing and starts it again: for scripts/. Set on the viewer
+    // itself, it would be taken for a failure and undone.
+    draw: (on) => {
+      drawingWanted = on;
+      viewer.useDefaultRenderLoop = on;
+    },
     // The last landing and the card that says how it was: for scripts/.
     get landing() {
       return lastLanding && { ...lastLanding, card: landingCard.shown };
@@ -5133,10 +5214,10 @@ async function main() {
     });
   fetchWorld(30000);
   starting = false;
-  requestAnimationFrame(seen);
+  loop.start();
   hiddenLoad = keepLoading({
     draw: () => {
-      if (film.playing) return;
+      if (film.playing || redraw.over) return;
       viewer.resize();
       viewer.render();
       frame(performance.now(), true);

@@ -8576,3 +8576,37 @@ does not pass `sharp` gets the band everywhere. Where the index line lies
 beside the real strip the band is beside it, as the markers already are. At
 night it goes dark with the rest of the drawn ground.
 `npm run test:paving` ("de strook zelf").
+
+## One thing going wrong is not the end of the flight (2026-12-31)
+
+Three things ended a flight for good, each without a word on how to go on:
+
+- **An exception anywhere in the frame loop.** `frame()` asked for the next
+  frame on its last line, so after an exception there was none: the aeroplane
+  hung in the air with dead controls, over a world that was still drawn.
+- **An exception while Cesium draws.** Cesium then stops drawing until the
+  page is reloaded, and lays a stack trace over the picture.
+- **The graphics context taken away**, which is what a tablet does to a page
+  in the background when it is short of memory, and a laptop when its driver
+  restarts. Nothing listened for it.
+
+`keepgoing.js` asks for the next frame first, and starts Cesium again after a
+failed picture: at once, then after 0.3, 0.9 and 2.7 s. An error is written to
+the console once, not sixty times a second. What does not pass (four seconds
+of failing frames in which the aeroplane does not move, five failed pictures
+in a row, a lost context) puts up the card of a crash with two buttons: "Carry
+on from here" and "Choose another field". A loop that fails *after* the
+aeroplane has moved is not called stuck: a flight without its map is better
+than no flight.
+
+"Carry on from here" loads the page again, because Cesium cannot rebuild its
+textures and programs on a new context. The address then names the place,
+height, heading and speed (`lat`, `lon`, `alt`, `hdg`, `speed`), and keeps the
+aeroplane and the other switches. The aeroplane comes back clean, so at least
+300 m above the ground and 20 kt over its approach speed without flaps. On
+the ground it starts on the runway of the field it stands at. The flight plan,
+the fuel state and the autopilot are lost.
+
+`npm run test:keepgoing` holds the rules in Node (in `test:veld`).
+`npm run test:keepgoing:page`, after a build, breaks a flight in a browser in
+all four ways.

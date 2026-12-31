@@ -1,5 +1,16 @@
 # TODO
 
+## Eén fout is niet het einde van de vlucht (2026-12-31)
+
+- [x] **Een fout in één beeld, of een tablet die de videokaart afpakt, maakte de vlucht onherstelbaar** (2026-12-31)
+  De lus vroeg het volgende beeld pas op zijn laatste regel, Cesium stopt na een tekenfout, en niemand luisterde naar een verloren WebGL-context. Nu (`src/fly/keepgoing.js`) gaat de lus door, start het tekenen opnieuw (0 / 0,3 / 0,9 / 2,7 s), en komt er anders een kaart met "Carry on from here": de pagina laadt opnieuw met plaats, hoogte, koers en snelheid in het adres. `npm run test:keepgoing` (in `test:veld`), `npm run test:keepgoing:page`, `docs/flight-view.md`. Review 2026-12-31: hersteld dat de geluidsproef in `test:sky`, die het tekenen met opzet stilzet, voor een fout werd aangezien (`__fly.draw`).
+- [ ] **Joris kijkt**: op de tablet vliegen, een tijd naar andere apps, terugkomen: gaat het door, of staat er een kaart die je terugzet waar je was?
+- [ ] Zulke fouten naar `/log` sturen (`recorder.js`), zodat we weten hoe vaak en welke.
+- [ ] Vluchtplan en brandstof meenemen bij "Carry on from here".
+- [ ] randomlander melden (`scene.js`: nieuwe optie `showDrawErrors`) en `npm run check:vendor ../randomlander`.
+- [ ] `test:keepgoing:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] `fetchData` (`base.js`) heeft geen tijdslimiet: een verzoek zonder antwoord houdt het laadscherm vast.
+
 ## Snelheid: de fijnste grond zonder waterplaatje (2026-12-31)
 
 - [x] **Elke fijne terreintegel met land én water bracht een onverpakt waterplaatje van 64 kB mee** (2026-12-31)

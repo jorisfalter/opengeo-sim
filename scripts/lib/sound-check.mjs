@@ -151,8 +151,7 @@ export async function browserSoundChecks(evaluate, check) {
     // The globe is drawn by SwiftShader on the CPU here, at about a frame a
     // second, and every timer below waits behind that frame. Nothing in the
     // sound needs the picture, so the drawing stops while it is measured.
-    const drawing = f.viewer.useDefaultRenderLoop;
-    f.viewer.useDefaultRenderLoop = false;
+    f.draw(false);
 
     step('A380 aan');
     const s = f.createSound({ kit: kits.a380, voice: f.type.voice });
@@ -290,7 +289,7 @@ export async function browserSoundChecks(evaluate, check) {
     const wheelsRms = await listen(b, { ...parked, groundSpeed: 51 }, tap(b, 'wheels'));
     await toggle(b);
     step('klaar');
-    f.viewer.useDefaultRenderLoop = drawing;
+    f.draw(true);
 
     out.windDb = 20 * Math.log10(windRms / airRms);
     out.jointsDb = 20 * Math.log10(jointsRms / wheelsRms);

@@ -229,21 +229,24 @@ const READ_MS = 700;
  * button focused, so Return flies again; `onAgain` and `onMenu` are the two
  * ways on. There is no close button and Escape does nothing, on purpose:
  * the flight behind the card is over and both ways on lead somewhere.
+ *
+ * keepgoing.js uses the same card for a flight the page had to stop. `name`
+ * keeps the two apart, and `text.again` is what its first button says.
  */
-export function createCrashCard({ onAgain, onMenu }) {
+export function createCrashCard({ onAgain, onMenu, name = 'crash' }) {
   const card = document.createElement('div');
   card.className = 'fly-picker fly-crash';
   // An alert dialog: a screen reader is told at once, with the heading as its
   // name and the two paragraphs as what it says.
   card.setAttribute('role', 'alertdialog');
   card.setAttribute('aria-modal', 'true');
-  card.setAttribute('aria-labelledby', 'fly-crash-title');
-  card.setAttribute('aria-describedby', 'fly-crash-what fly-crash-advice');
+  card.setAttribute('aria-labelledby', `fly-${name}-title`);
+  card.setAttribute('aria-describedby', `fly-${name}-what fly-${name}-advice`);
   card.innerHTML = `
     <div class="fly-picker__sheet fly-crash__sheet">
-      <h2 id="fly-crash-title"></h2>
-      <p class="fly-crash__what" id="fly-crash-what"></p>
-      <p class="fly-crash__advice" id="fly-crash-advice"></p>
+      <h2 id="fly-${name}-title"></h2>
+      <p class="fly-crash__what" id="fly-${name}-what"></p>
+      <p class="fly-crash__advice" id="fly-${name}-advice"></p>
       <div class="fly-crash__go">
         <button type="button" class="fly-crash__again" data-crash="again"></button>
         <button type="button" data-crash="menu">Choose another field</button>
@@ -281,7 +284,7 @@ export function createCrashCard({ onAgain, onMenu }) {
       card.querySelector('h2').textContent = text.title;
       card.querySelector('.fly-crash__what').textContent = text.what;
       card.querySelector('.fly-crash__advice').textContent = text.advice;
-      again.textContent = placeName ? `Try again from ${placeName}` : 'Try again';
+      again.textContent = text.again ?? (placeName ? `Try again from ${placeName}` : 'Try again');
       again.disabled = false;
       menu.disabled = false;
       card.classList.add('is-open');
@@ -289,8 +292,8 @@ export function createCrashCard({ onAgain, onMenu }) {
       again.focus();
     },
     /** While the aeroplane is being put back: one press is enough. */
-    busy() {
-      again.textContent = 'Putting you back…';
+    busy(label = 'Putting you back…') {
+      again.textContent = label;
       again.disabled = true;
       menu.disabled = true;
     },

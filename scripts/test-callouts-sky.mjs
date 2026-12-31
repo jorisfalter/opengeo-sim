@@ -100,8 +100,7 @@ const heard = await evaluate(`(async () => {
   // A software renderer draws about a frame a second and every timer below
   // waits behind that frame, which is longer than a word. Nothing in the
   // sound needs the picture, so the drawing stops while it is listened to.
-  const drawing = f.viewer.useDefaultRenderLoop;
-  f.viewer.useDefaultRenderLoop = false;
+  f.draw(false);
   const out = { before: mp3(), silent: f.sound.say('fifty') };
   await Promise.race([f.sound.toggle(), settle(5000)]);
   for (let i = 0; i < 100 && f.sound.callouts.state === 'loading'; i += 1) await settle(100);
@@ -133,7 +132,7 @@ const heard = await evaluate(`(async () => {
   f.sound.say('ten');
   await settle(700);
   out.cut = probe.peak();
-  f.viewer.useDefaultRenderLoop = drawing;
+  f.draw(true);
   f.pause(false);
   return out;
 })()`);
