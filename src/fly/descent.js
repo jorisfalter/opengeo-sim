@@ -17,7 +17,13 @@
 //   - down the same three degrees the needles and the PAPI show, on the
 //     runway's own centreline, wind or not;
 //   - and at 200 ft the autopilot lets go, as on any approach that is not
-//     an autoland: the landing is the pilot's.
+//     an autoland: the landing is the pilot's;
+//   - unless the type lands itself (`autoland` in fleet.js: the A320 and the
+//     A380) and is set up for it, wheels down and the last or the last but
+//     one notch of flap. Then it stays on: the same three degrees to the
+//     flare, the levers closed, the sink run off to a couple of feet a second,
+//     and on the wheels the brakes and the centreline until it is at a
+//     taxiing pace. LAND, FLARE and ROLL OUT, as the type's own glass has it.
 //
 // The flaps and the gear are the pilot's too; it says when. No Cesium and no
 // flight model in here: it turns distances into a height, a rate, a speed and
@@ -51,11 +57,38 @@ const TOO_HIGH_M = 45;
 /** And this low further out than this is not one either: metres. */
 const MINIMUMS_M = 2000;
 /** Centreline: how fast to close on it, per second of metres off, and the most. */
-const TRACK_GAIN = 0.05;
+const TRACK_GAIN = 0.05; // or the type's own `apTrack`
 const TRACK_MOST_DEG = 30;
 /** The speedbrake comes out this many knots over the speed asked for, at idle. */
 const BRAKE_OUT = 10;
 const BRAKE_IN = 3;
+/** The flare is looked for from this far before the threshold: metres. */
+const FLARE_FROM_M = 400;
+/** What the flare runs the sink off to: metres a second, about 150 fpm. */
+const TOUCH_SINK = 0.75;
+/** The flare begins this many seconds of the sink above the runway, or the type's own `apFlare`. */
+const FLARE_S = 5;
+/** And the levers close with this much under the wheels: metres. */
+const RETARD_M = 1.5;
+/** Still in the air this far down the runway is not a landing: a share of its length. */
+const FLOATED = 0.45;
+/** The roll-out is over at this pace, metres a second: about 25 kt. */
+const TAXI_MS = 13;
+/** Further than this beside the centreline at the minimums it is not landed by itself: metres. */
+const LAND_WITHIN_M = 12;
+/** Roll-out: degrees of heading asked for a metre off the centreline, and the most. */
+const ROLL_TRACK = 0.25;
+const ROLL_MOST_DEG = 6;
+/** And how much pedal a degree of heading is worth. */
+const ROLL_PEDAL = 0.12;
+
+/**
+ * Whether this aeroplane, as it is set, may be landed by its autopilot: a type
+ * that has the system, the wheels down, and landing flap (the last notch or
+ * the one before: CONF 3 or FULL).
+ */
+export const canAutoland = (type, a) =>
+  type.autoland === true && Boolean(a.gear) && (a.flaps ?? 0) >= (type.vref?.length ?? 1) - 2;
 
 /**
  * The planned height over the touchdown end, in metres above the point fifty
@@ -99,6 +132,10 @@ export function createDescent(type, { onNotice } = {}) {
   let across = null; // metres right of the centreline last time, and how fast that changes
   let drift = 0;
   let brake = false;
+  let landing = false; // past the minimums and still the autopilot's
+  let flare = null; // { k }: the sink asked for, a second of height above the wheels
+  let touched = false;
+  let landOn = null; // the runway end it is landing on
   let said = {};
 
   const reset = () => {
@@ -109,6 +146,10 @@ export function createDescent(type, { onNotice } = {}) {
     across = null;
     drift = 0;
     brake = false;
+    landing = false;
+    flare = null;
+    touched = false;
+    landOn = null;
     said = {};
   };
   const say = (what, text) => {
@@ -119,6 +160,11 @@ export function createDescent(type, { onNotice } = {}) {
 
   return {
     reset,
+    /**
+     * Whether an autoland has begun. From then on it is `final` whatever the
+     * plan says: on the wheels the way in is over, and the roll-out is not.
+     */
+    get landing() { return landing; },
     /** Whether the top of descent is behind. */
     get descending() { return slope !== null; },
 
@@ -133,9 +179,19 @@ export function createDescent(type, { onNotice } = {}) {
      * @param o.ground     the highest ground under and just ahead, model
      *                     metres, or null when that is not known
      * @returns {{ alt: number, vs: number, sink: number|null, speed: number|null, heading: number|null,
-     *   brake: boolean, phase: string, done: null|'minimums'|'high' }}
+     *   brake: boolean, phase: string, done: null|'minimums'|'high'|'landed',
+     *   idle?: boolean, flare?: boolean, yaw?: number, stop?: boolean }}
+     *   `idle`: the levers are to be closed; `flare`: `vs` is a sink to be
+     *   flown as one; `yaw`: the pedal, on the wheels; `stop`: the wheel
+     *   brakes. Those four only on an autoland.
      */
-    step({ aircraft: a, end, datum = 0, toGo, final = false, planAlt, fix = null, ground = null, dt = 1 / 60 }) {
+    step({ aircraft: a, end: asked, datum = 0, toGo, final: lastLeg = false, planAlt, fix = null, ground = null, dt = 1 / 60 }) {
+      // Nor is what the plan makes of an aeroplane on the wheels.
+      const final = lastLeg || landing;
+      // Once it is landing, it is landing on that runway: the wind coming
+      // round and another end coming into use is not news for an aeroplane
+      // in the flare or on its wheels.
+      const end = landing && landOn ? landOn : asked;
       const now = `${end.ident}/${end.runway}`;
       if (now !== key) {
         reset();
@@ -152,7 +208,9 @@ export function createDescent(type, { onNotice } = {}) {
       // Until the top of descent the gradient is whatever this speed allows;
       // from there it is a line, and a line does not change with the speed.
       const use = slope ?? descentSlope(type, groundSpeed);
-      const wanted = gate + profile(d, joinM, use);
+      // An autoland follows the same line on down, past the fifty feet over
+      // the threshold to where it meets the runway.
+      const wanted = landing ? gate - at.y * GLIDE : gate + profile(d, joinM, use);
       // What is flown until the way down begins. En route that is the plan's
       // height. Switched on close in and low, it is not a climb to a cruise
       // that is behind: up to the join's height at most, and inside the join
@@ -218,7 +276,9 @@ export function createDescent(type, { onNotice } = {}) {
         if (clean && a.kias < floorFor(type, 0, a.gear) + 25) {
           say('flaps', 'Slowing for the approach — flaps when you are ready; the autopilot slows down with each notch');
         }
-        if (final && !a.gear && a.alt - gate < 460) say('gear', 'Gear down for landing');
+        if (final && !a.gear && a.alt - gate < 460) {
+          say('gear', type.autoland ? 'Gear down for landing — with flaps 3 or full as well the autopilot lands it' : 'Gear down for landing');
+        }
       }
 
       // The speedbrake, as a hand would use it: out when the levers are
@@ -240,7 +300,7 @@ export function createDescent(type, { onNotice } = {}) {
         if (across !== null && dt > 0) drift += ((at.x - across) / dt - drift) * Math.min(1, dt / 0.4);
         across = at.x;
         const most = Math.sin(TRACK_MOST_DEG * DEG);
-        const want = clamp((-at.x * TRACK_GAIN) / groundSpeed, -most, most);
+        const want = clamp((-at.x * (type.apTrack ?? TRACK_GAIN)) / groundSpeed, -most, most);
         const have = clamp(drift / groundSpeed, -1, 1);
         // Pointing somewhere else altogether, the drift says nothing yet
         // about the wind: round to the runway's course first.
@@ -250,11 +310,59 @@ export function createDescent(type, { onNotice } = {}) {
           : end.course * DEG + Math.asin(want);
         const above = a.alt - gate;
         const low = above < (MINIMUMS_FT - TCH_FT) * FT;
-        if (low || d < 500) {
+        if (landing) {
+          // Nothing: what follows flies it.
+        } else if (low || d < 500) {
           done = low && d < MINIMUMS_M && a.alt - wanted < TOO_HIGH_M && Math.abs(at.x) < 60 ? 'minimums' : 'high';
+          // The type lands itself, and it is set up to.
+          if (done === 'minimums' && canAutoland(type, a) && Math.abs(at.x) < LAND_WITHIN_M) {
+            done = null;
+            landing = true;
+            landOn = end;
+            say('land', `Minimums — autoland: the autopilot flares and stops on runway ${end.runway}. Move the stick to take it yourself`);
+          }
         } else if (d < 1500 && a.alt - wanted > 2 * TOO_HIGH_M) done = 'high';
         if (done) brake = false;
       } else across = null;
+
+      if (landing && final) {
+        brake = false; // the ground spoilers are the aeroplane's own
+        const wheels = Math.max(0, (a.agl ?? Infinity) - (type.parkedCg ?? 0));
+        if (a.onGround) {
+          // Roll-out: the nose to the centreline with the pedals, the brakes
+          // on, until it is slow enough to taxi.
+          touched = true;
+          const off = Math.atan2(Math.sin(a.heading - end.course * DEG), Math.cos(a.heading - end.course * DEG)) / DEG;
+          const want = clamp(-at.x * ROLL_TRACK, -ROLL_MOST_DEG, ROLL_MOST_DEG);
+          const slow = (a.groundSpeed ?? a.speed ?? 0) < TAXI_MS;
+          return {
+            alt: a.alt, vs: -1, sink, speed, heading: end.course * DEG, brake, phase: 'rollout', path: wanted,
+            idle: true, stop: true, yaw: clamp((want - off) * ROLL_PEDAL, -1, 1), done: slow ? 'landed' : null,
+          };
+        }
+        const sinking = Math.max(0, -(a.vs ?? 0));
+        if (!flare && -at.y < FLARE_FROM_M && wheels < sinking * (type.apFlare ?? FLARE_S)) {
+          // From here the sink goes with the height that is left: the same
+          // share of it every second, which is a curve that ends on the runway.
+          flare = { k: clamp(sinking / Math.max(1, wheels), 0.1, 0.8) };
+        }
+        // Halfway down the runway and still flying: that is not a landing.
+        if (!touched && at.y > FLOATED * (end.lengthM ?? 2400)) {
+          return { alt: cmd, vs: 0, sink, speed, heading, brake, phase: 'final', done: 'high', path: wanted };
+        }
+        if (flare) {
+          const sinkAsked = -Math.max(TOUCH_SINK, wheels * flare.k);
+          // The levers close just above the runway and stay closed: sooner,
+          // and the nose drops with the thrust before the wheels are there
+          // (an A320 at ten feet: 190 fpm became 305 in the last two seconds).
+          if (wheels < RETARD_M) flare.retard = true;
+          return {
+            alt: a.alt, vs: sinkAsked, sink, speed, heading, brake,
+            phase: 'flare', done: null, path: wanted, idle: flare.retard === true, flare: true,
+          };
+        }
+        phase = 'land';
+      }
       return { alt: cmd, vs: rate, sink, speed, heading, brake, phase, done, path: wanted };
     },
   };

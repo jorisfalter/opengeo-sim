@@ -1776,7 +1776,8 @@ rest of the flight, briefed the way a crew would brief it:
   the track over the ground: how fast the line comes closer is measured, so
   twenty knots across is flown as the crab it needs without knowing the wind.
 - **At 200 ft the autopilot lets go** and says so. This is not an autoland;
-  the landing is the pilot's. More than 45 m above the path or 60 m beside
+  the landing is the pilot's. (Since 2026-12-31 the A320 and the A380 are
+  the exception: see "The autopilot lands the A320 and the A380" at the end.) More than 45 m above the path or 60 m beside
   it at the bottom is not a landing either: then it holds level and says to
   go around, which is what the end of a plan always did.
 
@@ -8610,3 +8611,76 @@ the fuel state and the autopilot are lost.
 `npm run test:keepgoing` holds the rules in Node (in `test:veld`).
 `npm run test:keepgoing:page`, after a build, breaks a flight in a browser in
 all four ways.
+
+## The autopilot lands the A320 and the A380 (2026-12-31)
+
+"Fly it" took every type to two hundred feet over the runway and let go
+there. Somebody who then did nothing — which is what pressing a button called
+"Fly it" invites — met the runway with the approach power still on and the
+nose where the three degrees had it: an A320 at 680 fpm, an A380 at 830, which
+`landing.js` calls hard. A PC-24 is flown that way, by hand from the minimums.
+An A320 and an A380 are not: both land themselves, and are meant to in the
+weather where it matters.
+
+So those two (`autoland: true` in `fleet.js`) now do, when they are set up for
+it at the minimums: wheels down, flap 3 or full (`canAutoland` in
+`descent.js`), and within 12 m of the centreline. Otherwise, and for the PC-24
+and the Concorde always, the hand-over at 200 ft is what it was. The glass
+says which of the three things an Airbus annunciates it is doing:
+
+- **LAND**: the same three degrees and the same centreline, on down past the
+  fifty feet over the threshold to where the line meets the runway.
+- **FLARE**, from five seconds of the sink above the runway (six for the
+  A380: 45 ft and 70 ft under the wheels): the sink asked for is the height
+  that is left divided by those seconds, and never less than 150 fpm. The
+  height-holding law could not fly that — it asks for the flight path it
+  wants plus the angle of attack it has, and an A320 asked that way to run
+  650 fpm off from thirty feet met the runway at 730 — so `holdAutopilot` has
+  a flare law of its own (`target.flare`): the nose is asked ahead of where it
+  is by twice what the flight path is short, and kept moving while it is
+  short. The lever does not go forward in the flare (with the autothrottle
+  still answering the nose, an A380 floated the length of the runway) and
+  closes at 1.5 m under the wheels; closed at 3 m the thrust took the nose
+  down with it and 190 fpm became 305 in the last two seconds.
+- **ROLL OUT**: levers closed, wheel brakes on, the pedals steering for the
+  centreline (a quarter of a degree of heading for each metre off it, six at
+  most) until it is at 25 kt. Then the autopilot is off and says so; the
+  brakes stay on and `B` lets them go. The ground spoilers are the
+  aeroplane's own and come out as on any landing.
+
+The stick takes it back at any moment, as it always has. Still flying 45 % of
+the way down the runway is not a landing: it holds level and says to go
+around, as when it is too high at the bottom.
+
+Measured (`node scripts/test-descent.mjs`, a 2,550 m runway at sea level):
+
+| | at 200 ft | before, nobody taking it | A320 now | A380 now |
+|---|---|---|---|---|
+| from the cruise, calm | A320 -682 fpm, A380 -816 fpm | still that at the runway | -209 fpm, 430 m in | -116 fpm, 539 m in |
+| round by base, 20 kt across | | | -205 fpm, 0.1 m off, 2.0 m on the roll | -103 fpm, 1.3 m off, 3.4 m on the roll |
+| 25 kt on the nose | | | -234 fpm, 270 m in | -132 fpm, 417 m in |
+| 10 kt behind | | | -218 fpm, 422 m in | -205 fpm, 310 m in |
+| one notch short of full flap | | | -223 fpm at 135 kt | -159 fpm at 158 kt |
+
+"In" is metres past the threshold; the three degrees themselves meet the
+runway 290 m in. Every case stays on the wheels once they are on, and is at
+25 kt between 570 and 1,180 m down the runway. The sink is the most in the
+last half second in the air, which is harsher than `landing.js` reads it.
+
+Two numbers moved to the type on the way. The A380 closes on the centreline at
+0.03 a second where the others take 0.05 (`apTrack`): with twenty knots
+across it weaved twenty metres either side of the line all the way down and
+was 17.5 m off it when the wheels came on, which for a landing is the grass;
+now 1.3 m. And it flares a second earlier (`apFlare`): at five seconds it met
+the runway at 330 to 520 fpm, at six at 77 to 205.
+
+What it is not. The nose is not turned down the runway before the wheels: in
+a crosswind it lands in the crab it flew (9° for an A320 in twenty knots) and
+straightens on the roll, where a real one decrabs in the flare. The runway's
+slope and its width are not known to it, and it trusts the index for where
+the threshold is, as the needles do. The flare numbers are measured at the
+weights the test starts with; a much lighter aeroplane has not been flown.
+And the Concorde, which could, does not: it still comes down final at 255 kt.
+
+`npm run test:descent` (every type, 250 checks), `--quick` in `test:veld`;
+in the page `node scripts/test-descent-page.mjs --autoland`.

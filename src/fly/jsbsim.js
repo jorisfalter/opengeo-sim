@@ -1204,6 +1204,19 @@ const DIVE_ROOM_FT = [500, 2000];
 // stick is allowed in the slowest type, and several times what holding a
 // height ever needs once it is there.
 const AP_PITCH_RATE = 3;
+// The flare. Degrees the nose is asked ahead for each degree the flight path
+// is short of the one wanted (GAIN), degrees a second it is moved for as long
+// as that lasts (KEEP), how much of both when it is sinking less than asked
+// (EASE: nobody pushes a floating aeroplane at the runway), the furthest the
+// nose is asked ahead of where it is (the elevator works on that gap), and
+// the highest it is taken: a tail has to clear the runway.
+// Measured with scripts/test-descent.mjs on both types that land themselves;
+// docs/flight-view.md has the table.
+const FLARE_GAIN = 2;
+const FLARE_KEEP = 0.6;
+const FLARE_EASE = 0.3;
+const FLARE_LEAD_DEG = 5;
+const FLARE_MOST_DEG = 9;
 // How far over its own floor the autopilot holds the speed, in knots, when it
 // is asked for less: outside the autothrottle's deadband, which is about two.
 const FLOOR_MARGIN = 3;
@@ -1385,6 +1398,22 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
     // now, which on the first frame is where the pilot left it.
     const step = AP_PITCH_RATE * DEG * Math.min(dt, 0.5);
     pitch = clamp(pitch, fdm.cmdPitch - step, fdm.cmdPitch + step);
+    // The flare of an autoland is flown on the sink itself. The law above
+    // asks for the flight path it wants plus the angle of attack it has,
+    // which finds a height in its own time and has five seconds here: an
+    // A320 asked that way to run 650 fpm off from thirty feet met the runway
+    // at 730 with the nose where it had been. So here the nose is asked for
+    // ahead of where it is by what the flight path is short, and kept moving
+    // for as long as it is short.
+    if (target.flare) {
+      let short = (askedVs - (a.vs ?? 0)) / Math.max(a.speed, 50) / DEG; // degrees of flight path
+      if (short < 0) short *= FLARE_EASE;
+      const base = fdm.flareBase ?? fdm.cmdPitch;
+      const near = a.pitch ?? 0;
+      fdm.flareBase = clamp(base + short * FLARE_KEEP * DEG * Math.min(dt, 0.5), near - FLARE_LEAD_DEG * DEG, near + FLARE_LEAD_DEG * DEG);
+      pitch = clamp(fdm.flareBase + short * FLARE_GAIN * DEG, fdm.cmdPitch - 2 * step, fdm.cmdPitch + 2 * step);
+      pitch = clamp(pitch, -10 * DEG, FLARE_MOST_DEG * DEG);
+    } else fdm.flareBase = null;
   }
 
   // What the speed is already doing, as the climb it would buy: V·dV/dt ÷ g,
@@ -1410,6 +1439,13 @@ export function holdAutopilot(fdm, target, dt = 1 / 60) {
   if (throttle !== null && holdAlt && a.kias < floorFor(type, a.flaps, a.gear)) {
     throttle = Math.max(throttle, clamp(a.throttle + 0.3 * Math.min(dt, 0.5), 0, 1));
   }
+  // The flare of an autoland: the levers come back at the rate a hand closes
+  // them, whatever the speed is doing. The floor above is for an aeroplane
+  // that is staying in the air. And until they do the lever does not go
+  // forward: with the autothrottle still answering the nose coming up, an
+  // A380 floated the length of the runway and never came down.
+  if (target.idle) throttle = clamp(a.throttle - 0.5 * Math.min(dt, 0.5), 0, 1);
+  else if (target.flare && throttle !== null) throttle = Math.min(throttle, a.throttle);
   // `minKias` only when the floor is being flown instead of the number on
   // the panel, so the glass can say why the speed is not the one typed.
   const minKias = holdSpeed && target.speed != null && target.speed < wantedKias ? wantedKias : null;

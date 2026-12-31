@@ -2,6 +2,7 @@
 // "Fly it" in the page: the way down is flown, and let go of at minimums.
 //
 //   npm run build && node scripts/test-descent-page.mjs
+//   npm run build && node scripts/test-descent-page.mjs --autoland
 //
 // `scripts/test-descent.mjs` flies whole approaches in Node, every type. This
 // is what only the page has: that NAV there hands the last leg to descent.js
@@ -12,6 +13,10 @@
 import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+
+// --autoland: the same in an A320, which is not let go of at minimums but
+// landed: LAND, FLARE, ROLL OUT on the glass, and off with the brakes on.
+const autoland = process.argv.includes('--autoland');
 
 const PORT = 4561;
 const CDP = 9867;
@@ -91,6 +96,10 @@ const state = async () => JSON.parse(await evaluate(`JSON.stringify((() => {
     glass: document.querySelector('[data-el="ap"]')?.textContent ?? '',
     notice: document.querySelector('[data-el="notice"]')?.textContent ?? '',
     brake: __fly.sim.speedbrake,
+    wheelBrakes: a.brakes === true,
+    throttle: a.throttle,
+    kts: (a.groundSpeed ?? 0) / 0.514444,
+    lat: a.lat, lon: a.lon,
     line: __fly.plan.line.map((p) => ({ name: p.name, lat: p.lat, lon: p.lon })),
     final: __fly.plan.final,
     crashed: __fly.crashed?.kind ?? null,
@@ -101,7 +110,7 @@ await send('Runtime.enable');
 await send('Page.enable');
 // Charleroi, to Charleroi: the plan is the field under the aeroplane, so the
 // runway in use and the way in to it are known as soon as the index is.
-await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EBCI&to=EBCI&wind=0&coach=0&traffic=0&bare&vol=0` });
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=EBCI&to=EBCI&wind=0&coach=0&traffic=0&bare&vol=0${autoland ? '&aircraft=a320' : ''}` });
 let loaded = false;
 for (let i = 0; i < 300 && !loaded; i += 1) {
   await sleep(500);
@@ -151,6 +160,8 @@ for (let i = 0; i < 240 && !known; i += 1) {
 yes('the plan ends in a way in to a runway', Boolean(known), known ? known.line.map((p) => p.name).join(' → ') : 'no fixes');
 if (!known) bail('geen aanvliegroute');
 
+// (Not with --autoland: that one is about the last two hundred feet.)
+if (!autoland) {
 // 1. Out beyond the join and a thousand metres too high: NAV comes down.
 console.log('\nBeyond the join, 1,000 m above the plan');
 // The way in was drawn from the runway the aeroplane stood on, round by
@@ -178,9 +189,59 @@ yes('the aeroplane is coming down', Boolean(down) && down.alt < top.alt - 60 && 
   down ? `${Math.round(top.alt - down.alt)} m lower, ${Math.round(down.vs * 196.85)} fpm` : 'no');
 yes('the glass says the height and the speed it is flying to', /NAV · [\d]+ ft · \d+ kt/.test(down?.glass ?? ''), down?.glass);
 
+}
+
 // 2. On the three degrees just above two hundred feet: let go there. No
 // further out: in software a second of flying takes half a minute.
 console.log('\nOn final, 950 m out');
+if (autoland) {
+  await put(0.95, 0, 130, { gear: true, flaps: 4 });
+  await sleep(500);
+  const armed = await state();
+  yes('armed on final it is NAV', armed.mode === 'nav', armed.mode);
+  const seen = new Set();
+  const said = new Set();
+  let wheels = null;
+  let end = null;
+  // In software a second of flying can take half a minute: no clock here,
+  // only what happens, and the lock's ten minutes around the whole of it.
+  for (let i = 0; i < 2000 && !end; i += 1) {
+    await sleep(250);
+    const now = await state();
+    if (now.notice) said.add(now.notice);
+    const mode = /AUTOLAND · (.+)/.exec(now.glass)?.[1];
+    if (mode) seen.add(mode);
+    if (now.onGround && !wheels) wheels = now;
+    if (now.mode !== 'nav' || now.crashed) end = now;
+  }
+  const line = armed.line;
+  const threshold = line[line.length - 1];
+  const fix = line[line.length - 2];
+  // Metres beside the line from the final fix through the threshold.
+  const beside = (p) => {
+    const c = Math.cos(threshold.lat * Math.PI / 180);
+    const n = (threshold.lat - fix.lat) * 111320, e = (threshold.lon - fix.lon) * 111320 * c, far = Math.hypot(n, e);
+    const pn = (p.lat - threshold.lat) * 111320, pe = (p.lon - threshold.lon) * 111320 * c;
+    return (pe * n - pn * e) / far;
+  };
+  yes('the glass went through LAND, FLARE and ROLL OUT', ['LAND', 'FLARE', 'ROLL OUT'].every((mode) => seen.has(mode)), [...seen].join(', '));
+  yes('it said at the minimums that it would land', [...said].some((text) => /Minimums — autoland/.test(text)), [...said].join(' | '));
+  yes('the wheels came on with the autopilot still flying', wheels?.mode === 'nav' && !wheels.crashed, wheels ? wheels.mode : 'never on the ground');
+  yes('on the centreline', Boolean(wheels) && Math.abs(beside(wheels)) < 10, wheels ? `${beside(wheels).toFixed(1)} m beside it` : '');
+  yes('and it ends on the ground with the autopilot off, not as a crash', end?.mode === 'off' && end.onGround && !end.crashed, end ? `${end.mode}${end.crashed ? `, ${end.crashed}` : ''}` : 'still going');
+  yes('at a taxiing pace, the levers closed and the brakes on', Boolean(end) && end.kts < 27 && end.throttle < 0.02 && end.wheelBrakes,
+    end ? `${end.kts.toFixed(0)} kt, lever ${end.throttle.toFixed(2)}, brakes ${end.wheelBrakes ? 'on' : 'off'}` : '');
+  yes('still on the centreline there', Boolean(end) && Math.abs(beside(end)) < 10, end ? `${beside(end).toFixed(1)} m beside it` : '');
+  yes('and it says that it is done', [...said].some((text) => /Autoland complete/.test(text)) || /Autoland complete/.test((await state()).notice));
+  yes('nothing was thrown in the page', thrown.length === 0, thrown.slice(0, 3).join(' | '));
+  stop();
+  if (bad) {
+    console.log(`\n${bad} niet goed`);
+    process.exit(1);
+  }
+  console.log('\nAlles goed');
+  process.exit(0);
+}
 await put(0.95, 0, 125, { gear: true, flaps: 2 });
 await sleep(500);
 const short = await state();
