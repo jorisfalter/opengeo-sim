@@ -18,6 +18,7 @@ import {
   WebMercatorTilingScheme,
 } from 'cesium';
 import { EXTRA_BOXES, inQuebec, OVERSEAS_BOXES, US_CACHE_BOXES } from './outlines.js';
+import { leanTerrain } from './leanterrain.js';
 import { withoutSpikes } from './spikes.js';
 import { persist, retryTerrain } from './terrainretry.js';
 
@@ -360,7 +361,11 @@ export const terrainProvider = async (persistence) => {
     if (!found.availability) throw new Error('the terrain server sent no list of its tiles');
     return found;
   }, { silentMs: 10000, ...persistence }); // it is a kilobyte and a half
-  return withoutSpikes(retryTerrain(provider, { cancelledState: RequestState.CANCELLED }));
+  // The finest level without its 64 kB picture of the water: leanterrain.js.
+  // `?water=full` asks for every picture as before, to compare; in a private
+  // window, because the cache keeps a tile the way it was first asked for.
+  const full = new URLSearchParams(globalThis.location?.search ?? '').get('water') === 'full';
+  return withoutSpikes(retryTerrain(full ? provider : leanTerrain(provider), { cancelledState: RequestState.CANCELLED }));
 };
 
 /** Global 10 m base so the horizon keeps going past the French border. */

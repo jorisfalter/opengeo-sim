@@ -436,6 +436,83 @@ places wherever the dice fall and thirty of the table's own fields. Every
 route and both ends of every stretch must be the same, and the new way at
 least twice as quick (it is five to six times, all places together).
 
+## The finest ground, without its picture of the water (30 December 2026)
+
+The terrain server sends two things in a tile: the shape of the ground, and a
+picture of where the water is, which `water.js` draws the sea from. The
+picture is 256 × 256 points of one byte and it is sent as it is, 65,536
+bytes, unless the tile is all land or all sea. Nothing on the way compresses
+it. The shape is the small part:
+
+| a tile of level 14 | with the picture | the ground alone |
+|---|---|---|
+| Schiphol | 69 kB | 3.5 kB |
+| Amsterdam | 75 kB | 9.7 kB |
+| east of Munich | 73 kB | 7.3 kB |
+| Nice | 81 kB | 15 kB |
+
+Level 14 is the finest there is, and it is what the page asks for most: the
+ground under a low aeroplane, and every height that is measured — the patch
+under the wheels, the platform of the field, the feet of lamps and towers —
+which never looks at the picture at all.
+
+The picture one level up covers four of these tiles and is the same water at
+half the sharpness. So `leanterrain.js` asks for level 14 without it and
+hands each tile its quarter of its parent's, 128 × 128. That is one picture
+for four tiles, and usually no extra request: Cesium fetches the parent on
+its way down, and the look-ahead asks for level 13 ahead of the aeroplane.
+A quarter that is all land or all water becomes the single byte the server
+itself would have sent. A tile does not wait more than ten seconds for its
+parent; without one Cesium draws the water of the nearest tile above it,
+which is what it does for any tile that has none.
+
+Which request carries the picture depends on the level and on nothing else,
+because the server does not say `Vary: Accept`: a browser's cache and the
+tile cupboard of `public/sw.js` answer by address alone. A tile of level 14
+that a returning visitor still has with its own picture keeps it.
+
+`npm run test:leanterrain:sky` flies low over Amsterdam, where every
+tile has canals in it, in headless Chrome, and reads what was asked and what
+the globe holds; `-- --full` is the same page with `?water=full`, the old
+way. One run each, back to back:
+
+| low over Amsterdam, first 70 s | before | now |
+|---|---|---|
+| level 14, 96 tiles | 7.24 MB, 75 kB each | **1.01 MB, 10.5 kB each** |
+| coarser levels, 67–68 tiles | 5.72 MB | 5.81 MB |
+| all terrain | 12.95 MB | **6.82 MB** |
+| water mask on a level-14 tile the globe holds | 256 × 256, its own | 128 × 128, of its parent |
+
+And `npm run measure:load -- "fly.html?start=EHAM"`, a first visit standing
+on the runway, 40 s. Software drawing on a shared server, so the number of
+tiles differs from run to run; two runs each:
+
+| `?start=EHAM` | before | now |
+|---|---|---|
+| terrain | 7.74 MB in 148 tiles, 5.11 MB in 124 | **4.25 MB in 158, 3.44 MB in 121** |
+| everything received | 26.00 MB, 23.24 MB | 22.45 MB, 21.68 MB |
+
+What it costs is the sharpness of the shoreline right under the aeroplane:
+a point of the picture is ten metres there instead of five (north to south;
+six instead of three across, at Amsterdam's latitude). `node
+scripts/test-leanterrain.mjs --live` lays the parent's quarter, enlarged the
+way a graphics chip does it, over the tile's own picture at seven places: the
+two differ in 0.2 % of the points at Nice, Munich and the Lac du Bourget, 1 %
+at Schiphol and 2.7–3.5 % in the canals of Amsterdam and Venice, all of it on
+the edge of water. The photograph underneath is not touched. What was not
+done is look at it: the judgement of the picture is Joris's, with
+`?water=full` to lay the old one beside it — in a private window of its own,
+because a tile already in the browser's cache comes back the way it was
+first asked for.
+
+The memory follows: a level-14 tile keeps 16 kB of water on the graphics
+card instead of 64 kB, or nothing. `measure:load` now prints the masks on the
+ground in memory per level.
+
+What is left is in the second row: every coarser tile still brings its 64 kB.
+The same trick one level further (12 from 11, 10 from 9) would take half of
+that as well, for the same halving of the shoreline further out.
+
 ## Still on the list
 
 - **The start menu before the engine**: it needs none of Cesium itself, but it
@@ -447,15 +524,10 @@ least twice as quick (it is five to six times, all places together).
 - **The star field** (0.87 MB, already compressed) on a daytime flight.
 - **`routes.json`** (0.33 MB compressed) is fetched whole for the one field
   you are at; per-field or per-region files would make it tens of kilobytes.
-- **The terrain's water mask.** Re:Earth sends a 256 × 256 water mask with
-  every tile that has both land and water in it, and sends it uncompressed:
-  64 kB more a tile (one at Chambéry is 70 kB, and 3 kB gzipped). Measured along the column of tiles over
-  Schiphol, levels 0–14, it is 1.48 MB with the mask and 0.49 MB without;
-  over Chambéry 1.88 against 0.90. The sea shader needs the mask, so
-  dropping it is not free; leaving it off the levels a cockpit never draws
-  (0–2 from anywhere below 18 km, by a rough reckoning with Cesium's own
-  screen-space error and the smallest screens) is, but those are only a
-  handful of tiles a visit.
+- **The terrain's water mask, below the finest level.** Level 14 no longer
+  brings it (above); every coarser tile with both land and water in it still
+  does, 64 kB a tile and 5.8 MB in the first minute over Amsterdam. Every
+  other level could borrow its parent's the same way.
 - **`approximateTerrainHeights.json`** (0.10 MB compressed) is Cesium's own,
   fetched for anything clamped to the ground.
 - **The index itself** is still every field on earth for a flight that will

@@ -193,6 +193,26 @@ if (profileFor > 0) {
 
 // Where the flight began, for telling the terrain it needed from the rest.
 const startAt = menu ? null : await evaluate('({ lat: window.__fly.aircraft.lat, lon: window.__fly.aircraft.lon })');
+// What the ground in memory knows about the water, per level: how many tiles
+// have their shape, how many of them a picture of the water and how wide it
+// is. The finest level borrows its parent's (src/fly/leanterrain.js), so its
+// pictures are half as wide and none of them came over the line.
+const water = menu ? null : await evaluate(`(() => {
+  const out = {};
+  const queue = window.__fly.viewer.scene.globe._surface?._tileReplacementQueue;
+  for (let tile = queue?.head; tile; tile = tile.replacementNext) {
+    if (!tile.data?.terrainData || tile.data.terrainData.wasCreatedByUpsampling()) continue;
+    const row = (out[tile.level] ??= { tiles: 0, pictures: 0, widths: {}, bytes: 0 });
+    row.tiles += 1;
+    const texture = tile.data.waterMaskTexture;
+    if (!texture) continue;
+    row.pictures += 1;
+    row.widths[texture.width] = (row.widths[texture.width] ?? 0) + 1;
+    const own = tile.data.waterMaskTranslationAndScale?.z === 1;
+    if (own && texture.width > 1) row.bytes += texture.width * texture.height;
+  }
+  return JSON.stringify(out);
+})()`).then(JSON.parse).catch(() => null);
 const long = (await evaluate('JSON.stringify(window.__long)').then(JSON.parse)) ?? [];
 const heap = await evaluate('performance.memory ? performance.memory.usedJSHeapSize : 0');
 await send('HeapProfiler.collectGarbage').catch(() => {});
@@ -275,6 +295,14 @@ for (const r of requests.values()) {
 }
 console.log('terrain tiles per level: ' + [...levels.entries()].sort((a, b) => a[0] - b[0])
   .map(([z, n]) => `${z}: ${n}`).join(', ') + '\n');
+if (water && Object.keys(water).length) {
+  console.log('water masks on the ground in memory (level: tiles, with a mask, its width in points × how many, memory)');
+  for (const [z, row] of Object.entries(water).sort((a, b) => a[0] - b[0])) {
+    const widths = Object.entries(row.widths).map(([w, n]) => `${w} × ${n}`).join(', ') || '-';
+    console.log(`  ${String(z).padStart(2)}: ${String(row.tiles).padStart(3)} tiles, ${String(row.pictures).padStart(3)} with a mask (${widths}), ${(row.bytes / 1e6).toFixed(2)} MB`);
+  }
+  console.log('');
+}
 console.log('per host\n' + table(hosts) + '\n');
 console.log(`largest ${top} responses`);
 const biggest = [...requests.values()].sort((a, b) => b.bytes - a.bytes).slice(0, top);
