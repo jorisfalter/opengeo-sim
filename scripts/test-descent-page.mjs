@@ -226,7 +226,9 @@ if (autoland) {
     }
     if (now.mode !== 'nav' || now.crashed) end = now;
   }
-  const line = armed.line;
+  // The line as it was before the aeroplane was put on final: there the
+  // final fix is still ahead of it, and with the threshold that is the runway's own line.
+  const line = known.line;
   const threshold = line[line.length - 1];
   const fix = line[line.length - 2];
   // Metres beside the line from the final fix through the threshold.
