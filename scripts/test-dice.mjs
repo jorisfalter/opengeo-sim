@@ -2,8 +2,12 @@
 //   node scripts/test-dice.mjs
 import assert from 'node:assert/strict';
 import { drawEvenly, isCensored, isCovered } from '../src/fly/dice.js';
-import { softUnder } from '../src/fly/airports.js';
+import { fromIndexRow, softUnder } from '../src/fly/airports.js';
 import { inQuebec } from '../src/fly/outlines.js';
+import { readFile } from 'node:fs/promises';
+import { FLEET } from '../src/fly/fleet.js';
+import { PLACES } from '../src/fly/places.js';
+import { runwayTrouble } from '../src/fly/runwayneed.js';
 
 const fields = [];
 for (const [country, n] of [['FR', 144], ['BE', 9], ['EE', 1]]) {
@@ -53,4 +57,39 @@ assert.equal(softUnder(both, 46.329, 13.5502), false, 'the paved one of two');
 assert.equal(softUnder(both, 46.3308, 13.5502), true, 'the grass one of two');
 assert.equal(softUnder(both, 46.327, 13.5502), false, 'beside both: taxiways');
 assert.equal(softUnder(null, 46, 13), false, 'nowhere');
+
+// The start menu says so when the chosen aeroplane cannot leave from a field.
+const { airports } = JSON.parse(await readFile(new URL('../public/airports/index.json', import.meta.url), 'utf8'));
+const byCode = new Map(airports.map((row) => [row[0], row]));
+const says = (type, code, how) => runwayTrouble(FLEET[type], fromIndexRow(byCode.get(code)), how);
+const high = { downhill: true };
+assert.match(says('a380', 'LFLJ', high), /^Too short for the A380: it needs about 2,\d[05]0 m$/);
+assert.match(says('a320', 'LFLJ', high), /^Too short for the A320/, 'a slope does not save an airliner');
+assert.match(says('concorde', 'LFLB'), /^Too short for Concorde/);
+assert.equal(says('pc24', 'LFLJ', high), '', 'the PC-24 leaves Courchevel downhill');
+for (const code of ['LFLB', 'LFLI', 'LFLE', 'EHHV']) assert.equal(says('pc24', code), '', `PC-24 at ${code}`);
+assert.equal(says('a320', 'LFLB'), '', 'an A320 fits Chambéry');
+for (const type of Object.keys(FLEET)) {
+  for (const code of ['LSGG', 'EHAM', 'EBBR']) assert.equal(says(type, code), '', `${type} at ${code}`);
+}
+const grass = { elevationFt: 0, runways: [strip('soft', { lengthFt: 12000 })] };
+assert.match(runwayTrouble(FLEET.a380, grass), /^Grass or gravel: the A380 needs a paved runway$/);
+assert.equal(runwayTrouble(FLEET.pc24, grass), '');
+assert.equal(runwayTrouble(FLEET.a380, { runways: [strip('hard', { lengthFt: null })] }), '', 'an unknown length is not a short one');
+assert.equal(runwayTrouble(FLEET.a380, { runways: [] }), '');
+// Whatever is long enough for the dice is never called too short, up to where
+// airliners go: the two figures may not contradict each other in one menu.
+for (const type of Object.values(FLEET)) {
+  const bare = { elevationFt: 1500, runways: [strip('hard', { lengthFt: type.minRunwayFt })] };
+  assert.equal(runwayTrouble(type, bare), '', `${type.label} at its own minimum`);
+}
+for (const type of Object.values(FLEET)) {
+  const fields = PLACES.filter((place) => place.airport ?? place.icao);
+  const marked = fields.filter((place) => {
+    const row = byCode.get((place.airport ?? place.icao).toUpperCase());
+    assert.ok(row, `${place.id} is in the index`);
+    return runwayTrouble(type, fromIndexRow(row), { downhill: place.end === 'high' });
+  });
+  console.log(`${type.label}: ${marked.length} of ${fields.length} hand-picked fields marked${marked.length < 9 ? `: ${marked.map((p) => p.id).join(' ')}` : ''}`);
+}
 console.log('Alles goed.');

@@ -8763,3 +8763,45 @@ the runway keeps its two edges, stop at 9 km, and have no halo of their own.
 They have no day setting: in clear daylight nothing changes. `npm run
 test:lights`.
 
+## The menu says when a runway is too short (2026-12-31)
+
+The start menu offers four aeroplanes and 43 hand-picked fields, and offered
+every one of them to every aeroplane. An A380 on Courchevel's 537 m started
+without a word, and the visitor found out at the end of the runway. Only the
+dice, a town search and "Near me" looked at the length.
+
+A row now says so in amber, "Too short for the A380: it needs about 2,950
+m", and the line follows when another aeroplane is pressed. The field can
+still be chosen. It stands under the hand-picked fields and under search
+results.
+
+What is too short comes from the flight model, not from `minRunwayFt`: that is
+the length the dice want, with the climb to screen height and a margin in it.
+Brake release to wheels off, full power, no wind, in metres (`liftOffM` in
+`fleet.js`):
+
+| Ground at | PC-24 | A320 | A380 | Concorde |
+| --- | --- | --- | --- | --- |
+| sea level | 506 | 1,206 | 2,060 | 1,957 |
+| 1,000 m | 591 | 1,448 | 2,456 | 2,248 |
+| 2,000 m | 701 | 1,769 | 2,978 | 2,603 |
+
+`runwayneed.js` adds 20% per 1,000 m of height, 8% for grass (measured: 544 m
+for the PC-24) and the 30 to 90 m a start stands in from the end.
+
+| Marked | PC-24 | A320 | A380 | Concorde |
+| --- | --- | --- | --- | --- |
+| of the 43 hand-picked fields | 4 | 28 | 37 | 37 |
+| of the 29,460 in the index | 4,823 | 20,237 | 24,393 | 24,138 |
+
+The index count includes fields with only grass or gravel, where the three
+airliners are told they need a paved runway.
+
+What it does not know: wind and slope. The altiports that are left downhill
+(Courchevel, Méribel, Megève, Alpe d'Huez, Mountain Air) are therefore never
+marked for the PC-24. A field with no runway length in the index is not marked
+either, and nor is one with only water.
+
+`scripts/test-dice.mjs` holds the rules (in `test:veld`). `npm run
+test:firstclimb` flies each type off the ground and holds `liftOffM` to 5%;
+`npm run test:startmenu` reads the line in the page.

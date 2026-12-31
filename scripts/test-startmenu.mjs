@@ -278,6 +278,32 @@ await evaluate(`(() => {
 const thumb = await until((s) => s.rows.length > 1);
 yes('a search there marks no row as if it were chosen', thumb.rows.length > 1 && thumb.lit === false, `${thumb.rows.length} rows`);
 
+console.log('\nToo short for the aeroplane');
+const pick = (type) => evaluate(`document.querySelector('.fly-start [data-aircraft="${type}"]').click()`);
+const placeRow = (place) => evaluate(`document.querySelector('.fly-start [data-place="${place}"]').innerText`);
+await pick('a380');
+await evaluate(`document.querySelector('.fly-start [data-region="Savoie and the Alps"]').click()`);
+const courchevel = await placeRow('lflj');
+yes('the A380 is told Courchevel is too short', /Too short for the A380/.test(courchevel), courchevel.split('\n').at(-1));
+yes('and nothing is said of Geneva', !/Too short/.test(await placeRow('lsgg')));
+const sideways = await evaluate(`(() => {
+  const sheet = document.querySelector('.fly-start .fly-picker__sheet');
+  return sheet.scrollWidth - sheet.clientWidth;
+})()`);
+yes('the line fits the width of a phone', sideways <= 0, `${sideways} px over`);
+const shortHits = () => evaluate(`document.querySelectorAll('.fly-start [data-ident] .fly-start__short').length`);
+await evaluate(`(() => {
+  const input = document.querySelector('.fly-start [data-el="find"] input');
+  input.value = 'LFLJ';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+})()`);
+await until((s) => s.rows.join() === 'LFLJ');
+yes('a searched field says it too', (await shortHits()) === 1);
+await pick('pc24');
+yes('for the PC-24 both rows fall silent: it leaves there downhill',
+  !/Too short/.test(await placeRow('lflj')) && (await shortHits()) === 0);
+await evaluate(`document.querySelector('.fly-start [data-region="Savoie and the Alps"]').click()`);
+
 console.log('\nThe time of day');
 for (const [name, width, height] of [
   ['laptop', 1280, 800], ['phone', 390, 844], ['small phone', 360, 640], ['phone on its side', 844, 390],

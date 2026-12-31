@@ -1,5 +1,13 @@
 # TODO
 
+## Te korte baan in het startmenu (2026-12-31)
+
+- [x] **Het startmenu zegt het als de baan te kort is voor het gekozen toestel** (2026-12-31)
+  Alle 43 velden werden aan elk toestel aangeboden; voor de A380 zijn er 37 te kort of onverhard, voor de A320 28. Nu een gele regel onder het veld, in de regio's en bij zoeken (`runwayneed.js`, `liftOffM` in `fleet.js`, gemeten in het vliegmodel). Kiezen mag nog steeds. `scripts/test-dice.mjs` (in `test:veld`), `npm run test:firstclimb`, `npm run test:startmenu`, `docs/flight-view.md`. Review 2026-12-31: rebase op #220 zonder conflict; de aanloop van alle vier de toestellen opnieuw gevlogen (507, 1.206, 2.060 en 1.959 m) en alle 43 velden nagelopen: baanlengte in de index klopt met de baaneinden. Beeld niet gezien. Tweede review 2026-12-31: op `main` gezet na #221–#224 (conflict alleen in tekst); geen extra download (dezelfde index als de dobbelsteen); niet gekopieerd door randomlander. `build`, `test-dice`, `test:firstclimb` (507, 1.206, 2.060, 1.959 m), `test:veld`, `test:approach`, `test:startmenu` groen.
+- [ ] **Joris kijkt**: `/fly.html`, A380, dan "Savoie and the Alps": is de gele regel duidelijk en niet te druk?
+- [ ] Wind en helling tellen niet mee; de PC-24 krijgt daarom geen regel op de altiports die bergaf vertrekken.
+- [ ] Bij een groot toestel de velden die wel passen bovenaan zetten.
+
 ## Snelheid: vliegtuigen op het platform (2026-12-31)
 
 - [x] **Elk vliegtuig op een veld kostte 10 tot 12 tekenopdrachten per beeld** (2026-12-31)
@@ -76,7 +84,7 @@
   Vier knoppen in het startmenu: Morning, Sunset, Night, Right now; in een link `?time=sunset` en `?time=night`. Ze volgen de zon van het veld (`lightInstant` in `pilotparams.js`), op 29.460 velden nagerekend, en een sprong neemt het licht mee. `npm run test:pilotparams`, `npm run test:startmenu`, `docs/flight-view.md`. Review 2026-12-31: menu en docs beloofden dat de zon na tien minuten onderging, maar de klok van het beeld staat stil; de tekst is aangepast. Beeld niet gezien.
 - [ ] **Joris kijkt**: `/fly.html`, tik Sunset en daarna Night: mooi licht, en blijft het 's nachts soepel op de tablet (niet gemeten)?
 - [ ] De zon staat stil tijdens een vlucht (`shouldAnimate: false` in `scene.js`), terwijl het verkeer wel doorloopt: de klok laten lopen, dan gaat hij bij Sunset echt onder.
-- [ ] Startmenu: waarschuwen als de baan te kort is voor het gekozen toestel (A380 op Courchevel).
+- [x] Startmenu: waarschuwen als de baan te kort is voor het gekozen toestel (2026-12-31, hierboven).
 ## Lichte toestellen kijken naar het weer (2026-12-30)
 
 - [x] **Cessna's vlogen door de mist en landden in het donker op gras** (2026-12-30)
