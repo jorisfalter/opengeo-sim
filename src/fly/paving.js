@@ -493,12 +493,15 @@ export const GLYPHS = {
 };
 
 /** Paint from the baseline at `at`, centred across the runway. */
-export function paintText(text, at) {
+export function paintText(text, at, { maxWidthM = Infinity } = {}) {
+  if (!(maxWidthM > 0)) return [];
   const chars = [...text].filter((c) => GLYPHS[c]);
   const advance = GLYPH_WIDTH_M + GLYPH_SPACING_M;
   const total = chars.length * advance - GLYPH_SPACING_M;
+  // Compress across the runway only, keeping the baseline and height.
+  const scale = Math.min(1, maxWidthM / total);
   return chars.flatMap((c, i) => GLYPHS[c].map((ring) => ring.map(([x, y]) => {
-    const right = i * advance - total / 2 + x * GLYPH_WIDTH_M / 5;
+    const right = (i * advance - total / 2 + x * GLYPH_WIDTH_M / 5) * scale;
     const ahead = y * GLYPH_HEIGHT_M / 9;
     return [at.x + at.dy * right + at.dx * ahead, at.y - at.dx * right + at.dy * ahead];
   })));
@@ -785,16 +788,7 @@ export function runwayMarks(runways, surfaces, to) {
   return out;
 }
 
-/**
- * How far up the runway the designator reaches, from the threshold.
- *
- * The centreline has to start past it. It did not: the first dash runs from
- * 48 m to 78 m at 45 cm either side of the centre, and the two digits sit at
- * 62.5 to 72.4 m with a 1.1 m gap between them — so every runway with a ref
- * got a white bar painted down the middle of its own number, and through the
- * middle of the L or the R below it. Seven of Schiphol's eleven painted
- * runway ways. Found by review and measured before it was believed.
- */
+/** Distance from the threshold to the last paint before the centreline. */
 export function designatorRun(name) {
   if (!name) return 0;
   const letter = /[LCR]$/.test(name);
@@ -930,11 +924,11 @@ export function runwayPaint(xy, widthM, ref = null, before = [0, 0], over = []) 
       let from = THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + DESIGNATOR_GAP_M;
       if (letter) {
         const at = alongLine(line, from);
-        if (at) out.push(...paintText(letter, at));
+        if (at) out.push(...paintText(letter, at, { maxWidthM: 2 * edge }));
         from += GLYPH_HEIGHT_M + GLYPH_LINE_GAP_M;
       }
       const at = alongLine(line, from);
-      if (at) out.push(...paintText(number, at));
+      if (at) out.push(...paintText(number, at, { maxWidthM: 2 * edge }));
     }
   }
   return out;

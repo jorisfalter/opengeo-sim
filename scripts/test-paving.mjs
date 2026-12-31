@@ -292,6 +292,19 @@ console.log('Baannummers en touchdownzone');
   const ys = dashesOnAxis.flat().map(([, y]) => y);
   check(Math.abs(Math.min(...ys) - 100) < 1e-6 && Math.max(...ys) <= 2900,
     'de hartlijn blijft tien meter vrij van beide baannummers');
+  for (const width of [10, 12, 13, 18]) {
+    const marks = runwayPaint([[0, 0], [1000, 0]], width, '09L/27R');
+    for (const end of [0, 1000]) {
+      const digits = marks.filter((ring) => ring.every(([x]) => {
+        const distance = Math.abs(x - end);
+        return distance >= 72 && distance <= 90;
+      }));
+      const across = digits.flat().map(([, y]) => y);
+      const limit = Math.min(5.5, width / 2 - PAINT_EDGE_M);
+      check(Math.abs(Math.max(...across) - limit) < 1e-6 && Math.abs(Math.min(...across) + limit) < 1e-6,
+        `${width} m breed: ${end ? '27' : '09'} blijft midden tussen de randstrepen`);
+    }
+  }
   const tiny = (ref) => runwayPaint([[0, 0], [0, 350]], 18, ref);
   check(JSON.stringify(tiny('36/18')) === JSON.stringify(tiny(null)),
     'op een korte baan zonder geschilderde nummers wijkt de hartlijn niet');
