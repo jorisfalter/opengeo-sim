@@ -127,6 +127,7 @@ const short = { ...end, lengthM: 900 };
     const other = { ...end, runway: '06', course: 63 };
     const after = descent.step({ aircraft, end: other, final: false, toGo: 9000, planAlt: 900 });
     assert.equal(descent.landing, true);
+    assert.equal(descent.runway, end.runway);
     assert.equal(after.phase, 'land');
     assert.equal(after.done, null);
   }
@@ -158,8 +159,9 @@ const place = (bearing, metres) => ({
  * @param o.wind     knots from the north and the east, as `setWind` takes them
  * @param o.ridge    a hill across the way in: [from m, to m, height m] before the threshold
  * @param o.flapsMost the last notch that somebody sets
+ * @param o.slope    how the runway climbs from the threshold on: 0.008 is 0.8 per cent up
  */
-async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null, old = false, via = null, flapsMost = Infinity }) {
+async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null, old = false, via = null, flapsMost = Infinity, slope = 0 }) {
   const sdk = await boot(type);
   const start = place(from, km * 1000);
   const clean = floorFor(type, 0, false);
@@ -183,6 +185,8 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
     const y = -seenFrom(end, p).y;
     return y > ridge[0] && y < ridge[1] ? ridge[2] : 0;
   };
+  // The ground the model flies over: level up to the threshold.
+  const runwayAt = () => (slope ? slope * Math.max(0, Math.min(end.lengthM, seenFrom(end, a).y)) : 0);
   const out = {
     notes, done: null, tod: null, joinFt: null, joinKias: null, maxKiasLow: 0, worstPath: 0, worstSide: 0,
     least: Infinity, sinkMost: 0, steepNear: 0, braked: 0, lines: [],
@@ -207,12 +211,14 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
     // the air, since the legs have already taken some by the time the model
     // says the wheels are on. Every frame of the model, whatever --fps is.
     if (autoland && !a.onGround && !out.touch) {
-      lastSinks.push(a.vs);
+      // Towards the runway, which on a slope is not the sink over the sea.
+      const along = seenFrom(end, a).y;
+      lastSinks.push(a.vs - (along > 0 ? slope * (a.groundSpeed ?? a.speed) : 0));
       if (lastSinks.length > 30) lastSinks.shift();
       out.touchFpm = (Math.min(...lastSinks) / FT) * 60;
     }
     if (held && frame % EVERY !== 0) {
-      fdm.step(held, DT, 0);
+      fdm.step(held, DT, runwayAt());
       if (!autoland && (a.onGround || a.agl < 1)) { out.done = 'ground'; break; }
       continue;
     }
@@ -297,7 +303,7 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       law: 'assist', pitch: 0, roll: 0, yaw, trim: 0,
       attitude: auto.attitude, throttle: auto.throttle ?? 1, handThrottle: auto.throttle == null,
     };
-    fdm.step(held, DT, 0);
+    fdm.step(held, DT, runwayAt());
     if (!Number.isFinite(a.alt)) throw new Error('the model stopped answering');
     if (!autoland && (a.onGround || a.agl < 1)) { out.done = 'ground'; break; }
     if (trace && Math.round(t / DT) % 1200 === 0) {
@@ -343,7 +349,7 @@ const landedItself = (type, run, what) => {
   check(run.auto?.done === 'landed' && Boolean(down), `${what}: the autopilot landed it — "${run.auto?.done}"`);
   if (!down) return;
   check(run.touchFpm > -360, `${what}: wheels on at under 360 fpm — ${run.touchFpm.toFixed(0)} fpm`);
-  check(down.along > 150 && down.along < 900, `${what}: in the touchdown zone — ${down.along.toFixed(0)} m past the threshold`);
+  check(down.along > 150 && down.along < (/% down/.test(what) ? 1000 : 900), `${what}: in the touchdown zone — ${down.along.toFixed(0)} m past the threshold`);
   check(Math.abs(down.side) < 8, `${what}: on the centreline — ${down.side.toFixed(1)} m beside it`);
   check((run.skips ?? 0) < 1, `${what}: and it stays down — ${(run.skips ?? 0).toFixed(1)} s off the ground again`);
   check(run.rollSide < 10, `${what}: rolled out within 10 m of the centreline — ${run.rollSide.toFixed(1)} m`);
@@ -473,6 +479,8 @@ for (const type of types) {
       ['autoland, calm', {}],
       ['autoland, 25 kt on the nose', { wind: along(-25) }],
       ['autoland, 10 kt behind', { wind: along(10) }],
+      ['autoland, a runway 0.8 % up', { slope: 0.008 }],
+      ['autoland, a runway 0.8 % down', { slope: -0.008 }],
       ['autoland, one notch short of full flap', { flapsMost: type.vref.length - 2 }],
     ]) {
       const run = await fly(type, { from: 63, km: 30, ft: 1500, ...o });

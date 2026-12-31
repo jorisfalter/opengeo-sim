@@ -8689,13 +8689,29 @@ So a slow frame costs softness and never the runway: every one of those is
 on the centreline and stops, and the worst of them is what letting go at
 200 ft was for everybody.
 
+A runway is not level, and the sink that counts is the one towards it. The
+flare therefore adds how fast the ground below is rising or falling (smoothed
+over 0.8 s, two per cent at most). Without that, both types floated over a
+runway 1.5 % downhill until they gave up and went around: it falls away as
+fast as the flare comes down. Now, measured towards the runway:
+
+| slope | A320 | A380 |
+|---|---|---|
+| 1.5 % down | 195 fpm, 516 m in | 293 fpm, 984 m in |
+| 0.8 % down | 210 fpm, 474 m in | 272 fpm, 946 m in |
+| 0.8 % up | 201 fpm, 348 m in | 347 fpm, 269 m in |
+| 1.5 % up | 231 fpm, 269 m in | 579 fpm, 207 m in, and it skips |
+
+0.8 % is the most a runway for airliners is given in its touchdown zone. With
+the runway eight metres above or below what the index says (before this, level),
+and with 30 % of the fuel, both land at 150 to 281 fpm.
+
 What it is not. The nose is not turned down the runway before the wheels: in
 a crosswind it lands in the crab it flew (9° for an A320 in twenty knots) and
 straightens on the roll, where a real one decrabs in the flare. The runway's
-slope and its width are not known to it, and it trusts the index for where
-the threshold is, as the needles do. The flare numbers are measured at the
-weights the test starts with; a much lighter aeroplane has not been flown.
+width is not known to it, and it trusts the index for where the threshold is,
+as the needles do. An A380 on a runway well uphill still lands firmly.
 And the Concorde, which could, does not: it still comes down final at 255 kt.
 
-`npm run test:descent` (every type, 250 checks), `--quick` in `test:veld`;
+`npm run test:descent` (every type), `--quick` in `test:veld`;
 in the page `node scripts/test-descent-page.mjs --autoland`.

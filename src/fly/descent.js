@@ -68,6 +68,12 @@ const FLARE_FROM_M = 400;
 const TOUCH_SINK = 0.75;
 /** The flare begins this many seconds of the sink above the runway, or the type's own `apFlare`. */
 const FLARE_S = 5;
+/**
+ * The steepest runway the flare follows, up or down: airliners are not given
+ * more than two per cent. What is steeper is a bank before the threshold or a
+ * step in the terrain, and no runway.
+ */
+const SLOPE_MOST = 0.02;
 /** And the levers close with this much under the wheels: metres. */
 const RETARD_M = 1.5;
 /** Still in the air this far down the runway is not a landing: a share of its length. */
@@ -135,6 +141,8 @@ export function createDescent(type, { onNotice } = {}) {
   let landing = false; // past the minimums and still the autopilot's
   let flare = null; // { k }: the sink asked for, a second of height above the wheels
   let touched = false;
+  let under = null; // the height of the ground below last time, and how fast that changes
+  let rising = 0;
   let landOn = null; // the runway end it is landing on
   let said = {};
 
@@ -149,6 +157,8 @@ export function createDescent(type, { onNotice } = {}) {
     landing = false;
     flare = null;
     touched = false;
+    under = null;
+    rising = 0;
     landOn = null;
     said = {};
   };
@@ -165,6 +175,8 @@ export function createDescent(type, { onNotice } = {}) {
      * plan says: on the wheels the way in is over, and the roll-out is not.
      */
     get landing() { return landing; },
+    /** The runway it is landing on, whichever is in use by now. */
+    get runway() { return landOn?.runway ?? null; },
     /** Whether the top of descent is behind. */
     get descending() { return slope !== null; },
 
@@ -340,7 +352,16 @@ export function createDescent(type, { onNotice } = {}) {
             idle: true, stop: true, yaw: clamp((want - off) * ROLL_PEDAL, -1, 1), done: slow ? 'landed' : null,
           };
         }
-        const sinking = Math.max(0, -(a.vs ?? 0));
+        // The sink that counts is the one towards the runway, and a runway
+        // is not level: down a slope of one and a half per cent it falls away
+        // as fast as the flare comes down, and that floated to a go-around.
+        const height = a.alt - wheels;
+        if (under !== null && dt > 0 && Number.isFinite(height)) {
+          const most = SLOPE_MOST * groundSpeed;
+          rising += (clamp((height - under) / dt, -most, most) - rising) * Math.min(1, dt / 0.8);
+        }
+        under = Number.isFinite(height) ? height : null;
+        const sinking = Math.max(0, rising - (a.vs ?? 0));
         if (!flare && -at.y < FLARE_FROM_M && wheels < sinking * (type.apFlare ?? FLARE_S)) {
           // From here the sink goes with the height that is left: the same
           // share of it every second, which is a curve that ends on the runway.
@@ -351,7 +372,7 @@ export function createDescent(type, { onNotice } = {}) {
           return { alt: cmd, vs: 0, sink, speed, heading, brake, phase: 'final', done: 'high', path: wanted };
         }
         if (flare) {
-          const sinkAsked = -Math.max(TOUCH_SINK, wheels * flare.k);
+          const sinkAsked = rising - Math.max(TOUCH_SINK, wheels * flare.k);
           // The levers close just above the runway and stay closed: sooner,
           // and the nose drops with the thrust before the wheels are there
           // (an A320 at ten feet: 190 fpm became 305 in the last two seconds).

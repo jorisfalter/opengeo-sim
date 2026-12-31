@@ -4097,13 +4097,15 @@ async function main() {
           // The autoland is over: at a taxiing pace on the centreline, the
           // brakes on. From here it is an aeroplane on the ground.
           navLeg = null;
+          // Not the plan's: on the wheels that may have gone to another end.
+          const landedOn = descent.runway ?? landing.runway;
           descent.reset();
           autoMode = 'off';
           apArm.hdg = false;
           apArm.alt = false;
           apArm.spd = false;
           showAp();
-          panel.notice(`Autoland complete on runway ${landing.runway} — autopilot off, brakes on (B lets them go)`);
+          panel.notice(`Autoland complete on runway ${landedOn} — autopilot off, brakes on (B lets them go)`);
           input = { law: axes.law, handDt: wall, pitch: axes.pitch, roll: axes.roll, yaw: pedals, trim: axes.trim, throttle: 0 };
         } else if (down?.done) {
           // Two hundred feet: the landing is flown by hand. Or it is not
