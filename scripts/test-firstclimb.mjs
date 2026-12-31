@@ -38,7 +38,8 @@ check(low(-700), 'lit on an approach with the wheels up');
 check(low(0), 'lit in level flight that low with the wheels up');
 check(!low(-700, true), 'silent on an approach with the wheels down');
 
-async function fly(type) {
+/** The steps from start to end; or with `full`, all the power and only as far as wheels off. */
+async function fly(type, { full = false } = {}) {
   const sdk = await JSBSimSdk.create({ moduleUrl: wasmModuleUrl, wasmUrl: wasmBinaryUrl, log: { console: false } });
   for (const path of type.files) {
     sdk.writeDataFile(path, await readFile(new URL(`../public/fdm/${path}`, import.meta.url), 'utf8'));
@@ -58,6 +59,7 @@ async function fly(type) {
   let askedAt = null; // height when the flaps were asked for
   let lost = 0;
   let doneAt = null;
+  let run = null; // metres from brake release to wheels off
   let t = 0;
   for (; t < 330 && (doneAt === null || t < doneAt + 30); t += DT) {
     const was = stage;
@@ -71,6 +73,7 @@ async function fly(type) {
     if (stage === 'done') doneAt ??= t;
     if (askedAt !== null) lost = Math.max(lost, askedAt - a.agl);
     let pitch = 0;
+    if (full && stage === 'rotate') lever = Math.min(1, lever + 0.5 * DT);
     if (since > REACT_S) {
       if (stage === 'brake') {
         brakes = false;
@@ -91,13 +94,17 @@ async function fly(type) {
     }
     if (stage === 'rotate' && a.kias >= type.rotateKias) pitch = 1;
     fdm.step({ law: 'assist', pitch, roll: 0, yaw: 0, trim: 0, throttle: lever, handDt: DT }, DT, 0);
+    if (run === null && !a.onGround && a.agl - type.parkedCg > 1) {
+      run = (a.lon - 5) * 111320 * Math.cos(52 / DEG);
+      if (full) break;
+    }
     if (!a.gear && !a.onGround) {
       for (const word of warningsFor(a, { brakes, aglFt: a.agl / FT }, type)) lit[word] = (lit[word] ?? 0) + DT;
     }
   }
   const end = { stage, flaps: a.flaps, kias: a.kias, ft: a.agl / FT };
   fdm.destroy?.();
-  return { seen, lit, lost: lost / FT, doneAt, end };
+  return { seen, lit, lost: lost / FT, doneAt, end, run };
 }
 
 const types = Object.values(FLEET).filter((type) => !only || type.id === only);
@@ -105,10 +112,13 @@ if (!types.length) throw new Error(`no such aeroplane: ${only}`);
 for (const type of types) {
   console.log(`\n${type.name}`);
   const { seen, lit, lost, doneAt, end } = await fly(type);
+  const { run } = await fly(type, { full: true });
   const red = Object.entries(lit).map(([word, s]) => `${word} ${s.toFixed(1)} s`).join(', ') || 'none';
   console.log(`     ${seen.join(' → ')} at ${doneAt?.toFixed(0)} s; red after gear up: ${red}; ` +
     `${lost.toFixed(0)} ft lost after the flaps line; ends at ${end.kias.toFixed(0)} kt, ${end.ft.toFixed(0)} ft`);
   check(end.stage === 'done', 'doing what it says gets to the end of the steps');
+  check(Math.abs(run - type.liftOffM) < type.liftOffM * 0.05,
+    `off the ground after ${run?.toFixed(0)} m at full power, where the start menu counts on ${type.liftOffM}`);
   check(end.flaps === 0, 'with the flaps in');
   check(!lit.GEAR, 'and no GEAR warning for having raised the gear');
   check(lost < 500, 'and never half the thousand feet that line waits for lost again');

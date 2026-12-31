@@ -100,6 +100,10 @@ export const FLEET = {
     // 893 m at full weight; at the 7 t flown here the model leaves the ground
     // after some 400 m of grass and stops in 570, so Bovec's 850 is enough.
     minRunwayFt: 2750,
+    // Brake release to wheels off at sea level, at full power
+    // (scripts/test-firstclimb.mjs measures it): what the start menu calls a
+    // runway too short by (runwayneed.js).
+    liftOffM: 510,
     // Built for grass, gravel and snow, and the only one here that is.
     unpaved: true,
     // The stand spacing this aeroplane wants, in metres, when it is put on a
@@ -219,6 +223,7 @@ export const FLEET = {
     // airport with a terminal has, and there are eight times as many of those
     // in the index as there are A380 fields.
     minRunwayFt: 6560,
+    liftOffM: 1210,
     // 35.8 m of span, so a code C stand: 34 m of pitch, which is what the
     // measurement finds at Nice, Rotterdam and Schiphol's D pier.
     standPitchM: 34,
@@ -353,6 +358,7 @@ export const FLEET = {
     // sets the figure, with a couple of hundred metres in hand. Anything
     // shorter and the dice would be rolling for a crash.
     minRunwayFt: 9800,
+    liftOffM: 2060,
     // 79.75 m of span, which is code F and the reason the stand has to be
     // chosen rather than taken: 68 m of pitch picks out Schiphol's E and S
     // stands and refuses every light-aircraft apron in the index.
@@ -479,6 +485,7 @@ export const FLEET = {
     // did: an aeroplane with no flaps that leaves the ground at 240 knots
     // needs most of Heathrow's 09R.
     minRunwayFt: 10000,
+    liftOffM: 1960,
     // 25.6 m of span, which is code C — narrower than an A320. A stand that
     // takes a 737 takes a Concorde, which is how it worked at Heathrow.
     standPitchM: 30,

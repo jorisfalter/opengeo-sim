@@ -17,6 +17,7 @@ import { cityOf, loadAirportNames, loadAirports, matchedAlias, nearestAirports, 
 import { fieldsNearYou, loadTowns, namesATown, searchRows, townWhere } from './towns.js';
 import { DEFAULT_TYPE, FLEET, typeFor } from './fleet.js';
 import { createDice, isCensored } from './dice.js';
+import { runwayTrouble } from './runwayneed.js';
 
 // No region is open to begin with, and that is deliberate. Opening one puts
 // thirteen fields between the regions and everything else, and the dice and
@@ -110,7 +111,20 @@ export function askWhereToStart(params) {
   document.body.append(menu);
   const el = (name) => menu.querySelector(`[data-el="${name}"]`);
 
+  // What the index knows of the hand-picked fields, by code, once it is here.
+  let surveyed = new Map();
+  const codeOf = (place) => (place.airport ?? place.icao)?.toUpperCase();
+  const downhill = new Set(PLACES.filter((place) => place.end === 'high').map(codeOf));
+  /** The line under a field that the chosen aeroplane cannot leave from. */
+  const warn = (field) => {
+    const trouble = field && runwayTrouble(aircraft, field, { downhill: downhill.has(field.ident) });
+    return trouble ? `<span class="fly-start__short">${escape(trouble)}</span>` : '';
+  };
+  const warnPlace = (place) => warn(surveyed.get(codeOf(place)));
+
+  let region = null;
   const showRegion = (group) => {
+    region = group;
     for (const button of menu.querySelectorAll('[data-region]')) {
       button.classList.toggle('is-on', button.dataset.region === group);
       button.setAttribute('aria-expanded', String(button.dataset.region === group));
@@ -120,9 +134,19 @@ export function askWhereToStart(params) {
         (place) =>
           `<li><button type="button" data-place="${escape(place.id)}"><strong>${escape(
             place.name,
-          )}</strong><span>${escape(place.note ?? '')}</span></button></li>`,
+          )}</strong><span>${escape(place.note ?? '')}</span>${warnPlace(place)}</button></li>`,
       )
       .join('');
+  };
+
+  // In place, and not by drawing the list again: that would take the focus
+  // off the row somebody has walked to with Tab.
+  const warnRegion = () => {
+    if (!region) return;
+    for (const button of el('fields').querySelectorAll('[data-place]')) {
+      button.querySelector('.fly-start__short')?.remove();
+      button.insertAdjacentHTML('beforeend', warnPlace(PLACES.find((place) => place.id === button.dataset.place)));
+    }
   };
 
   // Which aeroplane, kept here until the start is settled. It goes back into
@@ -138,6 +162,16 @@ export function askWhereToStart(params) {
     }
   };
   showAircraft();
+
+  // The dice have asked for the index already, so this costs no download. A
+  // region opened before it landed gets its warnings when it does.
+  const coded = new Set(PLACES.map(codeOf).filter(Boolean));
+  loadAirports()
+    .then((list) => {
+      surveyed = new Map(list.filter((field) => coded.has(field.ident)).map((field) => [field.ident, field]));
+      warnRegion();
+    })
+    .catch(() => {});
 
   // Roll the dice ahead and say so. Which field is coming is not shown — that
   // would be the one thing a surprise cannot survive — but whether it is
@@ -235,7 +269,9 @@ export function askWhereToStart(params) {
     if (button.dataset.aircraft) {
       aircraft = typeFor(button.dataset.aircraft);
       showAircraft();
+      warnRegion();
       if (here) showNear();
+      else if (rows().length) showHits();
       // A different aeroplane wants a different runway, so the queue is
       // re-rolled: the fields that are still long enough stay where they are,
       // including one that has already been fetched.
@@ -370,7 +406,7 @@ export function askWhereToStart(params) {
             why.filter(Boolean).join(' · '),
           )} · ${Math.round((field.runways[0]?.lengthFt ?? 0) * 0.3048)} m ${escape(
             field.runways[0]?.surface ?? '',
-          )}${isCensored(field.ident) ? ' · photograph censored' : ''}</span></button></li>`,
+          )}${isCensored(field.ident) ? ' · photograph censored' : ''}</span>${warn(field)}</button></li>`,
       )
       .join('');
     mark(rows().find((row) => row.dataset.ident === wanted) ?? rows()[0] ?? null);

@@ -2093,6 +2093,12 @@ body {
   font-size: 12px;
 }
 
+/* A field the chosen aeroplane cannot leave from. Said in words as well as in
+   the amber the glass uses for a caution, and still a button: try it. */
+.fly-start li .fly-start__short {
+  color: #ffd166;
+}
+
 /* The list of fields is empty until a region is opened, and an empty list
    still kept its 16 px of margin between the regions and the dice. */
 .fly-start [data-el='fields']:empty {
