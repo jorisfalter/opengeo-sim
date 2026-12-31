@@ -42,6 +42,12 @@ import {
   paintText,
   tdzPairs,
   frameAt,
+  HOLD_DASH_M,
+  HOLD_GAP_M,
+  HOLD_LINE_M,
+  holdBars,
+  holdDistanceOf,
+  holdingPositions,
   lengthOf,
   patch,
   ribbon,
@@ -1155,6 +1161,121 @@ console.log('\nEen taxilijn die op zichzelf terugkomt (VTBS C6, gevonden door ra
   const rings = paintRibbons(c6, 0.5);
   check(rings.length === 29 && rings.every((ring) => !ringCrossesItself(ring)), 'in stukken niet meer', `${rings.length} stukken`);
   check(paintRibbons([[0, 0], [20, 0], [40, 4]], 0.5).length === 1, 'een gewone lijn blijft een stuk');
+}
+
+console.log('\nDe wachtpositie voor de baan: vier gele lijnen over elke taxibaan die erop komt');
+{
+  // In metres straight away: `to` is the identity, x east, y north.
+  const flat = (p) => p;
+  const runway = (ref, points, width = 45, surface = 'asphalt') => ({ kind: 'runway', ref, width, surface, area: false, points });
+  const taxi = (points, extra = {}) => ({ kind: 'taxiway', ref: null, width: 23, surface: 'asphalt', area: false, points, ...extra });
+  const holdsOf = (surfaces) => {
+    const sorted = sortSurfaces(surfaces);
+    const { runways } = runwaysOf(sorted.filter((s) => !unpaved(s)), flat, null);
+    return holdingPositions(runways, sorted, flat);
+  };
+  const north = runway('18/36', [[0, -1500], [0, 1500]]);
+  check(holdDistanceOf(45) === 90 && holdDistanceOf(30) === 75 && holdDistanceOf(23) === 60 && holdDistanceOf(18) === 40,
+    'op 90, 75, 60 en 40 m van de hartlijn, naar de breedte van de baan (Annex 14, tabel 3-2)');
+  check(holdDistanceOf(0) === 90 && holdDistanceOf(200) === 115, 'zonder breedte als een baan van 45 m, en nooit op de baan zelf');
+
+  const one = holdsOf([north, taxi([[400, 200], [0, 200]])]);
+  check(one.length === 1 && Math.abs(one[0].x - 90) < 1e-6 && Math.abs(one[0].y - 200) < 1e-6,
+    'een taxibaan haaks op de baan: één wachtpositie, 90 m van de hartlijn', JSON.stringify(one.map((h) => [h.x, h.y])));
+  check(one[0]?.dx < -0.99, 'en de richting wijst naar de baan');
+  const across = holdsOf([north, taxi([[-400, -300], [400, -300]])]);
+  check(across.length === 2 && across.map((h) => Math.round(h.x)).sort((a, b) => a - b).join() === '-90,90',
+    'een taxibaan over de baan heen: aan elke kant een', across.map((h) => Math.round(h.x)).join(', '));
+  const reversed = holdsOf([north, taxi([[0, 200], [400, 200]])]);
+  check(reversed.length === 1 && reversed[0].dx < -0.99, 'ook als de lijn van de baan af getekend is');
+  const narrow = holdsOf([runway('09/27', [[-600, 0], [600, 0]], 18), taxi([[0, -200], [0, 0]], { width: 10 })]);
+  check(narrow.length === 1 && Math.abs(narrow[0].y + 40) < 1e-6, 'bij een baan van 18 m op 40 m', narrow.map((h) => h.y.toFixed(1)).join());
+  // A taxiway that stops between the line and the runway: the way on to it is a way of its own.
+  check(holdsOf([north, taxi([[300, 0], [60, 0]]), taxi([[60, 0], [0, 0]])]).length === 1,
+    'een taxibaan in twee stukken, gedeeld binnen de lijn: één wachtpositie');
+  check(holdsOf([north, taxi([[300, 0], [90, 0]]), taxi([[90, 0], [0, 0]])]).length === 1,
+    'en gedeeld precies óp de lijn ook maar één');
+
+  // Running alongside: a parallel taxiway at 85-95 m that wanders across the line.
+  const wander = [];
+  for (let y = -1400; y <= 1400; y += 50) wander.push([90 + 5 * Math.sin(y / 60), y]);
+  check(holdsOf([north, taxi(wander)]).length === 0, 'een parallelle taxibaan die rond de lijn slingert: niets');
+  // In across the line and out again without coming near the runway.
+  check(holdsOf([north, taxi([[300, 0], [70, 100], [300, 200]])]).length === 0,
+    'een taxibaan die binnen de lijn komt en weer weggaat zonder de baan te raken: niets');
+  // Past the end of the runway the taxiway goes round it, not on to it.
+  check(holdsOf([north, taxi([[300, 1700], [0, 1700]])]).length === 0, 'voorbij het einde van de baan: niets');
+  check(holdsOf([north, taxi([[400, 200], [0, 200]], { surface: 'grass' })]).length === 0, 'een taxibaan van gras: niets');
+  check(holdsOf([runway('18/36', [[0, -1500], [0, 1500]], 45, 'grass'), taxi([[400, 200], [0, 200]])]).length === 0,
+    'bij een grasbaan: niets (die heeft geen geel)');
+  check(holdsOf([north, taxi([[400, 200], [0, 200]], { kind: 'taxilane' })]).length === 0,
+    'een rijstrook over het platform is geen weg op de baan: niets');
+  // Two runways crossing: a taxiway along the second one, on to the first,
+  // would get its lines on the second's asphalt.
+  const crossing = runway('09/27', [[-1500, 0], [1500, 0]]);
+  const onOther = holdsOf([north, crossing, taxi([[400, 5], [0, 5]])]);
+  check(onOther.every((h) => Math.abs(h.y) > 25), 'niet op de verharding van een andere baan',
+    onOther.map((h) => `${h.ref} ${h.x.toFixed(0)},${h.y.toFixed(0)}`).join('; '));
+  // One entry mapped twice, five metres apart: one set of lines.
+  check(holdsOf([north, taxi([[400, 200], [0, 200]]), taxi([[400, 205], [0, 205]])]).length === 1,
+    'een taxibaan die twee keer gemapt is: één set lijnen');
+  check(holdsOf([north, taxi([[400, 200], [0, 200]]), taxi([[400, 260], [0, 260]])]).length === 2,
+    'twee taxibanen 60 m uit elkaar: twee');
+
+  // The lines themselves.
+  const at = { x: 90, y: 200, dx: -1, dy: 0 };
+  const rings = holdBars(at, 23);
+  const xs = (ring) => ring.map((p) => p[0]);
+  const ys = (ring) => ring.map((p) => p[1]);
+  const lines = new Map();
+  for (const ring of rings) {
+    const x = Math.round(((Math.min(...xs(ring)) + Math.max(...xs(ring))) / 2) * 100) / 100;
+    if (!lines.has(x)) lines.set(x, []);
+    lines.get(x).push(ring);
+  }
+  const order = [...lines.keys()].sort((a, b) => b - a); // the waiting side first: furthest from the runway
+  check(order.length === 4, 'vier lijnen', order.join(', '));
+  const step = HOLD_LINE_M + HOLD_GAP_M;
+  check(order.every((x, i) => Math.abs(x - (90 + 1.5 * step - i * step)) < 1e-6), 'om de 0,6 m, het midden op de positie');
+  const spanOf = (group) => Math.max(...group.flatMap(ys)) - Math.min(...group.flatMap(ys));
+  check(lines.get(order[0]).length === 1 && lines.get(order[1]).length === 1
+    && Math.abs(spanOf(lines.get(order[0])) - 22) < 1e-6,
+    'de twee aan de wachtkant doorgetrokken, van rand tot rand min een halve meter');
+  const dashed = lines.get(order[3]);
+  check(lines.get(order[2]).length === dashed.length && dashed.length >= 9
+    && dashed.every((ring) => Math.abs(spanOf([ring]) - HOLD_DASH_M) < 1e-6)
+    && spanOf(dashed) <= 22 + 1e-6,
+    'de twee aan de baankant gestreept, binnen de taxibaan', `${dashed.length} streepjes per lijn`);
+  check(rings.every((ring) => Math.abs(Math.max(...xs(ring)) - Math.min(...xs(ring)) - HOLD_LINE_M) < 1e-6), 'elke lijn 0,3 m breed');
+
+  // And at the baked fields: a holding position at every runway, never one
+  // on a runway's own asphalt.
+  const tally = [];
+  let none = [];
+  let onAsphalt = 0;
+  for (const file of readdirSync('public/fly/paving').filter((f) => f.endsWith('.json'))) {
+    const data = JSON.parse(readFileSync(`public/fly/paving/${file}`, 'utf8'));
+    const surfaces = sortSurfaces(data.surfaces);
+    const { to } = frameAt(...surfaces[0].points[0]);
+    const { runways } = runwaysOf(surfaces.filter((s) => !unpaved(s)), to, null);
+    const holds = holdingPositions(runways, surfaces, to);
+    tally.push(`${data.icao} ${holds.length}`);
+    none = none.concat([...runways.keys()].filter((ref) => !holds.some((h) => h.ref === ref)).map((ref) => `${data.icao} ${ref}`));
+    for (const [ref, { axis, ends }] of runways) {
+      const [ux, uy] = axis.unit;
+      const half = Math.max(...surfaces.filter((s) => s.kind === 'runway' && !s.area && s.ref === ref).map(widthOf)) / 2;
+      for (const h of holds) {
+        for (const [x, y] of holdBars(h, h.width).flat()) {
+          const rx = x - axis.centre[0];
+          const ry = y - axis.centre[1];
+          const along = rx * ux + ry * uy;
+          if (along > ends.lo && along < ends.hi && Math.abs(-rx * uy + ry * ux) < half) onAsphalt += 1;
+        }
+      }
+    }
+  }
+  check(none.length === 0, 'op de gebakken velden heeft elke verharde baan een wachtpositie', none.join(', ') || tally.join(', '));
+  check(onAsphalt === 0, 'en geen enkele lijn ligt op de baan zelf', `${onAsphalt} hoeken`);
 }
 
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);

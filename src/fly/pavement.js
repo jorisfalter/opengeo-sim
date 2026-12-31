@@ -50,6 +50,8 @@ import {
   TAXI_LINE_M,
   baysFor,
   frameAt,
+  holdBars,
+  holdingPositions,
   jointsFor,
   paintRibbons,
   ribbon,
@@ -126,7 +128,7 @@ export function createPavement(viewer, { source = null } = {}) {
   // The field that last came back empty: only that one waits before it is
   // asked again, not the next field along.
   let retryFor = null;
-  let counts = { surfaces: 0, strips: 0, worn: 0, paint: 0, drawn: 0 };
+  let counts = { surfaces: 0, strips: 0, worn: 0, paint: 0, holds: 0, drawn: 0 };
   // Where the payload came from, when the source says: baked, shelf,
   // network, or index for the drawn runway alone.
   let origin = null;
@@ -142,7 +144,7 @@ export function createPavement(viewer, { source = null } = {}) {
     layers = [];
     aimed = [];
     tinted = [];
-    counts = { surfaces: 0, strips: 0, worn: 0, paint: 0, drawn: 0 };
+    counts = { surfaces: 0, strips: 0, worn: 0, paint: 0, holds: 0, drawn: 0 };
   };
 
   /**
@@ -519,6 +521,14 @@ export function createPavement(viewer, { source = null } = {}) {
           }));
         }
       }
+      // Where each taxiway comes on to a runway, the yellow lines of the
+      // holding position across it (paving.js). With the taxi lines: the
+      // same yellow, so where the two overlap nothing has to win.
+      const holds = holdingPositions(runways, surfaces, to);
+      for (const at of holds) {
+        for (const mark of holdBars(at, at.width)) taxiPaint.push(instance(ringToPositions(mark, from), TAXI_PAINT));
+      }
+      counts.holds = holds.length;
       counts.paint = paint.length + taxiPaint.length;
       // The paint goes on last, over everything, which is also the order a
       // painter uses; the runway's white over the taxiway's yellow.
