@@ -22,6 +22,8 @@ import { cleared, hourIn, lightFlying, mayGo } from './vfr.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { sharedLiveries } from './livery.js';
+import { createApron, onGlobe, slopeOf, slopePoints, still as standingBy, working } from './apron.js';
+import { createApronFleet } from './apronfleet.js';
 import { airlineLand } from './accents.js';
 import { createEnroute, heightWords } from './enroute.js';
 import { phrase, windWords } from './radio.js';
@@ -65,8 +67,11 @@ const STANDING_MS = 2000;
 const LEAD_SLICE_MS = 5;
 const LEAD_SHARE = 0.2;
 const FRAME_MS = 16;
+// The vehicles round the aeroplanes: round this many stands, nearest first, and not from high up.
+const SETS = { screen: 80, touch: 20 };
+const SETS_BELOW_M = 1500;
 
-export function createTower(viewer, { radio, traffic, nearest, around = () => [], area, report, sky = () => null, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
+export function createTower(viewer, { radio, traffic, nearest, around = () => [], area, report, sky = () => null, qnh, sign, when = () => Date.now() / 1000, night = () => 0, vehicles = true, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
   let sim = null;
   let field = null;
   let building = null;
@@ -263,6 +268,13 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.flatMap((s) => [s.at, { ...s.spot, heading: s.at.heading }]),
     }) : [];
     filling = false;
+    // Tugs, loaders and trucks, where airliners stand on real stands: apron.js.
+    if (vehicles && airline && ground && made.stands.length && !made.laidOut) {
+      const share = working(localHour(place_.lon, when()));
+      made.apron = createApron(made.stands, (c) => unit('busy', c.sign ?? c.id) < share);
+      made.standby = made.still.map((c) => ({ c, origin: { lat: c.lat, lon: c.lon, course: c.heading, h: 0 }, slope: null, set: standingBy(c, share) })).filter((s) => s.set.length);
+      for (const s of [...made.apron.stands, ...made.standby]) s.points = slopePoints(s.origin);
+    }
     await level(made, small);
     // As it would be had you been here all along: somebody on final, somebody
     // taxiing, somebody at the hold.
@@ -293,10 +305,16 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     const cells = new Map();
     const cell = fine ? (p) => `${Math.round(p.lat * 1e6)},${Math.round(p.lon * 1e6)}`
       : (p) => `${Math.round(p.lat * 5000)},${Math.round(p.lon * 3500)}`;
+    const served = made.apron ? [...made.apron.stands, ...made.standby] : [];
     const points = [...made.points, ...made.still, ...strips.flat()];
     for (const p of points) if (!cells.has(cell(p))) cells.set(cell(p), Cartographic.fromDegrees(p.lon, p.lat));
-    await sampleTerrainMostDetailed(viewer.terrainProvider, [...cells.values()]);
+    // How a stand slopes shows under a truck: those points each for themselves.
+    const slopes = served.flatMap((s) => s.points).map((p) => [p, Cartographic.fromDegrees(p.lon, p.lat)]);
+    await sampleTerrainMostDetailed(viewer.terrainProvider, [...cells.values(), ...slopes.map(([, at]) => at)]);
     for (const p of points) p.h = cells.get(cell(p)).height;
+    for (const [p, at] of slopes) p.h = at.height;
+    // On the height its aeroplane is drawn at, which is the one of its cell.
+    for (const s of served) { s.slope = slopeOf(s.points); s.origin.h = (s.c ? s.c.h : s.stand.out.line[0].h) ?? s.points[0].h ?? 0; }
     runwayHeights = new Map(strips.map((strip, i) => [[made.landing, made.departing][i], strip.map((p) => p.h ?? 0)]));
   }
   const runwayHeight = (end, along) => {
@@ -390,6 +408,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         ground = nearHeight(line, c.phase === 'parked' ? 0 : c.s ?? 0);
       }
       if (!Number.isFinite(ground)) continue;
+      c.ground = ground; // for the tug on its nose wheel
       const entity = entityFor(c);
       if (!entity) continue;
       seen.add(c.id);
@@ -456,6 +475,37 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       shown.delete(id); placed.delete(id);
     }
   }
+  // What is drawn of the vehicles now: which sets are at rest, and since when.
+  let fleet = null;
+  let restKey = '';
+  let nearSets = [];
+  let setsAt = 0;
+  function serve(dt, me) {
+    const { apron, standby } = sim;
+    if (!apron) return;
+    apron.update(dt);
+    const now = performance.now();
+    const low = me.aglM < SETS_BELOW_M;
+    if (low) fleet ??= createApronFleet(viewer, field, { h: sim.stands[0].out.line[0].h ?? 0, reach: max < 20 ? 1500 : 2500 });
+    if (!fleet) return;
+    fleet.show(low);
+    if (!low) return;
+    fleet.light(Math.min(1, night() * 1.3), now / 1000);
+    if (now - setsAt > STANDING_MS || !nearSets.length) {
+      setsAt = now;
+      // Only round an aeroplane that is drawn, and none of a stand you are on.
+      const shut = me.onGround ? (me.span ?? 30) / 2 + 12 : 0;
+      nearSets = [...apron.stands.filter((s) => !s.craft || shown.has(s.craft.id)), ...standby.filter((s) => placed.has(s.c.id))]
+        .map((s) => ({ s, d: metres(me, s.origin) })).filter(({ d }) => d > shut)
+        .sort((a, b) => a.d - b.d).slice(0, max < 20 ? SETS.touch : SETS.screen).map(({ s }) => s);
+    }
+    const driving = nearSets.filter((s) => s.moving);
+    const resting = nearSets.filter((s) => !s.moving);
+    const key = resting.map((s) => (s.c ? s.c.id : `${s.stand.ref}${s.origin.lat}/${s.craft?.id ?? ''}/${s.u.loader.s > 0}`)).join();
+    const of = (s) => (s.set ? s.set.map((v) => ({ ...v, ...onGlobe(s, v) })) : apron.vehicles(s));
+    if (key !== restKey) { restKey = key; fleet.rest(resting.flatMap(of)); }
+    fleet.moving(driving.flatMap(of));
+  }
   function nearHeight(track, s) {
     if (!track) return NaN;
     let i = 1;
@@ -468,6 +518,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   function close() {
     for (const entity of shown.values()) viewer.entities.remove(entity);
     shown.clear(); placed.clear();
+    fleet?.destroy(); fleet = null; restKey = ''; nearSets = [];
     sim = null; field = null; mine = null; landOn = null; kept = null; quiet = false;
   }
 
@@ -570,6 +621,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     },
     /** The moving aeroplanes as drawn this frame, for their lamps (craftlights.js). */
     get lit() { return enabled && sim ? lit : []; },
+    /** The vehicles on the apron, for the checks. */
+    get apron() { return sim?.apron ? { stands: sim.apron.stands.length, standby: sim.standby.length, near: nearSets.length, boxes: fleet?.boxes ?? [0, 0] } : null; },
     /** Whether the field has you on a runway: your strobes go on there (craftlamps.js). */
     get onRunway() { return Boolean(enabled && sim && sim.player.on === 'runway'); },
     /** For the map. */
@@ -689,6 +742,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         sim.update(dt, me);
         if (now - stoodAt > STANDING_MS) { stoodAt = now; stand(me); }
         draw(me);
+        serve(dt, me);
       }
       // Nobody to talk to at a strip: the others see you and keep out of your
       // way, and that is all a strip does. Its frequencies are not yours.

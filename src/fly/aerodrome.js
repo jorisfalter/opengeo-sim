@@ -61,7 +61,10 @@ const BACKTRACK = { left: 2000, share: 0.85, least: 240, taxi: 11, turn: 3 };
 const LINED_UP_S = 30; // what lining up takes where the way on is at the end: LINE_UP_S allows for it
 const PUSH_LOOK_M = 700; // how far ahead of a taxiing aeroplane a push is held for it
 const PUSH_CLEAR_M = 60; // and how close to the push counts as in the way
-const PUSH_S = 90; // about how long a push takes, tug off included
+// Between the call for the push and the push: the loader, the baggage and the
+// fuel truck drive clear, and the tug hooks on (apron.js).
+export const PREP_S = 25;
+const PUSH_S = 90 + PREP_S; // about how long a push takes, tug on and off included
 // A taxiway that crosses a runway is on it for its width, or three times that
 // at a slant. A way that stays on it for longer than this runs along it.
 const CROSSING_M = 300;
@@ -1368,12 +1371,13 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     }
     if (c.phase === 'push') {
       // Backwards behind the tug, and swung round to face the way out.
+      if (t < PREP_S) return;
       c.s = Math.min(c.reach, c.s + 1.4 * dt);
       const now = on(c.stand.out, c.s);
       Object.assign(c, { lat: now.lat, lon: now.lon });
       const turn = clamp((c.s - c.reach * 0.45) / (c.reach * 0.55), 0, 1);
       c.heading = c.nose + wrap(on(c.stand.out, c.reach + 8).heading - c.nose) * turn;
-      if (c.s >= c.reach && t > c.reach / 1.4 + 35) {
+      if (c.s >= c.reach && t > PREP_S + c.reach / 1.4 + 35) {
         c.path = c.stand.out; c.stand.taken = null; c.stand = null; c.speed = 0;
         enter(c, 'taxiOut');
         say('taxi', c);
@@ -1689,6 +1693,8 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     landing, departing, same,
     /** Whether a departure taxis back down the runway to its threshold before it goes. */
     backtrack: Boolean(routes?.back),
+    /** Whether the stands are ours, on the grass beside a runway: no tugs there. */
+    laidOut: Boolean(graph?.made),
     /** The most movements an hour to ask of it, arrivals and departures together. */
     most: routes?.narrow ? MOST_BACK : same ? MOST_ON_ONE : Math.min(MOST_ON_TWO, Math.round((1.8 * 3600) / close)),
     /** What stands between somebody and the runway, for the tower to say. */

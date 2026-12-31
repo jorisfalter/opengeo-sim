@@ -1648,6 +1648,9 @@ async function main() {
     qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
     sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),
     when: () => trafficClock,
+    // Tugs and trucks on the aprons: apron.js. `?apron=0` leaves them out.
+    vehicles: params.get('apron') !== '0',
+    night: () => sky.state?.night ?? 0,
     minRunwayM: 0,
     max: smallScreen ? 12 : 30,
   });
