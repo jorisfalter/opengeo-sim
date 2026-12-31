@@ -51,6 +51,16 @@ void main() {
   out_FragColor = vec4(v_colour * lit * u_light.x + v_colour * 0.05 * u_light.y, 1.0);
 }`;
 
+/** Painted things in the open: tanks here, church towers in skyline.js. `light` is a live Cartesian2. */
+export function paintedAppearance(light) {
+  const appearance = new Appearance({
+    translucent: false, closed: false, vertexShaderSource: VERTEX, fragmentShaderSource: FRAGMENT,
+    renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } },
+  });
+  appearance.uniforms = { u_light: light };
+  return appearance;
+}
+
 /**
  * @param {object} viewer
  * @param {object} options
@@ -62,11 +72,7 @@ export function createTanks(viewer, { loader, ready = Promise.resolve() }) {
   const budget = phone ? { reach: 3000, maxCells: 10, cap: 150 } : { reach: 4500, maxCells: 20, cap: 400 };
   const cells = new Map(); // 'z/x/y' -> cell
   const light = new Cartesian2(1, 0);
-  const appearance = new Appearance({
-    translucent: false, closed: false, vertexShaderSource: VERTEX, fragmentShaderSource: FRAGMENT,
-    renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } },
-  });
-  appearance.uniforms = { u_light: light };
+  const appearance = paintedAppearance(light);
   let enabled = true;
   let started = false;
   let gone = false;

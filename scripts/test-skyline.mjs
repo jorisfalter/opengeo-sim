@@ -194,16 +194,19 @@ await check('loader: a baked box is not fetched, the sea is empty, a lost tile s
   };
   const loader = createSkylineLoader({ fetchImpl, template: 'https://tiles.test/{z}/{x}/{y}.pbf' });
   const found = await loader.load({ z: SKYLINE_ZOOM, x: TX, y: TY, cap: 4 });
-  assert.equal(found.length, 4);
+  assert.equal(found.towers.length, 4);
+  assert.deepEqual(found.steeples, [], 'and no church in it');
   assert.deepEqual(asked, [`https://tiles.test/${SKYLINE_ZOOM}/${TX}/${TY}.pbf`]);
-  // The whole tile inside a box: nothing is asked.
+  // The whole tile inside a box: nothing is asked, unless for its church towers.
   const [s, w, n, e] = tileBounds(SKYLINE_ZOOM, TX, TY);
-  assert.deepEqual(await loader.load({ z: SKYLINE_ZOOM, x: TX, y: TY, cap: 4, boxes: [[s - 1, w - 1, n + 1, e + 1]] }), []);
+  assert.deepEqual(await loader.load({ z: SKYLINE_ZOOM, x: TX, y: TY, cap: 4, boxes: [[s - 1, w - 1, n + 1, e + 1]], spires: false }), { towers: [], steeples: [] });
   assert.equal(asked.length, 1);
+  assert.deepEqual(await loader.load({ z: SKYLINE_ZOOM, x: TX, y: TY, cap: 4, boxes: [[s - 1, w - 1, n + 1, e + 1]] }), { towers: [], steeples: [] });
+  assert.equal(asked.length, 2);
   // Half of it inside a box: fetched, and only the buildings outside kept.
-  const half = await loader.load({ z: SKYLINE_ZOOM, x: TX, y: TY, cap: 100, boxes: [[s - 1, w - 1, n + 1, (w + e) / 2]] });
+  const { towers: half } = await loader.load({ z: SKYLINE_ZOOM, x: TX, y: TY, cap: 100, boxes: [[s - 1, w - 1, n + 1, (w + e) / 2]] });
   assert.ok(half.length > 0 && half.every((b) => b.lon >= (w + e) / 2), `${half.length}`);
-  assert.deepEqual(await loader.load({ z: 9, x: 9, y: 9 }), []);
+  assert.deepEqual(await loader.load({ z: 9, x: 9, y: 9 }), { towers: [], steeples: [] });
   await assert.rejects(loader.load({ z: 8, x: 8, y: 8 }), (error) => !error.fatal && /503/.test(error.message));
   const lost = createSkylineLoader({ fetchImpl: async () => answer(500, new Uint8Array(0)) });
   await assert.rejects(lost.load({ z: SKYLINE_ZOOM, x: TX, y: TY }), (error) => error.fatal === true);
@@ -229,10 +232,10 @@ await check('skyline: towers hide where the building stream has full detail, and
       const lo = (w + e) / 2;
       const d = 0.0003;
       const square = (k) => [lo - d * k, la - d * k, lo + d * k, la - d * k, lo + d * k, la + d * k, lo - d * k, la + d * k];
-      return [
+      return { steeples: [], towers: [
         { lat: la, lon: lo, h: 120, from: 0, area: 4000, rings: [square(1)] },
         { lat: la, lon: lo, h: 150, from: 120, area: 1000, rings: [square(0.5)] },
-      ];
+      ] };
     },
   };
   const near = new Set();
