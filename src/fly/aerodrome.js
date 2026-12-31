@@ -22,6 +22,8 @@ const KT = 0.514444;
 const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/** The middle one of a few numbers, the lower of two, and 0 of none. */
+const middle = (xs) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)] ?? 0;
 
 const TAXI = 8.5; // m/s, about sixteen knots
 const MOST_STANDS = 60;
@@ -47,8 +49,16 @@ const CLEAR_S = 22;
 const CLEAR_BY_M = 400; // this far down its taxiway an arrival is off the runway, whatever that runs beside
 // On a runway that is landed on and taken off from, the gap behind an
 // arrival that a departure waiting at the hold needs: the one in front off
-// the runway, two minutes clear to line up and roll.
+// the runway, two minutes clear to line up and roll. Two hundred seconds is
+// that where the exit is near. Where it is not, the gap is what the last
+// arrivals really had the runway for, LINE_UP_S and a little: at Zürich's 14
+// they have it for 83 seconds, a fixed two hundred left the one at the hold
+// 117 for its 120, and in an hour three left.
 const DEPARTURE_GAP_S = 200;
+const GAP_SPARE_S = 10;
+// The middle one of the last three arrivals: one that stood at its exit for
+// somebody does not spread the next three out.
+const HELD_SEEN = 3;
 const MOST_STRETCH_S = 300; // the most an arrival is vectored out of its way to fit in behind the last
 const LINE_UP_S = 120; // the least time to the next arrival that a departure lines up in
 // Where the way on to a runway is well down it, an aeroplane does not go
@@ -1244,6 +1254,7 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       c.alt = Math.min(c.top, glide);
       c.pitch = c.alt < glide - 1 ? 1 : 2.5;
       fly(c, dt);
+      if (c.out <= 0) c.overAt ??= clock;
       if (c.out < 900 && !c.cleared && !c.around) {
         // You have been given the far end and are coming: round, and off to the side at once.
         const head = playerCleared && meeting(landing, 8000);
@@ -1536,8 +1547,17 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     return clamp(Math.ceil(busy * 1.5), 4, 10);
   }
   let queued = null; // the next arrival, until there is room for it
+  // How long the last arrivals had the runway, from the threshold until it was free.
+  const held = [];
   function control() {
     giveYouRoom();
+    for (const c of crafts) {
+      if (c.overAt == null || c.clearAt != null || c.phase === 'final' || c.phase === 'landing' || (c.phase === 'taxiIn' && (onStrip(c) || upon(landing, c)))) continue;
+      c.clearAt = clock;
+      if (c.around) continue; // sent round over the threshold: it never had the runway
+      held.push(clock - c.overAt);
+      if (held.length > HELD_SEEN) held.shift();
+    }
     // Arrivals, from where they come from, each given room behind the last
     // one and round you: two minutes apart over the threshold. One whose way
     // in is shorter than the gap it has to fit into — a straight-in behind a
@@ -1560,9 +1580,14 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
       const { scale } = perf;
       const when = eta(route.length, scale);
       // With somebody waiting to go from the same runway, room for them too.
-      const least = same && (playerWaiting || crafts.some((c) => c.phase === 'hold' || c.phase === 'taxiOut')) ? DEPARTURE_GAP_S + roomS : 0;
+      const least = same && (playerWaiting || crafts.some((c) => c.phase === 'hold' || c.phase === 'taxiOut'))
+        ? Math.max(DEPARTURE_GAP_S, middle(held) + LINE_UP_S + GAP_SPARE_S) + roomS : 0;
+      // And never sooner than the one in front has been seen to be off the
+      // runway, with CLEAR_S to spare: where the exit is far down it, that is
+      // longer than the spacing, and the one behind was sent round.
+      const off = middle(held) + CLEAR_S;
       let slot = when;
-      for (const c of crafts) if (c.phase === 'final') slot = Math.max(slot, eta(c.out, c.scale) + Math.max(least, between(c, perf)));
+      for (const c of crafts) if (c.phase === 'final') slot = Math.max(slot, eta(c.out, c.scale) + Math.max(least, between(c, perf), off));
       if (playerOn === 'final' || meeting(landing)) slot = Math.max(slot, playerOut / 70 + apart);
       // Not a light aircraft: its circuit begins nine kilometres out, and
       // sent further out it would be under the airliners on their final.
