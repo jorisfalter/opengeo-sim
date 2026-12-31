@@ -10,6 +10,7 @@
 // light running in. That is scripts/shot.mjs and a pair of eyes.
 import {
   runwayLamps,
+  runwaySystem,
   flasherLit,
   lampGlow,
   murkOf,
@@ -28,6 +29,7 @@ import {
   APPROACH_MIN_LENGTH,
   hasApproachLights,
 } from '../src/fly/runwaylamps.js';
+import { routesFrom } from '../src/fly/movements.js';
 import { readFileSync } from 'node:fs';
 
 let bad = 0;
@@ -70,8 +72,8 @@ console.log('De baan zelf');
 
   const green = lamps.filter((l) => l.colour === 'green');
   const red = lamps.filter((l) => l.colour === 'red');
-  check(green.length === 7 && green.every((l) => Math.abs(l.along) < 0.01),
-    'de drempelbalk is groen en staat op de drempel', `${green.length} lampen`);
+  check(green.length === 16 && green.every((l) => Math.abs(l.along) < 0.01),
+    'de drempelbalk is groen, staat op de drempel en heeft om de 3 m een lamp', `${green.length} lampen`);
   check(red.length === 7 && red.every((l) => Math.abs(l.along - BIG.lengthM) < 0.01),
     'de eindbalk is rood en staat op het eind', `${red.length} lampen`);
 }
@@ -88,8 +90,63 @@ console.log('Voor de drempel');
   check(centre.every((at, i) => Math.abs(at - (i + 1) * APPROACH_STEP) < 0.01),
     'elke 30 m een lamp');
 
-  const bar = lamps.filter((l) => Math.abs(l.along + CROSSBAR_AT) < 0.01 && Math.abs(l.across) > 1);
-  check(bar.length === 4, 'er is een dwarsbalk op 300 m', `${bar.length} lampen`);
+  const across = (at) => lamps.filter((l) => Math.abs(l.along - at) < 0.01 && l.flash === undefined)
+    .map((l) => l.across).sort((a, b) => a - b);
+  const bar = across(-CROSSBAR_AT);
+  check(bar[0] === -15 && bar.at(-1) === 15 && bar.every((v, i) => i === 0 || (v > bar[i - 1] && v - bar[i - 1] <= 2.7)),
+    'er is een dichte dwarsbalk van 30 m op 300 m', `${bar.length} lampen`);
+  check(String(across(-600)) === '-2,-1,0,1,2', 'elke andere plek is een balkje van vijf', across(-600).join(' '));
+  check(lamps.filter((l) => l.fine).every((l) => !l.approach && l.flash === undefined),
+    'wat dicht op elkaar staat heeft geen dagstand');
+  check(!lamps.some((l) => l.along < 0 && l.colour === 'red'), 'geen rode rijen zonder landingszone erachter');
+}
+
+console.log('De lampen in de baan van een groot veld');
+{
+  const HUB = 200;
+  const lamps = runwayLamps(BIG, HUB);
+  const middle = lamps.filter((l) => l.fine && l.across === 0 && l.along > 0);
+  check(middle.every((l, i) => l.along === (i + 1) * 15) && BIG.lengthM - middle.at(-1).along === 15,
+    'om de 15 m een lamp op het hart, over de hele baan', `${middle.length} lampen`);
+  const colours = (from, to) => middle.filter((l) => BIG.lengthM - l.along <= from && BIG.lengthM - l.along > to).map((l) => l.colour);
+  check(colours(Infinity, 900).every((c) => c === 'white'), 'wit tot 900 m voor het eind');
+  const mixed = colours(900, 300);
+  check(mixed.length === 40 && mixed.every((c, i) => i === 0 || c !== mixed[i - 1]), 'dan om en om rood en wit');
+  check(colours(300, 0).every((c) => c === 'red'), 'en de laatste 300 m rood');
+
+  const zone = lamps.filter((l) => l.fine && l.along > 0 && l.across !== 0);
+  check(zone.length === 30 * 6 && zone.every((l) => l.colour === 'white' && l.along <= 900 && l.along % 30 === 0),
+    'de landingszone is 900 m, om de 30 m twee balkjes van drie', `${zone.length} lampen`);
+  check(Math.min(...zone.map((l) => Math.abs(l.across))) === 9, 'met 18 m ertussen');
+  const rows = lamps.filter((l) => l.along < 0 && l.colour === 'red');
+  check(rows.length === 9 * 6 && Math.min(...rows.map((l) => l.along)) === -270
+    && String([...new Set(rows.map((l) => Math.abs(l.across)))].sort()) === String([...new Set(zone.map((l) => Math.abs(l.across)))].sort()),
+    'rode rijen over de laatste 270 m, in lijn met de landingszone', `${rows.length} lampen`);
+  const fine = lamps.filter((l) => l.fine);
+  const others = new Set(lamps.filter((l) => !l.fine).map((l) => `${l.along}/${l.across}`));
+  check(new Set(fine.map((l) => `${l.along}/${l.across}`)).size === fine.length && !fine.some((l) => others.has(`${l.along}/${l.across}`)),
+    'geen van die lampen staat op een andere', `${fine.length} van de ${lamps.length}`);
+
+  // The threshold moved in: the end is that much nearer, and so is the red.
+  const moved = runwayLamps(DISPLACED, HUB).filter((l) => l.fine && l.across === 0 && l.along > 0);
+  check(moved.at(-1).along < 2600 && moved.every((l) => l.along < 2300 || l.colour === 'red')
+    && moved.filter((l) => l.along < 1700).every((l) => l.colour === 'white'),
+    'bij een verplaatste drempel telt het rood vanaf het echte eind');
+
+  const has = (runway, routes) => Object.entries(runwaySystem(runway, routes)).filter(([, yes]) => yes).map(([name]) => name).join(' ');
+  check(has(BIG, null) === 'approach' && has(BIG) === 'approach' && has(BIG, 9) === 'approach',
+    'zonder lijndiensten, of zolang niemand het weet, blijft het erbuiten');
+  check(has({ ...BIG, lengthM: 2500 }, HUB) === 'approach centreline', 'een baan van 2500 m krijgt alleen de middenlijn');
+  check(has({ ...BIG, surface: 'soft' }, HUB) === '' && has(SMALL, HUB) === '', 'gras en korte banen niets');
+
+  const table = JSON.parse(readFileSync(new URL('../public/airports/routes.json', import.meta.url)));
+  const routes = routesFrom(table);
+  check([...routes.values()].reduce((a, b) => a + b, 0) === table.routes.length, 'elke route vertrekt ergens', `${routes.size} velden`);
+  for (const [ident, want] of [['EHAM', 'approach centreline touchdown'], ['KJFK', 'approach centreline touchdown'],
+    ['LFLB', 'approach'], ['LFQM', '']]) {
+    const lengthM = { EHAM: 3500, KJFK: 3682, LFLB: 2020, LFQM: 1400 }[ident];
+    check(has({ lengthM, widthM: 45 }, routes.get(ident) ?? 0) === want, `${ident}: ${want || 'alleen randen en balken'}`, `${routes.get(ident) ?? 0} routes`);
+  }
 }
 
 console.log('Het konijn');
