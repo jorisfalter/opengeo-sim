@@ -30,3 +30,22 @@ export function propScale(type) {
 /** The scales that show and hide a node of a model: hidden is a millimetre, inside the fuselage. */
 export const SHOWN = Object.freeze({ x: 1, y: 1, z: 1 });
 export const HIDDEN = Object.freeze({ x: 0.001, y: 0.001, z: 0.001 });
+
+/**
+ * Heading, pitch and roll of an aeroplane, turned into the three angles
+ * Cesium's `HeadingPitchRoll` has to be given to draw one of our models that
+ * way; written on `into`, all in radians.
+ *
+ * The models have their nose at -Z, and Cesium takes a glTF's front to be +Z
+ * and lays that along the x axis, which at heading 0 points east. So the nose
+ * came out a quarter turn left of the heading: every other aeroplane, on the
+ * ground and in the air, went sideways. A quarter turn more puts it right,
+ * and since the nose is then at the far end of the axis that pitch lifts and
+ * roll turns about, both of those the other way round.
+ */
+export function noseFirst(heading, pitch = 0, roll = 0, into = {}) {
+  into.heading = heading + Math.PI / 2;
+  into.pitch = -pitch;
+  into.roll = -roll;
+  return into;
+}

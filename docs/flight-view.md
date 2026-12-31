@@ -1776,7 +1776,8 @@ rest of the flight, briefed the way a crew would brief it:
   the track over the ground: how fast the line comes closer is measured, so
   twenty knots across is flown as the crab it needs without knowing the wind.
 - **At 200 ft the autopilot lets go** and says so. This is not an autoland;
-  the landing is the pilot's. More than 45 m above the path or 60 m beside
+  the landing is the pilot's. (Since 2026-12-31 the A320 and the A380 are
+  the exception: see "The autopilot lands the A320 and the A380" at the end.) More than 45 m above the path or 60 m beside
   it at the bottom is not a landing either: then it holds level and says to
   go around, which is what the end of a plan always did.
 
@@ -3906,7 +3907,8 @@ aviation infrastructure there is.
 - **Edge lights**, white, every 60 m down both sides — the real maximum
   spacing — and amber over the last 600 m of a runway longer than 1,800 m,
   which is the only warning you get that it is running out.
-- **A threshold bar**, green, seven lamps across, which is the one thing on
+- **A threshold bar**, green, seven lamps across (one every 3 m where there
+  are approach lights), which is the one thing on
   an aerodrome that looks like nothing else on it.
 - **An end bar**, red.
 - **Approach lights** on the extended centreline, white, every 30 m for 420 m
@@ -8612,3 +8614,152 @@ the fuel state and the autopilot are lost.
 `npm run test:keepgoing` holds the rules in Node (in `test:veld`).
 `npm run test:keepgoing:page`, after a build, breaks a flight in a browser in
 all four ways.
+
+## The autopilot lands the A320 and the A380 (2026-12-31)
+
+"Fly it" took every type to two hundred feet over the runway and let go
+there. Somebody who then did nothing — which is what pressing a button called
+"Fly it" invites — met the runway with the approach power still on and the
+nose where the three degrees had it: an A320 at 680 fpm, an A380 at 830, which
+`landing.js` calls hard. A PC-24 is flown that way, by hand from the minimums.
+An A320 and an A380 are not: both land themselves, and are meant to in the
+weather where it matters.
+
+So those two (`autoland: true` in `fleet.js`) now do, when they are set up for
+it at the minimums: wheels down, flap 3 or full (`canAutoland` in
+`descent.js`), and within 12 m of the centreline. Otherwise, and for the PC-24
+and the Concorde always, the hand-over at 200 ft is what it was. The glass
+says which of the three things an Airbus annunciates it is doing:
+
+- **LAND**: the same three degrees and the same centreline, on down past the
+  fifty feet over the threshold to where the line meets the runway.
+- **FLARE**, from five seconds of the sink above the runway (six for the
+  A380: 45 ft and 70 ft under the wheels): the sink asked for is the height
+  that is left divided by those seconds, and never less than 150 fpm. The
+  height-holding law could not fly that — it asks for the flight path it
+  wants plus the angle of attack it has, and an A320 asked that way to run
+  650 fpm off from thirty feet met the runway at 730 — so `holdAutopilot` has
+  a flare law of its own (`target.flare`): the nose is asked ahead of where it
+  is by twice what the flight path is short, and kept moving while it is
+  short. The lever does not go forward in the flare (with the autothrottle
+  still answering the nose, an A380 floated the length of the runway) and
+  closes at 1.5 m under the wheels; closed at 3 m the thrust took the nose
+  down with it and 190 fpm became 305 in the last two seconds.
+- **ROLL OUT**: levers closed, wheel brakes on, the pedals steering for the
+  centreline (a quarter of a degree of heading for each metre off it, six at
+  most) until it is at 25 kt. Then the autopilot is off and says so; the
+  brakes stay on and `B` lets them go. The ground spoilers are the
+  aeroplane's own and come out as on any landing.
+
+The stick takes it back at any moment, as it always has. Still flying 45 % of
+the way down the runway is not a landing: it holds level and says to go
+around, as when it is too high at the bottom.
+
+Measured (`node scripts/test-descent.mjs`, a 2,550 m runway at sea level):
+
+| | at 200 ft | before, nobody taking it | A320 now | A380 now |
+|---|---|---|---|---|
+| from the cruise, calm | A320 -682 fpm, A380 -816 fpm | still that at the runway | -209 fpm, 430 m in | -116 fpm, 539 m in |
+| round by base, 20 kt across | | | -205 fpm, 0.1 m off, 2.0 m on the roll | -103 fpm, 1.3 m off, 3.4 m on the roll |
+| 25 kt on the nose | | | -234 fpm, 270 m in | -132 fpm, 417 m in |
+| 10 kt behind | | | -218 fpm, 422 m in | -205 fpm, 310 m in |
+| one notch short of full flap | | | -223 fpm at 135 kt | -159 fpm at 158 kt |
+
+"In" is metres past the threshold; the three degrees themselves meet the
+runway 290 m in. Every case stays on the wheels once they are on, and is at
+25 kt between 570 and 1,180 m down the runway. The sink is the most in the
+last half second in the air, which is harsher than `landing.js` reads it.
+
+Two numbers moved to the type on the way. The A380 closes on the centreline at
+0.03 a second where the others take 0.05 (`apTrack`): with twenty knots
+across it weaved twenty metres either side of the line all the way down and
+was 17.5 m off it when the wheels came on, which for a landing is the grass;
+now 1.3 m. And it flares a second earlier (`apFlare`): at five seconds it met
+the runway at 330 to 520 fpm, at six at 77 to 205.
+
+The page asks the autopilot once a frame, and the table is sixty of them a
+second. Asked less often (`--fps=`), the four straight-in cases (calm, on the
+nose, behind, a notch less flap):
+
+| asked | A320 | A380 |
+|---|---|---|
+| 60 times a second | 217 to 234 fpm | 132 to 205 fpm |
+| 20 (a tablet) | 208 to 223 | 130 to 197 |
+| 10 | 193 to 376 | 135 to 234 |
+| 2.5 (ten frames a second at four times the clock) | 206 to 676 | 206 to 494 |
+
+So a slow frame costs softness and never the runway: every one of those is
+on the centreline and stops, and the worst of them is what letting go at
+200 ft was for everybody.
+
+A runway is not level, and the sink that counts is the one towards it. The
+flare therefore adds how fast the ground below is rising or falling (smoothed
+over 0.8 s, two per cent at most). Without that, both types floated over a
+runway 1.5 % downhill until they gave up and went around: it falls away as
+fast as the flare comes down. Now, measured towards the runway:
+
+| slope | A320 | A380 |
+|---|---|---|
+| 1.5 % down | 195 fpm, 516 m in | 293 fpm, 984 m in |
+| 0.8 % down | 210 fpm, 474 m in | 272 fpm, 946 m in |
+| 0.8 % up | 201 fpm, 348 m in | 347 fpm, 269 m in |
+| 1.5 % up | 231 fpm, 269 m in | 579 fpm, 207 m in, and it skips |
+
+0.8 % is the most a runway for airliners is given in its touchdown zone. With
+the runway eight metres above or below what the index says (before this, level),
+and with 30 % of the fuel, both land at 150 to 281 fpm.
+
+What it is not. The nose is not turned down the runway before the wheels: in
+a crosswind it lands in the crab it flew (9° for an A320 in twenty knots) and
+straightens on the roll, where a real one decrabs in the flare. The runway's
+width is not known to it, and it trusts the index for where the threshold is,
+as the needles do. An A380 on a runway well uphill still lands firmly.
+And the Concorde, which could, does not: it still comes down final at 255 kt.
+
+`npm run test:descent` (every type), `--quick` in `test:veld`;
+in the page `node scripts/test-descent-page.mjs --autoland`.
+
+## The lamps in the runway itself (2026-12-31)
+
+A film of any night landing at a big airport shows three things this
+simulator did not have: a line of lamps down the middle of the runway, a
+white carpet where the wheels go down, and red rows either side of the last
+300 m in front of it. The approach was a single row of dots with four lamps
+for a crossbar. In fog by day the same lamps are what a pilot lands on.
+
+`runwayLamps` in `runwaylamps.js` now lays them, on the runway in use:
+
+| what | where | on which runways |
+|------|-------|------------------|
+| approach bars, five lamps at 1 m | every 30 m for 900 m | every one with approach lights |
+| crossbar, 30 m wide and filled in | 300 m out | the same |
+| green threshold, a lamp every 3 m | the threshold | the same |
+| centreline, every 15 m | white; red and white by turns from 900 m before the end; red for the last 300 m | 2,100 m or more, 10 airline routes or more |
+| touchdown lights, two bars of three, 18 m apart | every 30 m for 900 m, or to the middle | 2,700 m or more, 30 routes or more |
+| red side rows, second crossbar at 150 m | the last 270 m of the approach | as the touchdown lights |
+
+The centreline's colours and the length of the touchdown zone are the FAA's
+(AIM 2-1-5), which are Annex 14's in feet. The other spacings are Annex 14's,
+from memory.
+
+**Which runways.** No open worldwide file says. The routes that leave the
+airport (`routes.json`, which the tower has fetched anyway) and the length
+come close. Against the FAA's NASR file of 26 November 2026, over the 2,828
+ends of lit paved US runways of 1,800 m or more:
+
+| | really there | drawn | drawn and really there |
+|---|---:|---:|---:|
+| centreline lights | 535 | 488 | 360 (74 %) |
+| touchdown lights | 301 | 238 | 131 (55 %) |
+
+So in America nearly half of the touchdown carpets are one too many: most
+runways there have one at one end only. Outside America it is not measured.
+Until the route table is in, or without it, a runway has none of the two; when
+it arrives the lamps are laid again.
+
+A 3,600 m runway at a hub goes from 191 lamps to 811. The 611 that stand
+metres apart (`fine`) are 4 px instead of 6, shrink to 1.6 px by 4 km so that
+the runway keeps its two edges, stop at 9 km, and have no halo of their own.
+They have no day setting: in clear daylight nothing changes. `npm run
+test:lights`.
+

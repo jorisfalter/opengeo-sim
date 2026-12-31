@@ -22,7 +22,7 @@ import {
   sampleTerrainMostDetailed,
 } from 'cesium';
 import { asset, fetchData } from '../base.js';
-import { HIDDEN, PROP, propScale } from './airframes.js';
+import { HIDDEN, PROP, noseFirst, propScale } from './airframes.js';
 import { HIGH_FT, trailOf, weights } from './contrails.js';
 import { offset, piston } from './aerodrome.js';
 import { FAR_KM, NEAR_KM, drawnAs, liveryOf, sharedLiveries } from './livery.js';
@@ -554,12 +554,10 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
         const lift = flight.end ? model.wheels * scale : 0;
         const position = Cartesian3.fromDegrees(where.lon, where.lat, where.alt + lift);
         entity.position = position;
-        // The model is authored nose along +Z and up along +Y, which Cesium
-        // maps to forward and up in the entity's own frame; a heading, a
-        // pitch and a roll is therefore all it takes to sit it in the sky.
+        // Which way Cesium thinks a model's nose points: noseFirst.
         entity.orientation = Transforms.headingPitchRollQuaternion(
           position,
-          new HeadingPitchRoll(where.heading, where.pitch, where.roll ?? 0),
+          noseFirst(where.heading, where.pitch, where.roll ?? 0, new HeadingPitchRoll()),
         );
         lit.push({
           id: key, lat: where.lat, lon: where.lon, alt: where.alt + lift,

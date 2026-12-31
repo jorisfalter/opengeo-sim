@@ -146,6 +146,8 @@ export const FLEET = {
     // Whose radio altimeter is talking: "minimum" and "retard". See callouts.js.
     callouts: 'airbus',
     name: 'A320',
+    // Lands itself: LAND, FLARE and ROLL OUT, when it is set up for it. descent.js.
+    autoland: true,
     label: 'A320',
     note: 'Narrowbody · 68 t · wants 2,000 m',
     model: 'a320',
@@ -256,6 +258,19 @@ export const FLEET = {
     // Whose radio altimeter is talking: "minimum" and "retard". See callouts.js.
     callouts: 'airbus',
     name: 'A380',
+    // Lands itself, as the A320 does. descent.js.
+    autoland: true,
+    // How fast it closes on the centreline on final, per second of the metres
+    // it is off: gentler than the others' 0.05, because these wings take
+    // their time. At 0.05 with twenty knots across it weaved twenty metres
+    // either side all the way down and was 17.5 m off when the wheels came
+    // on; at 0.03, 1.3 m (scripts/test-descent.mjs a380 base).
+    apTrack: 0.03,
+    // And the flare begins six seconds of its sink above the runway where the
+    // others take five: 450 tonnes answer the elevator later. At five it met
+    // the runway at 330 to 520 fpm, at six at 77 to 205 (test-descent.mjs
+    // a380 autoland: calm, wind on the nose, wind behind, a notch less flap).
+    apFlare: 6,
     label: 'A380',
     note: 'Widebody · 450 t · wants 3,000 m',
     model: 'a380',
