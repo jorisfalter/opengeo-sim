@@ -72,6 +72,7 @@ import { createBumps } from './bumps.js';
 import { byCompass, compassText, createCompass } from './compass.js';
 import { components, coverText, createWeather, observationNear, windText } from './weather.js';
 import { createTraffic } from './traffic.js';
+import { routesFrom } from './movements.js';
 import { createRadio } from './radio.js';
 import { createTower } from './tower.js';
 import { homeField } from './aerodrome.js';
@@ -1723,7 +1724,16 @@ async function main() {
   // fed, except on the ground, where there is no approach to fly and the
   // runway you are about to use is the one you asked ATC for — which is when
   // a lit runway is worth most, because in fog you cannot see where it is.
-  const lights = createLights(viewer, terrain);
+  // Centreline and touchdown lights go by how many airlines come: from the
+  // route table, once the tower or the T key has fetched it.
+  let routeCounts = null;
+  const lights = createLights(viewer, terrain, {
+    routesAt: (ident) => {
+      if (!traffic.table) return null;
+      routeCounts ??= routesFrom(traffic.table);
+      return routeCounts.get(ident) ?? 0;
+    },
+  });
   // And the lamps the other aeroplanes carry: red, green and white, a beacon
   // and strobes. After dark they are all there is to see of one.
   // `?craftlights=0` leaves them off.
