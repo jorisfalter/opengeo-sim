@@ -12,7 +12,7 @@
 // each can become, for every aeroplane in the fleet, against the room it has.
 // On paper, by counting letters; `npm run test:sky` measures the drawn text.
 import { FLEET } from '../src/fly/fleet.js';
-import { configLines, GLASS_TEXT } from '../src/fly/panel.js';
+import { configLines, flightPathMarker, GLASS_TEXT } from '../src/fly/panel.js';
 
 let failed = 0;
 const check = (ok, text) => {
@@ -21,6 +21,27 @@ const check = (ok, text) => {
 };
 const endOf = (line) => GLASS_TEXT.left + line.length * GLASS_TEXT.charPx;
 const GAP = GLASS_TEXT.charPx; // one letter of air
+
+console.log('Flight path marker relative to the nose');
+const rad = Math.PI / 180;
+const approach = {
+  heading: 357 * rad, groundTrack: 3 * rad, pitch: 2 * rad, bank: 0,
+  speed: 80, groundSpeed: 60, vs: -60 * Math.tan(3 * rad),
+};
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+const right = flightPathMarker(approach);
+check(near(right.x, 54) && near(right.y, 45),
+  `across north, six degrees right and five below the nose: ${right.x.toFixed(1)}, ${right.y.toFixed(1)}`);
+const left = flightPathMarker({ ...approach, heading: 3 * rad, groundTrack: 357 * rad });
+check(near(left.x, -54), 'the opposite crab puts the marker to the left');
+const banked = flightPathMarker({ ...approach, bank: 30 * rad });
+// Distance down the rotated ladder, measured from its horizon.
+const below = banked.x * 0.5 + banked.y * Math.cos(30 * rad) - 2 * 9;
+check(near(below, 27), `in a 30° bank with a headwind, on the GP line: ${below.toFixed(1)} below the horizon`);
+const stationary = flightPathMarker({ ...approach, groundSpeed: 0, vs: 0, groundTrack: Math.PI });
+check(stationary.x === 0, 'no sideways jump from an arbitrary track at rest');
+const simple = flightPathMarker({ heading: 1, pitch: 0, bank: 0, speed: 60, vs: approach.vs });
+check(simple.x === 0 && near(simple.y, 27), 'without a ground track, follow the heading');
 
 console.log('What the lines say');
 const start = configLines({ gear: true, flaps: 1, flapLabel: '1', onGround: true }, { brakes: true });

@@ -14,6 +14,23 @@ const PITCH_PX = 9; // pixels per degree on the ladder
 const SPEED_PX = 4.4; // pixels per knot
 const ALT_PX = 0.2; // pixels per foot
 
+// Offset from the nose in glass units. Work in the pitch ladder's frame
+// first so a three-degree descent stays on the GP line even in a bank.
+export function flightPathMarker(a) {
+  const speed = a.groundSpeed ?? a.speed ?? 0;
+  const gamma = Math.atan2(a.vs ?? 0, Math.max(20, speed)) * DEG;
+  // Track is undefined at rest. Ease it in during the take-off roll.
+  const off = (a.groundTrack ?? a.heading) - a.heading;
+  const drift = Math.atan2(Math.sin(off), Math.cos(off)) * DEG * clamp((speed - 5) / 15, 0, 1);
+  const down = a.pitch * DEG - gamma;
+  const sin = Math.sin(a.bank);
+  const cos = Math.cos(a.bank);
+  return {
+    x: clamp(drift * cos + down * sin, -12, 12) * PITCH_PX,
+    y: clamp(down * cos - drift * sin, -22, 22) * PITCH_PX,
+  };
+}
+
 const tape = (count, step, draw) =>
   Array.from({ length: count }, (_, i) => draw(i * step - ((count - 1) * step) / 2)).join('');
 
@@ -707,13 +724,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       );
       nodes.bankIndex.setAttribute('transform', `rotate(${-bank})`);
 
-      // Flight path marker: where the aeroplane is going, drift and all.
-      const gamma = Math.atan2(a.vs ?? 0, Math.max(20, a.speed ?? 0)) * DEG;
-      const drift = ((a.alpha ?? 0) * DEG) * Math.sin(a.bank ?? 0);
-      nodes.fpv.setAttribute(
-        'transform',
-        `translate(${500 + clamp(drift, -12, 12) * 6} ${310 - clamp(gamma - pitch, -22, 22) * PITCH_PX})`,
-      );
+      const marker = flightPathMarker(a);
+      nodes.fpv.setAttribute('transform', `translate(${500 + marker.x} ${310 + marker.y})`);
 
       // Each tape is a fixed ladder of ticks that slides by the remainder and
       // relabels itself, so forty thousand feet needs no more marks than four
