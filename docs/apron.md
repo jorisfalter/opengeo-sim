@@ -35,13 +35,24 @@ None touches. It also flies three hours of a field and checks the order.
 Holding the push did not cost traffic: the test field with a taxiway to each
 end lands 43 and leaves 41 in the time it did 44 and 41.
 
+## The aeroplanes went sideways
+
+The first picture of a caterer had it at a wingtip and not at the front door.
+The aeroplane was wrong: every other aeroplane, on the ground and in the air,
+was drawn a quarter turn left of its heading (60 of 60 at Schiphol, exactly
+90 degrees). The models have their nose at -Z and Cesium takes +Z for the
+front. `noseFirst` in `airframes.js` corrects heading, pitch and roll for
+both `tower.js` and `traffic.js`. `npm run test:nose` compares the drawn model
+with the lamps of `craftlamps.js`, which had it right.
+
 ## Drawing
 
 A vehicle is 4 to 16 boxes, each one instance of the same five faces. Two draw
 calls for an airport: one for what is at rest, rewritten only when something
 starts or stops, and one for what drives. At most the nearest 80 stands (20 on
 a touch screen), within 2.5 km (1.5), below 1,500 m.
-`npm run test:apron:sky` checks it in the page.
+`npm run test:apron:sky` checks in the page that they are drawn and that the
+aeroplanes face the right way.
 
 ## Not done
 

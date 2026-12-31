@@ -13,7 +13,7 @@ import {
 } from 'cesium';
 import { asset } from '../base.js';
 import { LEAD_IN_S, MOST_ON_ONE, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, ownStand, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
-import { HIDDEN, PROP, SHOWN, propScale } from './airframes.js';
+import { HIDDEN, PROP, SHOWN, noseFirst, propScale } from './airframes.js';
 import {
   fieldTraffic, hash as unit, jetShare, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
 } from './movements.js';
@@ -314,7 +314,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     for (const p of points) p.h = cells.get(cell(p)).height;
     for (const [p, at] of slopes) p.h = at.height;
     // On the height its aeroplane is drawn at, which is the one of its cell.
-    for (const s of served) { s.slope = slopeOf(s.points); s.origin.h = (s.c ? s.c.h : s.stand.out.line[0].h) ?? s.points[0].h ?? 0; }
+    for (const s of served) { s.slope = slopeOf(s.points); s.origin.h = (s.c ? s.c.h : s.stand.out.line[0].h) ?? s.points[0].h ?? NaN; }
     runwayHeights = new Map(strips.map((strip, i) => [[made.landing, made.departing][i], strip.map((p) => p.h ?? 0)]));
   }
   const runwayHeight = (end, along) => {
@@ -414,9 +414,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       seen.add(c.id);
       const position = Cartesian3.fromDegrees(c.lon, c.lat, ground + c.alt + c.wheels + 0.06);
       entity.position = position;
-      hpr.heading = c.heading * DEG;
-      hpr.pitch = c.pitch * DEG;
-      hpr.roll = (c.bank ?? 0) * DEG;
+      noseFirst(c.heading * DEG, c.pitch * DEG, (c.bank ?? 0) * DEG, hpr);
       entity.orientation = Transforms.headingPitchRollQuaternion(position, hpr);
       // Told through the entity: Cesium copied the two nodes it was made
       // with, so changing them alone left the gear down and the shadow on.
@@ -465,7 +463,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       if (!entity) continue;
       const position = Cartesian3.fromDegrees(c.lon, c.lat, c.h + c.wheels + 0.06);
       entity.position = position;
-      entity.orientation = Transforms.headingPitchRollQuaternion(position, new HeadingPitchRoll(c.heading * DEG, 0, 0));
+      entity.orientation = Transforms.headingPitchRollQuaternion(position, noseFirst(c.heading * DEG, 0, 0, hpr));
       placed.add(c.id);
     }
     const ids = new Set([...near].map((c) => c.id));
@@ -493,10 +491,11 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     fleet.light(Math.min(1, night() * 1.3), now / 1000);
     if (now - setsAt > STANDING_MS || !nearSets.length) {
       setsAt = now;
-      // Only round an aeroplane that is drawn, and none of a stand you are on.
+      // Only round an aeroplane that is drawn, none of a stand you are on, and
+      // none where the terrain gave no height: at 0 they would hang in the air.
       const shut = me.onGround ? (me.span ?? 30) / 2 + 12 : 0;
       nearSets = [...apron.stands.filter((s) => !s.craft || shown.has(s.craft.id)), ...standby.filter((s) => placed.has(s.c.id))]
-        .map((s) => ({ s, d: metres(me, s.origin) })).filter(({ d }) => d > shut)
+        .map((s) => ({ s, d: metres(me, s.origin) })).filter(({ s, d }) => d > shut && Number.isFinite(s.origin.h))
         .sort((a, b) => a.d - b.d).slice(0, max < 20 ? SETS.touch : SETS.screen).map(({ s }) => s);
     }
     const driving = nearSets.filter((s) => s.moving);

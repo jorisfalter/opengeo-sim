@@ -11,7 +11,8 @@
 //
 // It is authored here nose along +Z, because that is the readable way to
 // write the geometry down, and then turned to face -Z, which is where glTF
-// says forward is and what Cesium's heading expects.
+// says a camera looks. Cesium takes +Z for a model's front all the same, which
+// `noseFirst` in src/fly/airframes.js makes up for.
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
@@ -119,10 +120,8 @@ const cross = (a, b) => [
 // Half a turn about the vertical, (x, y, z) -> (-x, y, -z): a rotation and
 // not a mirror, so the winding and the normals come through unharmed.
 //
-// It puts the nose on -Z, which is where glTF says forward is. Cesium turns a
-// glTF's Y-up into its own Z-up, so the model's -Z lands on +Y of the frame
-// that heading, pitch and roll are measured in — and that frame, as
-// aircraft.js found out the hard way, is x to the right, y forward, z up.
+// It puts the nose on -Z. Not the end Cesium takes for the front of a glTF:
+// `noseFirst` in src/fly/airframes.js turns every one of our models for that.
 const turned = faces.map((face) => face.map(([x, y, z]) => [-x, y, -z]));
 for (const face of turned) {
   const n = cross(sub(face[1], face[0]), sub(face[2], face[0]));
