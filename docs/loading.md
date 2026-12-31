@@ -565,7 +565,56 @@ not wait saw a difference that was the page's and not the models'.
 `node scripts/test-liveries.mjs` (in `test:veld`) holds the files to those
 calls and every vertex to the shine of its paint.
 
+## The sky, from the first moments (31 December 2026)
+
+The sky, the haze and the clouds are drawn by `air.js`, and it cuts its clouds
+from a cube of noise, 64 × 64 × 64, that the page makes itself
+(`cloudnoise.js`). Until that cube is there the sky is Cesium's own, with no
+such clouds. The page began to make it when the sky was made: the last thing
+before the cockpit appears. From there it went a slice at a time, at least
+9 ms, and then a turn for the rest. Once the flight runs, that comes down to
+about one slice a frame, 64 of them, in exactly the seconds when houses,
+trees and traffic want the thread as well.
+
+Two changes, and the cube is the same one to the byte:
+
+- **It is made by a worker** (`noiseworker.js`), which `main.js` starts as the
+  page opens, beside the flight model. The worker is 2.8 kB. If it cannot
+  start, breaks, or says nothing for ten seconds, the page makes the cube
+  itself in pieces, as before.
+- **A quarter to a third of the arithmetic.** Every voxel looked up its 27
+  neighbouring cells three times over and worked out all three distances to
+  each. Voxels in one cell share those neighbours, and a row of them shares
+  the distance in two of the three directions.
+
+| | before | now |
+|---|---|---|
+| making the cube, in Node on a busy server | 1,060–1,080 ms | 300–380 ms |
+| of that on the page's own thread | all of it | **0** |
+| the cube is on the graphics card, after the cockpit appears | 14.4, 14.6 s | **0.0 s** |
+| our own sky takes over from Cesium's, after the cockpit appears | 14.6, 14.9 s | **1.3 s** |
+| the cockpit appears, medians of three | 5.6 s | 4.9 s |
+
+The last three rows are `?start=EHAM` in headless Chrome on a line of
+20 Mbit/s, window 400 × 250, with the drawing calls left out and the renderer's
+name hidden, because in software the page makes the cube in one go. That
+machine still managed only about three frames a second, and the old way
+waited for frames: the seconds in the "before" column are long for that
+reason, and a device that draws thirty a second will have waited a few seconds
+and not fourteen. How many on a tablet was not measured. What is left of the
+1.3 s is the shader being compiled. The cockpit itself is not claimed to come
+sooner: the runs overlap (4.9–6.3 s and 4.8–6.1 s).
+
+`npm run test:lucht` holds the cube to the checksum of the old one, runs the
+worker file, and takes the worker away in three ways.
+
 ## Still on the list
+
+- **The ground under a start**: the wind, the spot, the patch round it and the
+  heights along the runways are asked for one after another, and the last
+  three need nothing from each other. Tried, asked for together: at Denver
+  and Hong Kong the wait after the wind went from 0.25–0.55 s to 0.1 s, and
+  once from 2.3 s when the terrain server had nothing ready.
 
 - **The start menu before the engine**: it needs none of Cesium itself, but it
   is in the same bundle. As an entry of its own it could be answered while
