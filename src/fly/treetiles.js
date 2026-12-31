@@ -223,7 +223,7 @@ function tallStepOf(metres, dice) {
 }
 
 /** What one tree looks like, packed in a byte and unpacked again. */
-const pack = (spruce, which, tallStep) => (spruce ? 1 : 0) | (which << 1) | (tallStep << 3);
+export const pack = (spruce, which, tallStep) => (spruce ? 1 : 0) | (which << 1) | (tallStep << 3);
 export function unpack(look) {
   const spruce = (look & 1) === 1;
   const t = (look >> 3) / 31;

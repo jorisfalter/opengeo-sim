@@ -20,7 +20,9 @@
 //   if the tile service cannot be found the stream stops asking for two
 //   minutes. And one picture of the measured canopy (canopy.js, 263 kB) per
 //   four cells, which the browser keeps for a year; `canopy: false` plants
-//   the mapped woods alone.
+//   the mapped woods alone. The trees mapped one by one, street trees and
+//   rows (mappedtrees.js), come from the tile the pylons read anyway
+//   (`mapped`), and are waited for at most MAPPED_WAIT_MS after the woods.
 //
 // The trees fade in over the last quarter of the reach, so a square never
 // appears: it is planted invisible and walks into view.
@@ -30,6 +32,7 @@
 import { Cartesian3, Color, NearFarScalar } from 'cesium';
 import { plan } from './buildingtiles.js';
 import { plantSpots } from './trees.js';
+import { mergeMapped } from './mappedtrees.js';
 import { TREE_ZOOM, createTreeLoader, unpack } from './treetiles.js';
 import { startLoader } from './tileworker.js';
 
@@ -48,19 +51,26 @@ const CHUNK_REACH_M = 440;
 // turns.
 const SWAP_M = 150;
 const METERS_PER_DEGREE = 111320;
+// How long a cell's woods wait for its street trees: the tile they are in
+// is the pylons', a megabyte or more in a city, and the woods should not
+// stand back for it. A cell whose tile comes later goes without them.
+const MAPPED_WAIT_MS = 8000;
 
 /**
  * @param {object} viewer
  * @param {{owned?: () => number[][], runways?: (bounds: number[]) => object[],
  *   ready?: Promise<unknown>, onStatus?: (message: string) => void, loader?: object,
- *   plant?: Function, canopy?: boolean}} [options]
+ *   plant?: Function, canopy?: boolean, mapped?: Function}} [options]
  *   `owned` gives the boxes ([south, west, north, east]) whose woods somebody
  *   else plants. `runways(bounds)` gives treetiles' `clearways` for a tile.
  *   Nothing is asked for before `ready` settles, because a tile scattered
  *   before the boxes are known would plant a baked wood a second time.
- *   `loader` and `plant` are for the test.
+ *   `mapped(request, signal)` is pylons.js' shared `pylonSource().load`,
+ *   which gives a tile's mapped trees for `{x, y, trees: true}`; without it
+ *   only the woods are planted. `loader`, `plant` and `mappedWaitMs` are
+ *   for the test.
  */
-export function createTreeStream(viewer, { owned = () => [], runways = () => [], ready = Promise.resolve(), onStatus, loader = null, plant = plantSpots, canopy = true } = {}) {
+export function createTreeStream(viewer, { owned = () => [], runways = () => [], ready = Promise.resolve(), onStatus, loader = null, plant = plantSpots, canopy = true, mapped = null, mappedWaitMs = MAPPED_WAIT_MS } = {}) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   // The reach and the spacing are chosen so that the ceiling is never met:
   // unbroken forest out to reach + CHUNK_REACH_M is 7,400 trees at 42 m on a
@@ -125,11 +135,25 @@ export function createTreeStream(viewer, { owned = () => [], runways = () => [],
     } catch {
       // Without the airport index the woods are planted as mapped.
     }
-    source.load({ z: TREE_ZOOM, x: cell.x, y: cell.y, spacing: budget.spacing, boxes: owned(), strips, canopy }, signal)
-      .then((result) => {
+    const boxes = owned();
+    const woods = source.load({ z: TREE_ZOOM, x: cell.x, y: cell.y, spacing: budget.spacing, boxes, strips, canopy }, signal);
+    // Asked for together; never a reason for the woods to fail.
+    const single = mapped
+      ? Promise.race([
+        Promise.resolve().then(() => mapped({ x: cell.x, y: cell.y, trees: true }, signal)).catch(() => null),
+        woods.then(() => new Promise((done) => { setTimeout(done, mappedWaitMs, null); }), () => null),
+      ])
+      : null;
+    Promise.all([woods, single])
+      .then(([result, more]) => {
         if (signal.aborted || gone) return;
-        cell.chunks = result.chunks;
-        cell.count = result.count;
+        const skip = boxes.length
+          ? (lat, lon) => boxes.some(([s, w, n, e]) => lat >= s && lat <= n && lon >= w && lon <= e)
+          : null;
+        const merged = more ? mergeMapped(result, more, TREE_ZOOM, cell.x, cell.y, { spacing: budget.spacing, skip, strips }) : result;
+        cell.chunks = merged.chunks;
+        cell.count = merged.count;
+        cell.single = merged.mapped ?? 0;
         cell.status = 'built';
       })
       .catch((error) => {
@@ -275,6 +299,7 @@ export function createTreeStream(viewer, { owned = () => [], runways = () => [],
         failed: all.filter((c) => c.status === 'failed').length,
         built: all.filter((c) => c.status === 'built').length,
         mapped: all.reduce((sum, c) => sum + (c.count ?? 0), 0),
+        single: all.reduce((sum, c) => sum + (c.single ?? 0), 0),
         squares,
         wanted: standing,
         trees: planted,
