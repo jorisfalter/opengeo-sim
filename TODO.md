@@ -1,5 +1,10 @@
 # TODO
 
+## Lijnverkeer rond je veld (2026-12-31)
+
+- [x] **Lijnvliegtuigen kwamen van de verkeerde kant en draaiden na de start verkeerd af.**
+  De toren rekent nu met dezelfde grootcirkel als het verkeer op kruishoogte (`fieldTraffic` in `movements.js`, `tower.js`). Honolulu–Narita 87° → 300°. Op 94.092 route-uiteinden meer dan 90° ernaast: 892 → 0. `npm run test:traffic` (in `test:veld`).
+
 ## Wachtposities voor de baan (2026-12-31)
 
 - [x] **Gele wachtpositie waar een taxibaan op de baan komt, op elk verhard veld** (2026-12-31)
@@ -149,7 +154,7 @@
 - [ ] Beeldtijd 's nachts op een tablet met de extra schijnwerpers niet gemeten.
 - [ ] Denver (relatie 1224462): vier "gaten" liggen buiten elk deel en vervallen; een relatie met `outer` en `inner` omgewisseld tekent nog fout.
 - [ ] Op 10 velden (o.a. BIKR) staan 11 banen omgekeerd in de index (richting > 135° van het nummer): omdraaien bij het laden.
-- [ ] `test-traffic.mjs` faalde bij de bouw één keer op "a turboprop has blades on its stand" (daarna steeds goed): vaste toevalsreeks geven.
+- [x] `test-traffic.mjs` zag soms geen geparkeerde turboprop. De toren bij Bodø loot nu met een vaste reeks (2026-12-31).
 ## Verkeersinformatie op de radio (2026-12-30)
 
 - [x] **De verkeersleider zegt waar ander verkeer zit** (2026-12-30)
@@ -166,7 +171,7 @@
 - [ ] randomlander melden (`sky.js` en `scene.js` samen overnemen) en `npm run check:vendor ../randomlander`.
 - [ ] `test:groundprograms` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] Niet gemeten op een GPU of tablet: wat de vermenigvuldiging per grondpixel kost die nu altijd aan staat.
-- [ ] `test-traffic.mjs` (in `test:veld`) faalt soms: de controle op propellerbladen heeft toeval nodig om een geparkeerde turboprop te zien (2026-12-30, 1 van 5 keer; niet door deze wijziging).
+- [x] Propellerbladen in `test:veld` vielen soms buiten de steekproef. Vaste reeks in `test-liveries.mjs` (2026-12-31).
 
 ## Watertorens, tanks en silo's (2026-12-30)
 
@@ -330,7 +335,7 @@
 - [ ] **Joris kijkt**: `?start=KSEA`, `?start=KSFO`: past de koers bij het baannummer, en staat MAG niet in de weg?
 - [ ] `test:compass` in de `build`-job van CI (`.github/`, wacht op Joris).
 - [ ] **randomlander: `weather.js` en `magvar.js` zijn veranderd** (achterwaarts compatibel: `say` in `createWeather`, exports `variation` en `trueNorthAt`). Melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
-- [ ] `test-liveries.mjs` (in `test:veld`) loot zonder vaste reeks en faalt soms als er toevallig geen propeller- of straalvliegtuig bij is (ook op `main`: zo'n 7 % van de runs): vaste reeks geven.
+- [x] `test-liveries.mjs` loot nu met een vaste reeks, zodat er zowel propeller- als straalvliegtuigen bij zijn (2026-12-31).
 
 ## Straten na een haperende verbinding (2026-12-28)
 

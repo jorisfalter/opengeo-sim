@@ -266,6 +266,7 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
   const { Cartesian3, EntityCollection, JulianDate } = await import('cesium');
   const vite = await createServer({ configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, ssr: { external: ['cesium'] } });
   const realFetch = globalThis.fetch;
+  const realRandom = Math.random;
   globalThis.fetch = async (url) => new Response(readFileSync(`public${new URL(url, 'http://x').pathname}`));
   try {
     const { createTraffic } = await vite.ssrLoadModule('/src/fly/traffic.js');
@@ -360,6 +361,11 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
       runways: [{ surface: 'hard', lengthFt: 11138, widthFt: 148, leId: '07', leLat: 67.2646, leLon: 14.3296, heId: '25', heLat: 67.2738, heLon: 14.4042 }] };
     const field = new EntityCollection();
     const radio = new Proxy({}, { get: () => () => {} });
+    // A repeatable mix of parked props, moving props and jets at the tower.
+    let draw = 0;
+    Math.random = () => M.hash('ENBO', draw++);
+    const courses = new Set(M.fieldTraffic(table, bodo).routes.map(({ away }) => away));
+    const assigned = new Set();
     const tower = createTower({ entities: field, terrainProvider }, {
       radio, traffic, nearest: () => bodo, report: () => ({ windKt: 0, windDeg: 70 }), qnh: () => 1013, sign: () => 'TEST', when: () => 36000,
     });
@@ -373,6 +379,10 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
       if (i % 60 === 0) await new Promise((r) => setTimeout(r, 5)); // the paint arrives
       if (i % 10) continue;
       const crafts = new Map(tower.sim.crafts.map((c) => [c.id, c]));
+      for (const c of crafts.values()) {
+        // A go-around clears the route bearing until the aircraft leaves.
+        if (!c.airline.startsWith('ga') && c.away !== null) assigned.add(c.away);
+      }
       for (const l of tower.lit) {
         const c = crafts.get(l.id);
         const at = Cartesian3.fromDegrees(l.lon, l.lat, l.alt);
@@ -385,10 +395,12 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
         if (model.scale.getValue(time) !== propScale(c.type) || c.wheels !== PROP.wheels * propScale(c.type)) size += 1;
       }
     }
+    check('the tower gives airliners their local route bearings', assigned.size > 1
+      && [...assigned].every((course) => Number.isFinite(course) && courses.has(course)), `${assigned.size} directions`);
     check('a turboprop has blades on its stand and a disc once it moves, a jet neither', blades > 0 && discs > 0 && jets > 0 && odd === 0, `${blades} with blades, ${discs} with a disc, ${jets} jets, ${odd} wrong, looked at every ten seconds for half an hour`);
     check('and stands on its own wheels, at its own size', size === 0);
     tower.toggle(false);
-  } finally { globalThis.fetch = realFetch; await vite.close(); }
+  } finally { Math.random = realRandom; globalThis.fetch = realFetch; await vite.close(); }
 }
 
 console.log('\nFiled under a namesake');
