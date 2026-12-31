@@ -1,5 +1,14 @@
 # TODO
 
+## Snelheid: de fijnste grond zonder waterplaatje (2026-12-31)
+
+- [x] **Elke fijne terreintegel met land én water bracht een onverpakt waterplaatje van 64 kB mee** (2026-12-31)
+  Een tegel van niveau 14 bij Schiphol: 69 kB, waarvan 3,5 kB grond. Niveau 14 wordt nu zonder plaatje gevraagd en krijgt een kwart (128 × 128) van dat van zijn ouder op niveau 13 (`leanterrain.js`); wie alleen een hoogte meet krijgt geen plaatje. Laag boven Amsterdam, eerste 70 s: al het terrein van 12,95 naar 6,82 MB. `?water=full` is de oude manier. `npm run test:leanterrain` (in `test:veld`, `-- --live` voor zeven echte plaatsen), `npm run test:leanterrain:sky`, `docs/loading.md`. Review 2026-12-31: tegels zelf bij de server nagewogen (2.129 → 423 kB voor 28 tegels); hersteld: een ouder die niet antwoordt kon de grond 20 s ophouden in plaats van 10. Beeld niet gezien.
+- [ ] **Joris kijkt**: `?lat=52.375&lon=4.90&alt=250&hdg=0` en `?start=LFMN`: is de rand van het water goed? (Een punt van het plaatje is daar nu 10 m in plaats van 5 m.) Vergelijken met `&water=full` in een apart privévenster: anders komen de tegels uit de cache, zonder hun eigen plaatje.
+- [ ] Zo ja: de grovere niveaus brengen hun 64 kB nog mee (5,8 MB in de eerste minuut boven Amsterdam); om het andere niveau (12 van 11, 10 van 9) kan hetzelfde.
+- [ ] randomlander melden (`providers.js` en `leanterrain.js` samen overnemen) en `npm run check:vendor ../randomlander`.
+- [ ] `test:leanterrain:sky` in CI (`.github/`, wacht op Joris).
+
 ## De strook zelf (2026-12-30)
 
 - [x] **Een gras- of grondbaan is nu een zichtbare strook, niet alleen twee rijen bakens** (2026-12-30)
@@ -8,6 +17,7 @@
 - [ ] Bij sneeuw blijft de strook aardekleurig op een witte foto.
 - [ ] randomlander melden dat `paving.js` en `pavement.js` veranderd zijn (zonder `sharp` in de payload tekenen zij de strook overal, ook op NAIP) en `npm run check:vendor ../randomlander` draaien.
 - [ ] Volgende kandidaat uit dezelfde steekproef: kerktorens en minaretten, nu gewone dozen.
+
 ## Grondprogramma's in de eerste seconden (2026-12-30)
 
 - [x] **De grond maakte bij de start programma's voor een toestand die een seconde later weg was** (2026-12-30)

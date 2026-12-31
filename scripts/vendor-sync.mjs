@@ -73,6 +73,8 @@ const PUBLISHED = [
   ['src/fly/spikes.js', 'src/vendor/opengeo/spikes.js'],
   // And that asks for the ground again when a request drops: same importer.
   ['src/fly/terrainretry.js', 'src/vendor/opengeo/terrainretry.js'],
+  // And that leaves the water mask off the finest level: same importer.
+  ['src/fly/leanterrain.js', 'src/vendor/opengeo/leanterrain.js'],
   ['src/fly/cloudnoise.js', 'src/vendor/opengeo/cloudnoise.js'],
   ['src/fly/sky.js', 'src/vendor/opengeo/sky.js'],
   ['src/fly/rain.js', 'src/vendor/opengeo/rain.js'],
