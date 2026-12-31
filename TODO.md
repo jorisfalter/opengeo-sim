@@ -1,5 +1,15 @@
 # TODO
 
+## Een verzoek zonder antwoord (2026-12-31)
+
+- [x] **Eén verzoek waar niemand op antwoordde hield het laadscherm voorgoed vast** (2026-12-31)
+  `fetchData` (`base.js`) geeft een poging nu op na 10, 20, 40 en 60 s zonder één byte en vraagt opnieuw; de lader en de WebAssembly van JSBSim gaan er ook doorheen (script via een blob-URL). `npm run test:data`, `npm run test:silentstart`, `docs/flight-view.md`. Review 2026-12-31: nagemeten met zes stille verzoeken tegelijk: de oude build stond na 75 s nog op "Loading airfields…", de nieuwe vliegt na 23 s; `test:fdmload` 9/9 goed.
+- [ ] **Joris kijkt**: op de tablet met slecht bereik starten: gaat het laden na een seconde of tien vanzelf verder?
+- [ ] Nog met gewone `fetch`, zonder limiet: `frequencies.json` en `lightcounts.json` (`tower.js`), `names.json` (`airports.js`), `fly/paving/*.json`.
+- [ ] De WebAssembly wordt nu uit bytes gecompileerd en niet meer tijdens het downloaden (streaming); startduur op een tablet niet gemeten.
+- [ ] randomlander melden (`base.js` veranderd, achterwaarts compatibel) en `npm run check:vendor ../randomlander`.
+- [ ] `test:data` en `test:silentstart` in CI (`.github/`, wacht op Joris).
+
 ## Kerktorens en minaretten (2026-12-31)
 
 - [x] **Kerken en moskeeën hebben nu een toren, koepel of minaret, wereldwijd** (2026-12-31)
@@ -20,7 +30,7 @@
 - [ ] Vluchtplan en brandstof meenemen bij "Carry on from here".
 - [ ] randomlander melden (`scene.js`: nieuwe optie `showDrawErrors`) en `npm run check:vendor ../randomlander`.
 - [ ] `test:keepgoing:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
-- [ ] `fetchData` (`base.js`) heeft geen tijdslimiet: een verzoek zonder antwoord houdt het laadscherm vast.
+- [x] `fetchData` (`base.js`) heeft geen tijdslimiet: zie "Een verzoek zonder antwoord" (2026-12-31).
 
 ## Snelheid: de fijnste grond zonder waterplaatje (2026-12-31)
 
