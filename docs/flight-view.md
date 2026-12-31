@@ -7202,14 +7202,16 @@ Dubai 87 %, Nairobi 74 %. An airline not in the list, and every light
 aircraft, is drawn from the eight files as before.
 
 **One model, repainted in the browser.** The model `scripts/build-liners.mjs`
-writes has its paint in four materials, so a scheme is four base colours in
-the file's JSON chunk. `repaint()` rewrites those on the bytes of
-`fly/liners/0.glb` and leaves the geometry chunk alone; `createLiveries()`
-keeps one blob an airline (two airlines in the same paint share it) and
-answers at once: a URL, `null` for nobody's airline, `undefined` while the
-base model is on its way, in which case `tower.js` draws that aeroplane a
-frame later. Nothing is added to the download. A field shows a dozen airlines
-or so, which is a dozen copies of 312 kB held by the browser.
+writes has its paint in the vertices, with the list of which vertices wear
+which paint beside it, so a scheme is four other colours in those bytes.
+`repaint()` writes them into a copy of `fly/liners/0.glb` and touches nothing
+else; `createLiveries()` keeps one blob an airline (two airlines in the same
+paint share it) and answers at once: a URL, `null` for nobody's airline,
+`undefined` while the base model is on its way, in which case `tower.js`
+draws that aeroplane a frame later. Nothing is added to the download. A field
+shows a dozen airlines or so, which is a dozen copies of 187 kB held by the
+browser. Until 31 December 2026 the paint was in the file's materials; what
+that cost is in `docs/loading.md`, "An apron full of aeroplanes".
 
 **Filed under a namesake.** OpenFlights' route file names an airline by a
 two-letter code and a row number, and for 26 airlines the row is a defunct
@@ -8173,8 +8175,8 @@ airliner's level.
   (what is drawn) all ask it; before there were three lists that disagreed.
   The spans come out within 8 % of the real ones for the nine types checked.
 - **One model**, `public/fly/props/`, from `npm run build:liners`: high wing,
-  two engines, six blades, T-tail, 27 m each way, 4,556 triangles, 230 kB
-  (the jet has 5,786 and 305 kB). It has the jet's four paints, so
+  two engines, six blades, T-tail, 27 m each way, 4,556 triangles, 144 kB
+  (the jet has 5,786 and 183 kB). It has the jet's four paints, so
   `livery.js` repaints it in the same way and Wideroe's is green.
 - **Two nodes more**: `still`, the blades, and `spin`, a see-through disc.
   Parked shows the blades, everything else the disc.
