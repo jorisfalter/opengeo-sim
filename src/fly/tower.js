@@ -222,14 +222,10 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       // and liveries come in the proportions its timetable has them.
       const picked = airliner ? pickRoute(busy, unit('pick', place_.ident, n)) : null;
       if (picked) {
-        const { route } = picked;
+        const { route, away } = picked;
         const airline = table.airlines[route[0]];
         const number = 100 + (hash(`${n}/${route[0]}`) % 8900);
         const type = String(table.equipment[route[3]] ?? '');
-        // The other end of the route: where a departure turns to, and where
-        // an arrival comes in from.
-        const [, lat, lon] = table.airports[table.airports[route[1]][0] === place_.ident ? route[2] : route[1]];
-        const away = Math.atan2((lon - place_.lon) * Math.cos(place_.lat * DEG), lat - place_.lat) / DEG;
         return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type, away };
       }
       // Nobody's airline: a light aircraft registered where the field is.

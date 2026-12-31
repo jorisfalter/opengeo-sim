@@ -71,6 +71,17 @@ const FIELDS = [
   { ident: 'EHHO', real: null, top: [] },
 ];
 
+// The tower picks either direction of the city pair for both arrivals and
+// departures. Check the local course at both ends, including the date line.
+for (const [here, there, expected] of [['PHNL', 'RJAA', 300], ['RJAA', 'PHNL', 87], ['EGLL', 'KJFK', 288]]) {
+  const busy = M.fieldTraffic(table, field(here));
+  const other = table.airports.findIndex(([id]) => id === there);
+  const pair = busy.routes.filter(({ route }) => route[1] === other || route[2] === other);
+  const both = new Set(pair.map(({ route }) => route[1])).size === 2;
+  check(`tower at ${here} looks towards ${there} on both route directions`,
+    both && pair.every(({ away }) => Math.abs(away - expected) < 1), `${pair.length} records, ${pair[0]?.away?.toFixed(1)}° true`);
+}
+
 for (const spec of FIELDS) {
   const f = field(spec.ident);
   const busy = M.fieldTraffic(table, f);
@@ -100,13 +111,12 @@ for (const spec of FIELDS) {
     const kinds = {}; const airlines = {}; const sectors = new Array(8).fill(0);
     const N = 4000;
     for (let i = 0; i < N; i += 1) {
-      const { route } = M.pickRoute(busy, (i + 0.5) / N);
+      const { route, away } = M.pickRoute(busy, (i + 0.5) / N);
       const kind = M.kindOf(table.equipment[route[3]]);
       kinds[kind] = (kinds[kind] ?? 0) + 1;
       const icao = table.airlines[route[0]][0];
       airlines[icao] = (airlines[icao] ?? 0) + 1;
-      const other = table.airports[route[1] === busy.at ? route[2] : route[1]];
-      sectors[Math.floor(M.courseDeg(f.lat, f.lon, other[1], other[2]) / 45) % 8] += 1;
+      sectors[Math.floor(away / 45) % 8] += 1;
     }
     const top = Object.entries(airlines).sort((a, b) => b[1] - a[1]).slice(0, 4);
     console.log(`       types ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${pct(v / N)}`).join(', ')}`);

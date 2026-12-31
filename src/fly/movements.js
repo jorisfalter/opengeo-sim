@@ -191,7 +191,7 @@ export function routesFrom(table) {
 }
 
 /**
- * Everything that flies at one field: its routes with their daily frequency,
+ * Each route's daily frequency and bearing from this field in degrees true,
  * the day's total, and how much of it is light aircraft.
  *
  * @param {number[]|null} [count]  the field's row of lightcounts.json, where it has one
@@ -201,9 +201,15 @@ export function fieldTraffic(table, field, count = null) {
   const at = table ? table.airports.findIndex(([code]) => code === ident) : -1;
   const routes = [];
   if (at >= 0) {
+    const [, lat, lon] = table.airports[at];
     for (let i = 0; i < table.routes.length; i += 1) {
       const route = table.routes[i];
-      if (route[1] === at || route[2] === at) routes.push({ index: i, route, daily: routeDaily(table, i) });
+      if (route[1] !== at && route[2] !== at) continue;
+      // Either direction of a scheduled pair can supply a tower aircraft.
+      // Look out from this end along the same great circle as cruise traffic.
+      const other = table.airports[route[1] === at ? route[2] : route[1]];
+      const away = courseDeg(lat, lon, other[1], other[2]);
+      routes.push({ index: i, route, daily: routeDaily(table, i), away });
     }
   }
   const airline = routes.reduce((sum, r) => sum + r.daily, 0);
