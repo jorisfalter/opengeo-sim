@@ -5,12 +5,12 @@
 - [x] **Elk ander vliegtuig stond een kwartslag gedraaid** (2026-12-31)
   Op de grond en in de lucht, precies 90° links van zijn koers (Schiphol 60 van 60): de modellen hebben hun neus op -Z, Cesium neemt +Z als voorkant. `noseFirst` in `airframes.js` draait koers, stamp en rol goed voor `tower.js` en `traffic.js`. `npm run test:nose` (in `test:veld`).
 - [x] **Verkeersvliegtuigen stonden alleen op hun plaats en rolden vanzelf achteruit** (2026-12-31)
-  Nu sleepwagen, bandlader, bagagetrein, tankwagen en stroomkar op elke plaats waar een lijntoestel past (`apron.js`, `apronfleet.js`, `docs/apron.md`). Een push begint 25 s later (`PREP_S`). `npm run test:apron` (in `test:veld`), `npm run test:apron:sky`. `?apron=0` laat ze weg.
+  Nu sleepwagen, bandlader, bagagetrein, tankwagen en stroomkar op elke plaats waar een lijntoestel past (`apron.js`, `apronfleet.js`, `docs/apron.md`). Een push begint 25 s later (`PREP_S`). `npm run test:apron` (in `test:veld`), `npm run test:apron:sky`. `?apron=0` laat ze weg. Review 2026-12-31: Cesiums asrichting nagelezen en de neuzen nagerekend; hersteld: zonder terreinhoogte zouden de voertuigen op hoogte 0 hangen, nu worden ze dan niet getekend. Twee beelden van Schiphol gezien (geparkeerd); een push en een toestel in de lucht niet.
 - [ ] **Joris kijkt**: `?start=EHAM&time=12:00`: taxiën, landen en vliegen de anderen met de neus vooruit? Staan er voertuigen om de toestellen, en duwt een sleepwagen wie vertrekt?
 - [ ] Ze letten niet op taxiënd verkeer, op jou of op gebouwen; geen verkeer op de dienstwegen; geen trappen of bussen.
 - [ ] De aandelen "aan het werk" (75 % overdag, 25 % 's nachts) zijn een schatting; beeldtijd op een tablet niet gemeten.
 - [ ] `test:apron:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
-- [ ] `test:liveries` zakt soms door toeval (op `main` ook: 2 van 21 velden kregen in een half uur maar één soort toestel): langer laten lopen of een vaste loting.
+- [ ] `node scripts/test-liveries.mjs` zakt soms door toeval (op `main` ook: 2 van 21 velden kregen in een half uur maar één soort toestel): langer laten lopen of een vaste loting.
 
 ## Kerktorens en minaretten (2026-12-31)
 
