@@ -106,15 +106,12 @@ export const TDZ_GROUPS = [
   { at: 900, bars: 1 },
 ];
 export const tdzPairs = (lengthM) => (lengthM < 900 ? 1 : lengthM < 1200 ? 2 : lengthM < 1500 ? 3 : lengthM < 2400 ? 4 : 6);
-// The designator: the number twelve metres past the threshold bars, nine
-// metres tall, with the L, C or R nearer the threshold so that an approaching
-// pilot reads the number over the letter. Drawn in strokes, which from the
-// cockpit is what painted figures look like anyway.
+// Stretch the figures along the runway so they still read at a shallow
+// angle. The pilot sees the number above the letter on parallel runways.
 export const DESIGNATOR_GAP_M = 12;
-export const GLYPH_HEIGHT_M = 9;
-export const GLYPH_WIDTH_M = 4;
-export const GLYPH_STROKE_M = 0.9;
-export const GLYPH_SPACING_M = 2;
+export const GLYPH_HEIGHT_M = 18;
+export const GLYPH_WIDTH_M = 5;
+export const GLYPH_SPACING_M = 1;
 export const GLYPH_LINE_GAP_M = 6;
 // Taxiway centrelines are a continuous yellow line, and narrower than a
 // runway's. Painted at 15 cm in life, which at any useful distance is less
@@ -457,72 +454,54 @@ export function dashes(xy, { stripeM, gapM, widthM, fromM = 0, toM = null }) {
   return out;
 }
 
-// Strokes of each figure in a 4 x 9 box: u across from the pilot's left, v
-// up the runway away from the threshold. A seven-segment set for the digits;
-// letters from the same strokes, the R with a diagonal leg.
-const W = GLYPH_WIDTH_M;
-const H = GLYPH_HEIGHT_M;
-const MID = H / 2;
-const SEG = {
-  a: [[0, H], [W, H]],
-  b: [[W, H], [W, MID]],
-  c: [[W, MID], [W, 0]],
-  d: [[0, 0], [W, 0]],
-  e: [[0, MID], [0, 0]],
-  f: [[0, H], [0, MID]],
-  g: [[0, MID], [W, MID]],
-};
-const DIGIT = {
-  0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc',
-  5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg',
-};
+// Outlines on a 5 by 9 grid, read from the threshold. A horizontal
+// stroke takes twice the ground length of a vertical stroke's width.
+// Split closed figures into simple rings so the holes stay unpainted.
+const cup = (height) => [[0, height], [0, 1], [1, 0], [4, 0], [5, 1], [5, height],
+  [4, height], [4, 1], [1, 1], [1, height]];
+const bottom = cup(4);
+const turn = (ring) => ring.map(([x, y]) => [5 - x, 9 - y]);
+const six = [
+  bottom,
+  [[0, 4], [0, 8], [1, 9], [4, 9], [5, 8], [5, 7], [4, 7], [4, 8],
+    [1, 8], [1, 5], [4, 5], [5, 4]],
+];
 export const GLYPHS = {
-  ...Object.fromEntries(Object.entries(DIGIT).map(([k, segs]) => [k, [...segs].map((c) => SEG[c])])),
-  // A one is a single stroke down the middle of its box, not the right edge
-  // of a seven-segment display: painted, '16' reads as one-six, not ' 16'.
-  1: [[[W / 2, H], [W / 2, 0]]],
-  L: [SEG.f, SEG.e, SEG.d],
-  C: [SEG.a, SEG.f, SEG.e, SEG.d],
-  R: [SEG.f, SEG.e, SEG.a, SEG.b, SEG.g, [[W * 0.35, MID], [W, 0]]],
+  0: [bottom, turn(cup(5))],
+  1: [[[1, 7], [2, 9], [3, 9], [3, 0], [2, 0], [2, 7]]],
+  2: [[[0, 7], [0, 8], [1, 9], [4, 9], [5, 8], [5, 6], [1, 1],
+    [5, 1], [5, 0], [0, 0], [0, 1.5], [4, 6.5], [4, 8], [1, 8], [1, 7]]],
+  3: [[[0, 9], [5, 9], [5, 8], [2.5, 5], [4, 5], [5, 4], [5, 1],
+    [4, 0], [1, 0], [0, 1], [0, 2], [1, 2], [1, 1], [4, 1], [4, 4],
+    [1, 4], [1, 5], [3.5, 8], [0, 8]]],
+  4: [
+    [[3, 9], [4, 9], [4, 0], [3, 0]],
+    [[3, 9], [0, 3.5], [0, 2.5], [3, 2.5], [3, 3.5], [1.2, 3.5], [3, 6.8]],
+    [[4, 2.5], [5, 2.5], [5, 3.5], [4, 3.5]],
+  ],
+  5: [[[0, 4], [0, 9], [5, 9], [5, 8], [1, 8], [1, 5], [4, 5], [5, 4],
+    [5, 1], [4, 0], [1, 0], [0, 1], [0, 2], [1, 2], [1, 1], [4, 1], [4, 4]]],
+  6: six,
+  7: [[[0, 9], [5, 9], [5, 8], [2, 0], [1, 0], [4, 8], [0, 8]]],
+  8: [bottom, turn(bottom), [[0, 4], [5, 4], [5, 5], [0, 5]]],
+  9: six.map(turn),
+  L: [[[0, 9], [1, 9], [1, 1], [5, 1], [5, 0], [0, 0]]],
+  C: [[[5, 7], [5, 8], [4, 9], [1, 9], [0, 8], [0, 1], [1, 0], [4, 0],
+    [5, 1], [5, 2], [4, 2], [4, 1], [1, 1], [1, 8], [4, 8], [4, 7]]],
+  R: [turn(bottom), [[0, 5], [5, 5], [4, 4], [3, 4], [5, 0], [3.8, 0],
+    [1.8, 4], [1, 4], [1, 0], [0, 0]]],
 };
 
-/** A stroke between two points as a ring, in the frame of `at`. */
-function stroke(at, [u0, v0], [u1, v1], widthM) {
-  // u to starboard of the direction of travel, v along it.
-  const rx = at.dy;
-  const ry = -at.dx;
-  const p = (u, v) => [at.x + rx * u + at.dx * v, at.y + ry * u + at.dy * v];
-  const du = u1 - u0;
-  const dv = v1 - v0;
-  const len = Math.hypot(du, dv) || 1;
-  // Lengthened by half a stroke at each end so the corners close.
-  const eu = (du / len) * (widthM / 2);
-  const ev = (dv / len) * (widthM / 2);
-  const nu = (-dv / len) * (widthM / 2);
-  const nv = (du / len) * (widthM / 2);
-  return [
-    p(u0 - eu + nu, v0 - ev + nv),
-    p(u1 + eu + nu, v1 + ev + nv),
-    p(u1 + eu - nu, v1 + ev - nv),
-    p(u0 - eu - nu, v0 - ev - nv),
-  ];
-}
-
-/**
- * A line of text painted across the runway, centred on the centreline,
- * its baseline `fromM` along the line `at` points.
- */
-export function paintText(text, at, widthM = GLYPH_STROKE_M) {
+/** Paint from the baseline at `at`, centred across the runway. */
+export function paintText(text, at) {
   const chars = [...text].filter((c) => GLYPHS[c]);
-  const total = chars.length * GLYPH_WIDTH_M + (chars.length - 1) * GLYPH_SPACING_M;
-  const out = [];
-  chars.forEach((c, i) => {
-    const left = -total / 2 + i * (GLYPH_WIDTH_M + GLYPH_SPACING_M);
-    for (const [a, b] of GLYPHS[c]) {
-      out.push(stroke(at, [left + a[0], a[1]], [left + b[0], b[1]], widthM));
-    }
-  });
-  return out;
+  const advance = GLYPH_WIDTH_M + GLYPH_SPACING_M;
+  const total = chars.length * advance - GLYPH_SPACING_M;
+  return chars.flatMap((c, i) => GLYPHS[c].map((ring) => ring.map(([x, y]) => {
+    const right = i * advance - total / 2 + x * GLYPH_WIDTH_M / 5;
+    const ahead = y * GLYPH_HEIGHT_M / 9;
+    return [at.x + at.dy * right + at.dx * ahead, at.y - at.dx * right + at.dy * ahead];
+  })));
 }
 
 /** Bearing of a line in the metric frame, degrees true. */
@@ -821,7 +800,7 @@ export function designatorRun(name) {
   const letter = /[LCR]$/.test(name);
   const base = THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + DESIGNATOR_GAP_M;
   const top = base + (letter ? GLYPH_HEIGHT_M + GLYPH_LINE_GAP_M : 0);
-  return top + GLYPH_HEIGHT_M + GLYPH_STROKE_M / 2;
+  return top + GLYPH_HEIGHT_M;
 }
 
 /**
@@ -857,7 +836,7 @@ export function runwayPaint(xy, widthM, ref = null, before = [0, 0], over = []) 
   const total = lengthOf(xy);
   if (total < 100) return out;
 
-  const names = designators(ref, bearingOf(xy));
+  const names = total >= 400 ? designators(ref, bearingOf(xy)) : null;
 
   // The centreline, which starts and ends well inside the thresholds — and,
   // where there is a designator, past the far end of it. Both ends of the
@@ -944,7 +923,7 @@ export function runwayPaint(xy, widthM, ref = null, before = [0, 0], over = []) 
     }
 
     // The designator: letter, then number further up the runway.
-    if (names && total >= 400) {
+    if (names) {
       const name = names[end];
       const number = name.replace(/[LCR]$/, '').padStart(2, '0');
       const letter = (name.match(/[LCR]$/) ?? [''])[0];

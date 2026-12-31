@@ -22,8 +22,6 @@ import {
   CENTRELINE_STRIPE_M,
   LAYERS,
   THRESHOLD_FROM_M,
-  THRESHOLD_LENGTH_M,
-  DESIGNATOR_GAP_M,
   GLYPHS,
   KIND_SHADES,
   SURFACE_SHADES,
@@ -236,12 +234,22 @@ console.log('Baannummers en touchdownzone');
   check(designators('27/09', 268)?.[0] === '27', 'de volgorde in de ref maakt niet uit');
   check(designators(null, 0) === null && designators('north', 0) === null, 'zonder bruikbare ref geen nummers');
   check(Object.keys(GLYPHS).length === 13, 'tien cijfers en L, C, R');
-  const strokes = paintText('36', { x: 0, y: 100, dx: 0, dy: 1 });
-  check(strokes.length === GLYPHS[3].length + GLYPHS[6].length, 'een streep per segment', `${strokes.length}`);
-  const xs = strokes.flat().map((p) => p[0]);
+  const north = { x: 0, y: 0, dx: 0, dy: 1 };
+  for (const c of Object.keys(GLYPHS)) {
+    const rings = paintText(c, north);
+    const ys = rings.flat().map((p) => p[1]);
+    check(!rings.some(ringCrossesItself) && Math.min(...ys) === 0 && Math.max(...ys) === 18,
+      `${c}: achttien meter lang, zonder zelfkruisingen`);
+  }
+  const seven = paintText('7', north);
+  check(seven.some((ring) => ring.some(([x, y], i) => {
+    const [u, v] = ring[(i + 1) % ring.length];
+    return v - y >= 15 && u - x >= 2;
+  })), 'de 7 loopt schuin omhoog naar rechts');
+  const xs = paintText('36', north).flat().map((p) => p[0]);
   check(Math.abs(Math.min(...xs) + Math.max(...xs)) < 0.01, 'en het getal staat midden op de baan');
-  const first = paintText('3', { x: 0, y: 0, dx: 0, dy: 1 });
-  const left = Math.min(...paintText('36', { x: 0, y: 0, dx: 0, dy: 1 }).slice(0, first.length).flat().map((p) => p[0]));
+  const first = paintText('3', north);
+  const left = Math.min(...paintText('36', north).slice(0, first.length).flat().map((p) => p[0]));
   check(left < 0, 'de 3 staat links, gezien vanuit wie landt');
   check(tdzPairs(3000) === 6 && tdzPairs(2000) === 4 && tdzPairs(800) === 1, 'het aantal paren volgt de lengte (Annex 14)');
   // Fuerteventura 01: a kilometre of asphalt before the place where landing
@@ -266,25 +274,27 @@ console.log('Baannummers en touchdownzone');
     const two = [piece(0, 1000, '09/27'), { ...piece(0, 1000, '09/27'), points: [[200, 0], [200, 1000]] }];
     check(paintLines(runwaysOf(two, id).runways, two, id).lines.length === 0, 'twee banen met een naam worden niet een baan');
   }
-  const long = runwayPaint([[0, 0], [0, 3000]], 45);
   const named = runwayPaint([[0, 0], [0, 3000]], 45, '36L/18R');
-  const glyphStrokes = ['3', '6', 'L', '1', '8', 'R'].reduce((n, c) => n + GLYPHS[c].length, 0);
-  // One stroke per segment of the six glyphs, and one centreline dash fewer:
-  // the line now starts past the number instead of through it.
-  check(named.length - long.length === glyphStrokes - 1,
-    'met ref komen de cijfers erbij en wijkt de hartlijn', `${named.length - long.length}`);
-  // The property that fix is actually about: nothing is painted down the
-  // middle of the designator. Before it, the first dash ran from 48 to 78 m
-  // at 45 cm either side of the centre, straight through the 1,1 m gap
-  // between the 3 and the 6 and through the middle of the L below them.
-  const bandFrom = THRESHOLD_FROM_M + THRESHOLD_LENGTH_M + DESIGNATOR_GAP_M;
-  const bandTo = designatorRun('36L');
-  const through = named.filter((ring) => {
-    const v = ring.map((q) => q[1]);
-    return Math.min(...v) < bandTo && Math.max(...v) > bandFrom
-      && Math.min(...ring.map((q) => Math.abs(q[0]))) < 0.5;
-  });
-  check(through.length === 0, 'geen hartlijnstreep door het baannummer', `${through.length}`);
+  // From each threshold, letter at 48–66, number at 72–90. Even the
+  // longer designator must leave a gap before the first centreline dash.
+  for (const end of [0, 3000]) {
+    const bands = named.map((ring) => {
+      const along = ring.map(([, y]) => Math.abs(end - y));
+      return [Math.min(...along), Math.max(...along)];
+    });
+    const inBand = (a, b) => bands.filter(([lo, hi]) => lo >= a && hi <= b);
+    const name = end ? '18R' : '36L';
+    check(inBand(48, 66).length === GLYPHS[name[2]].length
+      && inBand(72, 90).length === GLYPHS[name[0]].length + GLYPHS[name[1]].length,
+      `${name}: eerst de letter, dan het nummer`);
+  }
+  const dashesOnAxis = named.filter((ring) => ring.every(([x]) => Math.abs(x) < 0.5));
+  const ys = dashesOnAxis.flat().map(([, y]) => y);
+  check(Math.abs(Math.min(...ys) - 100) < 1e-6 && Math.max(...ys) <= 2900,
+    'de hartlijn blijft tien meter vrij van beide baannummers');
+  const tiny = (ref) => runwayPaint([[0, 0], [0, 350]], 18, ref);
+  check(JSON.stringify(tiny('36/18')) === JSON.stringify(tiny(null)),
+    'op een korte baan zonder geschilderde nummers wijkt de hartlijn niet');
   check(designatorRun('36L') > designatorRun('36'), 'met een letter reikt het nummer verder');
   check(designatorRun(null) === 0, 'zonder ref is er niets om voor te wijken');
 
@@ -354,6 +364,7 @@ console.log('Baannummers en touchdownzone');
   check(bars(stub) === 0, 'een stuk baan van 579 m krijgt geen touchdownzone', `${bars(stub)}`);
   check(bars(full) > 0, 'een baan van 2.000 m wel', `${bars(full)}`);
   const tdzBars = TDZ_GROUPS.reduce((n, g) => n + g.bars, 0) * 2 * 2;
+  const long = runwayPaint([[0, 0], [0, 3000]], 45);
   const short = runwayPaint([[0, 0], [0, 1000]], 30);
   check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);
   check(tdzBars === 40, 'vijf groepen 3-3-2-1-1 (richtpunt op de plaats van de derde), beide kanten, beide einden');
