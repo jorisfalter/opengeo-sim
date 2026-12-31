@@ -3907,7 +3907,8 @@ aviation infrastructure there is.
 - **Edge lights**, white, every 60 m down both sides — the real maximum
   spacing — and amber over the last 600 m of a runway longer than 1,800 m,
   which is the only warning you get that it is running out.
-- **A threshold bar**, green, seven lamps across, which is the one thing on
+- **A threshold bar**, green, seven lamps across (one every 3 m where there
+  are approach lights), which is the one thing on
   an aerodrome that looks like nothing else on it.
 - **An end bar**, red.
 - **Approach lights** on the extended centreline, white, every 30 m for 420 m
@@ -8715,3 +8716,48 @@ And the Concorde, which could, does not: it still comes down final at 255 kt.
 
 `npm run test:descent` (every type), `--quick` in `test:veld`;
 in the page `node scripts/test-descent-page.mjs --autoland`.
+
+## The lamps in the runway itself (2026-12-31)
+
+A film of any night landing at a big airport shows three things this
+simulator did not have: a line of lamps down the middle of the runway, a
+white carpet where the wheels go down, and red rows either side of the last
+300 m in front of it. The approach was a single row of dots with four lamps
+for a crossbar. In fog by day the same lamps are what a pilot lands on.
+
+`runwayLamps` in `runwaylamps.js` now lays them, on the runway in use:
+
+| what | where | on which runways |
+|------|-------|------------------|
+| approach bars, five lamps at 1 m | every 30 m for 900 m | every one with approach lights |
+| crossbar, 30 m wide and filled in | 300 m out | the same |
+| green threshold, a lamp every 3 m | the threshold | the same |
+| centreline, every 15 m | white; red and white by turns from 900 m before the end; red for the last 300 m | 2,100 m or more, 10 airline routes or more |
+| touchdown lights, two bars of three, 18 m apart | every 30 m for 900 m, or to the middle | 2,700 m or more, 30 routes or more |
+| red side rows, second crossbar at 150 m | the last 270 m of the approach | as the touchdown lights |
+
+The centreline's colours and the length of the touchdown zone are the FAA's
+(AIM 2-1-5), which are Annex 14's in feet. The other spacings are Annex 14's,
+from memory.
+
+**Which runways.** No open worldwide file says. The routes that leave the
+airport (`routes.json`, which the tower has fetched anyway) and the length
+come close. Against the FAA's NASR file of 26 November 2026, over the 2,828
+ends of lit paved US runways of 1,800 m or more:
+
+| | really there | drawn | drawn and really there |
+|---|---:|---:|---:|
+| centreline lights | 535 | 488 | 360 (74 %) |
+| touchdown lights | 301 | 238 | 131 (55 %) |
+
+So in America nearly half of the touchdown carpets are one too many: most
+runways there have one at one end only. Outside America it is not measured.
+Until the route table is in, or without it, a runway has none of the two; when
+it arrives the lamps are laid again.
+
+A 3,600 m runway at a hub goes from 191 lamps to 811. The 611 that stand
+metres apart (`fine`) are 4 px instead of 6, shrink to 1.6 px by 4 km so that
+the runway keeps its two edges, stop at 9 km, and have no halo of their own.
+They have no day setting: in clear daylight nothing changes. `npm run
+test:lights`.
+

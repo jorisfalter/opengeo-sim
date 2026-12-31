@@ -180,6 +180,16 @@ export function fieldKind(field) {
   return longest >= 6000 ? 'long' : 'paved';
 }
 
+/** How many airline routes leave each airport in the table, by its code: runwaylamps.js lights a hub by it. */
+export function routesFrom(table) {
+  const out = new Map();
+  for (const [, from] of table.routes) {
+    const ident = table.airports[from][0];
+    out.set(ident, (out.get(ident) ?? 0) + 1);
+  }
+  return out;
+}
+
 /**
  * Everything that flies at one field: its routes with their daily frequency,
  * the day's total, and how much of it is light aircraft.
