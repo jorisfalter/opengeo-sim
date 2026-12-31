@@ -1,5 +1,14 @@
 # TODO
 
+## Bomen die iemand los intekende (2026-12-31)
+
+- [x] **Straatbomen en bomenrijen staan er nu, wereldwijd** (2026-12-31)
+  Steekproef van 47 verharde velden (seed 155): in de tegel van het veld duizenden losse bomen en ~10 km bomenrij, 98 % zonder boom binnen 21 m, de rijen helemaal. Uit de Overture-tegel die de masten al lezen (geen extra download), `mappedtrees.js`, in de boomstroom met dezelfde begroting (een vierkant nooit voller dan bos). `?treerows=0`, `__fly.trees.state().single`, `npm run test:mappedtrees` (in `test:veld`, `-- --live` voor de steekproef), `docs/trees.md`. Review 2026-12-31: steekproef nagelopen, 3.897 → 21 kale bomen, rijen 9,7 → 0 km (de tegels gaven iets minder bomen dan de schrijver telde). Beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=EGSC`, `?start=SBRF`, `?start=LMML`, `?lat=48.86&lon=2.35&alt=150&hdg=90`, met en zonder `&treerows=0`: rijen langs straten en akkers, maat en dichtheid goed? Anders `ROW_STEP_M`/`MIN_GAP_M`/`lookOf` in `mappedtrees.js`.
+- [ ] Beeldtijd op een tablet in een stad vol straatbomen niet gemeten (begroting 1.600, die nu in Parijs gehaald wordt).
+- [ ] randomlander melden (`pylontiles.js`, `treetiles.js`, `treestream.js`) en `npm run check:vendor ../randomlander`.
+- [ ] Hagen (`barrier=hedge`) blijven weg; geen paginatest voor de bomen in CI.
+- [ ] Volgende kandidaten uit dezelfde steekproef: hekken (34 van 47), begraafplaatsen (31), houten palen (20), steengroeven (19). Gebouwhoogtes: gemeten hoogtes zeggen dat de gok 1,7× te hoog is, verdiepingen zeggen dat hij klopt; niet aangepast.
 ## Snelheid: vliegtuigen op het platform (2026-12-31)
 
 - [x] **Elk vliegtuig op een veld kostte 10 tot 12 tekenopdrachten per beeld** (2026-12-31)

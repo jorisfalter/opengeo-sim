@@ -144,14 +144,74 @@ In the page (software rendering, K8M1 Booneville on the runway, 40 s): 4
 cells, 12,181 trees in them (the map alone: 0), 1,152 standing, longest
 slice 30 ms, none on the runway.
 
+## Trees mapped one by one (round 155, 2026-12-31)
+
+A street's planes, the poplars along a canal and the lime in the middle of a
+village square were nobody's. They are not woods, so the map tile has no
+forest there; a row of trees is one crown wide, under what a 30 m canopy
+pixel has to average to say 7 m; and OpenFreeMap's tiles leave OSM's
+`natural=tree` and `natural=tree_row` out altogether.
+
+Measured on 48 paved fields drawn at random, eight a region (seed 155,
+the draw of `test-buildings.mjs`), in the zoom-13 tile each lies in, through
+the stream's own code (woodSpots with the canopy, then mergeMapped);
+`npm run test:mappedtrees -- --live`:
+
+| | before | after |
+| --- | --- | --- |
+| fields with mapped trees in that tile | 17 of 47 (5,275 trees) | |
+| fields with tree rows in it | 12 (10.3 km) | |
+| mapped trees with no tree standing within 21 m | 5,195 (98 %) | 19 |
+| metres of tree row with no tree within 21 m | 10.3 km | 0 |
+| trees in the 47 tiles | 76,980 | 81,659 |
+
+Recife has 3,456 mapped trees in its airport's tile (bare 3,397 → 16),
+Cambridge 617 and 1.7 km of rows, Arusha 510, Rostock-Laage 148 and 1.6 km;
+Marsa Alam's 120 palms, Trapani's 94 and Malta's 100 stood where nothing
+stood before. The wider ring is the same: in the 3 × 3 tiles round each
+field, 21,707 mapped trees at 27 of the 47 and 761 rows at 20.
+
+**Where from.** Overture's `base` archive has them, from OSM, in the
+zoom-13 tile `pylontiles.js` already reads for the pylons, the car parks and
+the tanks: no extra download. `src/fly/mappedtrees.js` reads them in the
+pylon worker (`readMappedTrees`): every `tree` point in the tile, a tree
+every 11 m along every `tree_row`, none in the tile's buffer, and no two
+closer than 10 m (a city's inventory has a plane every 6 m; Paris has
+20,000 in one tile, 8,160 after this). Kind from `leaf_type`, height from
+`height` where the map has them; otherwise the latitude decides the kind,
+as for the woods, and the height is in the lower half of the sprites'
+(10 to 14.5 m broadleaf), because a street tree is no forest giant. Hedges
+are left out.
+
+**Into the squares.** `mergeMapped`, on the main thread, one square at a
+time: not in a baked box or a runway's clearway; a lattice tree within half
+a spacing of a mapped one goes (it was the canopy's guess at the same tree);
+and a square never holds more than it would as unbroken forest, the mapped
+trees thinned evenly past that, so a boulevard keeps its length. So the
+budget the reach was set for (7,400 at most on a desktop, 1,570 on a touch
+screen) holds in a city of street trees too: a square of central Paris is
+93 trees on a desktop, 46 on a touch screen. The woods are not kept waiting
+for the pylons' tile more than 8 s; a cell whose tile comes later goes
+without its street trees, and one whose tile fails plants its woods as
+before.
+
+Cost, in Node: reading the trees out of a tile already decoded for the
+pylons is 6 ms at Cambridge, 54 at Recife and 170 for a tile of central
+Paris (the pylons, car parks and tanks of that tile take 620), in the
+worker; the merge 2 to 5 ms. Not measured on a tablet.
+
+`?treerows=0` leaves them out; `__fly.trees.state().single` says how many of
+the trees in the cells are the map's.
+
 ## What it does not do
 
 - A tropical forest is a closed canopy at 30 m and this is a tree every
   42 m: it reads as trees standing in a forest photograph, which is what
   the baked woods read as too.
 - A leafy suburb and a hedgerow country get the trees the canopy picture
-  has (30 m a pixel, 7 m and taller); a single street tree or a young
-  orchard is still nobody's.
+  has (30 m a pixel, 7 m and taller) and the ones somebody mapped one by
+  one; an unmapped street tree, a hedge or a young orchard is still
+  nobody's.
 - The buildings kept clear are the map tile's (OpenStreetMap), and the
   buildings that stand are Overture's, which has more of them: a measured
   tree can stand in a house the map does not have.
