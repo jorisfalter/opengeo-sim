@@ -8791,3 +8791,76 @@ the runway keeps its two edges, stop at 9 km, and have no halo of their own.
 They have no day setting: in clear daylight nothing changes. `npm run
 test:lights`.
 
+
+## A departure gets its gap where the exit is far (2026-12-31)
+
+On a runway that is landed on and taken off from, a departure at the hold
+lines up only with more than 120 s to the next arrival (`LINE_UP_S`), and the
+arrival in front has to be off the runway first. The arrivals were spaced a
+fixed 200 s apart for it (`DEPARTURE_GAP_S`), which works only where an
+arrival is off within 80 s. At Zürich landing on 14 it takes 83 s. The one
+at the hold was left 117 s for its 120, every time, and in an hour three
+left against fifteen landings. Nothing looked wrong except that the queue at
+the hold never moved.
+
+Now `aerodrome.js` watches each arrival from the threshold until it is
+physically off the runway (not only off it by the rule that sends the next
+one round, which a route along the runway escapes), and keeps the middle one
+of the last three. A departure's gap is that, plus 120 s, plus 10 s, but
+never less than 200 s. And whatever is waiting, no arrival is brought over
+the threshold sooner than that time plus `CLEAR_S` after the one in front.
+That second rule mattered at Madrid, where the 110 s spacing was shorter
+than an arrival's roll-out and the next was sent round.
+
+Measured with `node scripts/measure-crossings.mjs`, real taxiways, every
+runway end as the one landed on, forty movements an hour asked, every
+aeroplane a 737. On thirteen airports (Zürich, Hamburg, Lyon, Madrid,
+Frankfurt, Boston, Geneva, Schiphol, Heathrow, Atlanta, San Francisco,
+Munich, Barcelona) with one seed and one hour an end:
+
+| 86 runway ends | before | now |
+| --- | --- | --- |
+| landed / left | 1,390 / 1,336 | 1,384 / 1,373 |
+| sent round | 31 | 14 |
+| somebody taxiing on the runway ahead of a landing or take-off | 75 times | 79 times |
+
+Five seeds an end, five hours each:
+
+| | before landed / left / round | now |
+| --- | --- | --- |
+| Zürich 14 | 76 / 7 / 0 | 72 / 64 / 0 |
+| Zürich 34 | 76 / 14 / 0 | 72 / 68 / 0 |
+| Frankfurt 18 | 77 / 6 / 0 | 43 / 66 / 0 |
+| Madrid 36L | 56 / 81 / 30 | 78 / 82 / 6 |
+| Madrid 36R | 53 / 84 / 36 | 47 / 84 / 7 |
+| Geneva 04 | 74 / 70 / 2 | 73 / 70 / 2 |
+| Geneva 22 | 73 / 64 / 2 | 73 / 64 / 2 |
+| Barcelona 06L | 82 / 84 / 2 | 80 / 84 / 4 |
+
+At Madrid 36R, somebody was on the runway ahead of a landing 34 times
+before and 10 now. It is the case of the section above: routes that run
+along a runway in use. Sixteen single-runway airports (Gatwick, Stuttgart,
+Edinburgh, Naples, Linate, Eindhoven, Bergen, San Diego, Faro, Salzburg,
+Luton, Stansted, Kraków, Wellington, Düsseldorf, Basel), 38 ends, and six
+backtrack strips (`measure-backtrack.mjs`: Vágar, La Gomera, Queenstown,
+Calvi, Mykonos, Svalbard) came out the same as before.
+
+What it does not do. Some ends still have few departures, for another
+reason: nobody pushes back. At Basel landing on 15 (4 left in the hour),
+Stuttgart 25 (5) and Hamburg 15 (3), one apron taxiway is driven by the
+arrivals one way and the departures the other. A push is held while anybody
+coming in will drive into that stretch within 150 s, and with an arrival
+every four minutes that is always. Letting a long-held push ignore arrivals
+still on final changed Basel 15 from 4 to 5 and was not kept. The ones
+already taxiing in are what holds it.
+
+Measured again beside #221, whose pushes take 25 s longer, the same five
+seeds on Zürich, Madrid, Frankfurt, Geneva and Salzburg (26 ends): 1,984
+landed, 1,722 left and 137 sent round before; 1,996, 1,892 and 40 now. Zürich
+14 left 7 -> 63, Zürich 34 10 -> 66.
+
+`node scripts/test-aerodrome.mjs` (in `npm run test:veld`) flies a 3.5 km
+runway whose only way off is at the far end, twenty stands, four seeds of two
+hours, sixty an hour asked. Before, 109 landed and 60 left; now 110 and 95,
+with one go-around either way and nobody on the runway ahead of anybody. The
+test asks for 80 departures.

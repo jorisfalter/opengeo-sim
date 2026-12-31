@@ -1335,3 +1335,225 @@ export function runwaysOf(surfaces, to, displaced = null) {
   }
   return { runways, runwayOf };
 }
+
+// ---- where you stop before the runway ---------------------------------------
+
+// The runway-holding position marking (ICAO Annex 14, 5.2.10, pattern A; the
+// FAA's AC 150/5340-1 is the same picture): four yellow lines across the
+// taxiway, two solid on the side you wait on and two dashed on the runway
+// side. It is the one marking every taxiway that meets a runway has, the
+// one a pilot is told to stop at, and from the seat on the way to the runway
+// it is the band you watch slide under the nose. Until 2026-12-31 not one
+// was drawn anywhere: the yellow centreline ran straight onto the runway.
+//
+// OpenStreetMap maps the spot as a node (`aeroway=holding_position`) at some
+// fields and not at most, and the paving payload does not carry it, so the
+// place is worked out from what every field has: the taxiway's line and the
+// runway's axis. The bars go where the taxiway's centreline comes within a
+// set distance of the runway's centreline. Annex 14, table 3-2: 90 m for an
+// instrument runway of code 3 or 4, 75 m for a visual one, 60 and 40 m for
+// the small codes; the FAA's 250 ft (76 m) and 200 ft (61 m) lie between.
+// The data says nothing about the code but the width does, near enough.
+//
+// Each line is 0.15 m wide with 0.15 m between in life, and drawn at twice
+// that, for the reason the taxi line is (TAXI_LINE_M): flat on the ground and
+// seen from three metres up, a 15 cm line is gone a few metres ahead.
+export const HOLD_LINE_M = 0.3;
+export const HOLD_GAP_M = 0.3;
+export const HOLD_DASH_M = 1;
+// How far from the edge of the taxiway the lines stop.
+export const HOLD_EDGE_M = 0.5;
+// Below this angle to the runway a taxiway is running alongside it, not
+// coming on to it: the bars are only laid where it turns in.
+export const HOLD_MIN_ANGLE_DEG = 20;
+// Many small fields have their parallel taxiway nearer the runway than the
+// table's distance (Scottsdale 76 m, San Carlos 42 m). The table's line would
+// then lie on that taxiway or on the apron side of it, and the entries from
+// it would have none. There the lines go this far inside its edge instead.
+// Only a taxiway that runs alongside for a while counts, not a bend.
+export const HOLD_CLEAR_M = 3;
+const PARALLEL_SINE = 0.15;
+const PARALLEL_MIN_M = 60;
+// Past the end of the parallel stretch, where it curves on to the runway.
+const PARALLEL_REACH_M = 60;
+// Two crossings on one runway whose lines would overlap are one entry: a
+// taxiway mapped twice, or the fillets of a junction mapped as taxiways of
+// their own (Delhi 27 had four sets of lines within 72 m, at two angles).
+// The first is kept.
+
+/** How far from a runway's centreline its holding position is, by the runway's width. */
+export function holdDistanceOf(runwayWidthM) {
+  const w = runwayWidthM > 0 ? runwayWidthM : 45;
+  const by = w >= 40 ? 90 : w >= 30 ? 75 : w >= 23 ? 60 : 40;
+  // Never on the runway's own pavement, whatever it was mapped as.
+  return Math.max(by, w / 2 + 15);
+}
+
+/**
+ * The four lines of one holding position, across a taxiway.
+ *
+ * @param {{x: number, y: number, dx: number, dy: number}} at  on the taxiway's
+ *   centreline, `dx, dy` pointing towards the runway
+ * @param {number} taxiwayWidthM
+ * @returns {Array<Array<[number, number]>>} rings of yellow
+ */
+export function holdBars(at, taxiwayWidthM) {
+  const span = Math.max(2, taxiwayWidthM - 2 * HOLD_EDGE_M);
+  const out = [];
+  // From the waiting side to the runway side: solid, solid, dashed, dashed.
+  // `at` is the middle of the pattern.
+  const step = HOLD_LINE_M + HOLD_GAP_M;
+  const first = -1.5 * step;
+  const nx = -at.dy;
+  const ny = at.dx;
+  for (let k = 0; k < 4; k += 1) {
+    const s = first + k * step;
+    const line = { x: at.x + at.dx * s, y: at.y + at.dy * s, dx: nx, dy: ny };
+    if (k < 2) {
+      out.push(patch(line, span, HOLD_LINE_M));
+      continue;
+    }
+    // A dash on the centreline, and as many either side as fit.
+    const pitch = 2 * HOLD_DASH_M;
+    const each = Math.floor((span / 2 - HOLD_DASH_M / 2) / pitch);
+    for (let j = -each; j <= each; j += 1) {
+      out.push(patch({ ...line, x: line.x + nx * j * pitch, y: line.y + ny * j * pitch }, HOLD_DASH_M, HOLD_LINE_M));
+    }
+  }
+  return out;
+}
+
+/**
+ * The stretches of taxiway alongside a runway that lie nearer than its
+ * holding distance, and the distance that keeps the lines clear of each.
+ */
+function parallelsOf(band, lines) {
+  const out = [];
+  for (const { surface, off } of lines) {
+    let run = null;
+    const close = () => {
+      if (run && run.hi - run.lo >= PARALLEL_MIN_M) {
+        // Whole metres, so that one taxiway in twenty ways is one distance.
+        const hold = Math.floor(run.near - widthOf(surface) / 2 - HOLD_CLEAR_M);
+        if (hold < band.hold && hold >= band.half + 12) out.push({ side: run.side, lo: run.lo, hi: run.hi, hold });
+      }
+      run = null;
+    };
+    for (let i = 1; i < off.length; i += 1) {
+      const [a0, c0] = off[i - 1];
+      const [a1, c1] = off[i];
+      const side = c0 + c1 >= 0 ? 1 : -1;
+      if (Math.abs(c1 - c0) > PARALLEL_SINE * Math.hypot(a1 - a0, c1 - c0)) { close(); continue; }
+      if (run && run.side !== side) close();
+      run ??= { side, lo: Infinity, hi: -Infinity, near: Infinity };
+      run.lo = Math.min(run.lo, a0, a1);
+      run.hi = Math.max(run.hi, a0, a1);
+      run.near = Math.min(run.near, Math.abs(c0), Math.abs(c1));
+    }
+    close();
+  }
+  return out;
+}
+
+/**
+ * Where each taxiway comes on to a runway, and the holding position there.
+ *
+ * A taxiway's centreline crosses the line `holdDistanceOf` from the runway's
+ * axis, between its ends, at a real angle, and carries on towards the
+ * runway: it reaches the runway's edge, or it ends inside the band (where a
+ * way of its own takes it on). A taxiway that crosses the line and turns
+ * away again is a parallel one wandering, and gets nothing. A taxiway across
+ * the runway gets a holding position on each side, as in life. None is laid
+ * on another runway's pavement. Beside a parallel taxiway that lies nearer
+ * than the line would, the line moves in to the runway side of it.
+ *
+ * @param {Map} runways  from runwaysOf
+ * @param {Array<object>} surfaces  the aerodrome's; only paved taxiway
+ *   centrelines are read, and paved runway lines for the widths
+ * @param {Function} to  [lat, lon] to metres
+ * @returns {Array<{ref: string, x: number, y: number, dx: number, dy: number,
+ *   width: number, distanceM: number}>}  the middle of each pattern, `dx, dy`
+ *   towards the runway
+ */
+export function holdingPositions(runways, surfaces, to) {
+  const runwayLines = surfaces.filter((s) => s.kind === 'runway' && !s.area && !unpaved(s));
+  const bands = [];
+  for (const [ref, { axis, ends }] of runways) {
+    const own = runwayLines.filter((s) => s.ref === ref || (ends.pieces ?? []).includes(s));
+    const width = own.length ? Math.max(...own.map(widthOf)) : 45;
+    bands.push({ ref, axis, ends, half: width / 2, hold: holdDistanceOf(width) });
+  }
+  // Across the axis and along it, from the runway's middle.
+  const local = (band, [x, y]) => {
+    const [ux, uy] = band.axis.unit;
+    const rx = x - band.axis.centre[0];
+    const ry = y - band.axis.centre[1];
+    return [rx * ux + ry * uy, -rx * uy + ry * ux];
+  };
+  const onRunway = (p) => bands.some((band) => {
+    const [along, across] = local(band, p);
+    return along >= band.ends.lo && along <= band.ends.hi && Math.abs(across) <= band.half + 3;
+  });
+  const out = [];
+  // Into metres once, not once per runway.
+  const taxiways = surfaces.filter((s) => s.kind === 'taxiway' && !s.area && !unpaved(s)
+    && Array.isArray(s.points) && s.points.length >= 2)
+    .map((surface) => ({ surface, xy: surface.points.map(to) }));
+  for (const band of bands) {
+    const found = [];
+    const lines = taxiways.map(({ surface, xy }) => ({ surface, xy, off: xy.map((p) => local(band, p)) }));
+    const beside = parallelsOf(band, lines);
+    // The distance that holds at a place, and every distance there is.
+    const holdAt = (side, along) => beside.reduce((least, p) => (p.side === side && p.hold < least
+      && along >= p.lo - PARALLEL_REACH_M && along <= p.hi + PARALLEL_REACH_M ? p.hold : least), band.hold);
+    const tries = [1, -1].flatMap((side) => [...new Set([band.hold,
+      ...beside.filter((p) => p.side === side).map((p) => p.hold)])].map((hold) => [side, hold]));
+    for (const { surface, xy, off } of lines) {
+      // Most of a field's taxiways never come near this runway.
+      if (off.every(([, across]) => across > band.hold) || off.every(([, across]) => across < -band.hold)
+        || off.every(([along]) => along < band.ends.lo) || off.every(([along]) => along > band.ends.hi)) continue;
+      // Each side of the runway on its own (`side` is +1 or -1), so that one
+      // long leg straight across the runway is found on both.
+      const reaches = (side, hold, from, dir) => {
+        for (let i = from; i >= 0 && i < off.length; i += dir) {
+          const across = side * off[i][1];
+          if (across > hold) return false;
+          if (across <= band.half + 10) return true;
+        }
+        return true; // it ends inside the band
+      };
+      for (let i = 1; i < xy.length; i += 1) {
+        for (const [side, hold] of tries) {
+          const a = side * off[i - 1][1] - hold;
+          const b = side * off[i][1] - hold;
+          // Outside to inside, one way or the other; a point exactly on the
+          // line counts as inside, so a crossing at a node is found once.
+          let outer;
+          let inner;
+          if (a > 0 && b <= 0) { outer = i - 1; inner = i; } else if (b > 0 && a <= 0) { outer = i; inner = i - 1; } else continue;
+          const da = side * off[outer][1] - hold;
+          const db = side * off[inner][1] - hold;
+          const t = da / (da - db);
+          const along = off[outer][0] + (off[inner][0] - off[outer][0]) * t;
+          if (along < band.ends.lo || along > band.ends.hi || holdAt(side, along) !== hold) continue;
+          const ex = xy[inner][0] - xy[outer][0];
+          const ey = xy[inner][1] - xy[outer][1];
+          const leg = Math.hypot(ex, ey);
+          if (leg <= 0) continue;
+          const [ux, uy] = band.axis.unit;
+          const sine = Math.abs(ex * uy - ey * ux) / leg;
+          if (sine < Math.sin((HOLD_MIN_ANGLE_DEG * Math.PI) / 180)) continue;
+          if (!reaches(side, hold, inner, inner > outer ? 1 : -1)) continue;
+          const x = xy[outer][0] + ex * t;
+          const y = xy[outer][1] + ey * t;
+          if (onRunway([x, y])) continue;
+          const width = widthOf(surface);
+          if (found.some((f) => Math.hypot(f.x - x, f.y - y) < (f.width + width) / 2)) continue;
+          found.push({ ref: band.ref, x, y, dx: ex / leg, dy: ey / leg, width, distanceM: hold });
+        }
+      }
+    }
+    out.push(...found);
+  }
+  return out;
+}
