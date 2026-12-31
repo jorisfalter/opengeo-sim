@@ -28,6 +28,17 @@ The distance is Annex 14's table 3-2, chosen by the runway's width since the
 data does not say its code: 90 m from 40 m wide, 75 m from 30, 60 m from 23,
 40 m below, never less than half the width plus 15 m.
 
+Many small fields have their parallel taxiway nearer than that (Scottsdale
+76 m, San Carlos 42 m, Truckee 75 m). There the lines go 3 m inside the edge
+of that taxiway, on the runway side (`parallelsOf`): at the table's distance
+they lay on it or on the apron side of it, and the entries had none. Review
+checked 24 more fields, mostly small American ones: 71 of the lines were
+wrong this way at 13 of them, now 3, all at Peachtree, whose runway
+OpenStreetMap has as 150 m wide. The median distance to the mapped points
+went from 16 to 1 m at Truckee, 23 to 7 at Caldwell, 28 to 10 at Deer Valley
+and 32 to 22 at Scottsdale; from 3 to 10 at Palo Alto and 32 to 45 at Biggin
+Hill. Nothing changed at the sixteen baked fields.
+
 The lines are 0.3 m wide with 0.3 m between them (0.15 m in life, doubled
 for the reason the taxi line is drawn at 0.5 m: flat on the ground and seen
 from three metres up, 15 cm is gone a few metres ahead), the dashes 1 m with
@@ -51,7 +62,7 @@ mostly second holds for low visibility (Heathrow's CAT III lines are some
 |---|---|---|
 | holding positions at the 16 baked fields | 0 | 619 |
 | baked paved runways with at least one | 0 of 49 | 49 of 49 |
-| 30 surveyed random fields (`paving-survey.mjs`, seed 2026) with a paved runway and taxiways that get one | 0 of 21 | 19 of 21 (108 in all) |
+| 30 surveyed random fields (`paving-survey.mjs`, seed 2026) with a paved runway and taxiways that get one | 0 of 21 | 19 of 21 (108 in all, before the parallel-taxiway rule) |
 | yellow and white paint pieces at Schiphol (`__fly.pavement.state.paint`) | 1,513 | 2,765 |
 | time to work them out, once per field | — | 0.1–15 ms warm (Frankfurt the most) |
 

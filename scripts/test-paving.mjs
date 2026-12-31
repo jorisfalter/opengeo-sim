@@ -1221,6 +1221,18 @@ console.log('\nDe wachtpositie voor de baan: vier gele lijnen over elke taxibaan
     'een taxibaan die twee keer gemapt is: één set lijnen');
   check(holdsOf([north, taxi([[400, 200], [0, 200]]), taxi([[400, 260], [0, 260]])]).length === 2,
     'twee taxibanen 60 m uit elkaar: twee');
+  // Many small fields: the parallel taxiway nearer than the table's distance
+  // (Scottsdale 76 m, San Carlos 42 m). The lines go between it and the runway.
+  const beside = taxi([[70, -1400], [70, 1400]], { width: 15 });
+  const small = holdsOf([north, beside, taxi([[70, 200], [0, 200]]), taxi([[300, 600], [70, 600]])]);
+  check(small.length === 1 && Math.abs(small[0].x - 59) < 1e-6 && Math.abs(small[0].y - 200) < 1e-6,
+    'een parallelle taxibaan op 70 m: de lijn ligt ertussen (59 m), en niet op de weg van het platform ernaartoe',
+    JSON.stringify(small.map((h) => [h.x, h.y])));
+  const through = holdsOf([north, beside, taxi([[300, 200], [0, 200]])]);
+  check(through.length === 1 && Math.abs(through[0].x - 59) < 1e-6, 'ook als de weg van het platform in één stuk doorloopt',
+    JSON.stringify(through.map((h) => [h.x, h.y])));
+  const otherSide = holdsOf([north, beside, taxi([[-400, 200], [0, 200]])]);
+  check(otherSide.length === 1 && Math.abs(otherSide[0].x + 90) < 1e-6, 'aan de andere kant van de baan blijft het 90 m');
 
   // The lines themselves.
   const at = { x: 90, y: 200, dx: -1, dy: 0 };
