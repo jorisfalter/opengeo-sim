@@ -1578,6 +1578,13 @@ async function main() {
   // The destination's own wind once it is known, or the runway it gives you
   // forty kilometres out is the one for the field behind you.
   const reportAt = (at) => (windOn ? (at && at.ident === dest.field?.ident && dest.report) || weather.report : null);
+  // The sky over a field as it is drawn, `?cloud=` and `?vis=` included and
+  // whether or not the wind is switched on: what a pilot there looks out at
+  // before deciding to fly (vfr.js).
+  const skyAt = (at) => {
+    const real = cloudForced.length ? reportSeen() : (at && at.ident === dest.field?.ident && dest.report) || weather.report;
+    return visForced !== null ? { ...real, visM: visForced } : real;
+  };
   const tower = createTower(viewer, {
     radio,
     traffic,
@@ -1588,6 +1595,7 @@ async function main() {
     // Who has you between fields: the country is that of the nearest one.
     area: (me) => areaDesk(airportsReady() ? nearestAirports(me.lat, me.lon, 1, 250)[0]?.country : null, me),
     report: reportAt,
+    sky: skyAt,
     qnh: () => (qnhNow() ? Math.round(qnhNow()) : null),
     sign: () => CALLSIGNS[type.id] ?? type.name.toUpperCase(),
     when: () => trafficClock,

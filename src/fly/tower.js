@@ -15,8 +15,10 @@ import { asset } from '../base.js';
 import { LEAD_IN_S, MOST_ON_ONE, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, ownStand, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
 import { HIDDEN, PROP, SHOWN, propScale } from './airframes.js';
 import {
-  fieldTraffic, hash as unit, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
+  fieldTraffic, hash as unit, jetShare, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
 } from './movements.js';
+import { sunPosition } from './sun.js';
+import { cleared, hourIn, lightFlying, mayGo } from './vfr.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { sharedLiveries } from './livery.js';
@@ -64,7 +66,7 @@ const LEAD_SLICE_MS = 5;
 const LEAD_SHARE = 0.2;
 const FRAME_MS = 16;
 
-export function createTower(viewer, { radio, traffic, nearest, around = () => [], area, report, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
+export function createTower(viewer, { radio, traffic, nearest, around = () => [], area, report, sky = () => null, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
   let sim = null;
   let field = null;
   let building = null;
@@ -143,6 +145,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     })),
   ];
 
+  /** What of a field's light aircraft fly in its weather and its light, now or at this second. */
+  const flyingAt = (at, second = when()) => lightFlying(sky(at), at, sunPosition(second * 1000, at.lat, at.lon).elevationDeg);
+
   async function open(place_) {
     const [ground] = await Promise.all([
       groundAt(place_.lat, place_.lon).catch(() => null),
@@ -186,12 +191,27 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // has one or two. The first of them are the ones that will move.
     const there = Math.round(onStands(busy, localHour(place_.lon, when()), room));
     let filling = true; // the stands, before anybody moves
+    // The hour's movements, the light aircraft among them and the jets among
+    // those, with whoever the weather and the dark keep on the ground taken
+    // out (vfr.js). The sky is the one over the field now; the sun is where
+    // it will be, so that a gap drawn at dusk ends at dawn.
+    const jets = jetShare(busy, place_);
+    const hour = (ahead = 0) => {
+      const at = when() + ahead;
+      const local = localHour(place_.lon, at);
+      return hourIn(perHour(busy, local), lightShare(busy, local), jets, flyingAt(place_, at));
+    };
+    // And of the ones on the stands: an airliner always, a light aircraft by
+    // the same shares, drawn again every half hour so that none waits all day.
+    const goes = (craft) => (String(craft.airline).startsWith('ga')
+      ? mayGo(craft.type, flyingAt(place_), unit('goes', craft.sign, Math.floor(when() / 1800))) : 2);
     let n = Math.floor(Math.random() * 1000);
     const name = () => {
       n += 1;
       // An airliner or somebody's own aeroplane: on the stands as many of
       // those as stand outside, and after that as many as fly at this hour.
-      const small = filling ? lightOutside(busy, room) / Math.max(1, there) : lightShare(busy, localHour(place_.lon, when()));
+      const now = filling ? null : hour();
+      const small = filling ? lightOutside(busy, room) / Math.max(1, there) : now.light;
       const airliner = table && busy.routes.length && unit('light', place_.ident, n) >= small;
       // Each airline as often as it really flies here, so a field's types
       // and liveries come in the proportions its timetable has them.
@@ -208,13 +228,13 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         return { sign: `${airline[2] || airline[0]} ${number}`.toUpperCase(), airline: airline[0], type, away };
       }
       // Nobody's airline: a light aircraft registered where the field is.
-      return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: lightType(busy, place_, unit('jet', place_.ident, n)) };
+      return { sign: registration(place_.country, n), airline: `ga${n % LIVERIES}`, type: lightType({ jets: now ? now.jets : jets }, place_, unit('jet', place_.ident, n)) };
     };
     // A field busier in real life than its two runways here can take, and
     // Atlanta, Denver and Haneda are, on four and more, is drawn at what they
     // can take: the simulator knows, once it is made, whether they are two.
     let made = null;
-    const rate = (ahead = 0) => Math.min(made?.most ?? MOST_ON_ONE, perHour(busy, localHour(place_.lon, when() + ahead)));
+    const rate = (ahead = 0) => Math.min(made?.most ?? MOST_ON_ONE, hour(ahead).perHour);
     // Where the map has the runway and no way from it to a place to stand,
     // which is most strips, the aeroplanes stand on an apron laid out beside
     // it (aerodrome.js decides whether it is needed). On the side where the
@@ -238,7 +258,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const flat = Math.abs(sides[0].off - sides[1].off) < 0.5;
       apron = { side: flat ? (unit('apron', place_.ident) < 0.5 ? 1 : -1) : sides[0].off < sides[1].off ? 1 : -1, airline };
     }
-    made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M) });
+    made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, goes, ends: approachEnds(place_, STRIP_M) });
     made.still = made.stands.length ? standing(ground?.stands, {
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.flatMap((s) => [s.at, { ...s.spot, heading: s.at.heading }]),
     }) : [];
@@ -256,7 +276,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       from = performance.now();
       slice = Math.max(LEAD_SLICE_MS, (from - now) * LEAD_SHARE);
     }
-    Object.assign(made, { quiet: small, least, oneWay });
+    // What the weather let fly when this was made, for the day it clears.
+    Object.assign(made, { quiet: small, least, oneWay, mostlyLight: busy.light > busy.airline, pistons: lightFlying(sky(place_), place_).piston });
     return made;
   }
 
@@ -526,6 +547,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   return {
     get enabled() { return enabled; },
     get field() { return field; },
+    /** What of this field's light aircraft fly in this weather and this light (vfr.js): `__fly.tower.flying`. */
+    get flying() { return field ? flyingAt(field) : null; },
     get sim() { return sim; },
     get clearance() { return mine; },
     /**
@@ -629,6 +652,14 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         // Not while you are working with the one you were given.
         // Nor on a slope, where the wind was never asked.
         if (sim && !sim.oneWay && mine === null && sim.player.on === null && tailwind(sim.landing) > 4 && windRunways(field, report(field), sim.least, Math.min(sim.least, MIN_LENGTH_M)).some((e) => e.usable && e.head > 0)) close();
+        // Fog that came down empties the sky by itself: the last ones land
+        // and nobody follows. Fog that lifted does not fill it, because the
+        // next arrival was drawn for a day nobody flew; so a field of light
+        // aircraft is started again when the weather has let them out.
+        if (sim?.mostlyLight) {
+          if (mine === null && sim.player.on === null && cleared(sim.pistons, flyingAt(field).piston)) close();
+          else sim.pistons = Math.min(sim.pistons, lightFlying(sky(field), field).piston);
+        }
         // The wind decides everything here, so give the report time to come.
         if (want && firstAsked === null) firstAsked = now;
         const ready = report(field) !== null || now - firstAsked > 20000;

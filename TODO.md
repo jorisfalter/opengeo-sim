@@ -16,6 +16,15 @@
 - [ ] **Joris kijkt**: `/fly.html`, tik Sunset en daarna Night: mooi licht, en blijft het 's nachts soepel op de tablet (niet gemeten)?
 - [ ] De zon staat stil tijdens een vlucht (`shouldAnimate: false` in `scene.js`), terwijl het verkeer wel doorloopt: de klok laten lopen, dan gaat hij bij Sunset echt onder.
 - [ ] Startmenu: waarschuwen als de baan te kort is voor het gekozen toestel (A380 op Courchevel).
+## Lichte toestellen kijken naar het weer (2026-12-30)
+
+- [x] **Cessna's vlogen door de mist en landden in het donker op gras** (2026-12-30)
+  Het veldverkeer keek niet naar het weer dat de lucht tekent. Nu `vfr.js`: VFR allemaal, MVFR de helft, IFR een tiende (alleen bij een verlichte verharde baan van 3.000 ft), LIFR geen; wind 25–35 kt, onweer of ijzel op het veld, en na de schemering een kwart bij een verlichte baan en anders niemand. Zakenjets tot 200 ft / 550 m. Lijnverkeer ongemoeid. `npm run test:vfr` (in `test:veld`), `npm run test:vfr:sky`, `docs/vfr.md`. Review 2026-12-31: naast lijnverkeer vertrokken geparkeerde Cessna's nog steeds in de mist (2 van 2 in 4 uur, nu 0; `mayGo`, `goes` in `aerodrome.js`), en een veld begon ook opnieuw als het van half naar helemaal vliegbaar ging (nu alleen van bijna niets naar minstens de helft, `cleared`).
+- [ ] **Joris kijkt**: `?start=KPAO&time=11:00&vis=300&cloud=OVC001`: staan de Cessna's stil in de mist? Met `&vis=40000&cloud=FEW200`: rijdt en vliegt er weer iets? `__fly.tower.flying` zegt wat de toren ervan maakt.
+- [ ] De drempels zijn een oordeel, geen telling: constanten bovenin `vfr.js`.
+- [ ] Lijnverkeer vliegt in alles, dwarswind op de baan telt niet, en niemand zegt het op de radio.
+- [ ] `test:vfr:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Tweede landingsbaan bij hubs: 54 lijnvelden vragen op het drukste uur meer dan 64 bewegingen (Peking 185, Dallas 158, Atlanta 141; telling van de bouwer, niet nagemeten).
 
 ## De strook zelf (2026-12-30)
 

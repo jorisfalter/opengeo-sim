@@ -33,3 +33,6 @@ data/strip-survey/
 
 # The FAA download scripts/build-lightcounts.mjs reads: fifteen megabytes, fetched once.
 data/taf/
+
+# The METAR cache scripts/measure-vfr.mjs --live reads: one download, a quarter of a megabyte.
+data/vfr/
