@@ -21,10 +21,12 @@
 //   5. the packed index (scripts/pack-airports.mjs) gives back index.json
 //      value for value, is the smaller of the two, is read a few milliseconds
 //      at a time, and a copy of the site without it, or with a broken one,
-//      still gets its airfields from index.json.
+//      still gets its airfields from index.json;
+//   6. a request that nobody answers, or that stops halfway, is given up on
+//      and asked again, and one that is only slow is not.
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { fetchData, retryDelayMs } from '../src/base.js';
+import { fetchData, retryDelayMs, silenceMs } from '../src/base.js';
 import { airportsReady, loadAirports, searchAirports } from '../src/fly/airports.js';
 import { firstDifference, packAirports } from './pack-airports.mjs';
 
@@ -90,6 +92,61 @@ is('een hele pagina HTML is ook een antwoord', [/^fout: .*JSON/.test(told), s.ca
 s = server(reset);
 is('blijft het weg, dan de laatste fout', await outcome(fetchData('x', s.opts)), 'fout: Failed to fetch');
 is('  na vier vragen', [s.calls, s.waits], [4, [400, 1200, 3600]]);
+
+// Nobody answers: neither the file nor a failure. Real answers here, with a
+// body that comes in pieces, and a limit of 200 ms in place of 10 s.
+is('hoe lang een poging stil mag zijn', [1, 2, 3, 4, 5].map(silenceMs), [10000, 20000, 40000, 60000, 60000]);
+const signals = [];
+const silent = (_, { signal }) => { signals.push(signal); return new Promise(() => {}); };
+const text = JSON.stringify({ a: 7, naam: 'Zürich' });
+const bytes = new TextEncoder().encode(text);
+/** A body in pieces, one every `gapMs`; it stops after `stopAfter` of them and never ends. */
+const inPieces = (gapMs, stopAfter = Infinity) => {
+  const size = Math.ceil(bytes.length / 6);
+  let n = 0;
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      if (n >= stopAfter) return new Promise(() => {});
+      await new Promise((resolve) => { setTimeout(resolve, gapMs); });
+      controller.enqueue(bytes.slice(n * size, (n + 1) * size));
+      n += 1;
+      if (n * size >= bytes.length) controller.close();
+      return undefined;
+    },
+  }));
+};
+const patience = (...answers) => {
+  let calls = 0;
+  const waits = [];
+  return {
+    get calls() { return calls; },
+    waits,
+    opts: {
+      silent: () => 200,
+      wait: async (ms) => { waits.push(ms); },
+      fetchImpl: async (...a) => { calls += 1; return answers[Math.min(calls, answers.length) - 1](...a); },
+    },
+  };
+};
+s = patience(silent, () => inPieces(1));
+is('niemand antwoordt: opnieuw gevraagd, de data komt', [await outcome(fetchData('x', s.opts)), s.calls, s.waits], [JSON.parse(text), 2, [400]]);
+is('  en het stille verzoek is afgebroken', signals[0].aborted, true);
+s = patience(() => inPieces(1, 3), () => inPieces(1));
+is('halverwege stil: opnieuw gevraagd, en heel', [await outcome(fetchData('x', s.opts)), s.calls], [JSON.parse(text), 2]);
+s = patience(() => inPieces(80));
+is('traag (480 ms, nooit 200 ms stil): één vraag', [await outcome(fetchData('x', s.opts)), s.calls], [JSON.parse(text), 1]);
+s = patience(silent);
+const never = await fetchData('x', s.opts).catch((error) => error);
+is('blijft het stil: vier vragen, dan een fout die later opnieuw mag', [never.message, never.answered, s.calls], ['no answer', false, 4]);
+// The page itself was busy: the answer was in long before anybody could look.
+s = patience(() => new Promise((resolve) => {
+  setTimeout(() => {
+    const until = performance.now() + 500;
+    while (performance.now() < until);
+    setTimeout(() => resolve(inPieces(1)), 20);
+  }, 1);
+}));
+is('de pagina stond zelf 500 ms stil: dat telt niet', [await outcome(fetchData('x', s.opts)), s.calls], [JSON.parse(text), 1]);
 
 // Which of the two it was, for a caller that can ask again later
 // (scenery.js): the server said no, or nothing came through.
