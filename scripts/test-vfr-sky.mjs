@@ -21,7 +21,7 @@ const http = spawn('python3', ['-m', 'http.server', String(PORT), '--directory',
 const chrome = startChrome([
     '--headless=new', `--remote-debugging-port=${CDP}`, '--no-sandbox', '--disable-gpu',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle',
-    '--window-size=1280,800', 'about:blank',
+    '--window-size=400,250', 'about:blank',
   ],
   { stdio: 'ignore' },
 );
@@ -45,6 +45,8 @@ const pending = new Map();
 await once(ws, 'open');
 ws.addEventListener('message', (event) => {
   const msg = JSON.parse(event.data);
+  // An error in the page is said, not waited out.
+  if (msg.method === 'Runtime.exceptionThrown') console.log(`page: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
   if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
 });
 const send = (method, params = {}) => new Promise((resolve, reject) => {
@@ -76,10 +78,13 @@ const state = `(() => {
 async function watch(sky, seconds, until = () => false) {
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=KPAO&time=11:00&coach=0&${sky}` });
   let seen = null; let most = 0;
-  for (let t = 0; t < WATCH; t += 2) {
+  // By the clock: in software one look at the page can take as long as five of these sleeps.
+  const from = Date.now();
+  for (let t = 0; t < WATCH; t = (Date.now() - from) / 1000) {
     await sleep(2);
     const now = JSON.parse((await evaluate(state)) ?? 'null');
     if (!now) continue;
+    if (!seen) console.log(`      ${now.field} open after ${Math.round(t)} s`);
     seen ??= { ...now, since: t };
     Object.assign(seen, now);
     most = Math.max(most, now.moving.length);

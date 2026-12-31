@@ -41,10 +41,15 @@ in fog they are all there, and none of them moves.
 aircraft's share and out of the jets' share. The sun is the one of the moment a movement
 is planned for, so a gap drawn at dusk ends at dawn.
 
+The next departure is one of the aeroplanes on the stands, so those are asked as well
+(`mayGo`, the `goes` of `aerodrome.js`): one that is grounded is not pushed, however long
+it has stood there. Without that a Cessna beside airliners, where the hour is never
+empty, still left in the fog.
+
 Fog that comes down empties the sky by itself: whoever is flying lands and nobody
 follows. Fog that lifts would not fill it again, because the next arrival was planned
 for a day on which nobody flew; so a field whose traffic is mostly light is started
-again when the share of piston aircraft that may fly has risen by a half (`CLEARED`),
+again when hardly anybody could fly and at least about half now can (`cleared`),
 the same way a field is started again when the wind has turned.
 
 `__fly.tower.flying` in the console says what the tower made of it:

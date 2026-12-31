@@ -633,10 +633,12 @@ export function homeField(near, me) {
  * @param {() => number} o.random
  * @param {(kind: string, craft: object, extra?: object) => void} o.say
  * @param {() => object} o.name  a callsign for the next aeroplane
+ * @param {(craft: object) => number} o.goes  whether this parked aeroplane may
+ *   leave: 0 stays where it is, 2 goes, 1 goes when nobody who is a 2 is due
  * @param {object[]} o.ends     every end of the field, from approachEnds(), so
  *   that somebody on final for the far end of a runway in use is seen
  */
-export function createAerodrome({ landing, departures = [landing], graph: mapped = null, apron = null, perHour = 24, parked = 22, random = Math.random, say = () => {}, name, ends = [] }) {
+export function createAerodrome({ landing, departures = [landing], graph: mapped = null, apron = null, perHour = 24, parked = 22, random = Math.random, say = () => {}, name, goes = () => 2, ends = [] }) {
   let graph = mapped;
   const crafts = [];
   let serial = 0;
@@ -1580,7 +1582,9 @@ export function createAerodrome({ landing, departures = [landing], graph: mapped
     if (routes && clock > nextDeparture) {
       const moving = crafts.filter((c) => ['push', 'taxiOut', 'hold'].includes(c.phase)).length;
       const most = outbound();
-      const due = crafts.filter((c) => c.phase === 'parked' && clock - c.since > c.until * 0.15).sort((a, b) => (a.since + a.until) - (b.since + b.until));
+      const due = crafts.filter((c) => c.phase === 'parked' && clock - c.since > c.until * 0.15)
+        .map((c) => ({ c, may: goes(c) })).filter(({ may }) => may > 0)
+        .sort((a, b) => b.may - a.may || (a.c.since + a.c.until) - (b.c.since + b.c.until)).map(({ c }) => c);
       // Nobody is pushed into the way of somebody coming in: the first one
       // due whose push nobody will drive through, as ground would do it.
       const busy = moving < most && due.length ? taxiing() : [];

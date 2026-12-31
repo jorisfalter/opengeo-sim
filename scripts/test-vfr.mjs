@@ -8,7 +8,7 @@ import { createAerodrome } from '../src/fly/aerodrome.js';
 import { fieldTraffic, jetShare, lightShare, localHour, perHour } from '../src/fly/movements.js';
 import { sunPosition } from '../src/fly/sun.js';
 import { MODEL_VIS_FLOOR_M } from '../src/fly/weather.js';
-import { ceilingFt, flightCategory, hourIn, lightFlying, seeingM } from '../src/fly/vfr.js';
+import { ceilingFt, cleared, flightCategory, hourIn, lightFlying, mayGo, seeingM } from '../src/fly/vfr.js';
 
 let failed = 0;
 const check = (what, ok, detail = '') => {
@@ -155,6 +155,36 @@ function fly(sky, startMs, hours, { gate = true, traffic = busy } = {}) {
   check('it was flown from in the dark', was.late >= 5, `${said(was)}; ${was.late} set out after dusk`);
   check('and now nobody sets out after dusk', now.late === 0 && now.landed + now.left > 0 && now.landed + now.left < was.landed + was.left, `${said(now)}; ${now.late}`);
 }
+
+// --- Beside airliners ---------------------------------------------------------
+// There the hour is never empty, so the departures have to leave the grounded
+// ones on their stands.
+console.log('\nAn airport with airliners and Cessnas on the stands, four hours');
+{
+  const long = { ...end, lengthM: 2500, widthM: 45 };
+  const mixed = (sky, gate = true) => {
+    const flying = lightFlying(sky, airport);
+    const left = { CNA: 0, '73H': 0 };
+    let n = 0; let starting = true;
+    const made = createAerodrome({
+      landing: long, departures: [long], graph: { taxiways: 0 }, apron: { side: 1, airline: true }, perHour: () => 8, parked: 12, random: seeded(7),
+      say: (kind, c) => { if (kind === 'airborne') left[c.type] += 1; },
+      name: () => { n += 1; const ga = starting && n % 2; return { sign: `S${n}`, airline: ga ? 'ga1' : 'KLM', type: ga ? 'CNA' : '73H' }; },
+      ...(gate && { goes: (c) => (c.airline === 'ga1' ? mayGo(c.type, flying, 0.5) : 2) }),
+    });
+    starting = false;
+    for (let t = 0; t < 4 * 3600; t += 0.5) made.update(0.5);
+    return { ...left, still: made.crafts.filter((c) => c.type === 'CNA' && c.phase === 'parked').length };
+  };
+  const was = mixed(fog, false); const now = mixed(fog); const good = mixed(clear);
+  check('in fog the Cessnas used to leave between the airliners', was.CNA > 0, `${was.CNA} Cessnas, ${was['73H']} airliners`);
+  check('and now they stay and the airliners go', now.CNA === 0 && now.still === was.CNA && now['73H'] >= 8, `${now.CNA} Cessnas, ${now['73H']} airliners, ${now.still} Cessnas parked`);
+  check('and on a clear day they leave as they did', good.CNA === was.CNA && good['73H'] === was['73H'], `${good.CNA} and ${good['73H']}`);
+  check('a jet goes by the share of the jets', mayGo('CNJ', { piston: 0, jet: 1 }, 0.9) === 2 && mayGo('CNA', { piston: 0, jet: 1 }, 0) === 0 && mayGo('CNA', { piston: 0.1, jet: 1 }, 0.5) === 1);
+}
+
+console.log('\nWhen a field is started again');
+check('fog that lifts, but not half to all, nor by night', cleared(0, 1) && cleared(0.1, 0.5) && !cleared(0.5, 1) && !cleared(0, 0.25) && !cleared(1, 1));
 
 if (failed) { console.error(`\n${failed} FOUT`); process.exit(1); }
 console.log('\nAlles klopt.');

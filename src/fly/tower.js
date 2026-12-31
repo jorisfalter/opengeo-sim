@@ -18,7 +18,7 @@ import {
   fieldTraffic, hash as unit, jetShare, lightOutside, lightShare, lightType, localHour, onStands, perHour, pickRoute, registration,
 } from './movements.js';
 import { sunPosition } from './sun.js';
-import { hourIn, lightFlying } from './vfr.js';
+import { cleared, hourIn, lightFlying, mayGo } from './vfr.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
 import { sharedLiveries } from './livery.js';
@@ -65,8 +65,6 @@ const STANDING_MS = 2000;
 const LEAD_SLICE_MS = 5;
 const LEAD_SHARE = 0.2;
 const FRAME_MS = 16;
-// The weather has cleared when this much more of the light aircraft fly than did (vfr.js): from fog to a flying day.
-const CLEARED = 0.5;
 
 export function createTower(viewer, { radio, traffic, nearest, around = () => [], area, report, sky = () => null, qnh, sign, when = () => Date.now() / 1000, minRunwayM = 0, max = 30, standing: mostStanding = max < 20 ? 12 : 60 }) {
   let sim = null;
@@ -147,6 +145,9 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     })),
   ];
 
+  /** What of a field's light aircraft fly in its weather and its light, now or at this second. */
+  const flyingAt = (at, second = when()) => lightFlying(sky(at), at, sunPosition(second * 1000, at.lat, at.lon).elevationDeg);
+
   async function open(place_) {
     const [ground] = await Promise.all([
       groundAt(place_.lat, place_.lon).catch(() => null),
@@ -198,9 +199,12 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     const hour = (ahead = 0) => {
       const at = when() + ahead;
       const local = localHour(place_.lon, at);
-      const sun = sunPosition(at * 1000, place_.lat, place_.lon).elevationDeg;
-      return hourIn(perHour(busy, local), lightShare(busy, local), jets, lightFlying(sky(place_), place_, sun));
+      return hourIn(perHour(busy, local), lightShare(busy, local), jets, flyingAt(place_, at));
     };
+    // And of the ones on the stands: an airliner always, a light aircraft by
+    // the same shares, drawn again every half hour so that none waits all day.
+    const goes = (craft) => (String(craft.airline).startsWith('ga')
+      ? mayGo(craft.type, flyingAt(place_), unit('goes', craft.sign, Math.floor(when() / 1800))) : 2);
     let n = Math.floor(Math.random() * 1000);
     const name = () => {
       n += 1;
@@ -254,7 +258,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       const flat = Math.abs(sides[0].off - sides[1].off) < 0.5;
       apron = { side: flat ? (unit('apron', place_.ident) < 0.5 ? 1 : -1) : sides[0].off < sides[1].off ? 1 : -1, airline };
     }
-    made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, ends: approachEnds(place_, STRIP_M) });
+    made = createAerodrome({ landing, departures, graph: ground, apron, perHour: rate, parked: Math.min(MOST_PARKED, there), name, say: heard, goes, ends: approachEnds(place_, STRIP_M) });
     made.still = made.stands.length ? standing(ground?.stands, {
       want: Math.min(MOST_STANDING, there - made.crafts.length), name, clear: made.stands.flatMap((s) => [s.at, { ...s.spot, heading: s.at.heading }]),
     }) : [];
@@ -544,7 +548,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     get enabled() { return enabled; },
     get field() { return field; },
     /** What of this field's light aircraft fly in this weather and this light (vfr.js): `__fly.tower.flying`. */
-    get flying() { return field ? lightFlying(sky(field), field, sunPosition(when() * 1000, field.lat, field.lon).elevationDeg) : null; },
+    get flying() { return field ? flyingAt(field) : null; },
     get sim() { return sim; },
     get clearance() { return mine; },
     /**
@@ -653,9 +657,8 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
         // next arrival was drawn for a day nobody flew; so a field of light
         // aircraft is started again when the weather has let them out.
         if (sim?.mostlyLight) {
-          const pistons = lightFlying(sky(field), field).piston;
-          if (mine === null && sim.player.on === null && pistons - sim.pistons >= CLEARED) close();
-          else sim.pistons = Math.min(sim.pistons, pistons);
+          if (mine === null && sim.player.on === null && cleared(sim.pistons, flyingAt(field).piston)) close();
+          else sim.pistons = Math.min(sim.pistons, lightFlying(sky(field), field).piston);
         }
         // The wind decides everything here, so give the report time to come.
         if (want && firstAsked === null) firstAsked = now;

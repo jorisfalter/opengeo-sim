@@ -128,6 +128,32 @@ export function lightFlying(report, field, sunDeg = 90) {
 }
 
 /**
+ * Whether a parked aeroplane may set out, for aerodrome.js: 0 not in this,
+ * 2 yes, 1 only when nobody else is due. Without it the next departure is
+ * whoever has stood longest, and at an airport with airliners, whose hour is
+ * never empty, that was a Cessna into the fog.
+ *
+ * @param {string} type  'CNJ' is a business jet, anything else has a propeller
+ * @param {number} u     in [0, 1), this aeroplane's own
+ */
+export function mayGo(type, flying, u) {
+  const share = type === 'CNJ' ? flying.jet : flying.piston;
+  if (!(share > 0)) return 0;
+  return u < share ? 2 : 1;
+}
+
+/**
+ * Whether a field of light aircraft has to be started again: hardly anybody
+ * flew in the weather it was made in, and now at least about half do. Not
+ * from half to all: that field is flying, and a cloud base going up and down
+ * past 3,000 ft would empty and refill the apron every hour.
+ *
+ * @param {number} was  the piston share in the worst weather since it was made
+ * @param {number} now  the piston share now, with the light
+ */
+export const cleared = (was, now) => was <= PISTON.IFR && now >= 0.4;
+
+/**
  * A field's hour with the weather taken out of it.
  *
  * @param {number} all     movements an hour, as the timetable and the counts have them (movements.js `perHour`)
