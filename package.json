@@ -17,6 +17,7 @@
     "prebuild": "node scripts/sync-wasm.mjs && node scripts/pack-airports.mjs",
     "test:fdm": "node scripts/test-fdm.mjs",
     "test:fdmload": "node scripts/test-fdm-load.mjs",
+    "test:silentstart": "node scripts/test-silent-start.mjs",
     "test:autopilot": "node scripts/test-autopilot.mjs",
     "test:vlucht": "node scripts/test-vlucht.mjs",
     "test:descent": "node scripts/test-descent.mjs",

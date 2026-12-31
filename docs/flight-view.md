@@ -6656,11 +6656,44 @@ the aeroplane, which is why the message blamed the model. A 502 for a second
 is what a static server gives while a new build is being copied onto it.
 
 The files now go through `fetchData` in `src/base.js` (0.4, 1.2 and 3.6 s,
-for a dropped connection, 408, 429 and 5xx; a 404 is an answer), and the
-engine is created in the same loop. A retry of the loader script carries
-`?try=N`, because a browser is allowed to remember a module that failed.
+for a dropped connection, 408, 429 and 5xx; a 404 is an answer), the engine's
+two included.
 What is left: a host that answers a missing file with its front page and a
 200 still ends on "JSBSim refused the aircraft model".
+
+### A request that nobody answers (31 December 2026)
+
+All of that was for a request that *fails*. On a phone a connection also dies
+without a word: the request is out, and neither the file nor an error comes.
+Nothing here had a limit for that, so one silent request, for the survey of
+Jackson Hole as well as for the flight model, left the loading screen up with
+no message for as long as the browser cared to wait.
+
+`fetchData` now gives a try up when not one byte has come in for 10 s, and asks
+again; the next tries may be silent for 20, 40 and 60 s. It counts from the
+last byte, so a slow line is not a stuck one; it gets more patient, because
+giving up on a request costs it its place in the queue; and it counts in ten
+ticks, so a page that was frozen or asleep does not blame the connection.
+That covers everything that goes through it: the surveyed fields, the airfield
+index, the route table, the baked scenery. JSBSim's loader and WebAssembly
+used to be fetched by the browser's own `import()` and by the library, where
+no limit can be set. They are now fetched the same way, side by side, and the
+engine is made from what came in.
+
+`npm run test:data` has the rules; `npm run test:silentstart` leaves the first
+request for six files hanging in a real browser, half of them in the middle of
+the file. Chambéry, in software:
+
+| left hanging, first request only | before | after |
+| --- | --- | --- |
+| nothing | | flying after 22.9 s |
+| `fly/kjac.json` (Jackson Hole) | "Loading airfields…", still there after 40 s | |
+| `jsbsim_wasm.wasm` | "Loading JSBSim…", still there after 40 s | |
+| those two and four more, together | | flying after 30.8 s, each asked 2× |
+
+What it cannot cure: the page's own scripts, which the browser loads, and a
+line that is really gone. That now ends, after some two minutes, on "Could not
+load the flight: no answer" instead of on nothing.
 
 ## Next
 

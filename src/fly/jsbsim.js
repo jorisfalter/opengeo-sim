@@ -11,7 +11,7 @@
 // against published PC-24 figures and checked by scripts/test-fdm.mjs. JSBSim
 // itself is LGPL 2.1 and is loaded as an unmodified library; see ATTRIBUTION.md.
 import { createPace } from './pace.js';
-import { asset, fetchData, retryDelayMs } from '../base.js';
+import { asset, fetchData } from '../base.js';
 import { FLEET, floorFor } from './fleet.js';
 
 import { JSBSimSdk } from '@0x62/jsbsim-wasm';
@@ -41,8 +41,6 @@ const SPOILER_SKIP_M = 3;
 // 120° and not 180°.
 const REVERSE_RAD = (120 * Math.PI) / 180;
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 // The five requests a flight cannot do without, each asked for again when it
 // does not come.
 //
@@ -57,32 +55,35 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 //
 // The files now go through `fetchData`, which reads the status, asks again
 // after 0.4, 1.2 and 3.6 s for a dropped connection or a "not now", and takes
-// a 404 as the answer it is. The engine is asked for the same number of times.
+// a 404 as the answer it is.
 // A file that stays away is named in the error, because "HTTP 404" on the
 // loading line tells nobody which of five.
-async function loadSdk({ tries = 4 } = {}) {
-  for (let attempt = 1; ; attempt += 1) {
-    // A browser may remember that a module failed to load and hand the same
-    // failure back without asking the server; a different address is a
-    // different module. Only the loader needs it: the WebAssembly is a plain
-    // fetch, and it is found through `wasmUrl`, not relative to the loader.
-    const again = attempt > 1 ? `?try=${attempt}` : '';
-    try {
-      return await JSBSimSdk.create({
-        moduleUrl: asset(`fdm/wasm/jsbsim_wasm.mjs${again}`),
-        wasmUrl: asset('fdm/wasm/jsbsim_wasm.wasm'),
-        log: { console: false },
-      });
-    } catch (error) {
-      if (attempt >= tries) throw error;
-      await pause(retryDelayMs(attempt));
-    }
-  }
-}
-const fetchText = (path) =>
-  fetchData(asset(`fdm/${path}`), { as: 'text' }).catch((error) => {
+//
+// The engine goes the same way since 2026-12-31. It had tries of its own, but
+// no limit: the browser waits for a module or a WebAssembly file for as long
+// as the server stays silent, and so did the loading screen. So its two files
+// are fetched like the others, side by side, and handed to it: the script as
+// a module made on the spot, the WebAssembly as the bytes.
+const fetchFile = (path, as = 'text') =>
+  fetchData(asset(`fdm/${path}`), { as }).catch((error) => {
     throw new Error(`${path}: ${error.message}`);
   });
+async function loadSdk() {
+  const [script, wasmBinary] = await Promise.all([
+    fetchFile('wasm/jsbsim_wasm.mjs'),
+    fetchFile('wasm/jsbsim_wasm.wasm', 'arrayBuffer'),
+  ]);
+  const url = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }));
+  try {
+    const { default: factory } = await import(/* @vite-ignore */ url);
+    return await JSBSimSdk.create({
+      moduleFactory: (options) => factory({ ...options, wasmBinary }),
+      log: { console: false },
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 // One engine, asked for before anybody needs it.
 //
@@ -109,7 +110,7 @@ export function warmFdm(type = null) {
   warm.sdk.catch(() => {});
   for (const path of type?.files ?? []) {
     if (warm.files.has(path)) continue;
-    const text = fetchText(path);
+    const text = fetchFile(path);
     text.catch(() => {});
     warm.files.set(path, text);
   }
@@ -129,7 +130,7 @@ export async function createFdm(start, { onStatus, type = FLEET.pc24 } = {}) {
   // The aeroplane's files do not need the engine to be fetched, only to be
   // written into it, so they travel alongside it rather than after it.
   const texts = type.files.map(
-    (path) => early?.files.get(path)?.catch(() => fetchText(path)) ?? fetchText(path),
+    (path) => early?.files.get(path)?.catch(() => fetchFile(path)) ?? fetchFile(path),
   );
   for (const text of texts) text.catch(() => {});
   const sdk = await (early ? early.sdk.catch(() => loadSdk()) : loadSdk());
