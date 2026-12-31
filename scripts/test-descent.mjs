@@ -3,10 +3,15 @@
 //
 //   node scripts/test-descent.mjs            # every type, every case
 //   node scripts/test-descent.mjs a320       # one type
-//   node scripts/test-descent.mjs a320 base  # one case: cruise, lap, base, ridge, late, inside, high
+//   node scripts/test-descent.mjs a320 base  # one case: cruise, lap, base, ridge, late, inside, high, autoland
 //   node scripts/test-descent.mjs --quick    # a minute: what test:veld runs
 //   node scripts/test-descent.mjs --before   # the plan flown as it used to be
 //   node scripts/test-descent.mjs --trace    # a line every twenty seconds
+//   node scripts/test-descent.mjs a320 autoland --fps=10   # the autopilot asked ten times a second
+//
+// A type that lands itself (`autoland` in fleet.js) is flown on from there:
+// the flare, the wheels, the roll-out to a taxiing pace. What it was doing at
+// two hundred feet is still what the checks on the approach look at.
 //
 // The browser's own code in Node: the Fdm class and `holdAutopilot` from
 // src/fly/jsbsim.js, the plan, the way in from arrival.js and the way down
@@ -18,7 +23,7 @@ import { JSBSimSdk } from '@0x62/jsbsim-wasm';
 import { wasmBinaryUrl, wasmModuleUrl } from '@0x62/jsbsim-wasm/wasm';
 import { GLIDE_DEG, TCH_FT } from '../src/fly/approach.js';
 import { createArrival, joinDistance, seenFrom } from '../src/fly/arrival.js';
-import { LEVEL_M, MINIMUMS_FT, createDescent, descentSlope, profile } from '../src/fly/descent.js';
+import { LEVEL_M, MINIMUMS_FT, canAutoland, createDescent, descentSlope, profile } from '../src/fly/descent.js';
 import { FLEET, floorFor, vrefFor } from '../src/fly/fleet.js';
 import { holdAutopilot, wrapFdm } from '../src/fly/jsbsim.js';
 import { createPlan } from '../src/fly/plan.js';
@@ -34,10 +39,15 @@ const args = process.argv.slice(2);
 const trace = args.includes('--trace');
 const before = args.includes('--before');
 const only = args.find((arg) => !arg.startsWith('--') && FLEET_IDS.includes(arg));
-// cruise, beacon, lap, base, ridge, late, inside, high: one case only
+// cruise, beacon, lap, base, ridge, late, inside, high, autoland: one case only
 const oneCase = args.find((arg) => !arg.startsWith('--') && !FLEET_IDS.includes(arg));
 // --quick is what runs with the other field tests: a minute, two types.
 const quick = args.includes('--quick');
+// The page asks the autopilot once a frame, and a tablet draws twenty of
+// them a second where this loop runs sixty: --fps=10 asks it ten times a
+// second and flies what it said until the next, as the page does.
+const fps = Number(args.find((arg) => arg.startsWith('--fps='))?.slice(6) ?? 60);
+const EVERY = Math.max(1, Math.round(60 / fps));
 const QUICK = { pc24: ['cruise', 'base'], a320: ['base', 'high'] };
 let current = null;
 const wanted = (name) => (quick ? QUICK[current]?.includes(name) : !oneCase || oneCase === name);
@@ -83,6 +93,47 @@ const short = { ...end, lengthM: 900 };
   console.log('  ok  minimums only close to the runway');
 }
 
+{
+  // Which aeroplane is landed by its autopilot, and when.
+  const set = { gear: true, flaps: 4 };
+  assert.equal(canAutoland(FLEET.a320, set), true);
+  assert.equal(canAutoland(FLEET.a320, { ...set, flaps: 3 }), true, 'CONF 3 is a landing flap');
+  assert.equal(canAutoland(FLEET.a320, { ...set, flaps: 2 }), false);
+  assert.equal(canAutoland(FLEET.a320, { ...set, gear: false }), false, 'not on its belly');
+  assert.equal(canAutoland(FLEET.a380, set), true);
+  assert.equal(canAutoland(FLEET.pc24, { gear: true, flaps: 2 }), false, 'a PC-24 has no autoland');
+  assert.equal(canAutoland(FLEET.concorde, { gear: true, flaps: 0 }), false);
+  // And beside the centreline at the minimums it is the pilot's all the same.
+  const at = (side) => createDescent(FLEET.a320).step({
+    aircraft: {
+      lat: end.lat - (Math.cos(end.course * DEG) * 850 + Math.cos((end.course + 90) * DEG) * side) / M,
+      lon: end.lon - (Math.sin(end.course * DEG) * 850 + Math.sin((end.course + 90) * DEG) * side) / (M * Math.cos(end.lat * DEG)),
+      alt: 59, heading: end.course * DEG, groundSpeed: 66, kias: 128, throttle: 0.5, flaps: 4, gear: true, agl: 59, vs: -3.4,
+    },
+    end, final: true, toGo: 0, planAlt: 59,
+  });
+  assert.equal(at(0).done, null);
+  assert.equal(at(0).phase, 'land');
+  assert.equal(at(30).done, 'minimums');
+  // Another end coming into use once it is landing changes nothing.
+  {
+    const descent = createDescent(FLEET.a320);
+    const aircraft = {
+      lat: end.lat - (Math.cos(end.course * DEG) * 850) / M,
+      lon: end.lon - (Math.sin(end.course * DEG) * 850) / (M * Math.cos(end.lat * DEG)),
+      alt: 59, heading: end.course * DEG, groundSpeed: 66, kias: 128, throttle: 0.5, flaps: 4, gear: true, agl: 59, vs: -3.4,
+    };
+    assert.equal(descent.step({ aircraft, end, final: true, toGo: 0, planAlt: 59 }).phase, 'land');
+    const other = { ...end, runway: '06', course: 63 };
+    const after = descent.step({ aircraft, end: other, final: false, toGo: 9000, planAlt: 900 });
+    assert.equal(descent.landing, true);
+    assert.equal(descent.runway, end.runway);
+    assert.equal(after.phase, 'land');
+    assert.equal(after.done, null);
+  }
+  console.log('  ok  autoland: only a type that has it, set up for it, and on the centreline');
+}
+
 // ---- and with one -----------------------------------------------------------
 
 async function boot(type) {
@@ -107,8 +158,10 @@ const place = (bearing, metres) => ({
  * @param o.pilot    whether somebody sets the flaps and the gear
  * @param o.wind     knots from the north and the east, as `setWind` takes them
  * @param o.ridge    a hill across the way in: [from m, to m, height m] before the threshold
+ * @param o.flapsMost the last notch that somebody sets
+ * @param o.slope    how the runway climbs from the threshold on: 0.008 is 0.8 per cent up
  */
-async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null, old = false, via = null }) {
+async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null, old = false, via = null, flapsMost = Infinity, slope = 0 }) {
   const sdk = await boot(type);
   const start = place(from, km * 1000);
   const clean = floorFor(type, 0, false);
@@ -132,15 +185,46 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
     const y = -seenFrom(end, p).y;
     return y > ridge[0] && y < ridge[1] ? ridge[2] : 0;
   };
+  // The ground the model flies over: level up to the threshold.
+  const runwayAt = () => (slope ? slope * Math.max(0, Math.min(end.lengthM, seenFrom(end, a).y)) : 0);
   const out = {
     notes, done: null, tod: null, joinFt: null, joinKias: null, maxKiasLow: 0, worstPath: 0, worstSide: 0,
     least: Infinity, sinkMost: 0, steepNear: 0, braked: 0, lines: [],
   };
   let passedJoin = false;
+  let autoland = false;
+  const lastSinks = [];
+  let yaw = 0;
+  const offCourse = () => Math.atan2(Math.sin(a.heading - end.course * DEG), Math.cos(a.heading - end.course * DEG)) / DEG;
+  const snapshot = () => {
+    const at = seenFrom(end, a);
+    return {
+      km: -at.y / 1000, side: at.x, ft: a.alt / FT, offPath: a.alt - (gate + Math.max(0, -at.y) * glide), kias: a.kias,
+      vsFpm: (a.vs / FT) * 60, flaps: a.flaps, gear: a.gear, bank: (a.roll ?? 0) / DEG, offCourse: offCourse(),
+    };
+  };
   let t = 0;
-  for (; t < 3600; t += DT) {
+  let frame = 0;
+  let held = null; // what the autopilot said last, flown until it is asked again
+  for (; t < 3600; t += DT, frame += 1) {
+    // The sink it met the runway with: the most in the last half second in
+    // the air, since the legs have already taken some by the time the model
+    // says the wheels are on. Every frame of the model, whatever --fps is.
+    if (autoland && !a.onGround && !out.touch) {
+      // Towards the runway, which on a slope is not the sink over the sea.
+      const along = seenFrom(end, a).y;
+      lastSinks.push(a.vs - (along > 0 ? slope * (a.groundSpeed ?? a.speed) : 0));
+      if (lastSinks.length > 30) lastSinks.shift();
+      out.touchFpm = (Math.min(...lastSinks) / FT) * 60;
+    }
+    if (held && frame % EVERY !== 0) {
+      fdm.step(held, DT, runwayAt());
+      if (!autoland && (a.onGround || a.agl < 1)) { out.done = 'ground'; break; }
+      continue;
+    }
+    const STEP = DT * EVERY;
     plan.approach(arrival.update(end, a), end, arrival.from);
-    const final = plan.final;
+    const final = plan.final || descent.landing;
     const at = seenFrom(end, a);
     let target;
     if (old) {
@@ -160,21 +244,41 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       }
       const d = descent.step({
         aircraft: a, end, datum: 0, toGo: leg?.remaining ?? 0, final, planAlt: leg?.alt ?? a.alt,
-        fix: arrival.ahead[0] ?? null, ground, dt: DT,
+        fix: arrival.ahead[0] ?? null, ground, dt: STEP,
       });
       if (d.done) { out.done = d.done; break; }
       if (out.tod === null && descent.descending) out.tod = { km: (leg?.remaining ?? 0) / 1000, ft: a.alt / FT };
-      target = { heading: d.heading ?? leg.heading, alt: d.alt, vs: d.vs, sink: d.sink, speed: d.speed };
+      target = { heading: d.heading ?? leg.heading, alt: d.alt, vs: d.vs, sink: d.sink, speed: d.speed, idle: d.idle, flare: d.flare };
+      // An autoland: what the aeroplane was doing at the minimums is kept for
+      // the checks every type gets, and the rest is flown as main.js does.
+      autoland = ['land', 'flare', 'rollout'].includes(d.phase);
+      if (autoland && !out.atMinimums) out.atMinimums = snapshot();
+
+      if (d.phase === 'flare' && !out.flareFt) out.flareFt = (a.agl - type.parkedCg) / FT;
+      if (d.phase === 'rollout') {
+        if (!out.touch) {
+          out.touch = { along: at.y, side: at.x, kias: a.kias, kts: (a.groundSpeed ?? a.speed) / KT, crab: offCourse() };
+          out.landed = out.touch;
+        }
+        out.rollSide = Math.max(out.rollSide ?? 0, Math.abs(at.x));
+        if (d.stop && !fdm.brakesOn) fdm.setBrakes(true);
+      } else if (out.touch) out.skips = (out.skips ?? 0) + DT;
+      yaw = d.yaw ?? 0;
+      if (process.env.FLARE && d.phase === 'flare' && Math.round(t / DT) % 12 === 0) {
+        console.log(`      flare ${((a.agl - type.parkedCg) / FT).toFixed(1).padStart(5)} ft  vs ${(a.vs / FT * 60).toFixed(0).padStart(5)}  asked ${(d.vs / FT * 60).toFixed(0).padStart(5)}  pitch ${(a.pitch / DEG).toFixed(1)}  cmd ${(fdm.cmdPitch / DEG).toFixed(1)}  alpha ${(a.alpha / DEG).toFixed(1)}  ${a.kias.toFixed(0)} kt  thr ${a.throttle.toFixed(2)}`);
+      }
       if (type.speedbrake !== false && fdm.speedbrake !== d.brake) fdm.setSpeedbrake(d.brake);
       if (d.brake) out.braked += DT;
-      if (final) {
+      // On the way down to the minimums: past them the path runs on into
+      // the runway, and an aeroplane rolling along it is not off it.
+      if (final && d.phase === 'final') {
         out.worstPath = Math.max(out.worstPath, Math.abs(a.alt - d.path));
         if (-at.y < 7000) out.worstSide = Math.max(out.worstSide, Math.abs(at.x));
       }
       if (pilot && d.phase !== 'cruise' && d.phase !== 'descent') {
         // Somebody who puts a notch out when the speed allows it, and the
         // wheels down on final.
-        const notches = type.vref.length - 1;
+        const notches = Math.min(type.vref.length - 1, flapsMost);
         const flown = Math.max(floorFor(type, a.flaps, a.gear), vrefFor(type, a.flaps) + 5);
         if (a.flaps < notches && a.kias < flown + 15) fdm.setFlaps(a.flaps + 1);
         if (final && !a.gear) fdm.setGear(true);
@@ -194,30 +298,32 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       out.sinkMost = -a.vs;
       out.sinkAt = a.alt / FT;
     }
-    const auto = holdAutopilot(fdm, target, DT);
-    fdm.step({
-      law: 'assist', pitch: 0, roll: 0, yaw: 0, trim: 0,
+    const auto = holdAutopilot(fdm, target, STEP);
+    held = {
+      law: 'assist', pitch: 0, roll: 0, yaw, trim: 0,
       attitude: auto.attitude, throttle: auto.throttle ?? 1, handThrottle: auto.throttle == null,
-    }, DT, 0);
+    };
+    fdm.step(held, DT, runwayAt());
     if (!Number.isFinite(a.alt)) throw new Error('the model stopped answering');
-    if (a.onGround || a.agl < 1) { out.done = 'ground'; break; }
+    if (!autoland && (a.onGround || a.agl < 1)) { out.done = 'ground'; break; }
     if (trace && Math.round(t / DT) % 1200 === 0) {
       out.lines.push(`      ${t.toFixed(0).padStart(4)} s  ${(-at.y / 1000).toFixed(1).padStart(6)} km  ${(a.alt / FT).toFixed(0).padStart(6)} ft` +
         `  want ${(target.alt / FT).toFixed(0).padStart(6)}  ${a.kias.toFixed(0).padStart(3)} kt  vs ${(a.vs / FT * 60).toFixed(0).padStart(6)}` +
         `  thr ${a.throttle.toFixed(2)}${fdm.speedbrake ? ' brake' : ''}  flaps ${a.flaps}${a.gear ? ' gear' : ''}  x ${at.x.toFixed(0)}`);
     }
   }
-  const at = seenFrom(end, a);
-  const path = gate + Math.max(0, -at.y) * glide;
-  Object.assign(out, {
-    t, km: -at.y / 1000, side: at.x, ft: a.alt / FT, offPath: a.alt - path, kias: a.kias, vsFpm: (a.vs / FT) * 60,
-    flaps: a.flaps, gear: a.gear, bank: (a.roll ?? 0) / DEG,
-    offCourse: Math.atan2(Math.sin(a.heading - end.course * DEG), Math.cos(a.heading - end.course * DEG)) / DEG,
-  });
+  Object.assign(out, { t }, snapshot());
+  if (out.atMinimums) {
+    // Where it came to rest, and then the figures of the minimums over them.
+    const at = seenFrom(end, a);
+    out.auto = { done: out.done, along: at.y, side: at.x, kts: (a.groundSpeed ?? a.speed) / KT, throttle: a.throttle };
+    Object.assign(out, out.atMinimums);
+    if (out.done === 'landed') out.done = 'minimums';
+  }
   // And if nobody takes it at minimums: hands off, levers where the
   // autothrottle left them. What main.js does with no input in the assisted
   // law, flown until the wheels are on.
-  if (out.done === 'minimums' && !old) {
+  if (out.done === 'minimums' && !old && !out.atMinimums) {
     for (let more = 0; more < 90 && !a.onGround; more += DT) {
       out.touchFpm = (a.vs / FT) * 60;
       fdm.step({ law: 'assist', handDt: DT, pitch: 0, roll: 0, yaw: 0, trim: 0, throttle: a.throttle }, DT, 0);
@@ -229,6 +335,29 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
   return out;
 }
 
+/**
+ * What an autoland has to have been. Before it existed the same aeroplanes,
+ * let go of at two hundred feet with nobody taking them, met the runway at
+ * 680 (A320) and 830 fpm (A380) with the approach power still on.
+ */
+const landedItself = (type, run, what) => {
+  if (!type.autoland) {
+    check(!run.auto, `${what}: a ${type.name} is not landed by its autopilot`);
+    return;
+  }
+  const down = run.landed;
+  check(run.auto?.done === 'landed' && Boolean(down), `${what}: the autopilot landed it — "${run.auto?.done}"`);
+  if (!down) return;
+  check(run.touchFpm > -360, `${what}: wheels on at under 360 fpm — ${run.touchFpm.toFixed(0)} fpm`);
+  check(down.along > 150 && down.along < (/% down/.test(what) ? 1000 : 900), `${what}: in the touchdown zone — ${down.along.toFixed(0)} m past the threshold`);
+  check(Math.abs(down.side) < 8, `${what}: on the centreline — ${down.side.toFixed(1)} m beside it`);
+  check((run.skips ?? 0) < 1, `${what}: and it stays down — ${(run.skips ?? 0).toFixed(1)} s off the ground again`);
+  check(run.rollSide < 10, `${what}: rolled out within 10 m of the centreline — ${run.rollSide.toFixed(1)} m`);
+  check(run.auto.along < 0.7 * end.lengthM && run.auto.kts < 26 && run.auto.throttle < 0.02,
+    `${what}: at a taxiing pace with the levers closed, ${run.auto.along.toFixed(0)} m down the ${end.lengthM} m`);
+  check(run.notes.some((note) => /autoland/.test(note)), `${what}: and it said that it would`);
+};
+
 const types = Object.values(FLEET).filter((type) => (quick ? QUICK[type.id] : !only || type.id === only));
 if (!types.length) throw new Error(`no such aeroplane: ${only}`);
 
@@ -237,6 +366,14 @@ const say = (run) => {
   console.log(`     ends "${run.done}" after ${(run.t / 60).toFixed(1)} min: ${run.km.toFixed(2)} km out, ${run.ft.toFixed(0)} ft, ` +
     `${run.offPath >= 0 ? '+' : ''}${run.offPath.toFixed(0)} m on the path, ${run.side.toFixed(0)} m beside the centreline, ` +
     `${run.kias.toFixed(0)} kt, ${run.vsFpm.toFixed(0)} fpm, flaps ${run.flaps}${run.gear ? ', gear down' : ''}`);
+  if (run.auto) {
+    const down = run.landed;
+    console.log(`     autoland "${run.auto.done}": flare from ${run.flareFt?.toFixed(0)} ft under the wheels; ` + (down
+      ? `wheels on ${down.along.toFixed(0)} m past the threshold, ${down.side.toFixed(1)} m off the centreline, ${run.touchFpm.toFixed(0)} fpm, ` +
+        `${down.kias.toFixed(0)} kt, nose ${down.crab.toFixed(1)}° off the runway; off the ground again ${(run.skips ?? 0).toFixed(1)} s; ` +
+        `furthest from the centreline on the roll ${run.rollSide.toFixed(1)} m; at ${run.auto.kts.toFixed(0)} kt ${run.auto.along.toFixed(0)} m down the runway, ${run.auto.side.toFixed(1)} m off`
+      : 'never on the wheels'));
+  }
 };
 
 for (const type of types) {
@@ -283,11 +420,15 @@ for (const type of types) {
     check(run.sinkMost <= (type.apSink ?? 10) * 1.5, `${what}: never sinking much faster than the type does — ${(run.sinkMost / FT * 60).toFixed(0)} fpm at ${run.sinkAt?.toFixed(0)} ft`);
     check(run.notes.some((note) => /Top of descent/.test(note)), `${what}: and it said so at the top of descent`);
     // Nobody is asked to do this, but somebody will: not touch anything.
-    console.log(`     left alone from there: ${run.touch
+    if (!type.autoland) console.log(`     left alone from there: ${run.touch
       ? `wheels on ${run.touch.along.toFixed(0)} m past the threshold, ${run.touch.side.toFixed(0)} m off the centreline, ${run.touchFpm.toFixed(0)} fpm, ${run.touch.kias.toFixed(0)} kt`
       : 'still flying a minute and a half later'}`);
-    check(!run.touch || (run.touchFpm > -1900 && run.touch.along > 0 && run.touch.along < end.lengthM && Math.abs(run.touch.side) < 20),
-      `${what}: left alone it is on the runway, and not as a crash`);
+    if (type.autoland) landedItself(type, run, what);
+    else {
+      check(!run.auto, `${what}: a ${type.name} is not landed by its autopilot`);
+      check(!run.touch || (run.touchFpm > -1900 && run.touch.along > 0 && run.touch.along < end.lengthM && Math.abs(run.touch.side) < 20),
+        `${what}: left alone it is on the runway, and not as a crash`);
+    }
   }
 
   // By a beacon 55 km out, which is long after the top of descent: Zwartberg
@@ -310,6 +451,7 @@ for (const type of types) {
     check(Math.abs(run.offPath) < 15 && Math.abs(run.side) < 15, `${what}: on the path and the centreline — ${run.offPath.toFixed(1)} m, ${run.side.toFixed(1)} m`);
     check(run.kias < floorFor(type, 0, false) + 15, `${what}: no faster than the clean wing needs — ${run.kias.toFixed(0)} kt`);
     check(run.notes.some((note) => /Gear down/.test(note)), `${what}: told about the gear`);
+    check(!run.auto, `${what}: and clean with the wheels up nothing lands it`);
   }
 
   // From the far side: round by base, and twenty knots across on final.
@@ -325,6 +467,27 @@ for (const type of types) {
     // The Concorde comes round at 254 kt with a five-kilometre turn, and has
     // seventy seconds of final to lose what the corner left it above.
     check(Math.abs(run.offPath) < 25, `${what}: on the three degrees — ${run.offPath.toFixed(1)} m off`);
+    landedItself(type, run, what);
+  }
+
+  // The landing by itself, in the winds an autoland is allowed in and with
+  // the flap one notch short: from the centreline 30 km out, as `late`.
+  if (type.autoland && wanted('autoland')) {
+    const on = end.course * DEG;
+    const along = (kt) => ({ north: kt * Math.cos(on), east: kt * Math.sin(on), down: 0 });
+    for (const [what, o] of [
+      ['autoland, calm', {}],
+      ['autoland, 25 kt on the nose', { wind: along(-25) }],
+      ['autoland, 10 kt behind', { wind: along(10) }],
+      ['autoland, a runway 0.8 % up', { slope: 0.008 }],
+      ['autoland, a runway 0.8 % down', { slope: -0.008 }],
+      ['autoland, one notch short of full flap', { flapsMost: type.vref.length - 2 }],
+    ]) {
+      const run = await fly(type, { from: 63, km: 30, ft: 1500, ...o });
+      say(run);
+      if (run.landed) console.log(`     over the ground at ${run.landed.kts.toFixed(0)} kt with ${run.landed.kias.toFixed(0)} kt on the clock`);
+      landedItself(type, run, what);
+    }
   }
 
   // A ridge 750 m high between 30 and 20 km out, where the plan is at 900 m.

@@ -23,6 +23,17 @@
 - [ ] `test:steeples:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Volgende kandidaten uit dezelfde steekproef: houten palen (23 van 48), steengroeven (23), stadions (15).
 
+## De autopiloot landt de A320 en de A380 (2026-12-31)
+
+- [x] **"Fly it" liet op 200 ft los; wie niets deed kwam met 680 (A320) of 830 fpm (A380) neer** (2026-12-31)
+  Met wielen uit en kleppen 3 of vol blijft de autopiloot nu aan: LAND, FLARE, ROLL OUT op het glas, daarna remmen op de hartlijn tot 25 kt (`descent.js`, flare-wet in `holdAutopilot`, `autoland` in `fleet.js`). A320 205–234 fpm, A380 103–205 fpm op een vlakke baan. PC-24 en Concorde als voorheen. `npm run test:descent`, `--quick` in `test:veld`, `docs/flight-view.md`. Review 2026-12-31: op een baan die 1,5 % afloopt kwamen beide nooit neer (doorstart); de flare volgt nu de helling, met vaste proeven op 0,8 % op en af. Ook gemeten: weinig brandstof, en een baan 8 m hoger of lager dan de index.
+- [ ] **Joris kijkt**: `?start=final&aircraft=a320`, kleppen vol, wielen uit, P twee keer: landt hij zacht, en is de volle rem na het neerkomen niet te bruusk? (`RETARD_M`, `TOUCH_SINK` in `descent.js`.)
+- [ ] A380 op een baan die flink oploopt landt stevig (0,8 %: 347 fpm; 1,5 %: 579 fpm en een stuiter).
+- [ ] Geen decrab: bij dwarswind komt hij schuin neer (A320 9° bij 20 kt) en richt zich op de baan.
+- [ ] Onder 20 beelden per seconde landt hij steviger (2,5/s: tot 676 fpm): de autopiloot in vaste stappen laten rekenen.
+- [ ] Geen autobrake-standen, geen reverse; Concorde kon het echt ook, maar nadert nog op 255 kt.
+- [ ] `node scripts/test-descent-page.mjs --autoland` heeft geen regel in `package.json` en zit niet in CI (`.github/`, wacht op Joris).
+
 ## Eén fout is niet het einde van de vlucht (2026-12-31)
 
 - [x] **Een fout in één beeld, of een tablet die de videokaart afpakt, maakte de vlucht onherstelbaar** (2026-12-31)
@@ -688,7 +699,7 @@
 - [x] **Paginatest voor het eerst gedraaid** (2026-12-28, na rebase op #131): de test zelf kon nooit slagen (het toestel stond op het veld van bestemming, dan tekent de pagina geen aanvliegroute) en is hersteld; in de echte pagina daalt NAV, toont het glas hoogte en snelheid en laat hij op 200 ft los. Ook hersteld: wie de autopiloot laag en kilometers ver op final inschakelt hoort niet meer "Minimums … flare" maar "go around".
 - [ ] `npm run test:descent:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [ ] Joris: één keer `?start=EBBR&to=EBCI`, P twee keer: daalt hij op tijd, en is 200 ft een goed moment om over te nemen? Ook één bergveld (Sion, Innsbruck): daar eindigt het vaak in "go around".
-- [ ] Geen autoland: wie op 200 ft niets doet landt stevig (615–820 fpm) met naderingsvermogen. Afvangen en gas dicht is de volgende stap.
+- [x] Geen autoland: wie op 200 ft niets doet landt stevig (2026-12-31: A320 en A380 landen zelf, zie bovenaan; PC-24 en Concorde blijven voor de vlieger).
 - [ ] Concorde nadert op 255 kt (`apFloor` 250); echt is 160–190 kt.
 - [ ] Toren/radio weten niets van de daling ("descend to 3,000 ft", "cleared ILS approach").
 

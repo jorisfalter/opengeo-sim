@@ -187,6 +187,9 @@ const REVERSE_STOW_KT = 25;
 const FT = 0.3048;
 const DEG = Math.PI / 180;
 const METERS_PER_DEGREE = 111320;
+// What the glass says while the autopilot lands it: the three modes an Airbus
+// annunciates between the minimums and a taxiing pace. descent.js.
+const AUTOLAND = { land: 'LAND', flare: 'FLARE', rollout: 'ROLL OUT' };
 
 // The valley route, for the autopilot's route mode and for anyone who wants to
 // watch it flown rather than fly it. Altitudes are metres above sea level.
@@ -2185,7 +2188,10 @@ async function main() {
           <em>down</em>: it starts the descent in time, slows to 250 knots and
           then to the approach speed, and follows the three degrees to the
           runway in use. Flaps and gear are yours on the way, and at 200 ft it
-          lets go: the landing is flown by hand.
+          lets go: the landing is flown by hand. The A320 and the A380 land
+          themselves, as the real ones can: with the gear down and flaps 3 or
+          full the autopilot stays on, flares, and brakes on the centreline
+          until it is at a taxiing pace.
         </p>
       </details>
       <div class="fly-plan__actions">
@@ -4071,7 +4077,9 @@ async function main() {
         // kilometres out the top of descent is long behind by then (Zwartberg to
         // Melun, 2026-12-29).
         const landing = arrivalOn && dest.end ? dest.end : null;
-        const final = Boolean(landing) && plan.final;
+        // An autoland that has begun is final until it is over: on the
+        // wheels the way in is done with, and the roll-out is not.
+        const final = Boolean(landing) && (plan.final || descent.landing);
         const leg = final ? null : plan.guide(aircraft);
         const down = landing && (final || leg)
           ? descent.step({
@@ -4088,7 +4096,21 @@ async function main() {
           sim.setSpeedbrake(true);
           autoBrake = true;
         } else if (autoBrake && !(down?.brake && !down.done)) stowAutoBrake();
-        if (down?.done) {
+        if (down?.done === 'landed') {
+          // The autoland is over: at a taxiing pace on the centreline, the
+          // brakes on. From here it is an aeroplane on the ground.
+          navLeg = null;
+          // Not the plan's: on the wheels that may have gone to another end.
+          const landedOn = descent.runway ?? landing.runway;
+          descent.reset();
+          autoMode = 'off';
+          apArm.hdg = false;
+          apArm.alt = false;
+          apArm.spd = false;
+          showAp();
+          panel.notice(`Autoland complete on runway ${landedOn} — autopilot off, brakes on (B lets them go)`);
+          input = { law: axes.law, handDt: wall, pitch: axes.pitch, roll: axes.roll, yaw: pedals, trim: axes.trim, throttle: 0 };
+        } else if (down?.done) {
           // Two hundred feet: the landing is flown by hand. Or it is not
           // going to be one from here, and then it is held level rather
           // than let go of.
@@ -4108,10 +4130,19 @@ async function main() {
             ? { law: axes.law, handDt: wall, pitch: axes.pitch, roll: axes.roll, yaw: pedals, trim: axes.trim, throttle: axes.throttle }
             : sim.holdAutopilot(apTarget(), delta);
         } else if (down) {
-          input = sim.holdAutopilot(
-            { heading: down.heading ?? leg.heading, alt: down.alt, vs: down.vs, sink: down.sink, speed: down.speed }, delta);
+          input = sim.holdAutopilot({
+            heading: down.heading ?? leg.heading, alt: down.alt, vs: down.vs, sink: down.sink, speed: down.speed,
+            idle: down.idle, flare: down.flare,
+          }, delta);
+          // An autoland on the wheels: the pedals keep the centreline and
+          // the brakes stop it. A foot on a pedal is the pilot's all the same.
+          if (down.yaw != null) input.yaw = Math.abs(pedals) > 0.05 ? pedals : down.yaw;
+          if (down.stop && !brakes) {
+            brakes = true;
+            sim.setBrakes(true);
+          }
           // The speed it is flying, which under the floor for this flap is the floor.
-          navLeg = { alt: down.alt, speed: input.minKias ?? down.speed };
+          navLeg = { alt: down.alt, speed: input.minKias ?? down.speed, mode: AUTOLAND[down.phase] ?? null };
         } else if (leg) {
           navLeg = leg;
           input = sim.holdAutopilot({ heading: leg.heading, alt: leg.alt }, delta);
@@ -4629,7 +4660,9 @@ async function main() {
         : null,
       ap:
         autoMode === 'nav' && navLeg
-          ? `NAV · ${Math.round((navLeg.alt - datum) / FT / 100) * 100} ft${navLeg.speed ? ` · ${Math.round(navLeg.speed)} kt` : ''}`
+          ? navLeg.mode
+            ? `AUTOLAND · ${navLeg.mode}`
+            : `NAV · ${Math.round((navLeg.alt - datum) / FT / 100) * 100} ft${navLeg.speed ? ` · ${Math.round(navLeg.speed)} kt` : ''}`
           : autoMode === 'route'
           ? `AUTOPILOT · ${route[navState.leg]?.name ?? ''}`
           : autoMode === 'hold'
