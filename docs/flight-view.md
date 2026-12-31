@@ -7697,9 +7697,17 @@ there, which is now 250 kt rather than the trip's average, and slows it to
 the approach from that: the join is 1.3 m apart at most (was 2.4) and the
 same speed to 0.1 m/s.
 
-The change from 250 kt to the cruise is a step, at the point the profile
-passes 10,000 ft, not an acceleration over a minute or two; at three miles it
-is a speck that goes faster. `npm run test:traffic` checks the numbers above.
+On 2026-12-31 the step at 10,000 ft became two minutes of steady
+acceleration on the way up and two minutes of braking on the way down,
+both above 10,000 ft. Each takes at most a quarter of the time above
+the limit. Together they cover as much ground as two minutes at 250 kt
+and two at cruise on a long flight, so the cruise can still be worked
+out once per route. The fastest cruise went from 475.2 to 475.6 kt.
+
+Of 80,332 changes at least 26 km from the fields, 71,223 used to change
+speed by over 100 kt in a second. Now none do. `npm run test:traffic`
+measures the speed from distance flown over successive seconds through
+both transitions on every route. The largest change is 1.88 kt.
 
 ## Light aircraft at fields that have airlines (2026-12-28)
 
