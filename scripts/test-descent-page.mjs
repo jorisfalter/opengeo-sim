@@ -199,19 +199,31 @@ if (autoland) {
   await sleep(500);
   const armed = await state();
   yes('armed on final it is NAV', armed.mode === 'nav', armed.mode);
+  // In software a second of flying can take half a minute, and the landing
+  // is thirty of them. Four times the clock, which is what the page allows
+  // this low: the autopilot is then asked every 0.4 s of flight, so this
+  // says that the page lands it and stops it, not how softly (that is
+  // scripts/test-descent.mjs, and its --fps for a slow frame).
+  await evaluate(`(() => { const up = document.querySelector('[data-action="rate-up"]'); up.click(); up.click(); })()`);
   const seen = new Set();
   const said = new Set();
   let wheels = null;
   let end = null;
-  // In software a second of flying can take half a minute: no clock here,
-  // only what happens, and the lock's ten minutes around the whole of it.
-  for (let i = 0; i < 2000 && !end; i += 1) {
+  const began = Date.now();
+  const clock = () => `${Math.round((Date.now() - began) / 1000)} s`;
+  for (let i = 0; i < 2200 && !end; i += 1) {
     await sleep(250);
     const now = await state();
     if (now.notice) said.add(now.notice);
     const mode = /AUTOLAND · (.+)/.exec(now.glass)?.[1];
-    if (mode) seen.add(mode);
-    if (now.onGround && !wheels) wheels = now;
+    if (mode && !seen.has(mode)) {
+      seen.add(mode);
+      console.log(`     ${clock()}: ${mode}, ${Math.round(now.agl / 0.3048)} ft, ${Math.round(now.vs * 196.85)} fpm, ${Math.round(now.kias)} kt`);
+    }
+    if (now.onGround && !wheels) {
+      wheels = now;
+      console.log(`     ${clock()}: on the wheels, ${Math.round(now.kias)} kt`);
+    }
     if (now.mode !== 'nav' || now.crashed) end = now;
   }
   const line = armed.line;

@@ -8674,6 +8674,21 @@ was 17.5 m off it when the wheels came on, which for a landing is the grass;
 now 1.3 m. And it flares a second earlier (`apFlare`): at five seconds it met
 the runway at 330 to 520 fpm, at six at 77 to 205.
 
+The page asks the autopilot once a frame, and the table is sixty of them a
+second. Asked less often (`--fps=`), the four straight-in cases (calm, on the
+nose, behind, a notch less flap):
+
+| asked | A320 | A380 |
+|---|---|---|
+| 60 times a second | 217 to 234 fpm | 132 to 205 fpm |
+| 20 (a tablet) | 208 to 223 | 130 to 197 |
+| 10 | 193 to 376 | 135 to 234 |
+| 2.5 (ten frames a second at four times the clock) | 206 to 676 | 206 to 494 |
+
+So a slow frame costs softness and never the runway: every one of those is
+on the centreline and stops, and the worst of them is what letting go at
+200 ft was for everybody.
+
 What it is not. The nose is not turned down the runway before the wheels: in
 a crosswind it lands in the crab it flew (9° for an A320 in twenty knots) and
 straightens on the roll, where a real one decrabs in the flare. The runway's

@@ -7,6 +7,7 @@
 //   node scripts/test-descent.mjs --quick    # a minute: what test:veld runs
 //   node scripts/test-descent.mjs --before   # the plan flown as it used to be
 //   node scripts/test-descent.mjs --trace    # a line every twenty seconds
+//   node scripts/test-descent.mjs a320 autoland --fps=10   # the autopilot asked ten times a second
 //
 // A type that lands itself (`autoland` in fleet.js) is flown on from there:
 // the flare, the wheels, the roll-out to a taxiing pace. What it was doing at
@@ -42,6 +43,11 @@ const only = args.find((arg) => !arg.startsWith('--') && FLEET_IDS.includes(arg)
 const oneCase = args.find((arg) => !arg.startsWith('--') && !FLEET_IDS.includes(arg));
 // --quick is what runs with the other field tests: a minute, two types.
 const quick = args.includes('--quick');
+// The page asks the autopilot once a frame, and a tablet draws twenty of
+// them a second where this loop runs sixty: --fps=10 asks it ten times a
+// second and flies what it said until the next, as the page does.
+const fps = Number(args.find((arg) => arg.startsWith('--fps='))?.slice(6) ?? 60);
+const EVERY = Math.max(1, Math.round(60 / fps));
 const QUICK = { pc24: ['cruise', 'base'], a320: ['base', 'high'] };
 let current = null;
 const wanted = (name) => (quick ? QUICK[current]?.includes(name) : !oneCase || oneCase === name);
@@ -194,7 +200,23 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
     };
   };
   let t = 0;
-  for (; t < 3600; t += DT) {
+  let frame = 0;
+  let held = null; // what the autopilot said last, flown until it is asked again
+  for (; t < 3600; t += DT, frame += 1) {
+    // The sink it met the runway with: the most in the last half second in
+    // the air, since the legs have already taken some by the time the model
+    // says the wheels are on. Every frame of the model, whatever --fps is.
+    if (autoland && !a.onGround && !out.touch) {
+      lastSinks.push(a.vs);
+      if (lastSinks.length > 30) lastSinks.shift();
+      out.touchFpm = (Math.min(...lastSinks) / FT) * 60;
+    }
+    if (held && frame % EVERY !== 0) {
+      fdm.step(held, DT, 0);
+      if (!autoland && (a.onGround || a.agl < 1)) { out.done = 'ground'; break; }
+      continue;
+    }
+    const STEP = DT * EVERY;
     plan.approach(arrival.update(end, a), end, arrival.from);
     const final = plan.final || descent.landing;
     const at = seenFrom(end, a);
@@ -216,7 +238,7 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       }
       const d = descent.step({
         aircraft: a, end, datum: 0, toGo: leg?.remaining ?? 0, final, planAlt: leg?.alt ?? a.alt,
-        fix: arrival.ahead[0] ?? null, ground, dt: DT,
+        fix: arrival.ahead[0] ?? null, ground, dt: STEP,
       });
       if (d.done) { out.done = d.done; break; }
       if (out.tod === null && descent.descending) out.tod = { km: (leg?.remaining ?? 0) / 1000, ft: a.alt / FT };
@@ -225,14 +247,7 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       // the checks every type gets, and the rest is flown as main.js does.
       autoland = ['land', 'flare', 'rollout'].includes(d.phase);
       if (autoland && !out.atMinimums) out.atMinimums = snapshot();
-      // The sink it met the runway with: the most in the last half second
-      // in the air, since the legs have already taken some by the time the
-      // model says the wheels are on.
-      if (autoland && !a.onGround && !out.touch) {
-        lastSinks.push(a.vs);
-        if (lastSinks.length > 30) lastSinks.shift();
-        out.touchFpm = (Math.min(...lastSinks) / FT) * 60;
-      }
+
       if (d.phase === 'flare' && !out.flareFt) out.flareFt = (a.agl - type.parkedCg) / FT;
       if (d.phase === 'rollout') {
         if (!out.touch) {
@@ -277,11 +292,12 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       out.sinkMost = -a.vs;
       out.sinkAt = a.alt / FT;
     }
-    const auto = holdAutopilot(fdm, target, DT);
-    fdm.step({
+    const auto = holdAutopilot(fdm, target, STEP);
+    held = {
       law: 'assist', pitch: 0, roll: 0, yaw, trim: 0,
       attitude: auto.attitude, throttle: auto.throttle ?? 1, handThrottle: auto.throttle == null,
-    }, DT, 0);
+    };
+    fdm.step(held, DT, 0);
     if (!Number.isFinite(a.alt)) throw new Error('the model stopped answering');
     if (!autoland && (a.onGround || a.agl < 1)) { out.done = 'ground'; break; }
     if (trace && Math.round(t / DT) % 1200 === 0) {
