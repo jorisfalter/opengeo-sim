@@ -255,17 +255,20 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       if (autoland && !out.atMinimums) out.atMinimums = snapshot();
 
       if (d.phase === 'flare' && !out.flareFt) out.flareFt = (a.agl - type.parkedCg) / FT;
+      // The upwind wing held low in the decrab: the most of it in the flare.
+      if (d.phase === 'flare') out.flareBank = Math.max(out.flareBank ?? 0, Math.abs(a.bank ?? 0) / DEG);
       if (d.phase === 'rollout') {
         if (!out.touch) {
           out.touch = { along: at.y, side: at.x, kias: a.kias, kts: (a.groundSpeed ?? a.speed) / KT, crab: offCourse() };
           out.landed = out.touch;
         }
         out.rollSide = Math.max(out.rollSide ?? 0, Math.abs(at.x));
+        if (process.env.ROLL && frame % 30 === 0) console.log(`      roll ${at.y.toFixed(0)} m  x ${at.x.toFixed(1)}  hdg ${offCourse().toFixed(1)}  yaw ${(d.yaw ?? 0).toFixed(2)}  ${((a.groundSpeed ?? 0) / KT).toFixed(0)} kt`);
         if (d.stop && !fdm.brakesOn) fdm.setBrakes(true);
       } else if (out.touch) out.skips = (out.skips ?? 0) + DT;
       yaw = d.yaw ?? 0;
       if (process.env.FLARE && d.phase === 'flare' && Math.round(t / DT) % 12 === 0) {
-        console.log(`      flare ${((a.agl - type.parkedCg) / FT).toFixed(1).padStart(5)} ft  vs ${(a.vs / FT * 60).toFixed(0).padStart(5)}  asked ${(d.vs / FT * 60).toFixed(0).padStart(5)}  pitch ${(a.pitch / DEG).toFixed(1)}  cmd ${(fdm.cmdPitch / DEG).toFixed(1)}  alpha ${(a.alpha / DEG).toFixed(1)}  ${a.kias.toFixed(0)} kt  thr ${a.throttle.toFixed(2)}`);
+        console.log(`      flare ${((a.agl - type.parkedCg) / FT).toFixed(1).padStart(5)} ft  x ${at.x.toFixed(1)}  hdg ${offCourse().toFixed(1)}  bank ${(a.bank / DEG).toFixed(1)}  yaw ${(d.yaw ?? 0).toFixed(2)}  vs ${(a.vs / FT * 60).toFixed(0).padStart(5)}  asked ${(d.vs / FT * 60).toFixed(0).padStart(5)}  pitch ${(a.pitch / DEG).toFixed(1)}  cmd ${(fdm.cmdPitch / DEG).toFixed(1)}  alpha ${(a.alpha / DEG).toFixed(1)}  ${a.kias.toFixed(0)} kt  thr ${a.throttle.toFixed(2)}`);
       }
       if (type.speedbrake !== false && fdm.speedbrake !== d.brake) fdm.setSpeedbrake(d.brake);
       if (d.brake) out.braked += DT;
@@ -351,6 +354,11 @@ const landedItself = (type, run, what) => {
   check(run.touchFpm > -360, `${what}: wheels on at under 360 fpm — ${run.touchFpm.toFixed(0)} fpm`);
   check(down.along > 150 && down.along < (/% down/.test(what) ? 1000 : 900), `${what}: in the touchdown zone — ${down.along.toFixed(0)} m past the threshold`);
   check(Math.abs(down.side) < 8, `${what}: on the centreline — ${down.side.toFixed(1)} m beside it`);
+  // Decrabbed in the flare: an A320 in twenty knots across used to come down
+  // 8.9° off the runway in the crab it flew down final, an A380 7.3°. The
+  // rudder has a second or two for it, and a little is left on the hardest.
+  check(Math.abs(down.crab) < 3, `${what}: the nose down the runway on the wheels — ${down.crab.toFixed(1)}° off`);
+  check((run.flareBank ?? 0) < 5, `${what}: wings no more than 5° from level in the flare — ${(run.flareBank ?? 0).toFixed(1)}°`);
   check((run.skips ?? 0) < 1, `${what}: and it stays down — ${(run.skips ?? 0).toFixed(1)} s off the ground again`);
   check(run.rollSide < 10, `${what}: rolled out within 10 m of the centreline — ${run.rollSide.toFixed(1)} m`);
   check(run.auto.along < 0.7 * end.lengthM && run.auto.kts < 26 && run.auto.throttle < 0.02,
@@ -370,7 +378,7 @@ const say = (run) => {
     const down = run.landed;
     console.log(`     autoland "${run.auto.done}": flare from ${run.flareFt?.toFixed(0)} ft under the wheels; ` + (down
       ? `wheels on ${down.along.toFixed(0)} m past the threshold, ${down.side.toFixed(1)} m off the centreline, ${run.touchFpm.toFixed(0)} fpm, ` +
-        `${down.kias.toFixed(0)} kt, nose ${down.crab.toFixed(1)}° off the runway; off the ground again ${(run.skips ?? 0).toFixed(1)} s; ` +
+        `${down.kias.toFixed(0)} kt, nose ${down.crab.toFixed(1)}° off the runway, most bank in the flare ${(run.flareBank ?? 0).toFixed(1)}°; off the ground again ${(run.skips ?? 0).toFixed(1)} s; ` +
         `furthest from the centreline on the roll ${run.rollSide.toFixed(1)} m; at ${run.auto.kts.toFixed(0)} kt ${run.auto.along.toFixed(0)} m down the runway, ${run.auto.side.toFixed(1)} m off`
       : 'never on the wheels'));
   }
@@ -475,10 +483,13 @@ for (const type of types) {
   if (type.autoland && wanted('autoland')) {
     const on = end.course * DEG;
     const along = (kt) => ({ north: kt * Math.cos(on), east: kt * Math.sin(on), down: 0 });
+    // Blowing towards the right of the runway: from the left, the other side from `base`.
+    const across = (kt) => ({ north: kt * Math.cos(on + 90 * DEG), east: kt * Math.sin(on + 90 * DEG), down: 0 });
     for (const [what, o] of [
       ['autoland, calm', {}],
       ['autoland, 25 kt on the nose', { wind: along(-25) }],
       ['autoland, 10 kt behind', { wind: along(10) }],
+      ['autoland, 15 kt across from the left', { wind: across(15) }],
       ['autoland, a runway 0.8 % up', { slope: 0.008 }],
       ['autoland, a runway 0.8 % down', { slope: -0.008 }],
       ['autoland, one notch short of full flap', { flapsMost: type.vref.length - 2 }],

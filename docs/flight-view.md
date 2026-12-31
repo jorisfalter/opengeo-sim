@@ -8645,9 +8645,14 @@ says which of the three things an Airbus annunciates it is doing:
   still answering the nose, an A380 floated the length of the runway) and
   closes at 1.5 m under the wheels; closed at 3 m the thrust took the nose
   down with it and 190 fpm became 305 in the last two seconds.
+- **DECRAB** (since 2026-12-31, part of FLARE): down final the nose points
+  into the wind by the crab the crosswind takes. With 3 m under the wheels
+  (2 m on the A380, `apDecrab`) the rudder turns it down the runway, so the
+  wheels meet the runway pointing where they roll.
 - **ROLL OUT**: levers closed, wheel brakes on, the pedals steering for the
   centreline (a quarter of a degree of heading for each metre off it, six at
-  most) until it is at 25 kt. Then the autopilot is off and says so; the
+  most, steered on where the drift puts it three seconds on) until it is at
+  25 kt. Then the autopilot is off and says so; the
   brakes stay on and `B` lets them go. The ground spoilers are the
   aeroplane's own and come out as on any landing.
 
@@ -8660,7 +8665,7 @@ Measured (`node scripts/test-descent.mjs`, a 2,550 m runway at sea level):
 | | at 200 ft | before, nobody taking it | A320 now | A380 now |
 |---|---|---|---|---|
 | from the cruise, calm | A320 -682 fpm, A380 -816 fpm | still that at the runway | -209 fpm, 430 m in | -116 fpm, 539 m in |
-| round by base, 20 kt across | | | -205 fpm, 0.1 m off, 2.0 m on the roll | -103 fpm, 1.3 m off, 3.4 m on the roll |
+| round by base, 20 kt across | | | -202 fpm, 0.5 m off, 3.2 m on the roll, nose 0.8° off | -72 fpm, 1.8 m off, 6.9 m on the roll, nose 0.4° off |
 | 25 kt on the nose | | | -234 fpm, 270 m in | -132 fpm, 417 m in |
 | 10 kt behind | | | -218 fpm, 422 m in | -205 fpm, 310 m in |
 | one notch short of full flap | | | -223 fpm at 135 kt | -159 fpm at 158 kt |
@@ -8709,9 +8714,32 @@ fast as the flare comes down. Now, measured towards the runway:
 the runway eight metres above or below what the index says (before this, level),
 and with 30 % of the fuel, both land at 150 to 281 fpm.
 
-What it is not. The nose is not turned down the runway before the wheels: in
-a crosswind it lands in the crab it flew (9° for an A320 in twenty knots) and
-straightens on the roll, where a real one decrabs in the flare. The runway's
+The decrab (2026-12-31). Before it, both landed in the crab they flew down
+final and swung straight on the roll, which a real one never does: the tyres
+take the side load. `node scripts/test-descent.mjs a320 base`, `a380 base`
+and `autoland` (a new case: 15 kt from the other side):
+
+| nose off the runway on the wheels | before | now | on the roll, before → now |
+|---|---|---|---|
+| A320, 20 kt across | 8.9° | 0.8° | 2.0 → 3.2 m |
+| A320, 15 kt from the left | 6.7° (measured at ten frames a second) | 2.2° | ? → 2.4 m |
+| A380, 20 kt across | 7.3° | 0.4° | 3.4 → 6.9 m |
+| A380, 15 kt from the left | 5.5° | 1.7° | 2.8 → 8.0 m |
+
+The most bank in the flare is 2.1°, the sink at the wheels unchanged (202
+and 261 fpm A320, 72 and 109 A380); at ten frames a second the nose is 0.6° to
+2.8° off. What it costs is the drift: with the nose straight the wind pushes
+the aeroplane sideways in the last seconds, and the wheels carry that on to
+the roll. Started from 30 ft an A320 landed 18 m beside the centreline, its
+own rudder rolling the downwind wing 4.5° down against the ailerons, which
+is why it waits until 3 m; the A380 floats longer down there and waits until
+2. The upwind wing is not held down to stop the drift as a pilot would: the
+attitude loop under the autopilot cannot hold it against the rudder's roll.
+So an A380 now rolls out up to 8 m from the centreline (the check is 10), on
+a runway an A380 uses, 45 to 60 m wide. The test
+checks under 3° and under 5° of bank on every autoland.
+
+What it is not. The runway's
 width is not known to it, and it trusts the index for where the threshold is,
 as the needles do. An A380 on a runway well uphill still lands firmly.
 And the Concorde, which could, does not: it still comes down final at 255 kt.
