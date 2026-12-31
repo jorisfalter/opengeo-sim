@@ -127,7 +127,8 @@ export function picture(icao, ident, nm, night = 1, rule = newLamp) {
   }
   let runway = 0;
   for (const lamp of runwayLamps({ lengthM, widthM: row[5] * 0.3048, displacedM })) {
-    if (lamp.flash !== undefined) continue;
+    // Not the closely packed ones either: they are drawn smaller than this counts.
+    if (lamp.flash !== undefined || lamp.fine) continue;
     const at = lamp.along + displacedM;
     const d = seen(Math.sin(course) * at + Math.cos(course) * lamp.across,
       Math.cos(course) * at - Math.sin(course) * lamp.across);

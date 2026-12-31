@@ -9,6 +9,21 @@
 - [ ] randomlander melden (`pylontiles.js`, `treetiles.js`, `treestream.js`) en `npm run check:vendor ../randomlander`.
 - [ ] Hagen (`barrier=hedge`) blijven weg; geen paginatest voor de bomen in CI.
 - [ ] Volgende kandidaten uit dezelfde steekproef: hekken (34 van 47), begraafplaatsen (31), houten palen (20), steengroeven (19). Gebouwhoogtes: gemeten hoogtes zeggen dat de gok 1,7× te hoog is, verdiepingen zeggen dat hij klopt; niet aangepast.
+## Snelheid: vliegtuigen op het platform (2026-12-31)
+
+- [x] **Elk vliegtuig op een veld kostte 10 tot 12 tekenopdrachten per beeld** (2026-12-31)
+  Eén per verfkleur. Nu 3 (propeller 5): de kleur zit in de hoekpunten (`scripts/lib/craft-glb.mjs`, `repaint` in `livery.js`). 80 toestellen: 812 → 268 opdrachten, een derde tot bijna de helft minder tijd op de hoofdthread per beeld (drie metingen, software, drukke server); bestand per straalvliegtuig 312 → 187 kB. Beeld gelijk: geen pixel meer dan 2 van 255 anders. `npm run measure:apron`, `test-liveries.mjs` (in `test:veld`), `docs/loading.md`. Review 2026-12-31: modellen opnieuw gebouwd, byte voor byte gelijk aan wat erin staat; `repaint` schrijft alleen de kleuren van de vier verven; niet gekopieerd door randomlander. Tijden niet nagemeten, beeld niet gezien.
+- [ ] **Joris kijkt** op de tablet: `?start=EHAM`, rondkijken over het platform: soepeler, en de vliegtuigen onveranderd (kleuren, glans van glas en metaal)?
+- [ ] Acht lijnvliegtuigbestanden verschillen alleen in kleur: één bestand en `repaint` scheelt tot zeven downloads van 60 kB.
+## Lampen in de baan (2026-12-31)
+
+- [x] **Een nachtlanding op een groot veld had geen middenlijn, geen landingszone en maar één rij naderingslampen** (2026-12-31)
+  Nu balkjes van vijf, een dichte dwarsbalk en een groene lijn op de drempel bij elke baan met naderingslichten; middenlijn (wit, rood-wit, rood) vanaf 2.100 m en 10 lijnroutes; landingszone en rode zijrijen vanaf 2.700 m en 30 routes (`runwaySystem` in `runwaylamps.js`). Tegen de FAA NASR: middenlijn 74 % terecht getekend, landingszone 55 %. `npm run test:lights`, `docs/flight-view.md`. Review 2026-12-31: op `main` gezet (na autoland en platformvoertuigen), code nagelezen, 811/332 lampen op een baan van 3.600 m nagerekend; NASR-telling niet zelf herhaald. `build`, `test:lights`, `test:night`, `test:approach`, `test:veld` groen. Beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=EHAM&time=night`: opstijgen, circuit, landen. Lijn over het midden, wit tapijt achter de groene drempel, rode rijen ervoor? Te fel van ver: `FINE_SIZE` en `FINE_SCALE` in `lights.js`.
+- [ ] Alleen de baan in gebruik is verlicht: de andere banen van het veld en alle andere velden in zicht zijn 's nachts donker.
+- [ ] VS: per baaneinde uit de NASR bakken wat er echt ligt.
+- [ ] randomlander melden (`runwaylamps.js`, `lights.js`; optie `routesAt`) en `npm run check:vendor ../randomlander`.
+- [ ] Beeldtijd op een tablet niet gemeten (zo'n 640 punten meer op een groot veld).
 
 ## Neus vooruit, en voertuigen op het platform (2026-12-31)
 
@@ -1017,7 +1032,6 @@
 - [ ] **Denver: eenrichtingszones lopen vast op hun 400 s** (al zo op main; met meer verkeer vaker, "niemand staat eeuwig vast" 60 → 89 s bij seed 5). `SEED=5 node scripts/test-aerodrome.mjs KDEN`.
 - [ ] **Overdag iets leger dan het echt is** (Brussel 15:00: 60 binnen 130 km, was 86): zakenjets en vracht buiten de 2014-tabel ontbreken.
 
-
 Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 ## Overpass (2026-12-22)
@@ -1235,7 +1249,6 @@ Open punten van dit project. Klaar = weg of afgevinkt met datum.
 
 - [x] **De korrelstage liet Cesium crashen op een beeld zonder globe-tegels** (gemeld 2026-12-04 door randomlander, gedaan 2026-12-04)
   `GlobeDepth.update` zet `uniformState.globeDepthTexture` aan het begin van elk beeld op undefined, en het enige dat hem terugzet is `executeCopyDepth`, dat in de lus over frustums met globe-commando's draait. Een beeld waarin geen enkele globe-tegel getekend wordt — de eerste beelden van een vlucht, een titelscherm met de aarde vanuit de ruimte — komt dus bij de postprocessing aan zonder textuur, en `UniformSampler.set` doet `gl.bindTexture(v._target, …)` zonder te kijken. Dat is een TypeError binnen Cesium's render en daarna tekent hij niets meer. Hier gebeurt het niet, omdat onze globe al tegels heeft voordat de stage aangaat; bij randomlander op beeld zes van een vlucht wel. Opgelost in `detail.js` zelf en niet in `main.js`, want `vendor-sync` draagt dit bestand naar hen toe: de stage draait alleen als de textuur er het vorige beeld was.
-
 
 - [x] **De grove korrellaag sprong elke 41,8 meter** (gevonden bij de review van #19, gedaan 2026-12-04)
   De omwikkeling werkt alleen als de periode een heel aantal van *beide* schalen is. Dat was hij niet: 2,2 x 19 = 41,8 m is negentien fijne cellen en 2,2 grove, dus de grove laag sprong elke 41,8 meter vliegen naar een ander stuk van zijn eigen ruis. De test die dat had moeten vangen vergeleek `periode / FINE` met `COARSE`, wat waar is zolang de periode hun product is, dus die keek nergens naar. Nu grof = 9 x fijn = 19,8 m en een periode van negentig fijne cellen = 198 m, en de test toetst van allebei dat het heel is.

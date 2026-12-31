@@ -8,7 +8,9 @@
 //    handful of fields that are nothing alike, weighted by how often each
 //    route is flown (movements.js), which is how tower.js picks who comes;
 //  - that a repainted model is the same model: same geometry byte for byte,
-//    only the four paint materials changed, a valid binary glTF;
+//    only the four paints changed, a valid binary glTF;
+//  - that an aeroplane is drawn in one call for each thing that shows, hides
+//    or is seen through, however many paints it wears;
 //  - that the sky's traffic (traffic.js) is drawn in the same colours when
 //    it is near, and a Cessna as a Cessna;
 //  - that a turboprop has propellers, in the sky and at the field (tower.js),
@@ -17,6 +19,7 @@
 //  - that the airlines the route file filed under a defunct namesake are
 //    under their own name: Barcelona's first airline is Vueling.
 import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 
 const M = await import('../src/fly/movements.js');
 const { FAR_KM, NEAR_KM, createLiveries, drawnAs, liveryOf, painted, repaint, sharedLiveries } = await import('../src/fly/livery.js');
@@ -26,6 +29,13 @@ const { AIRLINE_FIXES, DEFUNCT, SUCCESSORS, AIRPORT_MOVES } = await import('./bu
 
 let bad = 0;
 const check = (what, ok, detail = '') => { if (!ok) bad += 1; console.log(`${ok ? '  ok ' : '  XX '} ${what}${detail ? ` — ${detail}` : ''}`); };
+/** The pixels of a PNG of one row of RGB, unfiltered: what scripts/lib/craft-glb.mjs writes. */
+const pngRow = (png) => {
+  const bytes = Buffer.from(png);
+  const at = bytes.indexOf('IDAT');
+  const raw = inflateSync(bytes.subarray(at + 4, at + 4 + bytes.readUInt32BE(at - 4)));
+  return Array.from({ length: (raw.length - 1) / 3 }, (_, k) => [...raw.subarray(1 + k * 3, 4 + k * 3)]);
+};
 const pct = (x) => `${Math.round(x * 100)} %`;
 
 const table = JSON.parse(readFileSync('public/airports/routes.json', 'utf8'));
@@ -98,24 +108,69 @@ console.log('\nThe same aeroplane in another paint');
   const after = parse(out);
   check('still a binary glTF, with its length in the header', after.magic === 0x46546c67 && after.version === 2 && after.total === out.length && after.jsonType === 0x4e4f534a);
   check('the JSON chunk ends on four bytes', after.jsonLength % 4 === 0 && out.length % 4 === 0);
-  const same = after.rest.length === before.rest.length && after.rest.every((b, i) => b === before.rest[i]);
-  check('the geometry is the same bytes', same, `${after.rest.length} bytes`);
+  // Which paint every vertex wears, and its colour, out of the bytes.
+  const paints = (g) => g.json.meshes.flatMap(({ primitives }) => primitives).filter((p) => p.extras?.paints).flatMap((p) => {
+    const accessor = g.json.accessors[p.attributes.COLOR_0];
+    const at = g.rest.byteOffset + 8 + g.json.bufferViews[accessor.bufferView].byteOffset;
+    const view = new DataView(g.rest.buffer);
+    return Object.entries(p.extras.paints).map(([name, [first, count]]) => ({
+      name, first, count, all: accessor.count, start: at - g.rest.byteOffset + first * 8,
+      colours: Array.from({ length: count }, (_, v) => [0, 1, 2, 3].map((i) => view.getUint16(at + (first + v) * 8 + i * 2, true) / 65535)),
+    }));
+  });
+  const [was, now] = [paints(before), paints(after)];
+  const four = ['skin', 'belly', 'paint', 'paint2'];
+  const ours = was.filter((p) => four.includes(p.name));
+  const outside = [...before.rest.keys()].filter((i) => before.rest[i] !== after.rest[i] && !ours.some((p) => i >= p.start && i < p.start + p.count * 8));
+  check('the geometry is the same bytes, and nothing but the four paints is written', after.rest.length === before.rest.length && outside.length === 0, `${after.rest.length} bytes`);
   const binType = new DataView(after.rest.buffer, after.rest.byteOffset).getUint32(4, true);
   check('and still starts a BIN chunk', binType === 0x004e4942);
-  const names = before.json.materials.map((m) => m.name);
-  check('the model has the four paints this file changes', ['skin', 'belly', 'paint', 'paint2'].every((n) => names.includes(n)), names.join(' '));
-  const colour = (g, name) => g.json.materials.find((m) => m.name === name).pbrMetallicRoughness.baseColorFactor;
+  const names = was.map((p) => p.name);
+  check('the model has the four paints this file changes', four.every((n) => names.includes(n)), [...new Set(names)].join(' '));
   const lin = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
-  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
-  check('Southwest: blue skin, blue fin, red belly', near(colour(after, 'skin'), [...lin('#304cb2'), 1]) && near(colour(after, 'paint'), [...lin('#304cb2'), 1]) && near(colour(after, 'belly'), [...lin('#d5152e'), 1]));
-  const untouched = ['glass', 'metal', 'dark', 'tyre', 'shade'].every((n) => near(colour(after, n), colour(before, n)));
-  check('glass, metal, tyres and the shadow are left alone', untouched);
-  const { materials: m1, ...restBefore } = before.json; const { materials: m2, ...restAfter } = after.json;
-  check('nothing else in the file is different', JSON.stringify(restBefore) === JSON.stringify(restAfter) && m1.length === m2.length);
-  const ryr = parse(repaint(base, liveryOf('RYR')));
-  check('an empty place keeps the model\'s own white', near(colour(ryr, 'skin'), colour(before, 'skin')) && near(colour(ryr, 'belly'), colour(before, 'belly')));
-  const vlg = parse(repaint(base, liveryOf('VLG')));
-  check('engines nobody painted are white, not the base model\'s blue', colour(vlg, 'paint2').slice(0, 3).every((v) => v > 0.7) && colour(before, 'paint2')[0] < 0.1);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-5);
+  /** Whether every vertex in this paint has this colour. */
+  const wears = (list, name, rgb) => list.filter((p) => p.name === name).every((p) => p.colours.every((c) => near(c, [...rgb, 1])));
+  const colour = (list, name) => list.find((p) => p.name === name).colours[0].slice(0, 3);
+  check('Southwest: blue skin, blue fin, red belly', wears(now, 'skin', lin('#304cb2')) && wears(now, 'paint', lin('#304cb2')) && wears(now, 'belly', lin('#d5152e')));
+  check('glass, metal and tyres are left alone', ['glass', 'metal', 'dark', 'tyre'].every((n) => wears(now, n, colour(was, n))));
+  check('nothing else in the file is different', JSON.stringify(before.json) === JSON.stringify(after.json));
+  const ryr = paints(parse(repaint(base, liveryOf('RYR'))));
+  check('an empty place keeps the model\'s own white', wears(ryr, 'skin', colour(was, 'skin')) && wears(ryr, 'belly', colour(was, 'belly')));
+  const vlg = paints(parse(repaint(base, liveryOf('VLG'))));
+  check('engines nobody painted are white, not the base model\'s blue', colour(vlg, 'paint2').every((v) => v > 0.7) && colour(was, 'paint2')[0] < 0.1);
+  check('and the model it was made from is not touched', readFileSync('public/fly/liners/0.glb').equals(base));
+
+  // What an aeroplane costs to draw: a call for each primitive, up to ninety
+  // aeroplanes an airport. One for what is solid in a node and one for what
+  // is seen through, and every solid vertex in exactly one paint, with the
+  // shine that belongs to it.
+  const SHINE = { skin: [0.1, 0.32], belly: [0.2, 0.4], glass: [0.3, 0.12], metal: [0.85, 0.3], dark: [0.2, 0.7], tyre: [0, 0.9], paint: [0.1, 0.3], paint2: [0.1, 0.3] };
+  for (const [folder, schemes, calls] of [['liners', 8, 3], ['props', 4, 5], ['light', 4, 3]]) {
+    let most = 0; let loose = 0; let dull = 0;
+    for (let i = 0; i < schemes; i += 1) {
+      const g = parse(new Uint8Array(readFileSync(`public/fly/${folder}/${i}.glb`)));
+      most = Math.max(most, g.json.meshes.reduce((n, m) => n + m.primitives.length, 0));
+      const { bufferView } = g.json.images[0];
+      const strip = pngRow(g.rest.subarray(8 + g.json.bufferViews[bufferView].byteOffset, 8 + g.json.bufferViews[bufferView].byteOffset + g.json.bufferViews[bufferView].byteLength));
+      for (const p of g.json.meshes.flatMap((m) => m.primitives).filter((q) => g.json.materials[q.material].name === 'painted')) {
+        let next = 0;
+        const uv = g.json.accessors[p.attributes.TEXCOORD_0];
+        const { byteOffset, byteStride } = g.json.bufferViews[uv.bufferView];
+        for (const [name, [first, count]] of Object.entries(p.extras.paints)) {
+          if (first !== next) loose += 1;
+          next = first + count;
+          for (let v = first; v < next; v += 1) {
+            const [, rough, metal] = strip[Math.floor((g.rest[8 + byteOffset + v * byteStride] / 255) * strip.length)];
+            if (Math.abs(metal / 255 - SHINE[name][0]) > 0.003 || Math.abs(rough / 255 - SHINE[name][1]) > 0.003) dull += 1;
+          }
+        }
+        if (next !== g.json.accessors[p.attributes.POSITION].count) loose += 1;
+      }
+    }
+    check(`${folder}: ${calls} draw calls an aeroplane (was ${folder === 'props' ? 12 : 10})`, most === calls, `${most}`);
+    check(`${folder}: every vertex in one paint, with that paint's shine`, loose === 0 && dull === 0, `${loose} loose, ${dull} with another's`);
+  }
   let threw = false;
   try { repaint(new Uint8Array(64), scheme); } catch { threw = true; }
   check('something that is not a model is refused', threw);
