@@ -9,6 +9,14 @@
 - [ ] randomlander melden (`providers.js` en `leanterrain.js` samen overnemen) en `npm run check:vendor ../randomlander`.
 - [ ] `test:leanterrain:sky` in CI (`.github/`, wacht op Joris).
 
+## Tijd van de dag in het startmenu (2026-12-31)
+
+- [x] **Zonsondergang en nacht waren alleen te bereiken met `?time=` in het adres** (2026-12-31)
+  Vier knoppen in het startmenu: Morning, Sunset, Night, Right now; in een link `?time=sunset` en `?time=night`. Ze volgen de zon van het veld (`lightInstant` in `pilotparams.js`), op 29.460 velden nagerekend, en een sprong neemt het licht mee. `npm run test:pilotparams`, `npm run test:startmenu`, `docs/flight-view.md`. Review 2026-12-31: menu en docs beloofden dat de zon na tien minuten onderging, maar de klok van het beeld staat stil; de tekst is aangepast. Beeld niet gezien.
+- [ ] **Joris kijkt**: `/fly.html`, tik Sunset en daarna Night: mooi licht, en blijft het 's nachts soepel op de tablet (niet gemeten)?
+- [ ] De zon staat stil tijdens een vlucht (`shouldAnimate: false` in `scene.js`), terwijl het verkeer wel doorloopt: de klok laten lopen, dan gaat hij bij Sunset echt onder.
+- [ ] Startmenu: waarschuwen als de baan te kort is voor het gekozen toestel (A380 op Courchevel).
+
 ## De strook zelf (2026-12-30)
 
 - [x] **Een gras- of grondbaan is nu een zichtbare strook, niet alleen twee rijen bakens** (2026-12-30)

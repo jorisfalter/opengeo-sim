@@ -24,6 +24,14 @@ import { createDice, isCensored } from './dice.js';
 // three ways to choose and show one. Closed, all three are on the first
 // screen, and a region expands under the pill you pressed.
 
+// What each time of day is, said under the menu when it is pressed.
+const LIGHT_NOTES = {
+  morning: 'Morning: clear light, the sun a quarter of the way up, wherever on earth you start.',
+  sunset: 'Sunset: the sun just above the horizon at the field you choose. It stays there for as long as you fly.',
+  night: 'Night: after dark, with the runway lights on, the towns lit, and the stars out when the weather lets you see them.',
+  now: 'Right now: the hour it really is at the field you choose. It may be dark there.',
+};
+
 const escape = (text) =>
   String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -62,6 +70,12 @@ export function askWhereToStart(params) {
       <div class="fly-start__fleet fly-start__from" data-el="from" role="group" aria-label="Where on the airfield">
         <button type="button" data-from="runway"><strong>On the runway</strong><span>Lined up, ready to go</span></button>
         <button type="button" data-from="stand"><strong>At a stand</strong><span>On a parking position, taxi out yourself</span></button>
+      </div>
+      <div class="fly-start__light" data-el="light" role="group" aria-label="Time of day">
+        <button type="button" data-light="morning">Morning</button>
+        <button type="button" data-light="sunset">Sunset</button>
+        <button type="button" data-light="night">Night</button>
+        <button type="button" data-light="now">Right now</button>
       </div>
       </div>
       <div class="fly-start__where">
@@ -168,6 +182,20 @@ export function askWhereToStart(params) {
   };
   showFrom();
 
+  // Morning, sunset, night, or the hour it really is. The evening and the
+  // night were finished long before anybody could ask for them: the only way
+  // there was to type ?time= in the address. A link that came with a clock
+  // time of its own lights no button, and keeps it unless one is pressed.
+  let light = params.get('time') || 'morning';
+  if (light === 'default') light = 'morning';
+  const showLight = () => {
+    for (const button of menu.querySelectorAll('[data-light]')) {
+      button.classList.toggle('is-on', button.dataset.light === light);
+      button.setAttribute('aria-pressed', String(button.dataset.light === light));
+    }
+  };
+  showLight();
+
   let settle;
   const chosen = new Promise((resolve) => {
     settle = (value) => {
@@ -181,6 +209,11 @@ export function askWhereToStart(params) {
       if (from === 'stand') url.searchParams.set('from', 'stand');
       else url.searchParams.delete('from');
       params.set('from', from);
+      // Morning is what no `time` means, so the plain link stays plain.
+      for (const list of [url.searchParams, params]) {
+        if (light === 'morning') list.delete('time');
+        else list.set('time', light);
+      }
       window.history.replaceState({}, '', url);
       clearInterval(watch);
       menu.remove();
@@ -224,6 +257,12 @@ export function askWhereToStart(params) {
               'OpenStreetMap, so a field without them starts on the runway after all.'
           : 'On the runway: lined up on the first runway, ready to open the throttle.',
       );
+      return;
+    }
+    if (button.dataset.light) {
+      light = button.dataset.light;
+      showLight();
+      think(LIGHT_NOTES[light]);
       return;
     }
     if (button.dataset.region) {

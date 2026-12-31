@@ -23,7 +23,8 @@ import {
   askZone,
   cloudsFromParam,
   fieldInstant,
-  morningInstant,
+  LIGHTS,
+  lightInstant,
   parseClock,
 } from './pilotparams.js';
 import { addAirport, clipEdges, clipGlobeTo, runwayGround } from './airport.js';
@@ -139,12 +140,13 @@ const SUN_TIME = DEFAULT_TIME;
  * What the clock is set to, and therefore where the sun is.
  *
  * A late September morning by default: low enough to throw shadows down the
- * valleys, high enough to fly in. It stays the default while the night has
- * nothing lit in it — a world with the sun down and no street below it is a
- * black screen, which is accurate and useless. It is that morning wherever
- * the flight starts: the start moves the clock to where the sun stands the
- * same over its own longitude (`morningInstant`), and so does a jump.
+ * valleys, high enough to fly in. The start menu offers the evening and
+ * the night beside it. It is that morning wherever the flight starts: the
+ * start moves the clock to where the sun stands the same over its own
+ * longitude (`lightInstant`), and so does a jump.
  *
+ *   ?time=sunset                 the sun just above the field's horizon
+ *   ?time=night                  the same evening, after dark
  *   ?time=now                    the real moment, wherever you are
  *   ?time=22:30                  that time today on the field's own clock
  *   ?time=22:30Z                 that time today in UTC
@@ -155,7 +157,8 @@ const SUN_TIME = DEFAULT_TIME;
  * moves the clock once it knows the zone (see `fieldClock` in main).
  */
 function clockFrom(value) {
-  if (!value || value === 'default') return SUN_TIME;
+  // `sunset` and `night` wait for the field as well (see `light` in main).
+  if (!value || value === 'default' || LIGHTS.includes(value)) return SUN_TIME;
   if (value === 'now') return new Date().toISOString();
   const clock = parseClock(value);
   if (clock) return new Date(fieldInstant({ ...clock, utc: true })).toISOString();
@@ -314,8 +317,6 @@ async function main() {
   let starting = true;
   const groundIsLate = () => status('The terrain server is not answering. Trying again…');
   let sceneTime = clockFrom(params.get('time'));
-  // Whether the link left the time to us, which is when it follows the field.
-  const defaultTime = sceneTime === SUN_TIME;
   const { viewer, scene, terrain } = await createScene(document.querySelector('#scene'), {
     time: sceneTime,
     persistence: { tries: GROUND_TRIES, onWait: groundIsLate },
@@ -810,6 +811,13 @@ async function main() {
   const picked = await startMenu.chosen;
   // The menu may have changed the aeroplane as well as the place.
   if (useJsbsim) type = typeFor(params.get('aircraft'));
+  // And the time of day, which until now was only what the link said.
+  sceneTime = clockFrom(params.get('time'));
+  // The light that follows the field, here and on a jump, or null when a
+  // clock or an instant was asked for. A link that names no time is morning.
+  const light = LIGHTS.includes(params.get('time'))
+    ? params.get('time')
+    : sceneTime === SUN_TIME ? 'morning' : null;
   const wanted = picked ?? params.get('start');
   let startPlace =
     fromUrl ??
@@ -953,13 +961,12 @@ async function main() {
   if (fieldClock && !fieldClock.utc) {
     const zone = await (zoneAnswer ?? askZone(start.lat, start.lon));
     sceneTime = new Date(fieldInstant(fieldClock, { zone, lon: start.lon })).toISOString();
-    viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
-  } else if (defaultTime) {
-    // No time asked for: the default morning, at this field and not at
-    // Chambéry, or half the world's airfields open in the dark.
-    sceneTime = new Date(morningInstant(start.lon)).toISOString();
-    viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
+  } else if (light) {
+    // The morning, sunset or night of this field and not of Chambéry, or
+    // half the world's airfields open their morning in the dark.
+    sceneTime = new Date(lightInstant(light, start.lat, start.lon)).toISOString();
   }
+  viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
   if (start.elevationFt !== undefined && Number.isFinite(start.groundHeight)) {
     setDatum(start, start.groundHeight);
   } else if (Number.isFinite(datums[startPlace.airport])) {
@@ -3048,12 +3055,12 @@ async function main() {
     lastPlace = place;
     impact.reset();
     landing.reset();
-    if (defaultTime) {
-      // The default morning comes along: a jump from Chambéry to Telluride
+    if (light) {
+      // The light comes along: a morning jump from Chambéry to Telluride
       // is eight hours of sun, and it would arrive at two at night. The
       // other traffic keeps the same clock, so it moves by as much.
       const was = Date.parse(sceneTime);
-      const now = morningInstant(resolved.lon);
+      const now = lightInstant(light, resolved.lat, resolved.lon);
       sceneTime = new Date(now).toISOString();
       viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
       trafficClock += (now - was) / 1000;

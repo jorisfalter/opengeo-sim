@@ -14,6 +14,9 @@
 // Real key presses through the browser's own input path, no clicks. Then the
 // same menu on a phone, where the box must NOT take the focus — that raises
 // the keyboard over half the menu.
+//
+// And the time of day: four buttons that have to fit without pushing the
+// search box off any screen, and that have to reach the sun of the flight.
 import { startChrome } from './lib/chrome.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -123,7 +126,7 @@ const state = async () => JSON.parse(await evaluate(`JSON.stringify((() => {
     lit: on[0] ? getComputedStyle(on[0]).borderTopColor !== getComputedStyle(rows.find((r) => r !== on[0]) ?? on[0]).borderTopColor : null,
     dialog: sheet.getAttribute('role'),
     labelled: document.getElementById(sheet.getAttribute('aria-labelledby') ?? '-')?.textContent ?? null,
-    pressed: [...menu.querySelectorAll('[data-aircraft], [data-from]')].map((b) => [b.classList.contains('is-on'), b.getAttribute('aria-pressed')]),
+    pressed: [...menu.querySelectorAll('[data-aircraft], [data-from], [data-light]')].map((b) => [b.classList.contains('is-on'), b.getAttribute('aria-pressed')]),
     names: performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('names.json')),
     said: menu.querySelector('[data-el="nohit"]').textContent,
     top: Math.round(sheet.scrollTop + menu.scrollTop),
@@ -138,8 +141,8 @@ const until = async (done, tries = 80) => {
   }
   return got;
 };
-const open = async () => {
-  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html` });
+const open = async (query = '') => {
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html${query}` });
   let up = false;
   for (let i = 0; i < 120 && !up; i += 1) {
     await sleep(250);
@@ -163,9 +166,9 @@ yes('the search box has the focus when the menu opens', opened.focus === 'box', 
 yes('the menu opens at its heading, not scrolled to the box', opened.top === 0, `${opened.top} px`);
 yes('the sheet is a dialog with its heading as its name',
   opened.dialog === 'dialog' && /begin/.test(opened.labelled ?? ''), `${opened.dialog} "${opened.labelled}"`);
-yes('the chosen aeroplane and start position are said, not only coloured',
-  opened.pressed.length >= 4 && opened.pressed.every(([on, said]) => said === String(on)) &&
-    opened.pressed.filter(([on]) => on).length === 2,
+yes('the chosen aeroplane, start position and time of day are said, not only coloured',
+  opened.pressed.length >= 8 && opened.pressed.every(([on, said]) => said === String(on)) &&
+    opened.pressed.filter(([on]) => on).length === 3,
   JSON.stringify(opened.pressed.map(([, said]) => said)));
 yes('the names file is not asked for by the focus alone', !opened.names);
 
@@ -274,6 +277,65 @@ await evaluate(`(() => {
 })()`);
 const thumb = await until((s) => s.rows.length > 1);
 yes('a search there marks no row as if it were chosen', thumb.rows.length > 1 && thumb.lit === false, `${thumb.rows.length} rows`);
+
+console.log('\nThe time of day');
+for (const [name, width, height] of [
+  ['laptop', 1280, 800], ['phone', 390, 844], ['small phone', 360, 640], ['phone on its side', 844, 390],
+]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+  await sleep(300);
+  const fit = JSON.parse(await evaluate(`JSON.stringify((() => {
+    const box = (sel) => document.querySelector('.fly-start ' + sel).getBoundingClientRect();
+    const input = document.querySelector('.fly-start [data-el="find"] input');
+    // As the menu opens: nothing typed, nothing found.
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.activeElement?.blur();
+    document.querySelector('.fly-start .fly-picker__sheet').scrollTop = 0;
+    const row = document.querySelector('.fly-start [data-el="light"]');
+    const buttons = [...row.querySelectorAll('button')];
+    const bottom = () => Math.round(box('[data-el="find"] input').bottom);
+    const after = bottom();
+    row.style.display = 'none';
+    const before = bottom();
+    row.style.display = '';
+    return {
+      rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size,
+      cut: buttons.filter((b) => b.scrollWidth > b.clientWidth).length,
+      tall: Math.round(buttons[0].getBoundingClientRect().height),
+      before, after,
+      screen: Math.round(Math.min(box('.fly-picker__sheet').bottom, innerHeight)),
+    };
+  })())`));
+  yes(`${name}: four in one row, none cut off, the search box still on the first screen`,
+    fit.rows === 1 && fit.cut === 0 && fit.after <= fit.screen,
+    `search box ends at ${fit.before} -> ${fit.after} of ${fit.screen} px, buttons ${fit.tall} px`);
+}
+const pressLight = (light) => evaluate(`document.querySelector('.fly-start [data-light="${light}"]').click()`);
+const lit = () => evaluate(`document.querySelector('.fly-start [data-light][aria-pressed="true"]')?.dataset.light ?? null`);
+const start = () => evaluate(`(() => {
+  document.querySelector('.fly-start [data-region]').click();
+  document.querySelector('.fly-start [data-place="lflb"]').click();
+  return new URLSearchParams(location.search).get('time');
+})()`);
+await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400, deviceScaleFactor: 1, mobile: false });
+await open('?time=22:30');
+yes('a clock time in the link lights no button', (await lit()) === null, String(await lit()));
+yes('and is kept when none is pressed', (await start()) === '22:30');
+await open('?time=night');
+yes('coming back from a night flight, Night is still on', (await lit()) === 'night');
+await pressLight('morning');
+yes('Morning leaves the link plain', (await start()) === null);
+await open('?sw=0&coach=0');
+await pressLight('sunset');
+yes('Sunset goes into the link', (await start()) === 'sunset');
+let sun = null;
+for (let i = 0; i < 480 && sun === null; i += 1) {
+  await sleep(500);
+  sun = await evaluate(`window.__fly?.sky?.state?.sunDeg ?? null`).catch(() => null);
+}
+yes('and the flight starts with the sun just above the horizon', sun !== null && sun > 0.5 && sun < 2.5, `${sun}°`);
 
 stop();
 console.log(bad ? `\n${bad} wrong` : '\nAll good');
