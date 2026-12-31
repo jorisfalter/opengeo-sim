@@ -32,28 +32,47 @@ function points(g, seed) {
   return { g, out };
 }
 
-/** One minus the distance to the nearest point: round lumps, dark creases. */
-function worley({ g, out }, u, v, w) {
-  const px = u * g; const py = v * g; const pz = w * g;
-  const cx = Math.floor(px); const cy = Math.floor(py); const cz = Math.floor(pz);
-  let best = 9;
-  for (let dz = -1; dz <= 1; dz += 1) {
-    const z = cz + dz; const wz = ((z % g) + g) % g;
-    for (let dy = -1; dy <= 1; dy += 1) {
-      const y = cy + dy; const wy = ((y % g) + g) % g;
-      for (let dx = -1; dx <= 1; dx += 1) {
-        const x = cx + dx; const wx = ((x % g) + g) % g;
-        const i = (wz * g * g + wy * g + wx) * 3;
-        const ex = x + out[i] - px; const ey = y + out[i + 1] - py; const ez = z + out[i + 2] - pz;
-        const d = ex * ex + ey * ey + ez * ez;
-        if (d < best) best = d;
+// The 27 cells round the one a row is crossing: where their points are.
+const nearX = new Float64Array(27);
+const nearY2 = new Float64Array(27);
+const nearZ2 = new Float64Array(27);
+
+/**
+ * One minus the distance to the nearest point: round lumps, dark creases.
+ * For a whole row of voxels at once: those in one cell share their 27
+ * neighbours, and a row shares its distance to them in y and z.
+ */
+function worleyRow({ g, out }, y, z, row) {
+  const n = SIZE / g;
+  const py = ((y + 0.5) / SIZE) * g; const pz = ((z + 0.5) / SIZE) * g;
+  const cy = Math.floor(py); const cz = Math.floor(pz);
+  for (let cx = 0; cx < g; cx += 1) {
+    let j = 0;
+    for (let cellZ = cz - 1; cellZ <= cz + 1; cellZ += 1) {
+      for (let cellY = cy - 1; cellY <= cy + 1; cellY += 1) {
+        for (let cellX = cx - 1; cellX <= cx + 1; cellX += 1) {
+          const i = (((cellZ + g) % g) * g * g + ((cellY + g) % g) * g + ((cellX + g) % g)) * 3;
+          const ey = cellY + out[i + 1] - py; const ez = cellZ + out[i + 2] - pz;
+          nearX[j] = cellX + out[i]; nearY2[j] = ey * ey; nearZ2[j] = ez * ez;
+          j += 1;
+        }
       }
     }
+    for (let x = cx * n; x < (cx + 1) * n; x += 1) {
+      const px = ((x + 0.5) / SIZE) * g;
+      let best = 9;
+      for (j = 0; j < 27; j += 1) {
+        const ex = nearX[j] - px;
+        const d = ex * ex + nearY2[j] + nearZ2[j];
+        if (d < best) best = d;
+      }
+      row[x] = 1 - Math.min(1, Math.sqrt(best));
+    }
   }
-  return 1 - Math.min(1, Math.sqrt(best));
 }
 
 const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+const mix = (a, b, t) => a + (b - a) * t;
 
 function gradients(g, seed) {
   const out = new Float32Array(g * g * g * 3);
@@ -68,52 +87,62 @@ function gradients(g, seed) {
   return { g, out };
 }
 
-function perlin({ g, out }, u, v, w) {
-  const px = u * g; const py = v * g; const pz = w * g;
-  const x0 = Math.floor(px); const y0 = Math.floor(py); const z0 = Math.floor(pz);
-  const fx = px - x0; const fy = py - y0; const fz = pz - z0;
-  const at = (dx, dy, dz) => {
-    const i = (((z0 + dz) % g) * g * g + ((y0 + dy) % g) * g + ((x0 + dx) % g)) * 3;
-    return out[i] * (fx - dx) + out[i + 1] * (fy - dy) + out[i + 2] * (fz - dz);
-  };
-  const sx = fade(fx); const sy = fade(fy); const sz = fade(fz);
-  const mix = (a, b, t) => a + (b - a) * t;
-  return mix(
-    mix(mix(at(0, 0, 0), at(1, 0, 0), sx), mix(at(0, 1, 0), at(1, 1, 0), sx), sy),
-    mix(mix(at(0, 0, 1), at(1, 0, 1), sx), mix(at(0, 1, 1), at(1, 1, 1), sx), sy),
-    sz,
-  );
+/** Perlin's, a row at a time: the eight corners are looked up once a cell. */
+function perlinRow({ g, out }, y, z, row) {
+  const n = SIZE / g;
+  const py = ((y + 0.5) / SIZE) * g; const pz = ((z + 0.5) / SIZE) * g;
+  const y0 = Math.floor(py); const z0 = Math.floor(pz);
+  const fy = py - y0; const fz = pz - z0;
+  const sy = fade(fy); const sz = fade(fz);
+  const at = (x, cy, cz) => ((cz % g) * g * g + (cy % g) * g + (x % g)) * 3;
+  for (let x0 = 0; x0 < g; x0 += 1) {
+    const a = at(x0, y0, z0); const b = at(x0 + 1, y0, z0);
+    const c = at(x0, y0 + 1, z0); const d = at(x0 + 1, y0 + 1, z0);
+    const e = at(x0, y0, z0 + 1); const f = at(x0 + 1, y0, z0 + 1);
+    const h = at(x0, y0 + 1, z0 + 1); const k = at(x0 + 1, y0 + 1, z0 + 1);
+    for (let x = x0 * n; x < (x0 + 1) * n; x += 1) {
+      const fx = ((x + 0.5) / SIZE) * g - x0;
+      const sx = fade(fx);
+      const dot = (i, dx, dy, dz) => out[i] * dx + out[i + 1] * dy + out[i + 2] * dz;
+      row[x] = mix(
+        mix(mix(dot(a, fx, fy, fz), dot(b, fx - 1, fy, fz), sx), mix(dot(c, fx, fy - 1, fz), dot(d, fx - 1, fy - 1, fz), sx), sy),
+        mix(mix(dot(e, fx, fy, fz - 1), dot(f, fx - 1, fy, fz - 1), sx), mix(dot(h, fx, fy - 1, fz - 1), dot(k, fx - 1, fy - 1, fz - 1), sx), sy),
+        sz,
+      );
+    }
+  }
 }
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 /**
- * The texture, a slice at a time, so the caller decides how long to hold the
- * main thread. `yield`s after every slice; returns { data, sorted }.
+ * The texture, a quarter of a slice at a time, so the caller decides how long
+ * to hold the main thread. `yield`s in between; returns { data, sorted }.
  */
 export function* cloudNoise() {
   const p = [gradients(4, 11), gradients(8, 23), gradients(16, 37)];
   const w = [points(4, 101), points(8, 211), points(16, 307)];
   const red = new Float32Array(SIZE ** 3);
   const data = new Uint8Array(SIZE ** 3 * 2);
+  const [p0, p1, p2, w0, w1, w2] = Array.from({ length: 6 }, () => new Float64Array(SIZE));
   let i = 0;
   let lo = 9; let hi = -9;
   for (let z = 0; z < SIZE; z += 1) {
     for (let y = 0; y < SIZE; y += 1) {
+      perlinRow(p[0], y, z, p0); perlinRow(p[1], y, z, p1); perlinRow(p[2], y, z, p2);
+      worleyRow(w[0], y, z, w0); worleyRow(w[1], y, z, w1); worleyRow(w[2], y, z, w2);
       for (let x = 0; x < SIZE; x += 1) {
-        const a = (x + 0.5) / SIZE; const b = (y + 0.5) / SIZE; const c = (z + 0.5) / SIZE;
-        const per = 0.5 + 0.75 * (perlin(p[0], a, b, c) + 0.5 * perlin(p[1], a, b, c) + 0.25 * perlin(p[2], a, b, c));
-        const w0 = worley(w[0], a, b, c); const w1 = worley(w[1], a, b, c); const w2 = worley(w[2], a, b, c);
-        const lumps = w0 * 0.625 + w1 * 0.25 + w2 * 0.125;
+        const per = 0.5 + 0.75 * (p0[x] + 0.5 * p1[x] + 0.25 * p2[x]);
+        const lumps = w0[x] * 0.625 + w1[x] * 0.25 + w2[x] * 0.125;
         const r = (per - (lumps - 1)) / (2 - lumps) * 0.55 + lumps * 0.45;
         red[i] = r;
         if (r < lo) lo = r;
         if (r > hi) hi = r;
-        data[i * 2 + 1] = Math.round(clamp01(w1 * 0.65 + w2 * 0.35) * 255);
+        data[i * 2 + 1] = Math.round(clamp01(w1[x] * 0.65 + w2[x] * 0.35) * 255);
         i += 1;
       }
+      if (y % 16 === 15) yield z;
     }
-    yield z;
   }
   for (i = 0; i < red.length; i += 1) data[i * 2] = Math.round(((red[i] - lo) / (hi - lo)) * 255);
   // Every seventh voxel is plenty to read a quantile from.
@@ -121,6 +150,53 @@ export function* cloudNoise() {
   for (i = 0; i < sorted.length; i += 1) sorted[i] = data[i * 7 * 2];
   sorted.sort();
   return { data, sorted };
+}
+
+let made = null;
+let holdMs = 0;
+
+/** In this thread, in pieces: `holdMs` of work, then a turn for the others. */
+async function inPieces() {
+  const making = cloudNoise();
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const until = performance.now() + holdMs;
+    let step;
+    do step = making.next(); while (!step.done && performance.now() < until);
+    if (step.done) return step.value;
+  }
+}
+
+/** By a worker (noiseworker.js), or null if it cannot or does not answer. */
+function byWorker(makeWorker, patienceMs) {
+  return new Promise((resolve) => {
+    let worker = null;
+    let timer = null;
+    const end = (noise) => {
+      clearTimeout(timer);
+      worker?.terminate();
+      resolve(noise);
+    };
+    try {
+      worker = makeWorker();
+      worker.onmessage = ({ data }) => end(data);
+      worker.onerror = (event) => { event.preventDefault?.(); end(null); };
+      timer = setTimeout(end, patienceMs, null);
+    } catch {
+      end(null);
+    }
+  });
+}
+
+/**
+ * The texture, made once for the page. The first to ask sets it going and may
+ * bring a worker to make it; whoever asks later gets the same one. Without a
+ * worker, or with one that fails, it is made here, at most `ms` at a time.
+ */
+export function readyNoise(ms = 9, { makeWorker = null, patienceMs = 10000 } = {}) {
+  holdMs = Math.max(holdMs, ms);
+  made ??= (async () => (makeWorker && await byWorker(makeWorker, patienceMs)) || inPieces())();
+  return made;
 }
 
 /** The value that this fraction of the noise lies above. */

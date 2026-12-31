@@ -1,5 +1,13 @@
 # TODO
 
+## Snelheid: de echte lucht staat er meteen (2026-12-31)
+
+- [x] **De eerste seconden van elke vlucht hadden Cesiums kale lucht, zonder onze wolken** (2026-12-31)
+  De ruis waar de wolken uit gesneden worden werd pas gemaakt als de cockpit bijna in beeld kwam, op de hoofddraad. Nu maakt een worker hem zodra de pagina opent (`noiseworker.js`, `readyNoise` in `cloudnoise.js`), met een derde van het rekenwerk en byte voor byte dezelfde uitkomst. `npm run test:lucht`, `docs/loading.md`. Review: de beeldsnelheidsregelaar van de lucht begint 19 s in plaats van 15 s na de ruis, zodat hij niet al tijdens het laden oordeelt.
+- [ ] **Joris kijkt** op de tablet: `?start=EHAM`, liefst bij bewolking: staan de wolken er meteen als het laadscherm weggaat?
+- [ ] De grond onder een start wordt in vier vragen na elkaar gemeten; tegelijk vragen scheelt 0,2 tot 2 s wachten (geprobeerd, zie `docs/loading.md`).
+- [ ] randomlander melden (`cloudnoise.js` en `air.js` samen overnemen; met `noiseworker.js` erbij start hun lucht ook meteen) en `npm run check:vendor ../randomlander`.
+
 ## Wachtposities voor de baan (2026-12-31)
 
 - [x] **Gele wachtpositie waar een taxibaan op de baan komt, op elk verhard veld** (2026-12-31)

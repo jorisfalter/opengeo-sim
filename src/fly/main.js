@@ -101,6 +101,7 @@ import { STREETS_CREDIT } from './streettiles.js';
 import { createNightglow } from './nightglow.js';
 import { createCityLights } from './citylights.js';
 import { createSky, cloudName, laySea } from './sky.js';
+import { readyNoise } from './cloudnoise.js';
 import { createSnow, SNOW_CREDIT } from './snow.js';
 import { createRain } from './rain.js';
 import { createSnowfall } from './snowfall.js';
@@ -270,6 +271,12 @@ const useJsbsim = (params.get('fdm') ?? 'jsbsim') !== 'simple';
 // compete with what is: from Chambéry it is still fetched last, once you are
 // flying, and with the menu up the dice ask for it themselves.
 if (useJsbsim) warmFdm(typeFor(params.get('aircraft')));
+// And what the clouds are cut from, by a worker. Until it is there the sky is
+// Cesium's, without clouds; asked for only when the cockpit was about to
+// appear, that lasted for the first seconds of every flight.
+if (params.get('sky') !== '0' && params.get('air') !== '0') {
+  readyNoise(9, { makeWorker: () => new Worker(new URL('./noiseworker.js', import.meta.url), { type: 'module' }) });
+}
 {
   const byIdent = Boolean(placeFor(params.get('start'))?.icao);
   if (byIdent && !(params.has('lat') && params.has('lon'))) loadAirports().catch(() => {});

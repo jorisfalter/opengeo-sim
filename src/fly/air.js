@@ -27,7 +27,7 @@ import {
   TextureMagnificationFilter, TextureMinificationFilter, TextureWrap, Transforms,
   Simon1994PlanetaryPositions, Matrix3,
 } from 'cesium';
-import { SIZE, cloudNoise, sample, threshold } from './cloudnoise.js';
+import { SIZE, readyNoise, sample, threshold } from './cloudnoise.js';
 
 const DEG = Math.PI / 180;
 const scratch4 = new Cartesian4();
@@ -701,18 +701,13 @@ export function createAir(viewer) {
   let settled = Infinity;
   const scale = () => clamp(Math.sqrt(budget / (scene.drawingBufferWidth * scene.drawingBufferHeight)), 0.12, 1);
 
-  // Built a few slices at a time: a third of a second in one go is a frozen
-  // cockpit, and nobody misses the clouds for the first moments of loading.
+  // Usually made before we get here, by a worker: see `readyNoise`. Made here,
+  // it goes in pieces, so that it does not freeze the cockpit; but a page
+  // drawing in software has few turns to give, and there it is done in one.
   (async () => {
-    const making = cloudNoise();
-    let step = making.next();
-    while (!step.done) {
-      const until = performance.now() + (software ? 4000 : 9);
-      while (!step.done && performance.now() < until) step = making.next();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
+    const ready = await readyNoise(software ? 4000 : 9);
     if (gone) return;
-    noise = step.value;
+    noise = ready;
     texture = new Texture3D({
       context: scene.context,
       width: SIZE, height: SIZE, depth: SIZE, flipY: false,
@@ -726,7 +721,9 @@ export function createAir(viewer) {
       }),
     });
     build();
-    settled = performance.now() + 15000;
+    // Counted from the noise, which used to arrive some seconds into the flight:
+    // those seconds are in here now, or the busiest ones would be judged.
+    settled = performance.now() + 19000;
   })();
 
   let builtFor = 0;
