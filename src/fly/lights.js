@@ -114,33 +114,9 @@ const offset = (point, course, along, across) => {
 const FINE_SIZE = 4;
 const FINE_SCALE = new NearFarScalar(150, 1.1, 4000, 0.4);
 
-async function profile(approach, terrain, sample) {
-  const displaced = approach.displacedM ?? 0;
-  const stations = [-displaced, approach.lengthM / 2 - displaced, approach.lengthM - displaced];
-  const probes = stations.map((along) => {
-    const spot = offset(approach, approach.course, along, 0);
-    return Cartographic.fromDegrees(spot.lon, spot.lat);
-  });
-  try {
-    await sample(terrain, probes);
-  } catch {
-    return null;
-  }
-  if (!probes.every(probe => Number.isFinite(probe.height))) return null;
-  const heights = probes.map((probe) => probe.height);
-  return (along) => {
-    const t = (along - stations[0]) / (stations[2] - stations[0] || 1);
-    // Linear through the two ends; the middle probe is only used to catch a
-    // runway the terrain model has a hump over, by averaging it in.
-    const straight = heights[0] + (heights[2] - heights[0]) * t;
-    const bulge = heights[1] - (heights[0] + heights[2]) / 2;
-    return straight + bulge * Math.max(0, 1 - Math.abs(2 * t - 1)) * 0.5;
-  };
-}
-
 // The selected runway has directional signals. For the other lighted strips
 // in sight keep just two steady white rows, without implying a landing
-// direction. One collection, at most 36 terrain probes, none in clear daylight.
+// direction. Use only terrain already drawn by the viewer.
 export function nearbyRunways(aircraft, active, reach) {
   const strips = [];
   // nearestAirports memoises each radius. Keep it fixed as visibility
@@ -159,82 +135,100 @@ export function nearbyRunways(aircraft, active, reach) {
   return strips;
 }
 
-function createEdges(viewer, terrain, sample) {
-  const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
+function createEdges(viewer) {
+  const { globe, primitives } = viewer.scene;
+  const points = primitives.add(new PointPrimitiveCollection());
+  const scale = new NearFarScalar(400, 1, 18000, 0.4);
   const strips = new Map();
+  let lamps = [];
   let next = 0;
   let selected;
   let reach = 0;
   let alpha = -1;
+  let cursor = 0;
+  let refresh = 0;
 
   function clear() {
     strips.clear();
+    lamps = [];
     points.removeAll();
-    next = 0;
+    next = cursor = refresh = 0;
+    alpha = -1;
   }
 
   function update(active, aircraft, sky, now) {
     const visibility = sky?.visibility ?? 60000;
-    const glow = lampGlow(visibility, sky?.night ?? 0);
+    const glow = sky ? lampGlow(visibility, sky.night ?? 0) : STEADY;
     const range = murkRange(LAMP_RANGE_M, visibility);
-    if (!glow.runway || !airportsReady() || aircraft.agl > range) {
+    if (!glow.runway || !airportsReady() || aircraft.agl > range || !globe?.show) {
       if (strips.size) clear();
       return;
     }
     const key = active && active.ident + '/' + active.pair;
     if (now >= next || key !== selected || Math.abs(range - reach) > 250) {
-      next = now + 3000;
-      selected = key;
       const wanted = new Map(nearbyRunways(aircraft, active, range)
         .map(end => [end.ident + '/' + end.pair, end]));
-      for (const [id, strip] of strips) {
+      let changed = false;
+      for (const [id, row] of strips) {
         if (wanted.has(id)) continue;
-        for (const point of strip.points) points.remove(point);
+        for (const { point } of row) points.remove(point);
         strips.delete(id);
+        changed = true;
       }
       for (const [id, end] of wanted) {
         if (strips.has(id)) continue;
-        const strip = { points: [] };
-        strips.set(id, strip);
-        profile(end, terrain, sample).then(heightAt => {
-          if (strips.get(id) !== strip) return;
-          if (!heightAt) {
-            strips.delete(id); // try again on the next scan
-            return;
-          }
-          for (const lamp of runwayEdges(end)) {
-            const spot = offset(end, end.course, lamp.along, lamp.across);
-            strip.points.push(points.add({
-              position: Cartesian3.fromDegrees(spot.lon, spot.lat, heightAt(lamp.along) + LAMP_HEIGHT),
-              pixelSize: FINE_SIZE,
-              scaleByDistance: new NearFarScalar(400, 1, 18000, 0.4),
-              color: COLOURS.white.withAlpha(0),
-            }));
-          }
-          alpha = -1;
-        });
+        strips.set(id, runwayEdges(end).map(lamp => {
+          const spot = offset(end, end.course, lamp.along, lamp.across);
+          const place = Cartographic.fromDegrees(spot.lon, spot.lat);
+          const point = points.add({
+            position: Cartesian3.fromRadians(place.longitude, place.latitude),
+            show: false,
+            pixelSize: FINE_SIZE,
+            scaleByDistance: scale,
+          });
+          return { place, point };
+        }));
+        changed = true;
       }
+      if (changed) {
+        lamps = [...strips.values()].flat();
+        cursor = refresh = 0;
+        alpha = -1;
+      }
+      next = now + 3000;
+      selected = key;
     }
     if (Math.abs(glow.runway - alpha) > 0.01 || Math.abs(range - reach) > 250) {
       reach = range;
       alpha = glow.runway;
       const color = COLOURS.white.withAlpha(alpha);
       const fade = new NearFarScalar(reach * 0.62, 1, reach, 0);
-      for (let i = 0; i < points.length; i++) {
-        const point = points.get(i);
+      for (const { point } of lamps) {
         point.color = color;
         point.translucencyByDistance = fade;
       }
     }
+
+    // Follow the displayed mesh as finer tiles arrive, even on a hump or
+    // cross slope. getHeight is a local ray cast, so spread it over frames.
+    if (!lamps.length || now < refresh) return;
+    const stop = Math.min(cursor + 8, lamps.length);
+    const deadline = performance.now() + 1;
+    do {
+      const { place, point } = lamps[cursor++];
+      const height = globe.getHeight(place);
+      point.show = Number.isFinite(height);
+      if (point.show && place.height !== height + LAMP_HEIGHT) {
+        place.height = height + LAMP_HEIGHT;
+        point.position = Cartesian3.fromRadians(place.longitude, place.latitude, place.height);
+      }
+    } while (cursor < stop && performance.now() < deadline);
+    if (cursor === lamps.length) {
+      cursor = 0;
+      refresh = now + 1000;
+    }
   }
-  return {
-    update,
-    clear,
-    destroy() {
-      clear();
-      viewer.scene.primitives.remove(points);
-    },
-  };
+  return { update, clear, destroy: () => primitives.remove(points) };
 }
 
 /**
@@ -243,7 +237,7 @@ function createEdges(viewer, terrain, sample) {
  *   centreline or touchdown lights.
  */
 export function createLights(viewer, terrain, { routesAt = () => null, sample = sampleTerrainMostDetailed } = {}) {
-  const edges = createEdges(viewer, terrain, sample);
+  const edges = createEdges(viewer);
   const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
   let key = null;
   let laid = null; // the system the lamps on the ground were laid for
@@ -291,15 +285,37 @@ export function createLights(viewer, terrain, { routesAt = () => null, sample = 
    */
   async function install(approach, routes) {
     const wanted = `${approach.ident}/${approach.runway}`;
+    if (key && key !== wanted) clear();
     key = wanted;
     laid = systemOf(approach, routes);
-    const heightAt = await profile(approach, terrain, sample);
+    const displaced = approach.displacedM ?? 0;
+    const stations = [-displaced, approach.lengthM / 2 - displaced, approach.lengthM - displaced];
+    const probes = stations.map((along) => {
+      const spot = offset(approach, approach.course, along, 0);
+      return Cartographic.fromDegrees(spot.lon, spot.lat);
+    });
+    let sampled = false;
+    try {
+      await sample(terrain, probes);
+      sampled = probes.every(probe => Number.isFinite(probe.height));
+    } catch {
+      // Cartographic defaults to zero even when sampling failed.
+    }
     if (key !== wanted) return;
-    if (!heightAt) {
+    if (!sampled) {
       clear();
       retryAt = performance.now() + 2000;
       return;
     }
+    const heights = probes.map((probe) => probe.height);
+    const heightAt = (along) => {
+      const t = (along - stations[0]) / (stations[2] - stations[0] || 1);
+      // Linear through the two ends; the middle probe is only used to catch a
+      // runway the terrain model has a hump over, by averaging it in.
+      const straight = heights[0] + (heights[2] - heights[0]) * t;
+      const bulge = heights[1] - (heights[0] + heights[2]) / 2;
+      return straight + bulge * Math.max(0, 1 - Math.abs(2 * t - 1)) * 0.5;
+    };
 
     points.removeAll();
     flashers = [];

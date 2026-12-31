@@ -378,7 +378,7 @@ console.log('Verplaatste drempel');
     'alles wat wel bij de nadering hoort staat ook echt voor het beton');
 }
 
-// Exercise the real point collections, with a flat terrain provider and no WebGL.
+// Exercise the real point collections, with simulated terrain and no WebGL.
 {
   const { createLights, nearbyRunways } = await import('../src/fly/lights.js');
   const { useAirports } = await import('../src/fly/airports.js');
@@ -395,55 +395,67 @@ console.log('Verplaatste drempel');
     'andere baan en buurveld, zonder tegenrichting en onverlichte baan');
 
   const collections = new Set();
-  const viewer = { scene: { primitives: {
+  const { Cartographic } = await import('cesium');
+  let reads = 0, ground;
+  const globe = { show: true, getHeight(place) {
+    reads++;
+    return ground === undefined ? undefined : ground + 10000 * (place.latitude - 50 * Math.PI / 180);
+  } };
+  const viewer = { scene: { globe, primitives: {
     add(p) { collections.add(p); return p; },
     remove(p) { collections.delete(p); p.destroy(); },
   } } };
-  let samples = 0;
-  let hold;
+  let samples = 0, fail = false;
   const lights = createLights(viewer, {}, {
     sample: async (_, probes) => {
       samples += probes.length;
-      await hold;
+      if (fail) throw new Error('terrein ontbreekt');
       for (const probe of probes) probe.height = 10;
     },
   });
-  const count = () => [...collections].reduce((n, p) => n + p.length, 0) - lights.count;
+  const [edges] = collections;
   const night = { night: 1, visibility: 60000 };
-  const settle = () => new Promise(resolve => setImmediate(resolve));
   lights.update(null, field, { ...night, night: 0 }, 0);
-  check(samples === 0, 'geen extra terrein overdag');
+  check(reads === 0 && samples === 0, 'geen extra terrein overdag');
   lights.update(active, field, night, 1);
-  await settle();
-  lights.update(active, field, night, 4000);
+  await new Promise(resolve => setImmediate(resolve));
+  check(reads > 0 && reads <= 8 && !edges.get(0).show, 'begrensd per beeld, geen lampen zonder grond');
+  ground = 10;
+  for (let t = 20; t <= 4000; t += 20) lights.update(active, field, night, t);
   const perStrip = 2 * (1 + Math.floor(3600 * 0.3048 / EDGE_STEP));
-  check(samples === 9 && count() === 2 * perStrip && lights.flashing === 0,
-    'twee witte rijen per extra baan, drie terreinhoogtes per baan maar één keer');
+  check(samples === 3 && edges.length === 2 * perStrip && lights.flashing === 0 && lights.count > 0,
+    'twee witte rijen per extra baan, alleen de gekozen baan vraagt terrein op');
+  const onGround = point => {
+    const place = Cartographic.fromCartesian(point.position);
+    return point.show && point.color.alpha === 1 && Math.abs(place.height - globe.getHeight(place) - 0.35) < 0.001;
+  };
+  check(Array.from({ length: edges.length }, (_, i) => edges.get(i)).every(onGround),
+    'elke lamp volgt de helling zodra de grond geladen is');
   lights.update(active, field, { ...night, visibility: 1000 }, 4001);
-  check(count() === perStrip, 'in mist verdwijnt het buurveld');
+  check(edges.length === perStrip, 'in mist verdwijnt het buurveld');
   lights.update(null, field, night, 4002);
-  await settle();
-  lights.update(null, field, night, 4003);
-  const edges = [...collections].find(p => p.length);
-  check(count() === 3 * perStrip && edges.get(0).color.alpha === 1,
+  check(edges.length === 3 * perStrip && onGround(edges.get(0)),
     'ook zonder nadering branden alle drie de banen');
   lights.update(null, field, { ...night, night: 0 }, 4004);
-  check(count() === 0, 'bij daglicht gaan de rijen uit');
-  let release;
-  hold = new Promise(resolve => { release = resolve; });
+  check(edges.length === 0, 'bij daglicht gaan de rijen uit');
   lights.update(null, field, night, 4005);
   lights.forget();
-  release();
-  await settle();
-  check(count() === 0, 'een laat antwoord zet de lampen niet terug na een baancorrectie');
+  check(edges.length === 0, 'oude lampen weg na een baancorrectie');
   useAirports(Array.from({ length: 15 }, (_, i) =>
     ['F' + i, 'Field', 50, 5 + i / 100, 0, 'BE', [row(5 + i / 100)]]));
-  const before = samples;
   lights.update(null, field, night, 4006);
-  await settle();
-  check(samples - before === 36 && count() === 12 * perStrip, 'hoogstens twaalf extra banen');
+  check(samples === 3 && edges.length === 12 * perStrip, 'hoogstens twaalf extra banen');
+  globe.show = false;
+  lights.update(null, field, night, 4007);
+  check(edges.length === 0, 'geen extra lampen op een verborgen aardbol');
+  globe.show = true;
+  fail = true;
+  lights.update(active, field, night, 4008);
+  await new Promise(resolve => setImmediate(resolve));
+  check(lights.count === 0 && lights.runway === null && edges.length > 0,
+    'geen naderingslichten op zeeniveau na een mislukte terreinmeting');
   lights.toggle();
-  check(count() === 0, 'de lichtschakelaar geldt ook voor de extra banen');
+  check(edges.length === 0, 'de lichtschakelaar geldt ook voor de extra banen');
   lights.destroy();
   check(collections.size === 0, 'beide lichtverzamelingen opgeruimd');
 }
