@@ -28,6 +28,7 @@
 import { clipRing, decodeTile, openPMTiles, ringArea, tileAt, tileBounds, tileToLonLat } from './vectortile.js';
 import { PHOTO_MAX_ZOOM, photoReader, roofColours } from './roofcolour.js';
 import { roofOf } from './roofs.js';
+import { inEurope, isSpireHeight, naveHeight } from './steepletiles.js';
 import { steadyFetch } from './steadyfetch.js';
 
 export const BUILDINGS_CREDIT = '© Overture Maps Foundation, buildings ODbL (OpenStreetMap, Google Open Buildings, Microsoft)';
@@ -108,12 +109,12 @@ export const tilesOf = (cell) => (cell.mode === 'far'
 
 // How tall, when the archive does not say. The same table the bake uses
 // (scripts/scenery-boxes.mjs), so a house is the same house either side of
-// a box edge; and for the many footprints that carry no type at all — which
+// a box edge (but for a church, which goes by its size here); and for the many footprints that carry no type at all — which
 // is nearly every machine-traced one — a guess from the footprint, because
 // a 40 m² roof in Kumasi is one storey and an 8 m box would make the town
 // twice as tall as it is.
 const BY_TYPE = {
-  chapel: 9, church: 16, cathedral: 30, hangar: 10, terminal: 12,
+  cathedral: 30, hangar: 10, terminal: 12,
   apartments: 14, residential: 9, house: 7, detached: 7, bungalow: 5,
   hotel: 15, commercial: 9, retail: 7, industrial: 10, warehouse: 9,
   barn: 7, farm: 8, chalet: 9, garage: 3, garages: 3, shed: 3, roof: 3,
@@ -126,6 +127,8 @@ export function heightOf(props, area) {
   if (Number.isFinite(h) && h > 1 && h < 900) return h;
   const floors = props.num_floors;
   if (Number.isFinite(floors) && floors > 0 && floors < 250) return floors * 3 + 1.5;
+  // By the churches that were measured; their tower is steepletiles.js'.
+  if (props.class === 'church' || props.class === 'chapel') return naveHeight(area);
   const typed = BY_TYPE[props.class] ?? BY_TYPE[props.subtype];
   if (typed) return typed;
   if (area < 100) return 4.5;
@@ -141,6 +144,8 @@ export function heightOf(props, area) {
  */
 export const wallDepth = (relief, square, area) =>
   1.5 + Math.min(12, 3 * (relief / square) * Math.sqrt(area) * 0.7);
+
+const CHURCHES = new Set(['church', 'chapel', 'cathedral']);
 
 const MIN_FOOTPRINT = 30; // m²: below this it is a shed or a tracing error
 
@@ -361,9 +366,13 @@ export function footprints(bytes, z, x, y, { cap = 2000, minArea = MIN_FOOTPRINT
           return flat;
         });
       const kind = p.class ?? p.subtype;
+      // The map may give a church the height of its spire: that is not a block
+      // that tall, and steepletiles.js puts the spire on it.
+      let h = heightOf(p, area);
+      if (CHURCHES.has(kind) && isSpireHeight(h, area) && inEurope(lat, lon)) h = naveHeight(area);
       const cut = outer.some(([u, v]) => u <= 0 || v <= 0 || u >= f.extent || v >= f.extent);
       out.push({
-        lat, lon, h: heightOf(p, area), area, rings,
+        lat, lon, h, area, rings,
         ...(traced ? { traced } : {}),
         ...(cut ? { cut } : {}),
         ...(p.roof_shape ? { shape: p.roof_shape } : {}),

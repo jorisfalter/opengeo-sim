@@ -1,5 +1,16 @@
 # TODO
 
+## Kerktorens en minaretten (2026-12-31)
+
+- [x] **Kerken en moskeeën hebben nu een toren, koepel of minaret, wereldwijd** (2026-12-31)
+  Steekproef van 48 verharde velden (seed 148): 41 hebben een gebedshuis binnen 5 km, overal een gewoon blok. Uit dezelfde OpenFreeMap-tegel als de skyline, `steepletiles.js`/`steeples.js`, `?steeples=0`, `docs/steeples.md`. Vorm naar grootte, streek en naam (algemene kennis, geen telling). Een kerk zonder hoogte is nu 8 tot 16 m naar grootte (was 16) met een schuin dak. `npm run test:steeples` (in `test:veld`), `npm run test:steeples:sky`. Review 2026-12-31: het maken van de vormen hield Kabul tot 115 ms per tegel op, nu 13 (Istanbul 54 → 34, in Node); koepels staan nu ook 4 m in de grond, voor een helling. Beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=LSZB`, `?start=LFCC`, `?start=LFLB`, `?start=OAKB`, met en zonder `&steeples=0`: kloppen grootte en vorm bij de huizen? Te veel of te weinig: `STYLES` in `steepletiles.js`.
+- [ ] Beeldtijd op een tablet niet gemeten (Kabul: 81 moskeeën, 26.000 driehoeken; Istanbul: 635 en 166.000).
+- [ ] Geen schijnwerpers 's nachts; hindoetempels, pagodes en synagogen blijven een blok.
+- [ ] randomlander melden (`roofs.js` veranderd) en `npm run check:vendor ../randomlander`.
+- [ ] `test:steeples:sky` in de `sky`-job van CI (`.github/`, wacht op Joris).
+- [ ] Volgende kandidaten uit dezelfde steekproef: houten palen (23 van 48), steengroeven (23), stadions (15).
+
 ## Eén fout is niet het einde van de vlucht (2026-12-31)
 
 - [x] **Een fout in één beeld, of een tablet die de videokaart afpakt, maakte de vlucht onherstelbaar** (2026-12-31)
@@ -44,7 +55,7 @@
 - [ ] **Joris kijkt**: `?start=FYHV`, `?start=YCMK`, `?start=BR-0342`, `?start=EGHP`, vanaf circuithoogte, met en zonder `&paving=paint`. Te flauw of te sterk: `STRIP_WASHES` in `paving.js`.
 - [ ] Bij sneeuw blijft de strook aardekleurig op een witte foto.
 - [ ] randomlander melden dat `paving.js` en `pavement.js` veranderd zijn (zonder `sharp` in de payload tekenen zij de strook overal, ook op NAIP) en `npm run check:vendor ../randomlander` draaien.
-- [ ] Volgende kandidaat uit dezelfde steekproef: kerktorens en minaretten, nu gewone dozen.
+- [x] Volgende kandidaat uit dezelfde steekproef: kerktorens en minaretten (2026-12-31, hierboven).
 
 ## Grondprogramma's in de eerste seconden (2026-12-30)
 

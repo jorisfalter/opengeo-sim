@@ -25,13 +25,14 @@
 import { clipRing, decodeTile, ringArea, tileAt, tileBounds, tileToLonLat } from './vectortile.js';
 import { distanceToBox, inNetherlands, tileOwned } from './buildingtiles.js';
 import { findStreetTiles, tileUrl } from './streettiles.js';
+import { steeples } from './steepletiles.js';
 import { steadyFetch } from './steadyfetch.js';
 
 export const SKYLINE_CREDIT = 'Skyline: OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors';
 export const SKYLINE_ZOOM = 14;
 /**
- * What counts as standing out. The far ring's boxes are 9 m, a church 16 and
- * a block of flats 14 (BY_TYPE in buildingtiles.js); six storeys and up is
+ * What counts as standing out. The far ring's boxes are 9 m, a church 8 to 16
+ * and a block of flats 14 (heightOf in buildingtiles.js); six storeys and up is
  * above all of them, and is where a European centre starts to have a roofline.
  */
 export const TALL_M = 20;
@@ -77,6 +78,9 @@ export const cellOf = (tile) => `${tile.z - 1}/${tile.x >> 1}/${tile.y >> 1}`;
  * height it starts at; the outline is dropped and the parts are kept, so
  * the Burj Khalifa tapers and is not a 828 m slab.
  *
+ * `features` is the tile's building layer where it is decoded already, and
+ * `without` those of them to leave out.
+ *
  * Sorted by the volume above the carpet, because that is what is seen from
  * a distance: a 150 m tower on 900 m² before a 22 m block on 4,000.
  *
@@ -85,11 +89,12 @@ export const cellOf = (tile) => `${tile.z - 1}/${tile.x >> 1}/${tile.y >> 1}`;
  *   ground (0 for anything that stands on it); rings flat [lon, lat, ...],
  *   outer first
  */
-export function towers(bytes, z, x, y, { cap = 300, tall = TALL_M, minArea = MIN_FOOTPRINT, skip = null } = {}) {
+export function towers(bytes, z, x, y, { cap = 300, tall = TALL_M, minArea = MIN_FOOTPRINT, skip = null, features = null, without = null } = {}) {
   const [south, , north] = tileBounds(z, x, y);
   const midLat = (south + north) / 2;
   const out = [];
-  for (const f of decodeTile(bytes, ['building'])) {
+  for (const f of features ?? decodeTile(bytes, ['building'])) {
+    if (without?.has(f)) continue;
     const p = f.props;
     const h = p.render_height;
     if (!Number.isFinite(h) || h < tall || h > 900 || p.hide_3d) continue;
@@ -133,15 +138,20 @@ const insideAny = (boxes, lat, lon) => boxes.some(([s, w, n, e]) => lat >= s && 
  *
  * The same contract as the street lamps' loader (streettiles.js), whose
  * TileJSON lookup it shares: a failure to find the tile set is `fatal`, a
- * tile that is not there (the sea) is empty. A tile inside a baked box or
- * the Netherlands, where every building already stands at its height, is
- * not fetched.
+ * tile that is not there (the sea) is empty. A tile inside the Netherlands,
+ * where every building already stands at its height with its church towers,
+ * is not fetched; one inside a baked box only for its church towers and
+ * minarets (`spires`), which no box has.
+ *
+ * `load` gives `{ towers, steeples }`: what `towers` above returns, and the
+ * list of steepletiles.js.
  */
 export function createSkylineLoader({ fetchImpl = steadyFetch, template = null } = {}) {
   let found = template ? Promise.resolve(template) : null;
   return {
-    async load({ z, x, y, cap, boxes = [], netherlands = false }, signal) {
-      if (tileOwned(z, x, y, { boxes, netherlands })) return [];
+    async load({ z, x, y, cap, boxes = [], netherlands = false, spires = true }, signal) {
+      const nothing = { towers: [], steeples: [] };
+      if (tileOwned(z, x, y, { boxes: spires ? [] : boxes, netherlands })) return nothing;
       if (!found) {
         found = findStreetTiles(fetchImpl);
         found.catch(() => { found = null; });
@@ -154,12 +164,15 @@ export function createSkylineLoader({ fetchImpl = steadyFetch, template = null }
         throw error;
       }
       const res = await fetchImpl(tileUrl(url, z, x, y), { signal });
-      if (res.status === 204 || res.status === 404) return [];
+      if (res.status === 204 || res.status === 404) return nothing;
       if (!res.ok) throw new Error(`skyline tile HTTP ${res.status}`);
       const bytes = new Uint8Array(await res.arrayBuffer());
-      if (!bytes.length) return [];
-      const skip = (lat, lon) => insideAny(boxes, lat, lon) || (netherlands && inNetherlands(lat, lon));
-      return towers(bytes, z, x, y, { cap, skip });
+      if (!bytes.length) return nothing;
+      const dutch = (lat, lon) => netherlands && inNetherlands(lat, lon);
+      const skip = (lat, lon) => insideAny(boxes, lat, lon) || dutch(lat, lon);
+      const features = decodeTile(bytes, ['building']);
+      const { list, spired } = spires ? steeples(bytes, z, x, y, { skip: dutch, buildings: features }) : { list: [], spired: null };
+      return { towers: towers(bytes, z, x, y, { cap, skip, features, without: spired }), steeples: list };
     },
   };
 }

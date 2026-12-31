@@ -83,6 +83,9 @@ const MIN_WIDTH_M = 3.5;
 const MAX_WIDTH_M = 17;
 const MAX_AREA_M2 = 650;
 const MAX_HEIGHT_M = 15;
+// A church is a house in this, only larger: one ridge over all of it.
+const CHURCHES = new Set(['church', 'chapel', 'cathedral']);
+const CHURCH = { width: 26, area: 1600, height: 22 };
 const MIN_EAVE_M = 2.2;
 // How much of its own rectangle a footprint fills to go under one ridge.
 const ONE_RIDGE = 0.8;
@@ -100,7 +103,7 @@ export const LAP_M = 0.1;
 const WAVER_M = 0.4;
 
 /** A stable 0..1 for a place, so a house has the same roof every visit. */
-function dice(lat, lon, salt) {
+export function dice(lat, lon, salt) {
   let h = (Math.round(lat * 1e5) * 374761393 + Math.round(lon * 1e5) * 668265263 + salt * 1274126177) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -138,7 +141,7 @@ function corners(p) {
  * edges: its middle, the direction of its longer side, half its length and
  * half its width, and how much of it the polygon fills.
  */
-function rectangle(p) {
+export function rectangle(p) {
   let best = null;
   for (let i = 0; i < p.length; i += 1) {
     const [ax, ay] = p[i];
@@ -374,7 +377,8 @@ function wings(p) {
  *   first `slopes` of them roof and the rest wall
  */
 export function roofOf(ring, { h, shape = null, kind = null }) {
-  if (!(h <= MAX_HEIGHT_M) || FLAT_TAGS.has(shape) || (!shape && FLAT_KINDS.has(kind))) return null;
+  const church = CHURCHES.has(kind);
+  if (!(h <= (church ? CHURCH.height : MAX_HEIGHT_M)) || FLAT_TAGS.has(shape) || (!shape && FLAT_KINDS.has(kind))) return null;
   let count = ring.length / 2;
   if (count > 3 && ring[0] === ring[count * 2 - 2] && ring[1] === ring[count * 2 - 1]) count -= 1;
   if (count < 4 || count > 40) return null;
@@ -385,7 +389,7 @@ export function roofOf(ring, { h, shape = null, kind = null }) {
   let p = [];
   for (let i = 0; i < count; i += 1) p.push([(ring[i * 2] - lon) * perLon, (ring[i * 2 + 1] - lat) * perLat]);
   const signed = areaOf(p);
-  if (Math.abs(signed) > MAX_AREA_M2) return null;
+  if (Math.abs(signed) > (church ? CHURCH.area : MAX_AREA_M2)) return null;
   if (signed < 0) p.reverse();
   p = corners(p);
   const box = rectangle(p);
@@ -396,7 +400,7 @@ export function roofOf(ring, { h, shape = null, kind = null }) {
   const parts = box.fill < ONE_RIDGE ? wings(p) : null;
   if (parts) half = Math.max(parts.mainBox.half, parts.wingBox.half);
   else if (box.fill >= ONE_RIDGE) half = box.half;
-  if (half * 2 < MIN_WIDTH_M || half * 2 > MAX_WIDTH_M) return null;
+  if (half * 2 < MIN_WIDTH_M || half * 2 > (church ? CHURCH.width : MAX_WIDTH_M)) return null;
   // Never more roof than wall, and room for a door under it: a wide low
   // house gets a flatter roof rather than walls to the knee.
   const rise = Math.min(slope * half, h * 0.5, h - MIN_EAVE_M);

@@ -21,10 +21,15 @@
 //   on a desktop, 16 × 120 on a touch screen).
 // - frame: decoding in a worker, one tile's instances built per tick.
 //
+// With them come the church towers, domes and minarets of the same tile
+// (steepletiles.js). Those stand at any distance, over whatever block the
+// building stream or a baked box has for the church itself.
+//
 // It follows the building stream's switch (`?buildings=0`), and
 // `?skyline=0` switches off this alone. `__fly.skyline.state()` says what
 // it is doing.
 import {
+  Cartesian2,
   Cartesian3,
   Cartographic,
   ColorGeometryInstanceAttribute,
@@ -42,6 +47,8 @@ import { CARPET_M, cellOf, createSkylineLoader, skylinePlan } from './skylinetil
 import { tileBounds } from './vectortile.js';
 import { WINDOW_COLOURS, pick, wallAppearance } from './facade.js';
 import { windowSpots } from './windowspots.js';
+import { STEEPLES, footSteeples, steeplePrimitive } from './steeples.js';
+import { paintedAppearance } from './tanks.js';
 import { startLoader } from './tileworker.js';
 
 const GRID = 5; // ground samples per tile side: 400–600 m apart, as the far ring's
@@ -68,6 +75,8 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
     : { reach: 8000, maxTiles: 36, cap: 300, windows: 600 };
   const walls = { wallLight: 1 };
   const appearance = wallAppearance(walls);
+  const light = new Cartesian2(1, 0); // for the church towers: tanks.js' day and night
+  const painted = paintedAppearance(light);
   const tiles = new Map(); // 'z/x/y' -> tile
   let source = null;
   let enabled = true;
@@ -86,6 +95,8 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
     tile.control?.abort();
     if (tile.primitive) scene()?.primitives.remove(tile.primitive);
     tile.primitive = null;
+    for (const { primitive } of tile.steeples ?? []) scene()?.primitives.remove(primitive);
+    tile.steeples = null;
     if (tile.windows?.points) scene()?.primitives.remove(tile.windows.points);
     tile.windows = null;
     tiles.delete(tile.key);
@@ -197,7 +208,25 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
     }
   }
 
+  /** The church towers of a tile; the ones the map has in parts for close by only. */
+  function raise(tile) {
+    tile.steeples = [];
+    for (const parted of [false, true]) {
+      const list = tile.churches.filter((s) => s.parted === parted);
+      const primitive = steeplePrimitive(list, painted);
+      if (!primitive) continue;
+      scene()?.primitives.add(primitive);
+      tile.steeples.push({ primitive, parted, count: list.length });
+    }
+    tile.churches = null;
+  }
+
   function build(tile) {
+    raise(tile);
+    if (!tile.towers.length) {
+      tile.count = 0;
+      return;
+    }
     const instances = [];
     tile.windows = windowsOf(tile);
     for (const b of tile.towers) {
@@ -242,16 +271,21 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
       createSkylineLoader,
     );
     const { boxes, netherlands } = owned();
-    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: budget.cap, boxes, netherlands }, signal)
+    source.load({ z: tile.z, x: tile.x, y: tile.y, cap: budget.cap, boxes, netherlands, spires: STEEPLES }, signal)
       .then(async (found) => {
         if (signal.aborted || gone) return;
-        if (!found.length) {
+        if (!found.towers.length && !found.steeples.length) {
           tile.status = 'built';
           tile.count = 0;
           return;
         }
-        tile.towers = found;
-        tile.ground = await groundOf(tile);
+        tile.towers = found.towers;
+        const [ground, churches] = await Promise.all([
+          found.towers.length ? groundOf(tile) : null,
+          found.steeples.length ? footSteeples(viewer, found.steeples) : [],
+        ]);
+        tile.ground = ground;
+        tile.churches = churches;
         if (signal.aborted || gone) return;
         tile.status = 'ground';
       })
@@ -277,6 +311,7 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
       if (Math.abs(night - lit) > 0.02 || (night !== lit && (night === 0 || night === 1))) {
         lit = night;
         walls.wallLight = 1 - 0.88 * lit;
+        light.x = walls.wallLight;
       }
       if (!enabled || gone || !started || !scene()) return;
 
@@ -284,8 +319,9 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
       // full detail in one frame, and for the tenth of a second until the
       // next tick the towers would stand twice, flickering.
       for (const tile of tiles.values()) {
-        if (!tile.primitive) continue;
-        tile.primitive.show = tile.primitive.ready && !near(tile.cell);
+        const close = near(tile.cell);
+        if (tile.primitive) tile.primitive.show = tile.primitive.ready && !close;
+        for (const { primitive, parted } of tile.steeples ?? []) primitive.show = close || !parted;
       }
 
       const now = performance.now();
@@ -346,7 +382,9 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
       let hidden = 0;
       let windows = 0;
       let tallest = 0;
+      let steeples = 0;
       for (const tile of all) {
+        for (const { primitive, count } of tile.steeples ?? []) if (primitive.show) steeples += count;
         if (tile.primitive?.show) {
           shownTiles += 1;
           towers += tile.count ?? 0;
@@ -365,6 +403,7 @@ export function createSkyline(viewer, { owned = () => ({ boxes: [], netherlands:
         towers,
         hidden,
         tallest,
+        steeples,
         windows,
       };
     },

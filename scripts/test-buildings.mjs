@@ -154,7 +154,8 @@ check('heights: tag, then storeys, then type, then a guess from the footprint', 
   assert.ok(wallDepth(100, 300, 100) > 7 && wallDepth(100, 300, 100) < 10, 'a villa on a one-in-three slope');
   assert.equal(wallDepth(400, 300, 4000), 13.5, 'never a tower');
   assert.equal(heightOf({ height: 9999, num_floors: 10 }, 500), 31.5, 'nonsense height ignored');
-  assert.equal(heightOf({ class: 'church' }, 500), 16);
+  assert.ok(Math.abs(heightOf({ class: 'church' }, 500) - 10.9) < 0.1, 'a church by its size');
+  assert.ok(heightOf({ class: 'church' }, 1500) > 14);
   assert.equal(heightOf({}, 40), 4.5, 'a small untyped roof is one storey');
   assert.equal(heightOf({}, 2000), 9);
 });
