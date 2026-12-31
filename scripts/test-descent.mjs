@@ -26,6 +26,7 @@ import { createArrival, joinDistance, seenFrom } from '../src/fly/arrival.js';
 import { LEVEL_M, MINIMUMS_FT, canAutoland, createDescent, descentSlope, profile } from '../src/fly/descent.js';
 import { FLEET, floorFor, vrefFor } from '../src/fly/fleet.js';
 import { holdAutopilot, wrapFdm } from '../src/fly/jsbsim.js';
+import { flightPathMarker } from '../src/fly/panel.js';
 import { createPlan } from '../src/fly/plan.js';
 
 const FT = 0.3048;
@@ -223,6 +224,18 @@ async function fly(type, { from, km, ft, pilot = true, wind = null, ridge = null
       continue;
     }
     const STEP = DT * EVERY;
+    // Check the HUD against the velocity components, independently of
+    // JSBSim's track property. Undo the ladder rotation to read the drift.
+    if (type.id === 'a320' && wind && !out.marker && a.agl <= 500 * FT) {
+      const north = fdm.get('velocities/v-north-fps');
+      const east = fdm.get('velocities/v-east-fps');
+      const across = east * Math.cos(a.heading) - north * Math.sin(a.heading);
+      const { x, y } = flightPathMarker(a);
+      out.marker = {
+        drift: (x * Math.cos(a.bank) - y * Math.sin(a.bank)) / 9,
+        expected: Math.asin(across / Math.hypot(north, east)) / DEG,
+      };
+    }
     plan.approach(arrival.update(end, a), end, arrival.from);
     const final = plan.final || descent.landing;
     const at = seenFrom(end, a);
@@ -470,6 +483,11 @@ for (const type of types) {
     });
     say(run);
     const what = 'round by base, 20 kt across';
+    if (type.id === 'a320') {
+      const { drift = NaN, expected = NaN } = run.marker ?? {};
+      check(expected < -5 && Math.abs(drift - expected) < 0.01,
+        `${what}: HUD drift at 500 ft ${drift.toFixed(2)}°, ground motion ${expected.toFixed(2)}°`);
+    }
     check(run.done === 'minimums', `${what}: handed back at minimums — "${run.done}"`);
     check(Math.abs(run.side) < 20, `${what}: on the centreline — ${run.side.toFixed(1)} m beside it`);
     // The Concorde comes round at 254 kt with a five-kilometre turn, and has
