@@ -38,6 +38,10 @@ const banked = flightPathMarker({ ...approach, bank: 30 * rad });
 // Distance down the rotated ladder, measured from its horizon.
 const below = banked.x * 0.5 + banked.y * Math.cos(30 * rad) - 2 * 9;
 check(near(below, 27), `in a 30° bank with a headwind, on the GP line: ${below.toFixed(1)} below the horizon`);
+const strong = flightPathMarker({ ...approach, groundTrack: 13 * rad, bank: 30 * rad });
+check(near(strong.x * 0.5 + strong.y * Math.cos(30 * rad), 45)
+  && near(strong.x * Math.cos(30 * rad) - strong.y * 0.5, 108),
+  'drift stops at twelve degrees along the tilted GP line');
 const stationary = flightPathMarker({ ...approach, groundSpeed: 0, vs: 0, groundTrack: Math.PI });
 check(stationary.x === 0, 'no sideways jump from an arbitrary track at rest');
 const simple = flightPathMarker({ heading: 1, pitch: 0, bank: 0, speed: 60, vs: approach.vs });

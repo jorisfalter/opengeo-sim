@@ -21,12 +21,16 @@ export function flightPathMarker(a) {
   const gamma = Math.atan2(a.vs ?? 0, Math.max(20, speed)) * DEG;
   // Track is undefined at rest. Ease it in during the take-off roll.
   const off = (a.groundTrack ?? a.heading) - a.heading;
-  const drift = Math.atan2(Math.sin(off), Math.cos(off)) * DEG * clamp((speed - 5) / 15, 0, 1);
+  // Limit drift along the horizon. Clipping across the screen instead
+  // would move the marker off the glide path in a bank.
+  const drift = clamp(Math.atan2(Math.sin(off), Math.cos(off)) * DEG, -12, 12)
+    * clamp((speed - 5) / 15, 0, 1);
   const down = a.pitch * DEG - gamma;
   const sin = Math.sin(a.bank);
   const cos = Math.cos(a.bank);
   return {
-    x: clamp(drift * cos + down * sin, -12, 12) * PITCH_PX,
+    // Keep even extreme attitudes inside the ladder, wings included.
+    x: clamp(drift * cos + down * sin, -18, 18) * PITCH_PX,
     y: clamp(down * cos - drift * sin, -22, 22) * PITCH_PX,
   };
 }
@@ -266,8 +270,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
                  is one more line on the ladder, at the one angle that
                  matters on final. -->
             <g data-el="glidePath" class="g-gp is-off">
-              <line x1="-104" y1="27" x2="104" y2="27" stroke-dasharray="16 11"/>
-              <text x="112" y="32" class="g-small">GP</text>
+              <line x1="-136" y1="27" x2="136" y2="27" stroke-dasharray="16 11"/>
+              <text x="146" y="32" class="g-small">GP</text>
             </g>
             <g data-el="ladderLines">
               ${tape(37, 5, (angle) => {

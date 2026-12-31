@@ -2694,9 +2694,11 @@ angle-of-attack estimate put the marker within 0.01° of the nose laterally.
 The ground velocity pointed 8.83° left and the marker now shows that
 (79 glass units left). With 25 kt on the nose in the autoland test,
 a 3.84° descent read 3.10° using true airspeed. It now reads 3.84°.
-Drift fades out between 20 and 5 m/s to keep an uncertain track at rest
-off the glass. `npm run test:glass` checks both sides of north and the
-three-degree line in a bank.
+The drift indication stops at 12° along the horizon and fades out between
+20 and 5 m/s to keep an uncertain track at rest off the glass. The GP
+label clears the marker's wing at full drift. `npm run test:glass` checks
+both sides of north and the three-degree line in a bank. The A320 base
+test compares indicated drift with the north and east velocity components.
 
 Each tape is a fixed ladder of marks that slides by the remainder and relabels
 itself, so forty thousand feet needs no more geometry than four hundred knots.
