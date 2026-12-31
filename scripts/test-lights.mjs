@@ -378,5 +378,87 @@ console.log('Verplaatste drempel');
     'alles wat wel bij de nadering hoort staat ook echt voor het beton');
 }
 
+// Exercise the real point collections, with simulated terrain and no WebGL.
+{
+  const { createLights, nearbyRunways } = await import('../src/fly/lights.js');
+  const { useAirports } = await import('../src/fly/airports.js');
+  const { approachEnds } = await import('../src/fly/approach.js');
+  const row = (lon, lit = 1) =>
+    [49.995, lon, 50.005, lon, 3600, 100, 'hard', '18', '36', 0, 0, 0, 0, lit];
+  const [field] = useAirports([
+    ['TEST', 'Parallel', 50, 5, 0, 'BE', [row(5), row(5.005), row(5.01, 0)]],
+    ['NEXT', 'Neighbour', 50, 5.2, 0, 'BE', [row(5.2)]],
+  ]);
+  const [, active] = approachEnds(field);
+  const others = nearbyRunways(field, active, 28000);
+  check(others.length === 2 && others[0].pair === 1 && others[1].ident === 'NEXT',
+    'andere baan en buurveld, zonder tegenrichting en onverlichte baan');
+
+  const collections = new Set();
+  const { Cartographic } = await import('cesium');
+  let reads = 0, ground;
+  const globe = { show: true, getHeight(place) {
+    reads++;
+    return ground === undefined ? undefined : ground + 10000 * (place.latitude - 50 * Math.PI / 180);
+  } };
+  const viewer = { scene: { globe, primitives: {
+    add(p) { collections.add(p); return p; },
+    remove(p) { collections.delete(p); p.destroy(); },
+  } } };
+  let samples = 0, fail = false;
+  const lights = createLights(viewer, {}, {
+    sample: async (_, probes) => {
+      samples += probes.length;
+      if (fail) throw new Error('terrein ontbreekt');
+      for (const probe of probes) probe.height = 10;
+    },
+  });
+  const [edges] = collections;
+  const night = { night: 1, visibility: 60000 };
+  lights.update(null, field, { ...night, night: 0 }, 0);
+  check(reads === 0 && samples === 0, 'geen extra terrein overdag');
+  lights.update(active, field, night, 1);
+  await new Promise(resolve => setImmediate(resolve));
+  check(reads > 0 && reads <= 8 && !edges.get(0).show, 'begrensd per beeld, geen lampen zonder grond');
+  ground = 10;
+  for (let t = 20; t <= 4000; t += 20) lights.update(active, field, night, t);
+  const perStrip = 2 * (1 + Math.floor(3600 * 0.3048 / EDGE_STEP));
+  check(samples === 3 && edges.length === 2 * perStrip && lights.flashing === 0 && lights.count > 0,
+    'twee witte rijen per extra baan, alleen de gekozen baan vraagt terrein op');
+  const onGround = point => {
+    const place = Cartographic.fromCartesian(point.position);
+    return point.show && point.color.alpha === 1 && Math.abs(place.height - globe.getHeight(place) - 0.35) < 0.001;
+  };
+  check(Array.from({ length: edges.length }, (_, i) => edges.get(i)).every(onGround),
+    'elke lamp volgt de helling zodra de grond geladen is');
+  lights.update(active, field, { ...night, visibility: 1000 }, 4001);
+  check(edges.length === perStrip, 'in mist verdwijnt het buurveld');
+  lights.update(null, field, night, 4002);
+  check(edges.length === 3 * perStrip && onGround(edges.get(0)),
+    'ook zonder nadering branden alle drie de banen');
+  lights.update(null, field, { ...night, night: 0 }, 4004);
+  check(edges.length === 0, 'bij daglicht gaan de rijen uit');
+  lights.update(null, field, night, 4005);
+  lights.forget();
+  check(edges.length === 0, 'oude lampen weg na een baancorrectie');
+  useAirports(Array.from({ length: 15 }, (_, i) =>
+    ['F' + i, 'Field', 50, 5 + i / 100, 0, 'BE', [row(5 + i / 100)]]));
+  lights.update(null, field, night, 4006);
+  check(samples === 3 && edges.length === 12 * perStrip, 'hoogstens twaalf extra banen');
+  globe.show = false;
+  lights.update(null, field, night, 4007);
+  check(edges.length === 0, 'geen extra lampen op een verborgen aardbol');
+  globe.show = true;
+  fail = true;
+  lights.update(active, field, night, 4008);
+  await new Promise(resolve => setImmediate(resolve));
+  check(lights.count === 0 && lights.runway === null && edges.length > 0,
+    'geen naderingslichten op zeeniveau na een mislukte terreinmeting');
+  lights.toggle();
+  check(edges.length === 0, 'de lichtschakelaar geldt ook voor de extra banen');
+  lights.destroy();
+  check(collections.size === 0, 'beide lichtverzamelingen opgeruimd');
+}
+
 console.log(bad === 0 ? '\nAlles klopt.' : `\n${bad} keer niet goed.`);
 process.exit(bad === 0 ? 0 : 1);

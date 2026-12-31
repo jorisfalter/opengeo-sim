@@ -65,6 +65,7 @@ import {
 } from 'cesium';
 
 import {
+  runwayEdges,
   flasherLit,
   lampGlow,
   murkOf,
@@ -78,6 +79,8 @@ import {
   RANGE_M,
   STEADY,
 } from './runwaylamps.js';
+import { airportsReady, nearestAirports } from './airports.js';
+import { approachEnds } from './approach.js';
 
 const M = 111320;
 const DEG = Math.PI / 180;
@@ -111,12 +114,130 @@ const offset = (point, course, along, across) => {
 const FINE_SIZE = 4;
 const FINE_SCALE = new NearFarScalar(150, 1.1, 4000, 0.4);
 
+// The selected runway has directional signals. For the other lighted strips
+// in sight keep just two steady white rows, without implying a landing
+// direction. Use only terrain already drawn by the viewer.
+export function nearbyRunways(aircraft, active, reach) {
+  const strips = [];
+  // nearestAirports memoises each radius. Keep it fixed as visibility
+  // varies, then allow for a threshold nearer than the airport reference.
+  const scale = Math.cos(aircraft.lat * DEG);
+  for (const field of nearestAirports(aircraft.lat, aircraft.lon, 60, LAMP_RANGE_M / 1000)) {
+    const away = M * Math.hypot(field.lat - aircraft.lat, (field.lon - aircraft.lon) * scale);
+    if (away > reach + 4000) break;
+    for (const end of approachEnds(field, 0)) {
+      if (!end.low || !end.lighted) continue;
+      if (field.ident === active?.ident && end.pair === active.pair) continue;
+      strips.push(end);
+      if (strips.length === 12) return strips;
+    }
+  }
+  return strips;
+}
+
+function createEdges(viewer) {
+  const { globe, primitives } = viewer.scene;
+  const points = primitives.add(new PointPrimitiveCollection());
+  const scale = new NearFarScalar(400, 1, 18000, 0.4);
+  const strips = new Map();
+  let lamps = [];
+  let next = 0;
+  let selected;
+  let reach = 0;
+  let alpha = -1;
+  let cursor = 0;
+  let refresh = 0;
+
+  function clear() {
+    strips.clear();
+    lamps = [];
+    points.removeAll();
+    next = cursor = refresh = 0;
+    alpha = -1;
+  }
+
+  function update(active, aircraft, sky, now) {
+    const visibility = sky?.visibility ?? 60000;
+    const glow = sky ? lampGlow(visibility, sky.night ?? 0) : STEADY;
+    const range = murkRange(LAMP_RANGE_M, visibility);
+    if (!glow.runway || !airportsReady() || aircraft.agl > range || !globe?.show) {
+      if (strips.size) clear();
+      return;
+    }
+    const key = active && active.ident + '/' + active.pair;
+    if (now >= next || key !== selected || Math.abs(range - reach) > 250) {
+      const wanted = new Map(nearbyRunways(aircraft, active, range)
+        .map(end => [end.ident + '/' + end.pair, end]));
+      let changed = false;
+      for (const [id, row] of strips) {
+        if (wanted.has(id)) continue;
+        for (const { point } of row) points.remove(point);
+        strips.delete(id);
+        changed = true;
+      }
+      for (const [id, end] of wanted) {
+        if (strips.has(id)) continue;
+        strips.set(id, runwayEdges(end).map(lamp => {
+          const spot = offset(end, end.course, lamp.along, lamp.across);
+          const place = Cartographic.fromDegrees(spot.lon, spot.lat);
+          const point = points.add({
+            position: Cartesian3.fromRadians(place.longitude, place.latitude),
+            show: false,
+            pixelSize: FINE_SIZE,
+            scaleByDistance: scale,
+          });
+          return { place, point };
+        }));
+        changed = true;
+      }
+      if (changed) {
+        lamps = [...strips.values()].flat();
+        cursor = refresh = 0;
+        alpha = -1;
+      }
+      next = now + 3000;
+      selected = key;
+    }
+    if (Math.abs(glow.runway - alpha) > 0.01 || Math.abs(range - reach) > 250) {
+      reach = range;
+      alpha = glow.runway;
+      const color = COLOURS.white.withAlpha(alpha);
+      const fade = new NearFarScalar(reach * 0.62, 1, reach, 0);
+      for (const { point } of lamps) {
+        point.color = color;
+        point.translucencyByDistance = fade;
+      }
+    }
+
+    // Follow the displayed mesh as finer tiles arrive, even on a hump or
+    // cross slope. getHeight is a local ray cast, so spread it over frames.
+    if (!lamps.length || now < refresh) return;
+    const stop = Math.min(cursor + 8, lamps.length);
+    const deadline = performance.now() + 1;
+    do {
+      const { place, point } = lamps[cursor++];
+      const height = globe.getHeight(place);
+      point.show = Number.isFinite(height);
+      if (point.show && place.height !== height + LAMP_HEIGHT) {
+        place.height = height + LAMP_HEIGHT;
+        point.position = Cartesian3.fromRadians(place.longitude, place.latitude, place.height);
+      }
+    } while (cursor < stop && performance.now() < deadline);
+    if (cursor === lamps.length) {
+      cursor = 0;
+      refresh = now + 1000;
+    }
+  }
+  return { update, clear, destroy: () => primitives.remove(points) };
+}
+
 /**
  * @param {(ident: string) => number|null} [routesAt]  how many airline routes
  *   leave an airport, null while that is not known. Without it no runway has
  *   centreline or touchdown lights.
  */
-export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
+export function createLights(viewer, terrain, { routesAt = () => null, sample = sampleTerrainMostDetailed } = {}) {
+  const edges = createEdges(viewer);
   const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
   let key = null;
   let laid = null; // the system the lamps on the ground were laid for
@@ -164,6 +285,7 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
    */
   async function install(approach, routes) {
     const wanted = `${approach.ident}/${approach.runway}`;
+    if (key && key !== wanted) clear();
     key = wanted;
     laid = systemOf(approach, routes);
     const displaced = approach.displacedM ?? 0;
@@ -172,14 +294,16 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
       const spot = offset(approach, approach.course, along, 0);
       return Cartographic.fromDegrees(spot.lon, spot.lat);
     });
+    let sampled = false;
     try {
-      await sampleTerrainMostDetailed(terrain, probes);
+      await sample(terrain, probes);
+      sampled = probes.every(probe => Number.isFinite(probe.height));
     } catch {
-      // Nothing to stand on yet.
+      // Cartographic defaults to zero even when sampling failed.
     }
     if (key !== wanted) return;
-    if (!probes.every((probe) => Number.isFinite(probe.height))) {
-      key = null;
+    if (!sampled) {
+      clear();
       retryAt = performance.now() + 2000;
       return;
     }
@@ -266,7 +390,10 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
 
     toggle() {
       enabled = !enabled;
-      if (!enabled) clear();
+      if (!enabled) {
+        clear();
+        edges.clear();
+      }
       return enabled;
     },
 
@@ -279,6 +406,7 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
      * was reported at Twente.
      */
     forget() {
+      edges.clear();
       clear();
       retryAt = 0;
     },
@@ -311,6 +439,7 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
      */
     update(approach, aircraft, sky = null, now = performance.now()) {
       if (!enabled) return;
+      edges.update(approach, aircraft, sky, now);
       if (!approach || approach.lighted === false) {
         if (key) clear();
         return;
@@ -402,6 +531,8 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
     },
 
     destroy() {
+      clear();
+      edges.destroy();
       viewer.scene.primitives.remove(points);
     },
   };

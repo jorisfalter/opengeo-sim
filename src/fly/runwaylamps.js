@@ -199,6 +199,23 @@ export function runwaySystem(approach, routes = null) {
   };
 }
 
+/** Both sides of the physical pavement, including displaced thresholds. */
+export function runwayEdges(approach) {
+  const out = [];
+  const half = Math.max(9, approach.widthM / 2);
+  const displaced = approach.displacedM ?? 0;
+  // The pavement starts behind the threshold when the threshold is displaced.
+  const start = -displaced;
+  const finish = approach.lengthM - displaced;
+  const caution = approach.lengthM >= CAUTION_MIN_LENGTH ? finish - CAUTION_ZONE : finish;
+
+  for (let along = start; along <= finish + 1; along += EDGE_STEP) {
+    out.push({ along, across: -half, colour: along >= caution ? 'amber' : 'white' });
+    out.push({ along, across: half, colour: along >= caution ? 'amber' : 'white' });
+  }
+  return out;
+}
+
 /**
  * Every lamp for one runway, as `{ along, across, colour, approach?, flash?, fine? }`.
  *
@@ -213,18 +230,11 @@ export function runwaySystem(approach, routes = null) {
  */
 export function runwayLamps(approach, routes = null) {
   const system = runwaySystem(approach, routes);
-  const out = [];
+  const out = runwayEdges(approach);
   const half = Math.max(9, approach.widthM / 2);
   const displaced = approach.displacedM ?? 0;
   // The pavement starts behind the threshold when the threshold is displaced.
-  const start = -displaced;
   const finish = approach.lengthM - displaced;
-  const caution = approach.lengthM >= CAUTION_MIN_LENGTH ? finish - CAUTION_ZONE : finish;
-
-  for (let along = start; along <= finish + 1; along += EDGE_STEP) {
-    out.push({ along, across: -half, colour: along >= caution ? 'amber' : 'white' });
-    out.push({ along, across: half, colour: along >= caution ? 'amber' : 'white' });
-  }
   // The bars, seven lamps across each, which is what makes them read as a bar
   // rather than as two more edge lights.
   for (let i = 0; i < 7; i += 1) {

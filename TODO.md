@@ -4,6 +4,13 @@
 
 - [x] **Lijnvliegtuigen kwamen van de verkeerde kant en draaiden na de start verkeerd af.**
   De toren rekent nu met dezelfde grootcirkel als het verkeer op kruishoogte (`fieldTraffic` in `movements.js`, `tower.js`). Honolulu–Narita 87° → 300°. Op 94.092 route-uiteinden meer dan 90° ernaast: 892 → 0. `npm run test:traffic` (in `test:veld`).
+## Snelheid: de echte lucht staat er meteen (2026-12-31)
+
+- [x] **De eerste seconden van elke vlucht hadden Cesiums kale lucht, zonder onze wolken** (2026-12-31)
+  De ruis waar de wolken uit gesneden worden werd pas gemaakt als de cockpit bijna in beeld kwam, op de hoofddraad. Nu maakt een worker hem zodra de pagina opent (`noiseworker.js`, `readyNoise` in `cloudnoise.js`), met een derde van het rekenwerk en byte voor byte dezelfde uitkomst. `npm run test:lucht`, `docs/loading.md`. Review: de beeldsnelheidsregelaar van de lucht begint 19 s in plaats van 15 s na de ruis, zodat hij niet al tijdens het laden oordeelt.
+- [ ] **Joris kijkt** op de tablet: `?start=EHAM`, liefst bij bewolking: staan de wolken er meteen als het laadscherm weggaat?
+- [ ] De grond onder een start wordt in vier vragen na elkaar gemeten; tegelijk vragen scheelt 0,2 tot 2 s wachten (geprobeerd, zie `docs/loading.md`).
+- [ ] randomlander melden (`cloudnoise.js` en `air.js` samen overnemen; met `noiseworker.js` erbij start hun lucht ook meteen) en `npm run check:vendor ../randomlander`.
 
 ## Wachtposities voor de baan (2026-12-31)
 
@@ -34,7 +41,8 @@
 - [x] **Een nachtlanding op een groot veld had geen middenlijn, geen landingszone en maar één rij naderingslampen** (2026-12-31)
   Nu balkjes van vijf, een dichte dwarsbalk en een groene lijn op de drempel bij elke baan met naderingslichten; middenlijn (wit, rood-wit, rood) vanaf 2.100 m en 10 lijnroutes; landingszone en rode zijrijen vanaf 2.700 m en 30 routes (`runwaySystem` in `runwaylamps.js`). Tegen de FAA NASR: middenlijn 74 % terecht getekend, landingszone 55 %. `npm run test:lights`, `docs/flight-view.md`. Review 2026-12-31: op `main` gezet (na autoland en platformvoertuigen), code nagelezen, 811/332 lampen op een baan van 3.600 m nagerekend; NASR-telling niet zelf herhaald. `build`, `test:lights`, `test:night`, `test:approach`, `test:veld` groen. Beeld niet gezien.
 - [ ] **Joris kijkt**: `?start=EHAM&time=night`: opstijgen, circuit, landen. Lijn over het midden, wit tapijt achter de groene drempel, rode rijen ervoor? Te fel van ver: `FINE_SIZE` en `FINE_SCALE` in `lights.js`.
-- [ ] Alleen de baan in gebruik is verlicht: de andere banen van het veld en alle andere velden in zicht zijn 's nachts donker.
+- [x] **Ook de andere verlichte banen en de buurvelden hebben 's nachts witte randlichten** (2026-12-31)
+  Tot twaalf extra banen, op de hoogte van het al geladen terrein. Alleen de gekozen baan krijgt naderingslichten. Op 500 plekken samen 377 → 857 banen geselecteerd vóór mist en terrein (`node scripts/measure-runway-edges.mjs`, `npm run test:lights`).
 - [ ] VS: per baaneinde uit de NASR bakken wat er echt ligt.
 - [ ] randomlander melden (`runwaylamps.js`, `lights.js`; optie `routesAt`) en `npm run check:vendor ../randomlander`.
 - [ ] Beeldtijd op een tablet niet gemeten (zo'n 640 punten meer op een groot veld).
