@@ -45,13 +45,14 @@ export const THRESHOLD_BAR_M = 1.8;
 export const THRESHOLD_GAP_M = 1.8;
 export const THRESHOLD_LENGTH_M = 30;
 export const THRESHOLD_FROM_M = 6;
-// The aiming point: two broad bars abreast, far enough down the runway to
-// be what you are looking at in the flare.
-export const AIMING_FROM_M = 400;
+// Start the blocks abeam the PAPI (EASA CS ADR-DSN.L.540, Table L-1).
+// papiUnits in approach.js reaches 300 m on a 1,200 m runway. Use that
+// same visual target on strips where no lamps are shown.
+export const AIMING_FROM_M = 300;
 export const AIMING_LENGTH_M = 45;
 export const AIMING_WIDTH_M = 6;
 export const AIMING_OFFSET_M = 11;
-export const AIMING_MIN_RUNWAY_M = 1500;
+export const AIMING_MIN_RUNWAY_M = 1200;
 // How far inside the edge of the pavement paint stops. The bars above are
 // sized for a 45 m runway, and drawn as they are on a narrow one they hang
 // over the side: the aiming point stands eleven metres out and reaches
@@ -75,8 +76,8 @@ export const ARROW_SHAFT_M = 20;
 // the threshold, three bars, three, two, two, one, one, each 22.5 m long and
 // 3 m wide with 1.5 m between (5.2.6.7; 1.8 m is the threshold bar, not
 // this). How many pairs a runway gets depends on its length, and the aiming
-// point takes the place of the third pair (a two) — so a 2,400 m runway has
-// six in all: 3, 3, aiming point, 2, 1, 1. Corrected by review.
+// point replaces the group at its station. On a long runway that leaves
+// 3, aiming point, 2, 2, 1, 1. Without it the 300 m group stays.
 export const TDZ_BAR_LENGTH_M = 22.5;
 export const TDZ_BAR_M = 3;
 export const TDZ_BAR_GAP_M = 1.5;
@@ -101,6 +102,7 @@ export const TDZ_MIN_RUNWAY_M = 900;
 export const TDZ_GROUPS = [
   { at: 150, bars: 3 },
   { at: 300, bars: 3 },
+  { at: 450, bars: 2 },
   { at: 600, bars: 2 },
   { at: 750, bars: 1 },
   { at: 900, bars: 1 },
@@ -900,8 +902,8 @@ export function runwayPaint(xy, widthM, ref = null, before = [0, 0], over = []) 
     // Touchdown zone. Only in the first half of the runway, since the other
     // half is the other end's, and the aiming point counts as one pair.
     const groups = total < TDZ_MIN_RUNWAY_M ? []
-      : TDZ_GROUPS.slice(0, Math.max(0, pairs - (aiming ? 1 : 0)))
-        .filter((g) => g.at + TDZ_BAR_LENGTH_M < total / 2);
+      : TDZ_GROUPS.slice(0, pairs).filter((g) =>
+        (!aiming || g.at !== AIMING_FROM_M) && g.at + TDZ_BAR_LENGTH_M < total / 2);
     for (const g of groups) {
       const at = alongLine(line, g.at + TDZ_BAR_LENGTH_M / 2);
       if (!at) continue;

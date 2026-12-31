@@ -5,6 +5,7 @@
 // subtly wrong — mitred the wrong way at a bend, or half a width out — looks
 // exactly like a right one in a screenshot until you stand on it.
 import { readFileSync, readdirSync } from 'node:fs';
+import { papiUnits } from '../src/fly/approach.js';
 import { runwaySurface } from './lib/runway-surface.mjs';
 import {
   paintRibbons,
@@ -12,7 +13,6 @@ import {
   sideStripes,
   SIDE_STRIPE_M,
   SIDE_STRIPE_NARROW_M,
-  AIMING_FROM_M,
   AIMING_MIN_RUNWAY_M,
   AIMING_LENGTH_M,
   AIMING_OFFSET_M,
@@ -25,7 +25,6 @@ import {
   GLYPHS,
   KIND_SHADES,
   SURFACE_SHADES,
-  TDZ_GROUPS,
   TDZ_BAR_LENGTH_M,
   TDZ_BAR_M,
   TDZ_INNER_MIN_M,
@@ -190,19 +189,33 @@ console.log('Een hele baan');
     `verst ${Math.max(...marks.flat().map((p) => Math.abs(p[0]))).toFixed(1)} m uit het hart`);
   check(marks.every((m) => m.every((p) => p[1] >= -0.01 && p[1] <= 3400.01)),
     'en niets voor of voorbij de baan');
-  // The aiming point sits four hundred metres in, which is where you look in
-  // the flare; it is not painted on a runway too short to need one.
-  const aiming = marks.filter((m) => {
-    const y = m.reduce((sum, p) => sum + p[1], 0) / m.length;
-    return Math.abs(y - (AIMING_FROM_M + 22.5)) < 1;
-  });
-  check(aiming.length === 2, 'twee blokken op het richtpunt', `${aiming.length}`);
-  const short = runwayPaint([[0, 0], [0, 1200]], 30);
-  const anyAiming = short.filter((m) => {
-    const y = m.reduce((sum, p) => sum + p[1], 0) / m.length;
-    return Math.abs(y - (AIMING_FROM_M + 22.5)) < 1;
-  });
-  check(anyAiming.length === 0, `en geen op een baan korter dan ${AIMING_MIN_RUNWAY_M} m`);
+  // The near edge of both blocks should be abeam the PAPI, including
+  // when the landing threshold is well past the start of the pavement.
+  for (const [length, start, end] of [[1200, 0, 0], [1730, 300, 100], [3400, 0, 0]]) {
+    const paint = runwayPaint([[0, 0], [0, length]], 45, '36/18', [start, end]);
+    for (const sign of [1, -1]) {
+      const threshold = sign === 1 ? start : length - end;
+      const [lamp] = papiUnits({
+        lat: threshold / 111320, lon: 0, course: sign === 1 ? 0 : 180, lengthM: length, widthM: 45,
+      });
+      const ranges = paint.map((ring) => {
+        const ys = ring.map(([, y]) => sign * (y - lamp.lat * 111320));
+        return [Math.min(...ys), Math.max(...ys)];
+      });
+      const blocks = ranges.filter(([a, b]) => Math.abs(a) < 0.01 && Math.abs(b - 45) < 0.01);
+      check(blocks.length === 2, `${length} m, ${threshold}: twee richtblokken ter hoogte van de PAPI`, blocks.length);
+      const overlap = ranges.some(([a, b]) => Math.abs(b - a - TDZ_BAR_LENGTH_M) < 0.01 && b > 0 && a < 45);
+      check(!overlap, 'geen touchdownstrepen door de richtblokken');
+      const next = ranges.filter(([a, b]) => Math.abs(a - 150) < 0.01 && Math.abs(b - a - TDZ_BAR_LENGTH_M) < 0.01);
+      check(next.length === 4, 'op 450 m twee touchdownstrepen per kant', next.length);
+    }
+  }
+  const short = runwayPaint([[0, 0], [0, 1199]], 30);
+  const runs = short.map((ring) => ring.map(([, y]) => y));
+  check(!runs.some((ys) => Math.abs(Math.max(...ys) - Math.min(...ys) - 45) < 0.01),
+    `geen richtblok op een baan korter dan ${AIMING_MIN_RUNWAY_M} m`);
+  check(runs.some((ys) => Math.min(...ys) === 300 && Math.max(...ys) === 322.5),
+    'zonder richtblok blijft de tweede groep op 300 m');
   const narrow = runwayPaint([[0, 0], [0, 2000]], 30);
   const narrowLow = narrow.filter((m) => m.every((p) => p[1] < THRESHOLD_FROM_M + 31));
   check(narrowLow.length === 8, 'acht strepen voor dertig meter breed', `${narrowLow.length}`);
@@ -376,11 +389,10 @@ console.log('Baannummers en touchdownzone');
   }).length;
   check(bars(stub) === 0, 'een stuk baan van 579 m krijgt geen touchdownzone', `${bars(stub)}`);
   check(bars(full) > 0, 'een baan van 2.000 m wel', `${bars(full)}`);
-  const tdzBars = TDZ_GROUPS.reduce((n, g) => n + g.bars, 0) * 2 * 2;
   const long = runwayPaint([[0, 0], [0, 3000]], 45);
   const short = runwayPaint([[0, 0], [0, 1000]], 30);
   check(long.length > short.length, 'een lange baan krijgt meer touchdownzone dan een korte', `${long.length} tegen ${short.length}`);
-  check(tdzBars === 40, 'vijf groepen 3-3-2-1-1 (richtpunt op de plaats van de derde), beide kanten, beide einden');
+  check(bars(long) === 36, 'vijf groepen 3-2-2-1-1 naast het richtpunt, beide kanten, beide einden');
 }
 
 console.log('Zijstrepen');
