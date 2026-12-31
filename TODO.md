@@ -3,7 +3,7 @@
 ## Lampen in de baan (2026-12-31)
 
 - [x] **Een nachtlanding op een groot veld had geen middenlijn, geen landingszone en maar één rij naderingslampen** (2026-12-31)
-  Nu balkjes van vijf, een dichte dwarsbalk en een groene lijn op de drempel bij elke baan met naderingslichten; middenlijn (wit, rood-wit, rood) vanaf 2.100 m en 10 lijnroutes; landingszone en rode zijrijen vanaf 2.700 m en 30 routes (`runwaySystem` in `runwaylamps.js`). Tegen de FAA NASR: middenlijn 74 % terecht getekend, landingszone 55 %. `npm run test:lights`, `docs/flight-view.md`. Review 2026-12-31: NASR-telling zelf nagerekend, zelfde getallen; opnieuw leggen als de routetabel binnenkomt in Node nagespeeld. Beeld niet gezien.
+  Nu balkjes van vijf, een dichte dwarsbalk en een groene lijn op de drempel bij elke baan met naderingslichten; middenlijn (wit, rood-wit, rood) vanaf 2.100 m en 10 lijnroutes; landingszone en rode zijrijen vanaf 2.700 m en 30 routes (`runwaySystem` in `runwaylamps.js`). Tegen de FAA NASR: middenlijn 74 % terecht getekend, landingszone 55 %. `npm run test:lights`, `docs/flight-view.md`. Review 2026-12-31: op `main` gezet (na autoland en platformvoertuigen), code nagelezen, 811/332 lampen op een baan van 3.600 m nagerekend; NASR-telling niet zelf herhaald. `build`, `test:lights`, `test:night`, `test:approach`, `test:veld` groen. Beeld niet gezien.
 - [ ] **Joris kijkt**: `?start=EHAM&time=night`: opstijgen, circuit, landen. Lijn over het midden, wit tapijt achter de groene drempel, rode rijen ervoor? Te fel van ver: `FINE_SIZE` en `FINE_SCALE` in `lights.js`.
 - [ ] Alleen de baan in gebruik is verlicht: de andere banen van het veld en alle andere velden in zicht zijn 's nachts donker.
 - [ ] VS: per baaneinde uit de NASR bakken wat er echt ligt.
