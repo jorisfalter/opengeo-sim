@@ -271,6 +271,14 @@ export const FLEET = {
     // the runway at 330 to 520 fpm, at six at 77 to 205 (test-descent.mjs
     // a380 autoland: calm, wind on the nose, wind behind, a notch less flap).
     apFlare: 6,
+    // And it straightens the nose for the runway with two metres under the
+    // wheels where the others take three: it floats longer down there, and
+    // the drift that a straight nose leaves had longer to work. 20 kt across:
+    // 7.8 m from the centreline on the roll from three metres, 6.9 from two;
+    // 15 kt from the other side 9.5 and 8.0 (test-descent.mjs a380 base,
+    // a380 autoland). Lower still and at ten frames a second the wheels are
+    // on before the nose is round.
+    apDecrab: 2,
     label: 'A380',
     note: 'Widebody · 450 t · wants 3,000 m',
     model: 'a380',

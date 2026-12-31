@@ -70,7 +70,9 @@
   Met wielen uit en kleppen 3 of vol blijft de autopiloot nu aan: LAND, FLARE, ROLL OUT op het glas, daarna remmen op de hartlijn tot 25 kt (`descent.js`, flare-wet in `holdAutopilot`, `autoland` in `fleet.js`). A320 205–234 fpm, A380 103–205 fpm op een vlakke baan. PC-24 en Concorde als voorheen. `npm run test:descent`, `--quick` in `test:veld`, `docs/flight-view.md`. Review 2026-12-31: op een baan die 1,5 % afloopt kwamen beide nooit neer (doorstart); de flare volgt nu de helling, met vaste proeven op 0,8 % op en af. Ook gemeten: weinig brandstof, en een baan 8 m hoger of lager dan de index.
 - [ ] **Joris kijkt**: `?start=final&aircraft=a320`, kleppen vol, wielen uit, P twee keer: landt hij zacht, en is de volle rem na het neerkomen niet te bruusk? (`RETARD_M`, `TOUCH_SINK` in `descent.js`.)
 - [ ] A380 op een baan die flink oploopt landt stevig (0,8 %: 347 fpm; 1,5 %: 579 fpm en een stuiter).
-- [ ] Geen decrab: bij dwarswind komt hij schuin neer (A320 9° bij 20 kt) en richt zich op de baan.
+- [x] Geen decrab: bij dwarswind kwam hij schuin neer (2026-12-31). Nu draait het roer de neus recht met 3 m onder de wielen (A380 2 m, `apDecrab`): bij 20 kt dwars A320 8,9° → 0,8°, A380 7,3° → 0,4°; helling in de flare hooguit 2,1°. Prijs: uitrol verder van de hartlijn (A320 3,2 m, A380 6,9–8,0 m, was 2,0–3,4). `npm run test:descent` (neus < 3°, nieuw geval 15 kt van links). Review: nagemeten, ook op 30 beelden/s.
+- [ ] **Joris kijkt** bij dwarswind: draait de neus vlak voor het neerkomen recht, en blijft de A380 op de uitrol netjes op de lijn?
+- [ ] Geen bovenwindse vleugel laag tegen de drift: de standregelaar in `jsbsim.js` houdt hem niet tegen het rolmoment van het roer. Daarom pas op 3 m.
 - [ ] Onder 20 beelden per seconde landt hij steviger (2,5/s: tot 676 fpm): de autopiloot in vaste stappen laten rekenen.
 - [ ] Geen autobrake-standen, geen reverse; Concorde kon het echt ook, maar nadert nog op 255 kt.
 - [ ] `node scripts/test-descent-page.mjs --autoland` heeft geen regel in `package.json` en zit niet in CI (`.github/`, wacht op Joris).

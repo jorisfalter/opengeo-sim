@@ -87,6 +87,27 @@ const ROLL_TRACK = 0.25;
 const ROLL_MOST_DEG = 6;
 /** And how much pedal a degree of heading is worth. */
 const ROLL_PEDAL = 0.12;
+/** And where it steers for: where it will be this many seconds on, at the drift it has. */
+const ROLL_LEAD_S = 3;
+/**
+ * The decrab: under this much air beneath the wheels (about ten feet, the
+ * last second or two) the rudder turns the nose down the runway, or the
+ * type's own `apDecrab`. Sooner and the drift it leaves has time to carry the
+ * aeroplane off the centreline: an A320 in twenty knots across, straightened
+ * from 30 ft, landed 18 m beside it with the downwind wing 4.5° low, rolled
+ * there by its own rudder. Metres.
+ */
+const DECRAB_M = 3;
+/**
+ * Pedal for a degree of the nose off the runway, and how much more of it each
+ * second it stays off: the yaw damper under the pedals takes a standing
+ * sideslip out again, so a share alone is not enough. And it is steered on
+ * where the nose will be this many seconds on, or an A380 swings through.
+ * More than this and the pedal is at its stop anyway.
+ */
+const DECRAB_PEDAL = 0.15;
+const DECRAB_GROW = 1;
+const DECRAB_LEAD_S = 1;
 
 /**
  * Whether this aeroplane, as it is set, may be landed by its autopilot: a type
@@ -194,7 +215,8 @@ export function createDescent(type, { onNotice } = {}) {
      *   brake: boolean, phase: string, done: null|'minimums'|'high'|'landed',
      *   idle?: boolean, flare?: boolean, yaw?: number, stop?: boolean }}
      *   `idle`: the levers are to be closed; `flare`: `vs` is a sink to be
-     *   flown as one; `yaw`: the pedal, on the wheels; `stop`: the wheel
+     *   flown as one; `yaw`: the pedal, on the wheels and in the decrab
+     *   just above them; `stop`: the wheel
      *   brakes. Those four only on an autoland.
      */
     step({ aircraft: a, end: asked, datum = 0, toGo, final: lastLeg = false, planAlt, fix = null, ground = null, dt = 1 / 60 }) {
@@ -345,7 +367,7 @@ export function createDescent(type, { onNotice } = {}) {
           // on, until it is slow enough to taxi.
           touched = true;
           const off = Math.atan2(Math.sin(a.heading - end.course * DEG), Math.cos(a.heading - end.course * DEG)) / DEG;
-          const want = clamp(-at.x * ROLL_TRACK, -ROLL_MOST_DEG, ROLL_MOST_DEG);
+          const want = clamp(-(at.x + drift * ROLL_LEAD_S) * ROLL_TRACK, -ROLL_MOST_DEG, ROLL_MOST_DEG);
           const slow = (a.groundSpeed ?? a.speed ?? 0) < TAXI_MS;
           return {
             alt: a.alt, vs: -1, sink, speed, heading: end.course * DEG, brake, phase: 'rollout', path: wanted,
@@ -377,9 +399,22 @@ export function createDescent(type, { onNotice } = {}) {
           // and the nose drops with the thrust before the wheels are there
           // (an A320 at ten feet: 190 fpm became 305 in the last two seconds).
           if (wheels < RETARD_M) flare.retard = true;
+          // The decrab. Down final the nose points into the wind by whatever
+          // the crosswind takes; on the wheels it has to point down the
+          // runway, or the tyres take the side load and the roll-out starts
+          // with a swing. So just above the runway the rudder turns it
+          // straight, and the wheels are on before the drift that leaves has
+          // carried it far. Landed in the crab, an A320 in twenty knots
+          // across came down 8.9° off the runway.
+          const off = Math.atan2(Math.sin(a.heading - end.course * DEG), Math.cos(a.heading - end.course * DEG)) / DEG;
+          const swing = flare.off !== undefined && dt > 0 ? (off - flare.off) / dt : 0;
+          flare.off = off;
+          if (wheels < (type.apDecrab ?? DECRAB_M)) flare.decrab = true;
+          if (flare.decrab) flare.foot = clamp((flare.foot ?? 0) - off * DECRAB_GROW * DECRAB_PEDAL * dt, -1, 1);
           return {
             alt: a.alt, vs: sinkAsked, sink, speed, heading, brake,
             phase: 'flare', done: null, path: wanted, idle: flare.retard === true, flare: true,
+            ...(flare.decrab ? { yaw: clamp(flare.foot - (off + swing * DECRAB_LEAD_S) * DECRAB_PEDAL, -1, 1) } : {}),
           };
         }
         phase = 'land';
