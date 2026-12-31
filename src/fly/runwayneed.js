@@ -50,5 +50,5 @@ export function runwayTrouble(type, field, { downhill = false } = {}) {
     least = Math.min(least, need);
   }
   const metres = (Math.ceil(least / 50) * 50).toLocaleString('en-US');
-  return `Too short for ${called(type)}: it needs about ${metres} m here`;
+  return `Too short for ${called(type)}: it needs about ${metres} m`;
 }

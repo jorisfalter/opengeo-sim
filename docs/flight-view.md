@@ -8770,8 +8770,8 @@ every one of them to every aeroplane. An A380 on Courchevel's 537 m started
 without a word, and the visitor found out at the end of the runway. Only the
 dice, a town search and "Near me" looked at the length.
 
-A row now says so in amber, "Too short for the A380: it needs about 2,950 m
-here", and the line follows when another aeroplane is pressed. The field can
+A row now says so in amber, "Too short for the A380: it needs about 2,950
+m", and the line follows when another aeroplane is pressed. The field can
 still be chosen. It stands under the hand-picked fields and under search
 results.
 

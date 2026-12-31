@@ -63,7 +63,7 @@ const { airports } = JSON.parse(await readFile(new URL('../public/airports/index
 const byCode = new Map(airports.map((row) => [row[0], row]));
 const says = (type, code, how) => runwayTrouble(FLEET[type], fromIndexRow(byCode.get(code)), how);
 const high = { downhill: true };
-assert.match(says('a380', 'LFLJ', high), /^Too short for the A380: it needs about 2,\d[05]0 m here$/);
+assert.match(says('a380', 'LFLJ', high), /^Too short for the A380: it needs about 2,\d[05]0 m$/);
 assert.match(says('a320', 'LFLJ', high), /^Too short for the A320/, 'a slope does not save an airliner');
 assert.match(says('concorde', 'LFLB'), /^Too short for Concorde/);
 assert.equal(says('pc24', 'LFLJ', high), '', 'the PC-24 leaves Courchevel downhill');
