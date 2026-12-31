@@ -6,6 +6,7 @@
 // promise the noise has to keep: SCT that covers three quarters of the sky
 // is a wrong observation however good it looks. So columns are dropped
 // through each kind of layer and the ones that hit cloud are counted.
+import { createHash } from 'node:crypto';
 import { cloudNoise, sample } from '../src/fly/cloudnoise.js';
 import { KINDS, effort, nextLevel, densityAt, edgeOf, sunlight, topAt } from '../src/fly/air.js';
 
@@ -16,6 +17,44 @@ const making = cloudNoise();
 let step = making.next();
 while (!step.done) step = making.next();
 const { data, sorted } = step.value;
+
+// The clouds were tuned by eye on this very texture, so a quicker way to make
+// it has to make the same one: every byte of it, as it was on 31 December 2026.
+const print = (noise) => createHash('sha1').update(noise.data).update(noise.sorted).digest('hex');
+check('de ruis is byte voor byte dezelfde', print(step.value) === '720f403420089bb9ba751953a80ec62ebd85d87e');
+// Made once however many ask; in turns of a few milliseconds when there is no
+// worker to make it, or one that breaks or never answers. A fresh module for
+// each, because it keeps what it made.
+const fresh = async (n) => (await import(`../src/fly/cloudnoise.js?${n}`)).readyNoise;
+const page = {
+  'zonder worker': undefined,
+  'met een worker die niet start': () => { throw new Error('no workers here'); },
+  'met een worker die stukgaat': () => { const w = { terminate() {} }; setTimeout(() => w.onerror({}), 1); return w; },
+  'met een worker die zwijgt': () => ({ terminate() {} }),
+};
+for (const [what, makeWorker] of Object.entries(page)) {
+  const ready = await fresh(what);
+  let turns = 0;
+  const others = setInterval(() => { turns += 1; }, 1);
+  const [one, two] = await Promise.all([ready(1, { makeWorker, patienceMs: 20 }), ready(1)]);
+  clearInterval(others);
+  check(`${what}: in stukken, en maar één keer`, one === two && turns > 10 && print(one) === print(step.value), `${turns} beurten voor een ander`);
+}
+{
+  // The real worker file, with the page's end of the wire played by this script.
+  const ready = await fresh('worker');
+  let ended = 0;
+  const got = await ready(9, {
+    makeWorker: () => {
+      const w = { terminate() { ended += 1; } };
+      globalThis.self = { postMessage: (data) => w.onmessage({ data }) };
+      import('../src/fly/noiseworker.js');
+      return w;
+    },
+  });
+  delete globalThis.self;
+  check('met een worker: dezelfde ruis, en de worker gaat weg', print(got) === print(step.value) && ended === 1);
+}
 
 const OKTAS = { FEW: [0.06, 0.30], SCT: [0.30, 0.56], BKN: [0.58, 0.90], OVC: [0.97, 1] };
 for (const [band, covers] of Object.entries(KINDS)) {
