@@ -8645,9 +8645,14 @@ says which of the three things an Airbus annunciates it is doing:
   still answering the nose, an A380 floated the length of the runway) and
   closes at 1.5 m under the wheels; closed at 3 m the thrust took the nose
   down with it and 190 fpm became 305 in the last two seconds.
+- **DECRAB** (since 2026-12-31, part of FLARE): down final the nose points
+  into the wind by the crab the crosswind takes. With 3 m under the wheels
+  (2 m on the A380, `apDecrab`) the rudder turns it down the runway, so the
+  wheels meet the runway pointing where they roll.
 - **ROLL OUT**: levers closed, wheel brakes on, the pedals steering for the
   centreline (a quarter of a degree of heading for each metre off it, six at
-  most) until it is at 25 kt. Then the autopilot is off and says so; the
+  most, steered on where the drift puts it three seconds on) until it is at
+  25 kt. Then the autopilot is off and says so; the
   brakes stay on and `B` lets them go. The ground spoilers are the
   aeroplane's own and come out as on any landing.
 
@@ -8660,7 +8665,7 @@ Measured (`node scripts/test-descent.mjs`, a 2,550 m runway at sea level):
 | | at 200 ft | before, nobody taking it | A320 now | A380 now |
 |---|---|---|---|---|
 | from the cruise, calm | A320 -682 fpm, A380 -816 fpm | still that at the runway | -209 fpm, 430 m in | -116 fpm, 539 m in |
-| round by base, 20 kt across | | | -205 fpm, 0.1 m off, 2.0 m on the roll | -103 fpm, 1.3 m off, 3.4 m on the roll |
+| round by base, 20 kt across | | | -202 fpm, 0.5 m off, 3.2 m on the roll, nose 0.8° off | -72 fpm, 1.8 m off, 6.9 m on the roll, nose 0.4° off |
 | 25 kt on the nose | | | -234 fpm, 270 m in | -132 fpm, 417 m in |
 | 10 kt behind | | | -218 fpm, 422 m in | -205 fpm, 310 m in |
 | one notch short of full flap | | | -223 fpm at 135 kt | -159 fpm at 158 kt |
@@ -8709,9 +8714,32 @@ fast as the flare comes down. Now, measured towards the runway:
 the runway eight metres above or below what the index says (before this, level),
 and with 30 % of the fuel, both land at 150 to 281 fpm.
 
-What it is not. The nose is not turned down the runway before the wheels: in
-a crosswind it lands in the crab it flew (9° for an A320 in twenty knots) and
-straightens on the roll, where a real one decrabs in the flare. The runway's
+The decrab (2026-12-31). Before it, both landed in the crab they flew down
+final and swung straight on the roll, which a real one never does: the tyres
+take the side load. `node scripts/test-descent.mjs a320 base`, `a380 base`
+and `autoland` (a new case: 15 kt from the other side):
+
+| nose off the runway on the wheels | before | now | on the roll, before → now |
+|---|---|---|---|
+| A320, 20 kt across | 8.9° | 0.8° | 2.0 → 3.2 m |
+| A320, 15 kt from the left | 6.7° (measured at ten frames a second) | 2.2° | ? → 2.4 m |
+| A380, 20 kt across | 7.3° | 0.4° | 3.4 → 6.9 m |
+| A380, 15 kt from the left | 5.5° | 1.7° | 2.8 → 8.0 m |
+
+The most bank in the flare is 2.1°, the sink at the wheels unchanged (202
+and 261 fpm A320, 72 and 109 A380); at ten frames a second the nose is 0.6° to
+2.8° off. What it costs is the drift: with the nose straight the wind pushes
+the aeroplane sideways in the last seconds, and the wheels carry that on to
+the roll. Started from 30 ft an A320 landed 18 m beside the centreline, its
+own rudder rolling the downwind wing 4.5° down against the ailerons, which
+is why it waits until 3 m; the A380 floats longer down there and waits until
+2. The upwind wing is not held down to stop the drift as a pilot would: the
+attitude loop under the autopilot cannot hold it against the rudder's roll.
+So an A380 now rolls out up to 8 m from the centreline (the check is 10), on
+a runway an A380 uses, 45 to 60 m wide. The test
+checks under 3° and under 5° of bank on every autoland.
+
+What it is not. The runway's
 width is not known to it, and it trusts the index for where the threshold is,
 as the needles do. An A380 on a runway well uphill still lands firmly.
 And the Concorde, which could, does not: it still comes down final at 255 kt.
@@ -8763,3 +8791,76 @@ the runway keeps its two edges, stop at 9 km, and have no halo of their own.
 They have no day setting: in clear daylight nothing changes. `npm run
 test:lights`.
 
+
+## A departure gets its gap where the exit is far (2026-12-31)
+
+On a runway that is landed on and taken off from, a departure at the hold
+lines up only with more than 120 s to the next arrival (`LINE_UP_S`), and the
+arrival in front has to be off the runway first. The arrivals were spaced a
+fixed 200 s apart for it (`DEPARTURE_GAP_S`), which works only where an
+arrival is off within 80 s. At Zürich landing on 14 it takes 83 s. The one
+at the hold was left 117 s for its 120, every time, and in an hour three
+left against fifteen landings. Nothing looked wrong except that the queue at
+the hold never moved.
+
+Now `aerodrome.js` watches each arrival from the threshold until it is
+physically off the runway (not only off it by the rule that sends the next
+one round, which a route along the runway escapes), and keeps the middle one
+of the last three. A departure's gap is that, plus 120 s, plus 10 s, but
+never less than 200 s. And whatever is waiting, no arrival is brought over
+the threshold sooner than that time plus `CLEAR_S` after the one in front.
+That second rule mattered at Madrid, where the 110 s spacing was shorter
+than an arrival's roll-out and the next was sent round.
+
+Measured with `node scripts/measure-crossings.mjs`, real taxiways, every
+runway end as the one landed on, forty movements an hour asked, every
+aeroplane a 737. On thirteen airports (Zürich, Hamburg, Lyon, Madrid,
+Frankfurt, Boston, Geneva, Schiphol, Heathrow, Atlanta, San Francisco,
+Munich, Barcelona) with one seed and one hour an end:
+
+| 86 runway ends | before | now |
+| --- | --- | --- |
+| landed / left | 1,390 / 1,336 | 1,384 / 1,373 |
+| sent round | 31 | 14 |
+| somebody taxiing on the runway ahead of a landing or take-off | 75 times | 79 times |
+
+Five seeds an end, five hours each:
+
+| | before landed / left / round | now |
+| --- | --- | --- |
+| Zürich 14 | 76 / 7 / 0 | 72 / 64 / 0 |
+| Zürich 34 | 76 / 14 / 0 | 72 / 68 / 0 |
+| Frankfurt 18 | 77 / 6 / 0 | 43 / 66 / 0 |
+| Madrid 36L | 56 / 81 / 30 | 78 / 82 / 6 |
+| Madrid 36R | 53 / 84 / 36 | 47 / 84 / 7 |
+| Geneva 04 | 74 / 70 / 2 | 73 / 70 / 2 |
+| Geneva 22 | 73 / 64 / 2 | 73 / 64 / 2 |
+| Barcelona 06L | 82 / 84 / 2 | 80 / 84 / 4 |
+
+At Madrid 36R, somebody was on the runway ahead of a landing 34 times
+before and 10 now. It is the case of the section above: routes that run
+along a runway in use. Sixteen single-runway airports (Gatwick, Stuttgart,
+Edinburgh, Naples, Linate, Eindhoven, Bergen, San Diego, Faro, Salzburg,
+Luton, Stansted, Kraków, Wellington, Düsseldorf, Basel), 38 ends, and six
+backtrack strips (`measure-backtrack.mjs`: Vágar, La Gomera, Queenstown,
+Calvi, Mykonos, Svalbard) came out the same as before.
+
+What it does not do. Some ends still have few departures, for another
+reason: nobody pushes back. At Basel landing on 15 (4 left in the hour),
+Stuttgart 25 (5) and Hamburg 15 (3), one apron taxiway is driven by the
+arrivals one way and the departures the other. A push is held while anybody
+coming in will drive into that stretch within 150 s, and with an arrival
+every four minutes that is always. Letting a long-held push ignore arrivals
+still on final changed Basel 15 from 4 to 5 and was not kept. The ones
+already taxiing in are what holds it.
+
+Measured again beside #221, whose pushes take 25 s longer, the same five
+seeds on Zürich, Madrid, Frankfurt, Geneva and Salzburg (26 ends): 1,984
+landed, 1,722 left and 137 sent round before; 1,996, 1,892 and 40 now. Zürich
+14 left 7 -> 63, Zürich 34 10 -> 66.
+
+`node scripts/test-aerodrome.mjs` (in `npm run test:veld`) flies a 3.5 km
+runway whose only way off is at the far end, twenty stands, four seeds of two
+hours, sixty an hour asked. Before, 109 landed and 60 left; now 110 and 95,
+with one go-around either way and nobody on the runway ahead of anybody. The
+test asks for 80 departures.

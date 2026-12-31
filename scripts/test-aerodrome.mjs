@@ -319,6 +319,47 @@ function overlaps(list, others = []) {
   check('terugrijden alleen waar de kruising te weinig baan laat', !backtrackFrom(long, 1100) && backtrackFrom(long, 1700) && backtrackFrom(short, 400) && !backtrackFrom(short, 200) && !backtrackFrom(long, 150));
 }
 
+// One runway, landed on and left, whose only way off is at its far end: an
+// arrival has it for two minutes. The gap a departure was given behind an
+// arrival was two hundred seconds wherever it was, which leaves it its 120 s
+// only where the arrival is off in 80; at Zürich's 14 it is off in 83, and
+// three left in an hour. The gap is now what the arrivals were seen to take,
+// and so is the least between two of them.
+{
+  const L = 3500;
+  const end = { ident: 'FAR', runway: '09', pair: 0, lat: 50, lon: 5, course: 90, lengthM: L, widthM: 45, elevFt: 0 };
+  const nodes = new Map(); const adj = new Map(); const onRunway = new Set();
+  const put = (id, a, r) => { nodes.set(id, offset(end, a, r)); adj.set(id, []); return id; };
+  const join = (a, b) => { const cost = metres(nodes.get(a), nodes.get(b)); adj.get(a).push({ to: b, cost }); adj.get(b).push({ to: a, cost }); };
+  [0, L - 20].forEach((x, i) => { onRunway.add(put(`r${i}`, x, 0)); put(`h${i}`, x, 90); put(`t${i}`, x, 180); join(`r${i}`, `h${i}`); join(`h${i}`, `t${i}`); });
+  join('r0', 'r1'); put('tm', L / 2, 180); join('t0', 'tm'); join('tm', 't1'); put('a0', L / 2, 300); join('tm', 'a0');
+  const stands = [];
+  for (let i = 0; i < 20; i += 1) {
+    put(`a${i + 1}`, L / 2 + (i + 1) * 60, 300); join(`a${i}`, `a${i + 1}`);
+    put(`s${i}`, L / 2 + (i + 1) * 60, 370); join(`a${i + 1}`, `s${i}`);
+    stands.push({ id: `s${i}`, ...nodes.get(`s${i}`), ref: `F${i + 1}` });
+  }
+  // In at one end of the stands and out at the other, so that the runway is what
+  // holds the departures up and not the apron.
+  join('a20', 't1');
+  const graph = { nodes, adj, onRunway, stands, holds: [{ id: 'h0', ...nodes.get('h0'), runways: ['09'] }], taxiways: 1 };
+  const upon = (c) => { const q = place(end, c); return c.alt < 3 && Math.abs(q.right) < end.widthM / 2 && q.along > 0 && q.along < end.lengthM; };
+  let landed = 0; let left = 0; let round = 0; let two = 0;
+  for (const seed of [1, 2, 3, 11]) {
+    let k = 0;
+    const sim = createAerodrome({ landing: end, departures: [end], graph, perHour: 60, random: seeded(seed), name: () => ({ sign: `F${(k += 1)}`, type: '738' }),
+      say: (kind) => { if (kind === 'vacated') landed += 1; if (kind === 'airborne') left += 1; if (kind === 'goAround') round += 1; } });
+    for (let t = 0; t < 2 * 3600; t += 0.5) {
+      sim.update(0.5);
+      const on = sim.crafts.filter(upon);
+      for (const c of on) if (c.speed > 20 && on.some((o) => o !== c && place(end, o).along > place(end, c).along - 30)) two += 1;
+    }
+  }
+  // Before: 109 landed, 60 left, 1 sent round in these eight hours.
+  check('de afrit aan het eind van de baan: er wordt toch vertrokken', left >= 80 && landed >= 95, `${landed} geland, ${left} vertrokken in acht uur, 60 per uur gevraagd`);
+  check('en niemand meer doorgestuurd, niemand voor een ander op de baan', round <= 2 && two === 0, `${round} doorstarts, ${two / 2} s`);
+}
+
 const want = process.argv[2];
 const { landing, departures, graph } = want ? await real(want) : drawn();
 const said = {};
