@@ -1,5 +1,11 @@
 # TODO
 
+## Snelheid: vliegtuigen op het platform (2026-12-31)
+
+- [x] **Elk vliegtuig op een veld kostte 10 tot 12 tekenopdrachten per beeld** (2026-12-31)
+  Eén per verfkleur. Nu 3 (propeller 5): de kleur zit in de hoekpunten (`scripts/lib/craft-glb.mjs`, `repaint` in `livery.js`). 80 toestellen: 812 → 268 opdrachten, een derde tot bijna de helft minder tijd op de hoofdthread per beeld (drie metingen, software, drukke server); bestand per straalvliegtuig 312 → 187 kB. Beeld gelijk: geen pixel meer dan 2 van 255 anders. `npm run measure:apron`, `test-liveries.mjs` (in `test:veld`), `docs/loading.md`. Review 2026-12-31: modellen opnieuw gebouwd, byte voor byte gelijk aan wat erin staat; `repaint` schrijft alleen de kleuren van de vier verven; niet gekopieerd door randomlander. Tijden niet nagemeten, beeld niet gezien.
+- [ ] **Joris kijkt** op de tablet: `?start=EHAM`, rondkijken over het platform: soepeler, en de vliegtuigen onveranderd (kleuren, glans van glas en metaal)?
+- [ ] Acht lijnvliegtuigbestanden verschillen alleen in kleur: één bestand en `repaint` scheelt tot zeven downloads van 60 kB.
 ## Lampen in de baan (2026-12-31)
 
 - [x] **Een nachtlanding op een groot veld had geen middenlijn, geen landingszone en maar één rij naderingslampen** (2026-12-31)
