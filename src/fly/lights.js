@@ -65,6 +65,7 @@ import {
 } from 'cesium';
 
 import {
+  runwayEdges,
   flasherLit,
   lampGlow,
   murkOf,
@@ -78,6 +79,8 @@ import {
   RANGE_M,
   STEADY,
 } from './runwaylamps.js';
+import { airportsReady, nearestAirports } from './airports.js';
+import { approachEnds } from './approach.js';
 
 const M = 111320;
 const DEG = Math.PI / 180;
@@ -111,12 +114,136 @@ const offset = (point, course, along, across) => {
 const FINE_SIZE = 4;
 const FINE_SCALE = new NearFarScalar(150, 1.1, 4000, 0.4);
 
+async function profile(approach, terrain, sample) {
+  const displaced = approach.displacedM ?? 0;
+  const stations = [-displaced, approach.lengthM / 2 - displaced, approach.lengthM - displaced];
+  const probes = stations.map((along) => {
+    const spot = offset(approach, approach.course, along, 0);
+    return Cartographic.fromDegrees(spot.lon, spot.lat);
+  });
+  try {
+    await sample(terrain, probes);
+  } catch {
+    return null;
+  }
+  if (!probes.every(probe => Number.isFinite(probe.height))) return null;
+  const heights = probes.map((probe) => probe.height);
+  return (along) => {
+    const t = (along - stations[0]) / (stations[2] - stations[0] || 1);
+    // Linear through the two ends; the middle probe is only used to catch a
+    // runway the terrain model has a hump over, by averaging it in.
+    const straight = heights[0] + (heights[2] - heights[0]) * t;
+    const bulge = heights[1] - (heights[0] + heights[2]) / 2;
+    return straight + bulge * Math.max(0, 1 - Math.abs(2 * t - 1)) * 0.5;
+  };
+}
+
+// The selected runway has directional signals. For the other lighted strips
+// in sight keep just two steady white rows, without implying a landing
+// direction. One collection, at most 36 terrain probes, none in clear daylight.
+export function nearbyRunways(aircraft, active, reach) {
+  const strips = [];
+  // nearestAirports memoises each radius. Keep it fixed as visibility
+  // varies, then allow for a threshold nearer than the airport reference.
+  const scale = Math.cos(aircraft.lat * DEG);
+  for (const field of nearestAirports(aircraft.lat, aircraft.lon, 60, LAMP_RANGE_M / 1000)) {
+    const away = M * Math.hypot(field.lat - aircraft.lat, (field.lon - aircraft.lon) * scale);
+    if (away > reach + 4000) break;
+    for (const end of approachEnds(field, 0)) {
+      if (!end.low || !end.lighted) continue;
+      if (field.ident === active?.ident && end.pair === active.pair) continue;
+      strips.push(end);
+      if (strips.length === 12) return strips;
+    }
+  }
+  return strips;
+}
+
+function createEdges(viewer, terrain, sample) {
+  const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
+  const strips = new Map();
+  let next = 0;
+  let selected;
+  let reach = 0;
+  let alpha = -1;
+
+  function clear() {
+    strips.clear();
+    points.removeAll();
+    next = 0;
+  }
+
+  function update(active, aircraft, sky, now) {
+    const visibility = sky?.visibility ?? 60000;
+    const glow = lampGlow(visibility, sky?.night ?? 0);
+    const range = murkRange(LAMP_RANGE_M, visibility);
+    if (!glow.runway || !airportsReady() || aircraft.agl > range) {
+      if (strips.size) clear();
+      return;
+    }
+    const key = active && active.ident + '/' + active.pair;
+    if (now >= next || key !== selected || Math.abs(range - reach) > 250) {
+      next = now + 3000;
+      selected = key;
+      const wanted = new Map(nearbyRunways(aircraft, active, range)
+        .map(end => [end.ident + '/' + end.pair, end]));
+      for (const [id, strip] of strips) {
+        if (wanted.has(id)) continue;
+        for (const point of strip.points) points.remove(point);
+        strips.delete(id);
+      }
+      for (const [id, end] of wanted) {
+        if (strips.has(id)) continue;
+        const strip = { points: [] };
+        strips.set(id, strip);
+        profile(end, terrain, sample).then(heightAt => {
+          if (strips.get(id) !== strip) return;
+          if (!heightAt) {
+            strips.delete(id); // try again on the next scan
+            return;
+          }
+          for (const lamp of runwayEdges(end)) {
+            const spot = offset(end, end.course, lamp.along, lamp.across);
+            strip.points.push(points.add({
+              position: Cartesian3.fromDegrees(spot.lon, spot.lat, heightAt(lamp.along) + LAMP_HEIGHT),
+              pixelSize: FINE_SIZE,
+              scaleByDistance: new NearFarScalar(400, 1, 18000, 0.4),
+              color: COLOURS.white.withAlpha(0),
+            }));
+          }
+          alpha = -1;
+        });
+      }
+    }
+    if (Math.abs(glow.runway - alpha) > 0.01 || Math.abs(range - reach) > 250) {
+      reach = range;
+      alpha = glow.runway;
+      const color = COLOURS.white.withAlpha(alpha);
+      const fade = new NearFarScalar(reach * 0.62, 1, reach, 0);
+      for (let i = 0; i < points.length; i++) {
+        const point = points.get(i);
+        point.color = color;
+        point.translucencyByDistance = fade;
+      }
+    }
+  }
+  return {
+    update,
+    clear,
+    destroy() {
+      clear();
+      viewer.scene.primitives.remove(points);
+    },
+  };
+}
+
 /**
  * @param {(ident: string) => number|null} [routesAt]  how many airline routes
  *   leave an airport, null while that is not known. Without it no runway has
  *   centreline or touchdown lights.
  */
-export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
+export function createLights(viewer, terrain, { routesAt = () => null, sample = sampleTerrainMostDetailed } = {}) {
+  const edges = createEdges(viewer, terrain, sample);
   const points = viewer.scene.primitives.add(new PointPrimitiveCollection());
   let key = null;
   let laid = null; // the system the lamps on the ground were laid for
@@ -166,32 +293,13 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
     const wanted = `${approach.ident}/${approach.runway}`;
     key = wanted;
     laid = systemOf(approach, routes);
-    const displaced = approach.displacedM ?? 0;
-    const stations = [-displaced, approach.lengthM / 2 - displaced, approach.lengthM - displaced];
-    const probes = stations.map((along) => {
-      const spot = offset(approach, approach.course, along, 0);
-      return Cartographic.fromDegrees(spot.lon, spot.lat);
-    });
-    try {
-      await sampleTerrainMostDetailed(terrain, probes);
-    } catch {
-      // Nothing to stand on yet.
-    }
+    const heightAt = await profile(approach, terrain, sample);
     if (key !== wanted) return;
-    if (!probes.every((probe) => Number.isFinite(probe.height))) {
-      key = null;
+    if (!heightAt) {
+      clear();
       retryAt = performance.now() + 2000;
       return;
     }
-    const heights = probes.map((probe) => probe.height);
-    const heightAt = (along) => {
-      const t = (along - stations[0]) / (stations[2] - stations[0] || 1);
-      // Linear through the two ends; the middle probe is only used to catch a
-      // runway the terrain model has a hump over, by averaging it in.
-      const straight = heights[0] + (heights[2] - heights[0]) * t;
-      const bulge = heights[1] - (heights[0] + heights[2]) / 2;
-      return straight + bulge * Math.max(0, 1 - Math.abs(2 * t - 1)) * 0.5;
-    };
 
     points.removeAll();
     flashers = [];
@@ -266,7 +374,10 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
 
     toggle() {
       enabled = !enabled;
-      if (!enabled) clear();
+      if (!enabled) {
+        clear();
+        edges.clear();
+      }
       return enabled;
     },
 
@@ -279,6 +390,7 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
      * was reported at Twente.
      */
     forget() {
+      edges.clear();
       clear();
       retryAt = 0;
     },
@@ -311,6 +423,7 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
      */
     update(approach, aircraft, sky = null, now = performance.now()) {
       if (!enabled) return;
+      edges.update(approach, aircraft, sky, now);
       if (!approach || approach.lighted === false) {
         if (key) clear();
         return;
@@ -402,6 +515,8 @@ export function createLights(viewer, terrain, { routesAt = () => null } = {}) {
     },
 
     destroy() {
+      clear();
+      edges.destroy();
       viewer.scene.primitives.remove(points);
     },
   };
