@@ -1,5 +1,13 @@
 # TODO
 
+## De strook zelf (2026-12-30)
+
+- [x] **Een gras- of grondbaan is nu een zichtbare strook, niet alleen twee rijen bakens** (2026-12-30)
+  48 % van de banen in de index is onverhard; op Sentinel-2 is de strook bij 20 van de 48 terug te vinden (`python3 scripts/strip-survey.py`). Nu ligt er een dunne tint over de foto (`stripBands`/`stripWash` in `paving.js`): midden het sterkst, zijkanten minder, 3 m rafelrand, kleur naar OSM-`surface`. 16.356 stroken op 15.163 velden. Niet onder een nationale luchtfoto en niet bij `?paving=paint`. `npm run test:paving`, `docs/flight-view.md` ("The strip itself"). Review 2026-12-30: steekproef herhaald (20 van 48), aantallen nagerekend en verbeterd, tegenspraak in de docs over de nationale luchtfoto hersteld.
+- [ ] **Joris kijkt**: `?start=FYHV`, `?start=YCMK`, `?start=BR-0342`, `?start=EGHP`, vanaf circuithoogte, met en zonder `&paving=paint`. Te flauw of te sterk: `STRIP_WASHES` in `paving.js`.
+- [ ] Bij sneeuw blijft de strook aardekleurig op een witte foto.
+- [ ] randomlander melden dat `paving.js` en `pavement.js` veranderd zijn (zonder `sharp` in de payload tekenen zij de strook overal, ook op NAIP) en `npm run check:vendor ../randomlander` draaien.
+- [ ] Volgende kandidaat uit dezelfde steekproef: kerktorens en minaretten, nu gewone dozen.
 ## Grondprogramma's in de eerste seconden (2026-12-30)
 
 - [x] **De grond maakte bij de start programma's voor een toestand die een seconde later weg was** (2026-12-30)

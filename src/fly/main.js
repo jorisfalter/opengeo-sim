@@ -1788,9 +1788,13 @@ async function main() {
     // The displacements go along, because pavement.js counts the rubber
     // from the threshold and OpenStreetMap does not say where that is.
     const displaced = displacedEnds(airport);
+    // Under a national photograph, which shows a grass strip as it is, the
+    // strip is not drawn over it (pavement.js, "the strip itself"): the same
+    // rule that keeps the drawn roads and parked cars off such a photograph.
+    const sharp = roads.photographed(airport.lat, airport.lon);
     const draw = (data) => {
       buildings.pave(icao, data.surfaces);
-      show({ ...data, displaced, surfaces: withDrawnRunways(data.surfaces, airport) });
+      show({ ...data, displaced, sharp, surfaces: withDrawnRunways(data.surfaces, airport) });
     };
     // What costs nobody anything first: the baked file, or the shelf. Only
     // once both are known to be empty is the index's runway drawn — at a
@@ -1803,7 +1807,7 @@ async function main() {
       return;
     }
     const drawn = withDrawnRunways([], airport);
-    if (drawn.length) show({ icao, displaced, surfaces: drawn, from: 'index' });
+    if (drawn.length) show({ icao, displaced, sharp, surfaces: drawn, from: 'index' });
     // Then wait until the aeroplane is low enough to ask, for as long as
     // this is still the field being drawn.
     while (!lowEnough()) {
