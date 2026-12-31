@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 
 import {
-  DEFAULT_TIME, askZone, cloudsFromParam, fieldInstant, morningInstant, nauticalOffset, parseClock, zoneOffset,
+  DEFAULT_TIME, askZone, cloudsFromParam, fieldInstant, lightInstant, morningInstant, nauticalOffset, parseClock, zoneOffset,
 } from '../src/fly/pilotparams.js';
 import { hourShare, localHour } from '../src/fly/movements.js';
 import { sunPosition } from '../src/fly/sun.js';
@@ -99,6 +99,21 @@ is('360° verder is hetzelfde veld', morningInstant(365.8802), base);
   // Above 72° north or south the sun of late September is low all day.
   is('zon onder 10° alleen nog bij de polen', now.low < airports.length * 0.002, true);
   is('en overal het verkeer van de ochtend', now.quiet, 0);
+
+  console.log('De knoppen van het startmenu: ochtend, zonsondergang, nacht');
+  is('ochtend is de standaard', lightInstant('morning', kjac.lat, kjac.lon), morningInstant(kjac.lon));
+  const suns = (light) =>
+    airports.map(([, , lat, lon]) => sunAt(lightInstant(light, lat, lon), lat, lon));
+  // Bar the south pole, where the sun goes round at three degrees that day.
+  const low = suns('sunset');
+  is('zonsondergang: de zon staat overal tussen 1,5° en 2°',
+    low.filter((sun) => !(sun > 1.5 && sun <= 2)).length <= 1, true);
+  const dark = suns('night').filter((sun) => sun >= -6).length;
+  console.log(`      nacht: ${dark} velden niet donker`);
+  is('nacht is overal nacht, op een handvol poolvelden na', dark < 10, true);
+  is('met nog verkeer in de lucht', airports.every(([, , lat, lon]) =>
+    hourShare(localHour(lon, lightInstant('night', lat, lon) / 1000)) > 0.03), true);
+  is('zonder plaats geen eindeloze lus', Number.isFinite(lightInstant('sunset', undefined, undefined)), true);
 }
 
 console.log('?cloud=');

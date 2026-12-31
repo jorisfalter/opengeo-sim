@@ -15,6 +15,8 @@
 //
 // No Cesium in here, so `npm run test:pilotparams` runs it under node.
 
+import { sunPosition } from './sun.js';
+
 const OPEN_METEO = 'https://api.open-meteo.com/v1/forecast';
 const MINUTE = 60 * 1000;
 
@@ -100,6 +102,38 @@ export function morningInstant(lon) {
   // get the same morning and not mornings a day apart.
   const east = ((((lon - DEFAULT_LON + 180) % 360) + 360) % 360) - 180;
   return base - Math.round(east * 4 * MINUTE);
+}
+
+/**
+ * The light a visitor can ask for without knowing a clock or a zone: the
+ * buttons of the start menu, and `?time=sunset` and `?time=night`.
+ */
+export const LIGHTS = ['morning', 'sunset', 'night'];
+
+const HOUR = 60 * MINUTE;
+// Where the sun stands in a sunset flight, from beginning to end: the scene's
+// clock does not run (`shouldAnimate: false` in scene.js), so this is not the
+// start of a dusk but the whole of the light. Up, so that there is a sun to
+// see, and just about where the first lamp comes on (+2 degrees, sun.js).
+const SUNSET_DEG = 2;
+
+/**
+ * The instant, in milliseconds, of a light at a place, on the day of the
+ * default morning. That day is a week past the equinox, so there is an
+ * evening and a dark night at every airfield on earth, which today does not
+ * promise: in June a sunset at Tromsø is six weeks off.
+ */
+export function lightInstant(light, lat, lon) {
+  // The sun is at about twenty to nine here, by the sun's own time.
+  const morning = morningInstant(lon);
+  // Twenty to ten in the evening: dark, and the airlines still flying.
+  if (light === 'night') return morning + 13 * HOUR;
+  if (light !== 'sunset') return morning;
+  const place = Number.isFinite(lon) ? lon : DEFAULT_LON;
+  // From just past noon to the minute it is that low.
+  let at = morning + 4 * HOUR;
+  while (at < morning + 13 * HOUR && sunPosition(at, lat, place).elevationDeg > SUNSET_DEG) at += MINUTE;
+  return at;
 }
 
 /**

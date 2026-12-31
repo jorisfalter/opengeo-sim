@@ -5578,10 +5578,9 @@ sky, which are the things a pilot actually has between the lit places.
 `?time=22:30` for that time today on the field's own clock (its zone asked of
 Open-Meteo, the nautical zone if that does not answer), `?time=22:30Z` for
 that time in UTC, `?time=now` for the real moment,
-`?time=2026-06-21T20:10:00Z` for a particular instant. The default is still
-the September morning, and it stays there until the night has something lit in
-it: a world with the sun down and no street below it is a black screen, which
-is accurate and useless.
+`?time=2026-06-21T20:10:00Z` for a particular instant. The default is
+the September morning; the start menu offers the evening and the night beside
+it (below).
 
 That morning is the field's own since 25 December 2026. The default used to
 be one instant, 08:20 UTC, which is a morning between Lisbon and Nairobi and
@@ -5599,6 +5598,27 @@ Fields in the dark 20,154 → 0, with the sun under ten degrees 22,386 → 24
 a half minutes later. Photographed on the GPU: Mendoza sun −23.4° → 38°,
 frame brightness 30.8 → 123.3; a jump from Chambéry to Telluride arrives at
 15:55 UTC with the sun at 32°. Any `?time=` is left exactly as it was.
+
+**Morning, Sunset, Night, Right now** are four buttons in the start menu since
+31 December 2026. The lamps, the runway lights and the stars had been finished
+for days and the only way to them was to type `?time=` into the address, which
+no visitor does. `?time=sunset` and `?time=night` are the same choice in a link.
+Like the morning they follow the sun and not a clock (`lightInstant` in
+`pilotparams.js`), on the same day of late September: a week past the equinox
+there is an evening and a dark night at every field, which in June or December
+there is not. Over the 29,460 airfields of the index: at sunset the sun is
+between 1.75° and 2.0° up, and there it stays, because the scene's clock does
+not run during a flight (`shouldAnimate: false` in `scene.js`): no dusk falls
+while you fly. At night it is more than 6° down at all but two, both at a pole. (The South Pole is the one exception to the
+sunset figure too: the sun goes round it at 3° that day.) Night is 21:40 by the
+sun, when the airliners still fly at two thirds of their morning rate. A jump
+takes the light along. "Right now" is `?time=now`.
+
+The row costs the menu one line, and on a 360 × 640 phone there was none: the
+search box went from 622 to 663 px of a 630 px sheet. There "On the runway" and
+"At a stand" now go without their second line and the rows stand closer: 619 px. `npm run test:startmenu` holds
+the search box on the first screen at four sizes, and flies a Sunset start to
+see the sun in the page stand where the button promised.
 
 `scripts/shot.mjs` is the other half of this work. The tests here check
 numbers, and light is not a number — whether a field at dusk reads as dusk is

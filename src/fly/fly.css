@@ -1924,6 +1924,36 @@ body {
   color: var(--fly-text);
 }
 
+/* The time of day: one word each, four to a row down to the smallest phone,
+   because every row here is one the search box below loses. */
+.fly-start__light {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+
+.fly-start__light button {
+  flex: 1 1 auto;
+  padding: 7px 4px;
+  border: 1px solid var(--fly-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--fly-text);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fly-start__light button:hover {
+  border-color: var(--fly-accent);
+}
+
+.fly-start__light button.is-on {
+  border-color: var(--fly-accent);
+  background: rgba(94, 200, 242, 0.14);
+}
+
 .fly-start__dice {
   display: flex;
   flex-wrap: wrap;
@@ -2121,13 +2151,24 @@ body {
   }
 
   .fly-start__fleet,
+  .fly-start__light,
   .fly-start__regions,
   .fly-start__dice {
-    margin-bottom: 10px;
+    margin-bottom: 7px;
   }
 
   .fly-start__fleet button {
     padding: 7px 10px;
+  }
+
+  /* The time of day is a row more than fitted: 663 of 630 px. These two say
+     what they are by their names, and the note says the rest when pressed. */
+  .fly-start__from button span {
+    display: none;
+  }
+
+  .fly-start__light button {
+    padding: 5px 4px;
   }
 }
 
@@ -2196,6 +2237,7 @@ body {
   }
 
   .fly-start__fleet,
+  .fly-start__light,
   .fly-start__regions,
   .fly-start__dice {
     margin-bottom: 10px;
@@ -2234,6 +2276,13 @@ body {
      word cut in half. */
   .fly-start [data-el='find'] input:placeholder-shown {
     text-overflow: ellipsis;
+  }
+}
+
+@media (pointer: coarse) and (min-height: 701px) {
+  /* A finger's height wherever there is the room for it. */
+  .fly-start__light button {
+    min-height: 44px;
   }
 }
 
