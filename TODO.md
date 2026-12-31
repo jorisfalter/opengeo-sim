@@ -10,6 +10,13 @@
 - [ ] randomlander melden (`runwaylamps.js`, `lights.js`; optie `routesAt`) en `npm run check:vendor ../randomlander`.
 - [ ] Beeldtijd op een tablet niet gemeten (zo'n 640 punten meer op een groot veld).
 
+## Vertrekken krijgen hun gat waar de afrit ver is (2026-12-31)
+
+- [x] **Op Zürich 14 en 34 vertrok bijna niemand: het gat achter een lander was vast 200 s** (2026-12-31)
+  Genoeg alleen als de lander binnen 80 s van de baan is; op Zürich 14 duurt dat 83 s. Nu meet `aerodrome.js` hoe lang de laatste drie landers op de baan waren (middelste telt): gat = dat + 130 s, nooit minder dan 200, en geen lander over de drempel vóór de vorige eraf is. Vijf uur: Zürich 14 vertrekken 7 → 63, 34 10 → 66, Frankfurt 18 6 → 66 (landingen daar 77 → 43); 26 baaneinden: doorstarts 137 → 40. `node scripts/measure-crossings.mjs`, `test-aerodrome.mjs` (in `test:veld`), `docs/flight-view.md`. Review 2026-12-31: zelf nagemeten na de rebase op #221 (langere push), waardoor de nieuwe proef zakte; die heeft nu een ruimer platform en onderscheidt oud (60) en nieuw (95) duidelijk. Een doorstart telt niet mee als lander.
+- [ ] **Joris kijkt**: `?start=LSZH` overdag met wind uit het zuidoosten of noordwesten (baan 14 of 34): vertrekt er tussen de landingen door, of staat de rij bij de wachtplaats stil?
+- [ ] Niemand duwt achteruit zolang er landers binnenkomen waar aankomst en vertrek één platformtaxibaan in tegengestelde richting delen: Basel 15 (4 vertrokken per uur), Stuttgart 25 (5), Hamburg 15 (3), Kraków 07 (4). `inTheWay` houdt de push vast; landers op finale negeren hielp niet (Basel 4 → 5), het zijn de landers die al taxiën.
+
 ## Neus vooruit, en voertuigen op het platform (2026-12-31)
 
 - [x] **Elk ander vliegtuig stond een kwartslag gedraaid** (2026-12-31)
@@ -184,7 +191,7 @@
 - [ ] Routes die meer dan 300 m over een baan in gebruik lopen (Frankfurt 18/36, Madrid 18L/36R, Boston 14) rijden nog als voorheen: 61 van de 84 resterende gevallen.
 - [ ] Een opgelijnde vertrekker wacht niet op wie nog aan het oversteken is (de andere 23); dat kostte Madrid 18L bijna alle vertrekken.
 - [ ] Brussel 01 op de drukste stand: 0 tot 1 → 2 tot 4 doorstarts per uur (vier seeds), 15 tot 17 → 11 tot 16 landingen; vermoedelijk staat een wachtende bij de afrit in de weg (niet uitgezocht).
-- [ ] Vertrekken blijven op sommige richtingen steken, ook vóór deze wijziging: Zürich 14 en 34 (1 en 2 per uur), Hamburg 15 (3), Lyon 17R (5).
+- [ ] Vertrekken blijven op sommige richtingen steken, ook vóór deze wijziging: Hamburg 15 (3), Lyon 17R (5). (Zürich 14 en 34 opgelost op 2026-12-31.)
 - [ ] Rekentijd op een tablet bij een drukke hub niet gemeten.
 
 ## Snelheid: welke routes komen langs (2026-12-29)
