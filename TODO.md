@@ -1,5 +1,29 @@
 # TODO
 
+## Wachtposities voor de baan (2026-12-31)
+
+- [x] **Gele wachtpositie waar een taxibaan op de baan komt, op elk verhard veld** (2026-12-31)
+  Vier gele lijnen (twee doorgetrokken, twee gestreept) op 90/75/60/40 m van de hartlijn naar de breedte van de baan, uitgerekend uit de lijnen (`holdingPositions` in `paving.js`, `docs/holding.md`). Gebakken velden 0 → 619, alle 49 banen. Review: op kleine velden met een parallelle taxibaan dichterbij (Scottsdale, San Carlos, Truckee) lag de lijn aan de verkeerde kant daarvan; nu ertussen. `npm run test:paving`, `node scripts/measure-holds.mjs`.
+- [ ] **Joris kijkt**: `?start=EHAM&time=12:00`, `?start=LOWI`, `?start=KSDL`: ligt de gele band dwars over elke taxibaan vóór de baan, doorgetrokken aan de wachtkant? Te dik of te dun: `HOLD_LINE_M` in `paving.js`.
+- [ ] Rode stopbalken 's nachts op dezelfde plek, ook buiten de gebakken velden; borden ernaast.
+- [ ] Waar OSM `aeroway=holding_position` heeft die plek gebruiken; de tweede CAT II/III-lijn (Heathrow, Delhi, Zürich) ontbreekt, en in de VS ligt hij op 76 m in plaats van 90.
+- [ ] Beeldtijd op een tablet bij een groot veld niet gemeten (Schiphol 1.513 → 2.765 verfstukken, zelfde primitief).
+- [ ] randomlander melden (`paving.js` en `pavement.js` veranderd) en `npm run check:vendor ../randomlander`.
+## Bomen die iemand los intekende (2026-12-31)
+
+- [x] **Straatbomen en bomenrijen staan er nu, wereldwijd** (2026-12-31)
+  Steekproef van 47 verharde velden (seed 155): in de tegel van het veld duizenden losse bomen en ~10 km bomenrij, 98 % zonder boom binnen 21 m, de rijen helemaal. Uit de Overture-tegel die de masten al lezen (geen extra download), `mappedtrees.js`, in de boomstroom met dezelfde begroting (een vierkant nooit voller dan bos). `?treerows=0`, `__fly.trees.state().single`, `npm run test:mappedtrees` (in `test:veld`, `-- --live` voor de steekproef), `docs/trees.md`. Review 2026-12-31: steekproef nagelopen, 3.897 → 21 kale bomen, rijen 9,7 → 0 km (de tegels gaven iets minder bomen dan de schrijver telde). Beeld niet gezien.
+- [ ] **Joris kijkt**: `?start=EGSC`, `?start=SBRF`, `?start=LMML`, `?lat=48.86&lon=2.35&alt=150&hdg=90`, met en zonder `&treerows=0`: rijen langs straten en akkers, maat en dichtheid goed? Anders `ROW_STEP_M`/`MIN_GAP_M`/`lookOf` in `mappedtrees.js`.
+- [ ] Beeldtijd op een tablet in een stad vol straatbomen niet gemeten (begroting 1.600, die nu in Parijs gehaald wordt).
+- [ ] randomlander melden (`pylontiles.js`, `treetiles.js`, `treestream.js`) en `npm run check:vendor ../randomlander`.
+- [ ] Hagen (`barrier=hedge`) blijven weg; geen paginatest voor de bomen in CI.
+- [ ] Volgende kandidaten uit dezelfde steekproef: hekken (34 van 47), begraafplaatsen (31), houten palen (20), steengroeven (19). Gebouwhoogtes: gemeten hoogtes zeggen dat de gok 1,7× te hoog is, verdiepingen zeggen dat hij klopt; niet aangepast.
+## Snelheid: vliegtuigen op het platform (2026-12-31)
+
+- [x] **Elk vliegtuig op een veld kostte 10 tot 12 tekenopdrachten per beeld** (2026-12-31)
+  Eén per verfkleur. Nu 3 (propeller 5): de kleur zit in de hoekpunten (`scripts/lib/craft-glb.mjs`, `repaint` in `livery.js`). 80 toestellen: 812 → 268 opdrachten, een derde tot bijna de helft minder tijd op de hoofdthread per beeld (drie metingen, software, drukke server); bestand per straalvliegtuig 312 → 187 kB. Beeld gelijk: geen pixel meer dan 2 van 255 anders. `npm run measure:apron`, `test-liveries.mjs` (in `test:veld`), `docs/loading.md`. Review 2026-12-31: modellen opnieuw gebouwd, byte voor byte gelijk aan wat erin staat; `repaint` schrijft alleen de kleuren van de vier verven; niet gekopieerd door randomlander. Tijden niet nagemeten, beeld niet gezien.
+- [ ] **Joris kijkt** op de tablet: `?start=EHAM`, rondkijken over het platform: soepeler, en de vliegtuigen onveranderd (kleuren, glans van glas en metaal)?
+- [ ] Acht lijnvliegtuigbestanden verschillen alleen in kleur: één bestand en `repaint` scheelt tot zeven downloads van 60 kB.
 ## Lampen in de baan (2026-12-31)
 
 - [x] **Een nachtlanding op een groot veld had geen middenlijn, geen landingszone en maar één rij naderingslampen** (2026-12-31)
@@ -402,7 +426,7 @@
   `sideStripes` in `paving.js`: witte lijn langs beide randen, 0,9 m vanaf 30 m breed, 0,45 m smaller, over de hele lengte; bij een kruising stopt de kortere baan. `runwayMarks` legt alle witte baanverf (pagina en test hetzelfde). `npm run test:paving`, `docs/flight-view.md`. Review 2026-12-28 (rebase op #160): op 27 andere willekeurige velden (seed 77) plus de 16 gebakken ligt geen streep naast het asfalt en is alle oude verf gelijk gebleven; SASQ 18/36 (omtrek als lijn gemapt) krijgt geen strepen; build, `test:paving`, `test:approach`, `test:lights`, `test:night`, `test:veld`, `test:buildings`, `test:fdm` groen; browsertests aan CI gelaten. Tweede review 2026-12-29 (rebase op #167): op de 16 gebakken velden opnieuw nagerekend, zelfde uitkomst; het uitrekenen van de strepen ongeveer twee keer zo snel gemaakt (Brussel ~60 → 30-50 ms, eenmalig bij het laden; een gewoon veld onder 1 ms).
 - [ ] **Joris kijkt**: `?start=EDLE`, `?start=MMRX`, `?start=EBBR` (kruising): liggen de randlijnen op de rand, flikkeren ze niet van een paar km af? Te dun: `SIDE_STRIPE_M`/`SIDE_STRIPE_NARROW_M` in `paving.js`.
 - [ ] **randomlander: `paving.js` en `pavement.js` samen meenemen** (`pavement.js` importeert nu `runwayMarks`): melden met `bot-msg` + `npm run check:vendor ../randomlander` (kon vanuit de review niet).
-- [ ] Gele wachtpositie (hold short) waar een taxibaan de baan raakt, en rode stopbalken 's nachts ook buiten de gebakken velden.
+- [x] Gele wachtpositie (hold short) waar een taxibaan de baan raakt (2026-12-31, zie bovenaan; rode stopbalken staan daar nog open).
 - [ ] Verkeerstorens zijn een laag blok (Overture kent geen klasse "control tower"): hoogte uit OSM nodig.
 - [ ] Korte Amerikaanse VFR-banen hebben in werkelijkheid vaak geen zijstrepen; niets open zegt welke.
 - [ ] Le Bourget 03/21: het zuideinde (260 m) is 60 m breed gemapt en de baan 45 m, daar liggen de strepen 7,5 m binnen de rand.

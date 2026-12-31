@@ -1558,6 +1558,10 @@ async function main() {
     ready: Promise.all([boxesReady, loadAirports().catch(() => null)]),
     onStatus: (message) => panel.notice(message),
     canopy: params.get('canopy') !== '0',
+    // The street trees and tree rows mapped one by one, out of the tile the
+    // pylons read (`things`, below; asked for only after the boxes are in).
+    // `?treerows=0` leaves them out.
+    mapped: params.get('treerows') === '0' ? null : (request, signal) => things.load(request, signal),
   });
   if (params.get('trees') === '0') trees.toggle(false);
 
