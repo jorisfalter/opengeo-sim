@@ -2686,6 +2686,20 @@ pitch ladder in the middle — plus a **flight path marker**, the symbol that
 says where the aeroplane is going rather than where its nose is pointing, which
 is the one thing you cannot judge from the window on an approach into a valley.
 
+The marker uses JSBSim's true ground track minus true heading for drift,
+and vertical speed over horizontal ground speed for the climb angle. Both
+offsets rotate with the pitch ladder. On the A320 at 500 ft in the
+20 kt crosswind in `node scripts/test-descent.mjs a320 base`, the old
+angle-of-attack estimate put the marker within 0.01° of the nose laterally.
+The ground velocity pointed 8.83° left and the marker now shows that
+(79 glass units left). With 25 kt on the nose in the autoland test,
+a 3.84° descent read 3.10° using true airspeed. It now reads 3.84°.
+The drift indication stops at 12° along the horizon and fades out between
+20 and 5 m/s to keep an uncertain track at rest off the glass. The GP
+label clears the marker's wing at full drift. `npm run test:glass` checks
+both sides of north and the three-degree line in a bank. The A320 base
+test compares indicated drift with the north and east velocity components.
+
 Each tape is a fixed ladder of marks that slides by the remainder and relabels
 itself, so forty thousand feet needs no more geometry than four hundred knots.
 Warnings come up for the stall, Vmo, Mmo, a high sink rate low down, a missing

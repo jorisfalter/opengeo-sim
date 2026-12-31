@@ -446,6 +446,7 @@ class Fdm {
     // wind: a wheel does not know what the air is doing, and the noise it
     // makes goes with how fast it is turning.
     a.groundSpeed = this.get('velocities/vg-fps') * FT;
+    a.groundTrack = this.get('flight-path/psi-gt-rad');
     a.gLoad = this.get('accelerations/Nz');
     // Which way the speed is going, in knots a second, smoothed over about
     // two seconds.

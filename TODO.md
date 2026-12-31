@@ -1,5 +1,9 @@
 # TODO
 
+## Op de eindnadering bij wind (2026-12-31)
+
+- [x] **Het rondje met vleugels volgt de baan over de grond.** Met de vleugels horizontaal gaf het bij zijwind altijd 0° afwijking aan. A320 op 500 ft met 20 knopen van rechts: nu 8,83° naar links. Met 25 knopen tegenwind klopt ook de daalhoek (3,10° → 3,84°). `npm run test:glass`, `npm run test:descent -- a320 base`.
+
 ## Lijnverkeer rond je veld (2026-12-31)
 
 - [x] **Lijnvliegtuigen kwamen van de verkeerde kant en draaiden na de start verkeerd af.**
