@@ -8803,6 +8803,5 @@ marked for the PC-24. A field with no runway length in the index is not marked
 either, and nor is one with only water.
 
 `scripts/test-dice.mjs` holds the rules (in `test:veld`). `npm run
-test:firstclimb` flies each
-type off the ground and holds `liftOffM` to 5%; `npm run test:startmenu` reads
-the line in the page.
+test:firstclimb` flies each type off the ground and holds `liftOffM` to 5%;
+`npm run test:startmenu` reads the line in the page.
