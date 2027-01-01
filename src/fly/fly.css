@@ -1148,9 +1148,10 @@ body {
      them: 260 → 296 px of glass on 844 × 390. */
   @media (max-height: 500px) {
     .fly-glass {
-      /* The brake warning takes taps from 86/620 of the way down
-         the glass. Keep it below the buttons even at 320px high. */
-      --glass-top: max(10px, 60px - 12%);
+      /* The brake warning takes taps at top + 86/620 of the glass
+         height (screen minus top and 84px). Keep that at least 50px
+         down, without shrinking the instruments on taller phones. */
+      --glass-top: max(10px, 72px - 16%);
       top: var(--glass-top);
       height: calc(100% - 84px - var(--glass-top));
     }
@@ -1188,6 +1189,9 @@ body {
     padding: 0;
     flex-wrap: nowrap;
     overflow-x: auto;
+    /* On very narrow screens swipe sideways. An overlay scrollbar
+       otherwise intercepts taps along the bottom of every button. */
+    scrollbar-width: none;
   }
 
   .fly-hud__modes .fly-hud__volume {
@@ -2888,7 +2892,7 @@ body {
   /* The field card slides in from 8px above its resting place. */
   @media (pointer: coarse) {
     .fly-where {
-      top: 58px;
+      top: calc(max(4px, env(safe-area-inset-top)) + 54px);
     }
   }
 }

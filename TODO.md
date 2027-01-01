@@ -272,7 +272,7 @@
 - [x] **"ground · brake" stond bij elke start door de wind heen gedrukt** (2026-12-29)
   De regel "gear · flaps 1 · ground · brake" liep over de wind (`347/02`) op dezelfde rij, bij elke start en elke uitrol, op elk apparaat. Nu twee regels (`configLines` in `panel.js`): "gear · flaps 1" naast de wind, "ground · brake · spoilers" op de onderste rij; stuurwet en g een rij omhoog, trim naast de invoer. Op de grond heet het altijd `spoilers`. `npm run test:glass` (in `test:veld`), één controle in `test:sky`, `docs/flight-view.md`. Review 2026-12-29: al op #173, geen conflict; het echte paneel met `fly.css` in Chrome, zonder 3D, op 1280, 1180, 844 en 667 px breed: de oude regel op zijn langst liep over de wind én het koersgetal, de nieuwe raakt niets; build en alle node-tests uit CI groen, `test:sky` aan CI gelaten. Tweede review 2026-12-29: rebase op #186, conflicten in `package.json`, `docs/flight-view.md` en `TODO.md` met beide kanten opgelost; de nieuwe MAG/TRU naast de koers staat rechts van de wind, raakt de regels niet; build, `test:glass`, `test:veld`, `test:approach` groen.
 - [ ] **Joris kijkt**: `?start=lflb`, linksonder op het glas: vier nette rijen, en staat de wind links van de koers vrij?
-- [ ] Bovenbalk op touch: knoppen maar 30 px hoog (gemeten door de schrijver). Naar 44 px verschuift de coachregel, de veldkaart en de kaart eronder: eigen ronde.
+- [x] **Bovenbalk op touch** (2027-01-01): alle negen knoppen van 30 naar 44 px hoog. Met geluid aan op 568 × 320 past de volumeschuif op dezelfde rij (balk van 80 naar 46 px) en is de × van de coach weer te tikken. Op nog smallere schermen opzij vegen. Twee maten in `test:sky`.
 - [x] Startmenu: focus, `role="dialog"`, `aria-pressed` en pijl-omlaag (2026-12-30): zie "Startmenu met het toetsenbord".
 - [ ] Het glas zegt "keyboard" op een tablet tot de eerste duim; de × van de coach is 40 × 40 px op touch.
 
@@ -918,7 +918,7 @@
 - [ ] `test:stuur` in CI (`.github/`, wacht op Joris), en een controle van de bedrading in `sky-check.mjs` (duim opzij op de grond → koers verandert).
 - [ ] Geen Taxi- of ATC-knop op touch: nu de duim stuurt, is de taxiroute daar de volgende stap.
 - [ ] Startmenu: de laadregel blijft op "Surveying the airfields against the terrain…" staan zolang het menu open is, terwijl alles geladen is.
-- [ ] Bovenbalk op touch: knoppen van 30 px hoog (Cockpit, Chase, Map, Plan, Start…), onder de 44 px.
+- [x] Bovenbalk op touch (2027-01-01): zie "Regels op het glas door elkaar".
 
 ## Wegen op de grond (2026-12-25)
 
