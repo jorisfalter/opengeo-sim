@@ -372,7 +372,8 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
     const bodo = { ident: 'ENBO', name: 'Bodo', country: 'NO', lat: 67.2692, lon: 14.3653, elevFt: 0,
       runways: [{ surface: 'hard', lengthFt: 11138, widthFt: 148, leId: '07', leLat: 67.2646, leLon: 14.3296, heId: '25', heLat: 67.2738, heLon: 14.4042 }] };
     const field = new EntityCollection();
-    const radio = new Proxy({}, { get: () => () => {} });
+    let offer;
+    const radio = { offer(text) { offer = text; }, station() {}, status() {}, transmit() {} };
     // A repeatable mix of parked props, moving props and jets at the tower.
     let draw = 0;
     Math.random = () => M.hash('ENBO', draw++);
@@ -413,6 +414,9 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
       && [...assigned].every((course) => Number.isFinite(course) && courses.has(course)), `${assigned.size} directions`);
     check('a turboprop has blades on its stand and a disc once it moves, a jet neither', blades > 0 && discs > 0 && jets > 0 && odd === 0, `${blades} with blades, ${discs} with a disc, ${jets} jets, ${odd} wrong, looked at every ten seconds for half an hour`);
     check('and stands on its own wheels, at its own size', size === 0);
+    tower.update(0, me, { going: bodo });
+    const approach = JSON.parse(readFileSync('public/airports/frequencies.json', 'utf8')).airports.ENBO[2];
+    check('the landing button uses the approach frequency from the retry', approach && offer?.includes(` ${approach} `), offer);
     tower.toggle(false);
   } finally { Math.random = realRandom; globalThis.fetch = realFetch; await vite.close(); }
 }

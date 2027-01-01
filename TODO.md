@@ -1,5 +1,9 @@
 # TODO
 
+## Veldverkeer bij een haperende verbinding (2027-01-01)
+
+- [x] **Ook als de frequenties of verkeerstellingen blijven hangen, komt het veldverkeer op gang.** Na 8 s stilte probeert de toren het nog één keer. Lukt dat ook niet, dan gaat het veld open zonder die gegevens. `npm run test:traffic` (Bodø).
+
 ## Op de eindnadering bij wind (2026-12-31)
 
 - [x] **Het rondje met vleugels volgt de baan over de grond.** Met de vleugels horizontaal gaf het bij zijwind altijd 0° afwijking aan. A320 op 500 ft met 20 knopen van rechts: nu 8,83° naar links. Met 25 knopen tegenwind klopt ook de daalhoek (3,10° → 3,84°). `npm run test:glass`, `npm run test:descent -- a320 base`.
