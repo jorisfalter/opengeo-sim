@@ -1,5 +1,10 @@
 # TODO
 
+## Richtblokken bij de baanlampen (2027-01-01)
+
+- [x] **De brede witte blokken beginnen nu ter hoogte van de PAPI.** Vanaf 1.200 m tussen de drempels beginnen ze op 300 m. De smalle strepen daar maken plaats en staan weer op 450 m. Beide blokken binnen 10 m van de lampen op 2 → 14.281 van 14.886 verharde, verlichte naderingen met banen uit de index, op de gebakken velden 0 → 76 van 94. `npm run test:paving`.
+- [ ] Bij de volgende synchronisatie met randomlander ook `paving.js` meenemen.
+
 ## Op de eindnadering bij wind (2026-12-31)
 
 - [x] **Het rondje met vleugels volgt de baan over de grond.** Met de vleugels horizontaal gaf het bij zijwind altijd 0° afwijking aan. A320 op 500 ft met 20 knopen van rechts: nu 8,83° naar links. Met 25 knopen tegenwind klopt ook de daalhoek (3,10° → 3,84°). `npm run test:glass`, `npm run test:descent -- a320 base`.

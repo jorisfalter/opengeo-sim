@@ -13,7 +13,6 @@ import {
   sideStripes,
   SIDE_STRIPE_M,
   SIDE_STRIPE_NARROW_M,
-  AIMING_MIN_RUNWAY_M,
   AIMING_LENGTH_M,
   AIMING_OFFSET_M,
   PAINT_EDGE_M,
@@ -200,20 +199,27 @@ console.log('Een hele baan');
       });
       const ranges = paint.map((ring) => {
         const ys = ring.map(([, y]) => sign * (y - lamp.lat * 111320));
-        return [Math.min(...ys), Math.max(...ys)];
+        return {
+          from: Math.min(...ys), to: Math.max(...ys),
+          left: ring.every(([x]) => x < 0), right: ring.every(([x]) => x > 0),
+        };
       });
-      const blocks = ranges.filter(([a, b]) => Math.abs(a) < 0.01 && Math.abs(b - 45) < 0.01);
-      check(blocks.length === 2, `${length} m, ${threshold}: twee richtblokken ter hoogte van de PAPI`, blocks.length);
-      const overlap = ranges.some(([a, b]) => Math.abs(b - a - TDZ_BAR_LENGTH_M) < 0.01 && b > 0 && a < 45);
+      const blocks = ranges.filter(({ from, to }) => Math.abs(from) < 0.01 && Math.abs(to - 45) < 0.01);
+      check(blocks.length === 2 && blocks.some((b) => b.left) && blocks.some((b) => b.right),
+        `${length} m, ${threshold}: aan elke kant één richtblok ter hoogte van de PAPI`, blocks.length);
+      const bars = ranges.filter(({ from, to }) => Math.abs(to - from - TDZ_BAR_LENGTH_M) < 0.01);
+      const overlap = bars.some(({ from, to }) => to > 0 && from < 45);
       check(!overlap, 'geen touchdownstrepen door de richtblokken');
-      const next = ranges.filter(([a, b]) => Math.abs(a - 150) < 0.01 && Math.abs(b - a - TDZ_BAR_LENGTH_M) < 0.01);
-      check(next.length === 4, 'op 450 m twee touchdownstrepen per kant', next.length);
+      const next = bars.filter(({ from }) => Math.abs(from - 150) < 0.01);
+      check(next.filter((b) => b.left).length === 2 && next.filter((b) => b.right).length === 2,
+        'op 450 m twee touchdownstrepen per kant', next.length);
     }
   }
-  const short = runwayPaint([[0, 0], [0, 1199]], 30);
+  // The pavement is long enough, but only 1,199 m remain between thresholds.
+  const short = runwayPaint([[0, 0], [0, 1599]], 30, null, [0, 400]);
   const runs = short.map((ring) => ring.map(([, y]) => y));
   check(!runs.some((ys) => Math.abs(Math.max(...ys) - Math.min(...ys) - 45) < 0.01),
-    `geen richtblok op een baan korter dan ${AIMING_MIN_RUNWAY_M} m`);
+    'geen richtblok bij 1.199 m tussen de drempels');
   check(runs.some((ys) => Math.min(...ys) === 300 && Math.max(...ys) === 322.5),
     'zonder richtblok blijft de tweede groep op 300 m');
   const narrow = runwayPaint([[0, 0], [0, 2000]], 30);
