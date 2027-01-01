@@ -11,6 +11,8 @@
 // The top of this file is arithmetic and words, with no document in it, so
 // the test can fly real landings through it without a browser.
 
+import { components } from './weather.js';
+
 const FT = 0.3048;
 const DEG = Math.PI / 180;
 const M = 111320;
@@ -49,19 +51,21 @@ const median = (values) => {
 };
 
 /**
- * Watches for the touchdown. `step(aircraft, dt)` is called once after every
+ * Watches for the touchdown. `step(aircraft, dt, wind)` is called once after every
  * step of the flight model; it returns null, or once per landing — when the
  * aeroplane has stayed on its wheels for a second and a half — what the
  * first touch was:
  *
  *   { sink, kias, groundSpeed, pitchDeg, bankDeg, flaps, lat, lon, heading,
- *     bounces, away }
+ *     wind, bounces, away }
  *
  * `sink` is the rate at which the ground came up to the wheels, in m/s: the
  * rate of descent on a level runway, and on Courchevel's 18.5 per cent what
  * the gear met rather than what the altimeter was doing. `heading` is in
- * degrees. `away` is true when the aeroplane was flying again by the time of
- * the report: a touch-and-go. `reset()` forgets the flight so far.
+ * true degrees. `wind` is the wind at the aeroplane on first contact,
+ * in knots and true degrees as weather.js gives them. `away` is true
+ * when the aeroplane was flying again by the time of the report, as in a
+ * touch-and-go. `reset()` forgets the flight so far.
  */
 export function createLandingWatch() {
   let frames = []; // { dt, rise } for the airborne frames inside the window
@@ -82,7 +86,7 @@ export function createLandingWatch() {
       forget();
       pending = null;
     },
-    step(a, dt) {
+    step(a, dt, wind = null) {
       if (!(dt > 0) || !Number.isFinite(a.agl)) return null;
       const touching = Boolean(a.onGround);
 
@@ -145,6 +149,7 @@ export function createLandingWatch() {
         lat: a.lat,
         lon: a.lon,
         heading: (((a.heading ?? 0) / DEG) % 360 + 360) % 360,
+        wind: wind && { windKt: wind.kt, windDeg: wind.deg },
         bounces: 0,
         since: 0,
         off: 0,
@@ -177,7 +182,7 @@ const COURSE_DEG = 50;
  * direction at the fields around, each with its landing threshold. The
  * answer is the end whose centreline the point is nearest to:
  *
- *   { ident, runway, alongM, crossM, leftM, onPavement, long }
+ *   { ident, runway, course, alongM, crossM, leftM, onPavement, long }
  *
  * `alongM` is past the landing threshold (negative: short of it), `crossM`
  * right of the centreline, `leftM` the runway still ahead, and `long` says
@@ -203,6 +208,7 @@ export function whereOnRunway(ends, point) {
     best = {
       ident: end.ident,
       runway: end.runway,
+      course: end.course,
       alongM,
       crossM,
       leftM: available - alongM,
@@ -217,7 +223,7 @@ const metresWords = (m) => (Math.round(m / 10) * 10).toLocaleString('en-US');
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
 /**
- * What to say about it: { title, where, how }, three short lines.
+ * Three short lines, plus the nose alignment in a crosswind.
  *
  * `spot` is `whereOnRunway`'s answer or null; `vref` the approach speed for
  * the flap that was set, in knots, or null when the type has none. With no
@@ -246,6 +252,19 @@ export function describeLanding(report, spot, vref) {
       : `Beside runway ${spot.runway} · ${lengthwise}, ${side}`;
   }
 
+  // Both angles are true. A nose straight down the runway can still be
+  // drifting sideways, so name the reference rather than calling this crab.
+  let wind = '';
+  if (spot && report.wind) {
+    const { cross, side } = components(report.wind, spot.course);
+    if (cross >= 3) {
+      const off = wrap(report.heading - spot.course);
+      const angle = Math.round(Math.abs(off));
+      const nose = angle ? `${angle}° ${off < 0 ? 'left' : 'right'} of runway heading` : 'on runway heading';
+      wind = `${Math.round(cross)} kt crosswind from the ${side} · nose ${nose}`;
+    }
+  }
+
   const parts = [];
   const kias = Math.round(report.kias);
   const over = Number.isFinite(vref) && vref > 0 ? Math.round(report.kias - vref) : null;
@@ -257,7 +276,7 @@ export function describeLanding(report, spot, vref) {
   if (report.bounces > 0) parts.push(`bounced ${times(report.bounces)}`);
   if (spot?.onPavement && !report.away) parts.push(`${metresWords(Math.max(0, spot.leftM))} m of runway left`);
   if (fpm >= HARD_FPM) parts.push(`the gear is built for ${HARD_FPM}`);
-  return { title, where, how: parts.join(' · ') };
+  return { title, where, how: parts.join(' · '), wind };
 }
 
 // ---------------------------------------------------------------- the page
@@ -281,6 +300,7 @@ export function createLandingCard(root) {
   const title = line('title');
   const where = line('near');
   const how = line('land');
+  const wind = line('land');
   let timer = null;
   const hide = () => {
     clearTimeout(timer);
@@ -293,13 +313,17 @@ export function createLandingCard(root) {
       title.textContent = text.title;
       where.textContent = text.where;
       how.textContent = text.how;
+      wind.textContent = text.wind;
       root.classList.add('is-on');
       clearTimeout(timer);
       timer = setTimeout(hide, SHOWN_MS);
     },
     hide,
     get shown() {
-      return root.classList.contains('is-on') ? `${title.textContent} | ${where.textContent} | ${how.textContent}` : null;
+      if (!root.classList.contains('is-on')) return null;
+      const lines = [title.textContent, where.textContent, how.textContent];
+      if (wind.textContent) lines.push(wind.textContent);
+      return lines.join(' | ');
     },
   };
 }

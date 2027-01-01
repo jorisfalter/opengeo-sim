@@ -4293,7 +4293,7 @@ async function main() {
       }
       // And a landing that was one gets told how it was: how hard, how fast
       // and where on which runway, once the aeroplane has stayed down.
-      const touch = useJsbsim && !crashed ? landing.step(aircraft, delta) : null;
+      const touch = useJsbsim && !crashed ? landing.step(aircraft, delta, windNow) : null;
       if (touch) {
         const ends = airportsReady()
           ? nearestAirports(touch.lat, touch.lon, 4, 12).flatMap((field) => approachEnds(field, 0))
