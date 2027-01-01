@@ -1148,14 +1148,18 @@ body {
      them: 260 → 296 px of glass on 844 × 390. */
   @media (max-height: 500px) {
     .fly-glass {
-      top: 10px;
-      height: calc(100% - 94px);
+      /* The brake warning takes taps at top + 86/620 of the glass
+         height (screen minus top and 84px). Keep that at least 50px
+         down, without shrinking the instruments on taller phones. */
+      --glass-top: max(10px, 72px - 16%);
+      top: var(--glass-top);
+      height: calc(100% - 84px - var(--glass-top));
     }
   }
 
   .fly-hud {
     /* Everything inside the safe area now that the page covers the notch. */
-    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    padding: max(4px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
       max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     font-size: 12px;
   }
@@ -1179,9 +1183,43 @@ body {
     display: none;
   }
 
+  /* Spend the padding on the targets themselves. A second row would
+     land under the thumb stick when the volume slider appears. */
+  .fly-hud__modes {
+    padding: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    /* On very narrow screens swipe sideways. An overlay scrollbar
+       otherwise intercepts taps along the bottom of every button. */
+    scrollbar-width: none;
+  }
+
+  .fly-hud__modes .fly-hud__volume {
+    min-width: 64px;
+    height: 44px;
+  }
+
   .fly-hud__modes button {
-    padding: 7px 9px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 2px 9px;
     font-size: 12px;
+  }
+
+  @media (max-width: 800px) {
+    .fly-hud__modes {
+      gap: 4px;
+    }
+
+    .fly-hud__modes button {
+      padding-inline: 3px;
+    }
+
+    /* Keep the longer single words whole. Top down, Free look, Sound
+       and Traffic can each take two lines inside their button. */
+    .fly-hud__modes :is([data-view="cockpit"], [data-view="chase"], [data-action="where"]) {
+      flex-shrink: 0;
+    }
   }
 
   .fly-map {
@@ -2849,6 +2887,13 @@ body {
   .fly-where {
     top: 48px;
     padding: 8px 16px;
+  }
+
+  /* The field card slides in from 8px above its resting place. */
+  @media (pointer: coarse) {
+    .fly-where {
+      top: calc(max(4px, env(safe-area-inset-top)) + 54px);
+    }
   }
 }
 

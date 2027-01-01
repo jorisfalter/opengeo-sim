@@ -11,7 +11,8 @@ import {
   Cartesian3, Cartographic, HeadingPitchRoll, Transforms,
   TranslationRotationScale, sampleTerrainMostDetailed,
 } from 'cesium';
-import { asset } from '../base.js';
+import { asset, fetchData } from '../base.js';
+import { promptFetch } from './steadyfetch.js';
 import { LEAD_IN_S, MOST_ON_ONE, STRIP_M, TOWER_M, createAerodrome, jetSize, longestM, offset, ownStand, piston, place, spanOf, standing, stripGround } from './aerodrome.js';
 import { HIDDEN, PROP, SHOWN, noseFirst, propScale } from './airframes.js';
 import {
@@ -106,16 +107,22 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let onFinalS = 0; // on final with the tower's call unanswered
   let toJoin = false; // on the approach before the field was ready
 
+  // Opening the field waits for both files. Give each one retry and at
+  // most eight seconds of silence per try, including halfway through the
+  // body. After a temporary failure the next field can ask again.
+  const readTable = (name) => fetchData(asset(`airports/${name}.json`), { fetchImpl: promptFetch, tries: 2 });
   let table = null; // the frequencies, when they are in
   let asking = null;
-  const loadTable = () => (asking ??= fetch(asset('airports/frequencies.json')).then((res) => (res.ok ? res.json() : null))
-    .then((json) => { table = json?.airports ?? null; }).catch(() => { asking = null; }));
+  const loadTable = () => (asking ??= readTable('frequencies')
+    .then((json) => { table = json?.airports ?? null; })
+    .catch((error) => { if (!error.answered) asking = null; }));
   // How many light aircraft a day a field really has, where that is counted
   // (movements.js); without the file every field has what its kind has.
   let counts = null;
   let counting = null;
-  const loadCounts = () => (counting ??= fetch(asset('airports/lightcounts.json')).then((res) => (res.ok ? res.json() : null))
-    .then((json) => { counts = json?.airports ?? null; }).catch(() => { counting = null; }));
+  const loadCounts = () => (counting ??= readTable('lightcounts')
+    .then((json) => { counts = json?.airports ?? null; })
+    .catch((error) => { if (!error.answered) counting = null; }));
   // Who you talk to: desks.js. What it says goes out under that desk's name,
   // which can be a field that is no longer drawn here.
   const desks = createDesks({

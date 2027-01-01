@@ -422,7 +422,23 @@ for (const [width, height] of phoneGlass ? [[667, 375], [568, 320]] : []) {
       return box.left < 0 || box.right > innerWidth || box.height < 44 || key.scrollWidth > key.clientWidth + 1 ||
         !(top === key || key.contains(top));
     }).map((key) => key.textContent.trim());
-    return { count: keys.length, lost };
+    // Give the top row its tightest fit, with the volume slider visible.
+    // A second row sits under the stick. The brake warning also takes
+    // taps, so check the lower edge of each button as well as its centre.
+    const bar = document.querySelector('.fly-hud__modes');
+    const volume = bar.querySelector('[data-volume]');
+    volume.hidden = false;
+    bar.querySelector('[data-action="sound"]').textContent = 'Sound on';
+    bar.querySelector('[data-action="traffic"]').textContent = 'Traffic off';
+    document.querySelector('.fly-glass').classList.add('has-warning');
+    const modes = [...bar.querySelectorAll('button')];
+    const missed = [...modes, volume].filter((key) => {
+      const b = key.getBoundingClientRect();
+      return b.width < 44 || b.height < 44 || b.left < 0 || b.right > innerWidth ||
+        b.top !== volume.getBoundingClientRect().top || key.scrollWidth > key.clientWidth + 1 ||
+        [b.top + b.height / 2, b.bottom - 2].some(y => document.elementFromPoint(b.left + b.width / 2, y) !== key);
+    }).map((key) => key === volume ? 'Volume' : key.textContent);
+    return { count: keys.length, lost, modes: modes.length, missed };
   })()`) });
 }
 await send('Emulation.setTouchEmulationEnabled', { enabled: false });
@@ -759,6 +775,8 @@ if (!phoneGlass) {
     check('het radiolog zelf vangt geen duim: daaronder ligt nog de stick', r.log.includes('fly-touch__stick'), r.log);
   }
   for (const k of phoneKeys) {
+    check(`op een telefoon van ${k.width} px passen de volumeschuif en negen tikbare knoppen van minstens 44 × 44 px op één rij`,
+      k.modes === 9 && !k.missed.length, k.missed.length ? `niet: ${k.missed.join(', ')}` : `${k.modes} knoppen`);
     check(`op een telefoon van ${k.width} px op zijn kant zijn alle zes knoppen onderin te tikken`,
       k.count === 6 && !k.lost.length, k.lost.length ? `niet: ${k.lost.join(', ')}` : `${k.count} knoppen`);
   }
