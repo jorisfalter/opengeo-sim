@@ -1,5 +1,9 @@
 # TODO
 
+## Richtblokken bij de baanlampen (2027-01-01)
+
+- [x] **De brede witte blokken beginnen nu ter hoogte van de PAPI.** Vanaf 1.200 m tussen de drempels beginnen ze op 300 m. De smalle strepen daar maken plaats en staan weer op 450 m. Beide blokken binnen 10 m van de lampen op 2 → 14.281 van 14.886 verharde, verlichte naderingen met banen uit de index, op de gebakken velden 0 → 76 van 94. `npm run test:paving`.
+- [ ] Bij de volgende synchronisatie met randomlander ook `paving.js` meenemen.
 ## Veldverkeer bij een haperende verbinding (2027-01-01)
 
 - [x] **Ook als de frequenties of verkeerstellingen blijven hangen, komt het veldverkeer op gang.** Na 8 s stilte probeert de toren het nog één keer. Lukt dat ook niet, dan gaat het veld open zonder die gegevens. `npm run test:traffic` (Bodø).
