@@ -354,13 +354,26 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
     const { createTower } = await vite.ssrLoadModule('/src/fly/tower.js');
     const { EllipsoidTerrainProvider } = await import('cesium');
     const file = globalThis.fetch;
-    globalThis.fetch = async (url, o) => (String(url).startsWith('http') ? new Response('{"elements":[]}') : file(url, o));
+    // Lose the first frequency request without even an HTTP error. The
+    // movement counts stay unavailable, so the field must use its defaults.
+    let frequencies = 0; let counts = 0; let aborted = 0;
+    globalThis.fetch = async (url, o) => {
+      if (String(url).startsWith('http')) return new Response('{"elements":[]}');
+      if (url.endsWith('/frequencies.json') && ++frequencies === 1) {
+        return new Promise((resolve, reject) => {
+          o?.signal?.addEventListener('abort', () => { aborted += 1; reject(o.signal.reason); });
+        });
+      }
+      if (url.endsWith('/lightcounts.json')) { counts += 1; return new Response(null, { status: 503 }); }
+      return file(url, o);
+    };
     const terrainProvider = new EllipsoidTerrainProvider();
     Object.defineProperty(terrainProvider, 'availability', { value: { computeMaximumLevelAtPosition: () => 0 } });
     const bodo = { ident: 'ENBO', name: 'Bodo', country: 'NO', lat: 67.2692, lon: 14.3653, elevFt: 0,
       runways: [{ surface: 'hard', lengthFt: 11138, widthFt: 148, leId: '07', leLat: 67.2646, leLon: 14.3296, heId: '25', heLat: 67.2738, heLon: 14.4042 }] };
     const field = new EntityCollection();
-    const radio = new Proxy({}, { get: () => () => {} });
+    let offer;
+    const radio = { offer(text) { offer = text; }, station() {}, status() {}, transmit() {} };
     // A repeatable mix of parked props, moving props and jets at the tower.
     let draw = 0;
     Math.random = () => M.hash('ENBO', draw++);
@@ -372,7 +385,9 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
     const me = { lat: 67.29, lon: 14.37, aglM: 900, onGround: false, altFt: 3000, heading: 70, speed: 80, span: 17 };
     const until = Date.now() + 40000;
     while (!tower.sim && Date.now() < until) { tower.update(0, me); await new Promise((r) => setTimeout(r, 50)); }
-    check('the field opens', Boolean(tower.sim));
+    check('the field opens after silence and without movement counts', Boolean(tower.sim)
+      && aborted === 1 && frequencies === 2 && counts === 2,
+      `${aborted} aborted, ${frequencies} frequency requests, ${counts} count requests, ${tower.sim?.crafts.length ?? 0} aircraft`);
     let blades = 0; let discs = 0; let jets = 0; let odd = 0; let size = 0;
     for (let i = 0; tower.sim && i < 1800; i += 1) {
       tower.update(1, me);
@@ -399,6 +414,9 @@ console.log('\nThe sky itself, flown past Charles de Gaulle');
       && [...assigned].every((course) => Number.isFinite(course) && courses.has(course)), `${assigned.size} directions`);
     check('a turboprop has blades on its stand and a disc once it moves, a jet neither', blades > 0 && discs > 0 && jets > 0 && odd === 0, `${blades} with blades, ${discs} with a disc, ${jets} jets, ${odd} wrong, looked at every ten seconds for half an hour`);
     check('and stands on its own wheels, at its own size', size === 0);
+    tower.update(0, me, { going: bodo });
+    const approach = JSON.parse(readFileSync('public/airports/frequencies.json', 'utf8')).airports.ENBO[2];
+    check('the landing button uses the approach frequency from the retry', approach && offer?.includes(` ${approach} `), offer);
     tower.toggle(false);
   } finally { Math.random = realRandom; globalThis.fetch = realFetch; await vite.close(); }
 }
