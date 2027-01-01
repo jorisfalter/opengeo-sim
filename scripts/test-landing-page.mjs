@@ -5,7 +5,7 @@
 //
 // `scripts/test-landing.mjs` flies landings through the arithmetic in Node.
 // This is the half only a browser has: that the page asks, finds the runway
-// under the wheels among the fields around, and stands the three lines on
+// under the wheels among the fields around, and stands the card on
 // the screen — at a desk and on a phone held sideways — and takes them away
 // again at the next start.
 //
@@ -108,16 +108,27 @@ await send('Page.enable');
 for (const device of ['keys', 'touch']) {
   console.log(device === 'keys' ? '\nAan een bureau' : '\nEen telefoon op zijn kant, 844 × 390');
   if (device === 'touch') {
+    // Exercise the extra line with a light easterly across 18/36.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const originalFetch = window.fetch;
+      window.fetch = (url, options) => String(url).includes('/metar?')
+        ? Promise.resolve(Response.json([{ icaoId: 'LFLB', lat: 45.64, lon: 5.88, elev: 234, wdir: 90, wspd: 5 }]))
+        : originalFetch(url, options);
+    ` });
     await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   }
-  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&coach=0&traffic=0&bare&vol=0` });
+  // Keep the hands-off centreline check independent of today's weather.
+  const wind = device === 'touch' ? 1 : 0;
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/fly.html?start=lflb&coach=0&traffic=0&bare&vol=0&wind=${wind}` });
   let loaded = false;
   for (let i = 0; i < 300 && !loaded; i += 1) {
     await sleep(500);
     loaded = await evaluate('!!window.__fly').catch(() => false);
   }
   if (!loaded) bail('de pagina laadde niet');
+  // Only the DOM card is measured. Keep the flight loop, stop drawing the world.
+  await evaluate('__fly.draw(false)');
   await sleep(2000);
   const home = await state();
   yes('parked on the runway, no card and no landing', home.onGround && !home.on && home.landing === null);
@@ -151,6 +162,11 @@ for (const device of ['keys', 'touch']) {
   yes('on Chambéry\'s runway, on the pavement, within 5 m of the centreline',
     landing.spot?.ident === 'LFLB' && landing.spot.onPavement && Math.abs(landing.spot.crossM) < 5,
     landing.spot ? `${landing.spot.ident} ${landing.spot.runway}, ${landing.spot.alongM.toFixed(0)} m along, ${landing.spot.crossM.toFixed(1)} m across` : 'no runway');
+  if (device === 'touch') {
+    yes('crosswind and nose alignment on the phone', /kt crosswind from the (left|right) · nose .*runway heading/.test(said), said);
+  } else {
+    yes('no crosswind line with wind off', !said.includes('crosswind'));
+  }
   yes('the whole card is on the screen',
     down.box.left >= 0 && down.box.top >= 0 && down.box.right <= down.view.w && down.box.bottom <= down.view.h,
     `${Math.round(down.box.left)},${Math.round(down.box.top)} – ${Math.round(down.box.right)},${Math.round(down.box.bottom)} of ${down.view.w}×${down.view.h}`);
