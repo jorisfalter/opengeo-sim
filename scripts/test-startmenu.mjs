@@ -337,6 +337,24 @@ for (let i = 0; i < 480 && sun === null; i += 1) {
 }
 yes('and the flight starts with the sun just above the horizon', sun !== null && sun > 0.5 && sun < 2.5, `${sun}°`);
 
+// Compare simulated seconds across frames. Slow machines clamp the step.
+const elapsed = await evaluate(`(async () => {
+  const f = window.__fly;
+  const clock = f.viewer.clock;
+  const advance = async () => {
+    const start = clock.currentTime.clone();
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    return window.Cesium.JulianDate.secondsDifference(clock.currentTime, start);
+  };
+  const running = await advance();
+  f.pause(true);
+  const paused = await advance();
+  f.pause(false);
+  return { running, paused };
+})()`);
+yes('the sunset clock advances in flight', elapsed.running > 0, elapsed.running + ' s');
+yes('and stops on pause', elapsed.paused === 0, elapsed.paused + ' s');
+
 stop();
 console.log(bad ? `\n${bad} wrong` : '\nAll good');
 process.exit(bad ? 1 : 0);

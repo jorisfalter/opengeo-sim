@@ -27,7 +27,7 @@ import { createDice, isCensored } from './dice.js';
 // What each time of day is, said under the menu when it is pressed.
 const LIGHT_NOTES = {
   morning: 'Morning: clear light, the sun a quarter of the way up, wherever on earth you start.',
-  sunset: 'Sunset: the sun just above the horizon at the field you choose. It stays there for as long as you fly.',
+  sunset: 'Sunset: start with the sun just above the horizon and fly into dusk.',
   night: 'Night: after dark, with the runway lights on, the towns lit, and the stars out when the weather lets you see them.',
   now: 'Right now: the hour it really is at the field you choose. It may be dark there.',
 };

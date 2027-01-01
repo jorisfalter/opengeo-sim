@@ -111,10 +111,8 @@ export function morningInstant(lon) {
 export const LIGHTS = ['morning', 'sunset', 'night'];
 
 const HOUR = 60 * MINUTE;
-// Where the sun stands in a sunset flight, from beginning to end: the scene's
-// clock does not run (`shouldAnimate: false` in scene.js), so this is not the
-// start of a dusk but the whole of the light. Up, so that there is a sun to
-// see, and just about where the first lamp comes on (+2 degrees, sun.js).
+// Start a sunset flight with the sun still in view, just as the first
+// lamps come on (+2 degrees, sun.js).
 const SUNSET_DEG = 2;
 
 /**
