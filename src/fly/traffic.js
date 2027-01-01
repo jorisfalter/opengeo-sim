@@ -25,7 +25,7 @@ import { asset, fetchData } from '../base.js';
 import { HIDDEN, PROP, noseFirst, propScale } from './airframes.js';
 import { HIGH_FT, trailOf, weights } from './contrails.js';
 import { offset, piston } from './aerodrome.js';
-import { FAR_KM, NEAR_KM, drawnAs, liveryOf, sharedLiveries } from './livery.js';
+import { FAR_KM, NEAR_KM, drawnAs, liveryOf, trafficPaint } from './livery.js';
 import { distanceKm, flightState, flightsOn, hash, kindOf, lookout, progressAt, routeSchedule, routeWindow } from './movements.js';
 import { MIN_ROUTE_KM, TERMINAL_KM, createTerminal } from './terminal.js';
 
@@ -122,8 +122,9 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
   let live = []; // { id, body, flight }, one per aeroplane for as long as it is drawn
   const pool = []; // specks nobody is using: { entity, gear, shade (their scales), uri }
   // The airline's paint, from the same models the field's traffic is drawn in.
-  const liveries = sharedLiveries(asset('fly/liners/0.glb'));
-  const propLiveries = sharedLiveries(asset('fly/props/0.glb'));
+  const jetPaint = trafficPaint(asset, 'liners');
+  const propPaint = trafficPaint(asset, 'props');
+  const lightPaint = trafficPaint(asset, 'light');
   let list = []; // what the map is shown
   let lit = []; // what craftlights.js hangs the lamps on
   let told = false; // "No traffic data" has been said
@@ -177,11 +178,12 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     const icao = slot.sign.airline[0];
     // Only asked for when it is near: far off nobody needs the paint mixed.
     const near = !slot.light && away < (slot.model === 'liner' || slot.model === 'prop' ? FAR_KM : NEAR_KM);
-    const paint = near ? (slot.prop ? propLiveries : liveries).url(icao) : null;
+    const paint = slot.light ? lightPaint(null, slot.scheme)
+      : near ? (slot.prop ? propPaint : jetPaint)(icao, slot.scheme) : null;
     const model = drawnAs({ light: slot.light, prop: slot.prop > 0, now: slot.model, km: away, paint });
-    if (model === 'light') return { model, uri: asset(`fly/light/${Math.min(MODEL.light.schemes - 1, Math.floor(hash('m', icao, slot.id) * MODEL.light.schemes))}.glb`), scale: 1 };
-    if (model === 'liner') return { model, uri: paint ?? asset(`fly/liners/${Math.min(MODEL.liner.schemes - 1, Math.floor(hash('m', icao) * MODEL.liner.schemes))}.glb`), scale: slot.size };
-    if (model === 'prop') return { model, uri: paint ?? asset(`fly/props/${Math.min(PROP.schemes - 1, Math.floor(hash('m', icao) * PROP.schemes))}.glb`), scale: slot.prop };
+    if (model === 'light') return { model, uri: paint, scale: 1 };
+    if (model === 'liner') return { model, uri: paint, scale: slot.size };
+    if (model === 'prop') return { model, uri: paint, scale: slot.prop };
     if (model === 'sky') return { model, uri: SPECK, scale: slot.size };
     return null;
   }
@@ -519,6 +521,10 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           slot.size = sizeOf(type);
           slot.light = piston(type);
           slot.prop = propScale(type);
+          const icao = slot.sign.airline[0];
+          const { schemes } = slot.light ? MODEL.light : slot.prop ? PROP : MODEL.liner;
+          const pick = slot.light ? hash('m', icao, slot.id) : hash('m', icao);
+          slot.scheme = Math.min(schemes - 1, Math.floor(pick * schemes));
           slot.model = null;
           slot.pixels = null;
         }

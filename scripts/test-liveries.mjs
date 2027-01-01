@@ -18,11 +18,12 @@
 //  - that the gear and the shadow are hidden in a way Cesium hears;
 //  - that the airlines the route file filed under a defunct namesake are
 //    under their own name: Barcelona's first airline is Vueling.
+import { resolveObjectURL } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
 const M = await import('../src/fly/movements.js');
-const { FAR_KM, NEAR_KM, createLiveries, drawnAs, liveryOf, painted, repaint, sharedLiveries } = await import('../src/fly/livery.js');
+const { FAR_KM, NEAR_KM, createLiveries, drawnAs, liveryOf, painted, repaint, sharedLiveries, trafficPaint } = await import('../src/fly/livery.js');
 const { PROP, propScale } = await import('../src/fly/airframes.js');
 const { piston } = await import('../src/fly/aerodrome.js');
 const { AIRLINE_FIXES, DEFUNCT, SUCCESSORS, AIRPORT_MOVES } = await import('./build-routes.mjs');
@@ -192,12 +193,40 @@ console.log('\nThe same aeroplane in another paint');
   for (const icao of painted()) liveries.url(icao);
   check('the base model was fetched once', fetched === 1, `${liveries.count} models for ${painted().length} airlines`);
   liveries.destroy();
-  const broken = createLiveries('gone.glb', { fetcher: async () => ({ ok: false, status: 404 }) });
+  const broken = sharedLiveries('gone/fly/liners/0.glb', { fetcher: async () => ({ ok: false, status: 404 }) });
   const warn = console.warn; console.warn = () => {};
   broken.url('KLM');
   await new Promise((r) => setTimeout(r, 20));
   console.warn = warn;
-  check('no base model: back to the eight that were there', broken.url('KLM') === null);
+  const fallback = trafficPaint((path) => `gone/${path}`, 'liners');
+  check('no base model: use the original numbered file', fallback('KLM', 3) === 'gone/fly/liners/3.glb'
+    && fallback('XXX', 7) === 'gone/fly/liners/7.glb');
+}
+
+// Generic paint must reproduce even the last vertex of each numbered file.
+for (const [folder, count] of [['liners', 8], ['props', 4], ['light', 4]]) {
+  const asset = (path) => `public/${path}`;
+  const base = asset(`fly/${folder}/0.glb`);
+  let requests = 0;
+  sharedLiveries(base, { fetcher: async (url) => {
+    requests += 1;
+    return new Response(readFileSync(url));
+  } });
+  const tower = trafficPaint(asset, folder);
+  const sky = trafficPaint(asset, folder);
+  const airline = folder === 'light' ? 'KLM' : 'XXX';
+  const indices = Array.from({ length: count }, (_, i) => i);
+  const pending = indices.every((i) => tower(airline, i) === undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  let same = 0;
+  for (const i of indices) {
+    const url = tower(airline, i);
+    const blob = resolveObjectURL(url);
+    const original = readFileSync(asset(`fly/${folder}/${i}.glb`));
+    if (blob && sky(airline, i) === url && original.equals(new Uint8Array(await blob.arrayBuffer()))) same += 1;
+  }
+  check(`${folder}: one download, identical models shared by tower and sky`, pending && requests === 1 && same === count,
+    `${requests} request, ${same}/${count} byte for byte`);
 }
 
 console.log('\nIn the sky between fields');
@@ -214,7 +243,8 @@ console.log('\nIn the sky between fields');
   });
   console.log(`       of the time aloft: ${pct(own / all)} in its airline's colours when near (was 0: one model, a colour from a hash), ${(100 * small / all).toFixed(2)} % a light aircraft in its own model (was a small airliner)`);
   check('most of what is met in the sky wears its own colours up close', own / all > 0.6, pct(own / all));
-  check('a light aircraft is a light aircraft, near or far', ['liner', 'sky', null].every((now) => drawnAs({ light: true, now, km: 3 }) === 'light' && drawnAs({ light: true, now, km: 80 }) === 'light'));
+  check('a light aircraft is a light aircraft, near or far', ['liner', 'sky', null].every((now) => drawnAs({ light: true, paint: 'blob:light', now, km: 3 }) === 'light' && drawnAs({ light: true, paint: 'blob:light', now, km: 80 }) === 'light'));
+  check('a light aircraft waiting for paint starts as a speck', drawnAs({ light: true, km: 2, paint: undefined }) === 'sky');
   check('far off an airliner is the speck', drawnAs({ km: 40, paint: 'blob:klm' }) === 'sky' && drawnAs({ now: 'liner', km: FAR_KM + 0.1, paint: 'blob:klm' }) === 'sky');
   check('near, the field\'s airliner, painted or in one of the eight', drawnAs({ now: 'sky', km: NEAR_KM - 0.1, paint: 'blob:klm' }) === 'liner' && drawnAs({ km: 2, paint: null }) === 'liner');
   check('a propeller airliner is one near, and the speck far off', drawnAs({ prop: true, km: 2, paint: null }) === 'prop'
