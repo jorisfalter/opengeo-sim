@@ -149,6 +149,13 @@ const open = async (query = '') => {
     up = await evaluate(`!!document.querySelector('.fly-start [data-el="find"] input')`).catch(() => false);
   }
   if (!up) bail('the menu did not appear');
+  // Keep the full menu viewport, but spare software rendering a full globe
+  // behind every key press. The flight gets the whole screen on dismissal.
+  await evaluate(`(() => {
+    const style = document.createElement('style');
+    style.textContent = 'body:has(.fly-start) #scene { width: 160px; height: 100px }';
+    document.head.append(style);
+  })()`);
 };
 
 await send('Runtime.enable');
@@ -336,6 +343,24 @@ for (let i = 0; i < 480 && sun === null; i += 1) {
   sun = await evaluate(`window.__fly?.sky?.state?.sunDeg ?? null`).catch(() => null);
 }
 yes('and the flight starts with the sun just above the horizon', sun !== null && sun > 0.5 && sun < 2.5, `${sun}°`);
+
+// Compare simulated seconds across frames. Slow machines clamp the step.
+const elapsed = await evaluate(`(async () => {
+  const f = window.__fly;
+  const clock = f.viewer.clock;
+  const advance = async () => {
+    const start = clock.currentTime.clone();
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    return window.Cesium.JulianDate.secondsDifference(clock.currentTime, start);
+  };
+  const running = await advance();
+  f.pause(true);
+  const paused = await advance();
+  f.pause(false);
+  return { running, paused };
+})()`);
+yes('the sunset clock advances in flight', elapsed.running > 0, elapsed.running + ' s');
+yes('and stops on pause', elapsed.paused === 0, elapsed.paused + ' s');
 
 stop();
 console.log(bad ? `\n${bad} wrong` : '\nAll good');
