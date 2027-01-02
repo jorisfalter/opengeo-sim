@@ -22,7 +22,7 @@ import { sunPosition } from './sun.js';
 import { cleared, hourIn, lightFlying, mayGo } from './vfr.js';
 import { MIN_LENGTH_M, STEEP_PCT, approachEnds, windRunways } from './approach.js';
 import { groundAt, metres } from './ground.js';
-import { sharedLiveries } from './livery.js';
+import { trafficPaint } from './livery.js';
 import { createApron, onGlobe, slopeOf, slopePoints, still as standingBy, working } from './apron.js';
 import { createApronFleet } from './apronfleet.js';
 import { airlineLand } from './accents.js';
@@ -85,8 +85,10 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let firstAsked = null;
   let runwayHeights = null;
   // Each airline in its own colours, repainted from one of the models here.
-  const liveries = sharedLiveries(asset('fly/liners/0.glb'));
-  const propLiveries = sharedLiveries(asset('fly/props/0.glb'));
+  const refreshStands = () => { stoodAt = -Infinity; };
+  const jetPaint = trafficPaint(asset, 'liners', refreshStands);
+  const propPaint = trafficPaint(asset, 'props', refreshStands);
+  const lightPaint = trafficPaint(asset, 'light', refreshStands);
   // A strip with no tower: its aeroplanes fly, and nobody speaks. What such a
   // field should sound like on the radio is not decided, so it sounds as it
   // did before there was anything on it.
@@ -356,9 +358,10 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     // it is not. Not there yet means not drawn yet, for a frame or two.
     const small = piston(craft.type);
     const prop = propScale(craft.type);
-    const own = small ? null : (prop ? propLiveries : liveries).url(craft.airline);
-    if (own === undefined) return null;
     const livery = hash(craft.airline ?? craft.id) % LIVERIES;
+    const uri = small ? lightPaint(null, livery % LIGHT_LIVERIES)
+      : prop ? propPaint(craft.airline, livery % PROP.schemes) : jetPaint(craft.airline, livery);
+    if (uri === undefined) return null;
     const size = prop || jetSize(craft.type);
     // How far its wheels are under its middle, as drawn.
     craft.wheels = small ? LIGHT_WHEELS : (prop ? PROP.wheels : WHEELS) * size;
@@ -373,10 +376,7 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     craft.turning = turning;
     entity = viewer.entities.add({
       model: {
-        ...(small
-          ? { uri: asset(`fly/light/${livery % LIGHT_LIVERIES}.glb`), minimumPixelSize: 5, maximumScale: 6 }
-          : prop ? { uri: own ?? asset(`fly/props/${livery % PROP.schemes}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size }
-          : { uri: own ?? asset(`fly/liners/${livery}.glb`), scale: size, minimumPixelSize: 5, maximumScale: 6 * size }),
+        uri, scale: craft.size, minimumPixelSize: 5, maximumScale: 6 * craft.size,
         nodeTransformations: {
           gear: craft.gearNode, shade: craft.shadeNode,
           ...(prop && {
@@ -869,6 +869,6 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
       }[mine]);
     },
 
-    destroy() { close(); liveries.destroy(); },
+    destroy() { close(); },
   };
 }

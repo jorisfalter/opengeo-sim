@@ -520,22 +520,21 @@ console.log('\nInto the ground');
   };
   const number = (file, pattern) => Number(readFileSync(file, 'utf8').match(pattern)?.[1]);
   const liner = box('public/fly/liners/0.glb');
-  const linerPx = number('src/fly/tower.js', /liners\/\$\{livery\}\.glb`\),[^\n]*minimumPixelSize: ([\d.]+)/);
+  const towerPx = number('src/fly/tower.js', /minimumPixelSize: ([\d.]+)/);
   const towerWheels = number('src/fly/tower.js', /const WHEELS = ([\d.]+)/);
-  const groundSink = (towerWheels * linerPx) / (2 * liner.radius);
+  const groundSink = (towerWheels * towerPx) / (2 * liner.radius);
   check('the field\'s aeroplanes stand where tower.js thinks their wheels are', Math.abs(towerWheels - liner.wheels) < 0.05, `WHEELS ${towerWheels} m, model ${liner.wheels.toFixed(2)} m`);
-  check('enlarged on the apron, they sink less than half a pixel', groundSink < 0.5, `at most ${groundSink.toFixed(2)} px (minimumPixelSize ${linerPx}, radius ${liner.radius.toFixed(1)} m)`);
+  check('enlarged on the apron, they sink less than half a pixel', groundSink < 0.5, `at most ${groundSink.toFixed(2)} px (minimumPixelSize ${towerPx}, radius ${liner.radius.toFixed(1)} m)`);
   // The light aircraft of build-light.mjs is a model of its own, with its own wheels.
   const small = box('public/fly/light/0.glb');
   const smallWheels = number('src/fly/tower.js', /const LIGHT_WHEELS = ([\d.]+)/);
-  const smallPx = number('src/fly/tower.js', /light\/[^\n]*minimumPixelSize: ([\d.]+)/);
   check('a light aircraft stands on its own wheels too', Math.abs(smallWheels - small.wheels) < 0.05, `LIGHT_WHEELS ${smallWheels} m, model ${small.wheels.toFixed(2)} m`);
-  check('and sinks less than half a pixel when enlarged', (smallWheels * smallPx) / (2 * small.radius) < 0.5, `at most ${((smallWheels * smallPx) / (2 * small.radius)).toFixed(2)} px (radius ${small.radius.toFixed(1)} m)`);
+  check('and sinks less than half a pixel when enlarged', (smallWheels * towerPx) / (2 * small.radius) < 0.5, `at most ${((smallWheels * towerPx) / (2 * small.radius)).toFixed(2)} px (radius ${small.radius.toFixed(1)} m)`);
   // And so is the propeller airliner of build-liners.mjs: airframes.js says how it stands.
   const prop = box('public/fly/props/0.glb');
   check('the propeller airliner is as airframes.js has it', Math.abs(PROP.wheels - prop.wheels) < 0.05 && Math.abs(PROP.radius - prop.radius) < 0.2 && Math.abs(PROP.length - prop.length) < 0.1,
     `wheels ${PROP.wheels} m, model ${prop.wheels.toFixed(2)} m; radius ${PROP.radius} m, model ${prop.radius.toFixed(1)} m; length ${PROP.length} m, model ${prop.length.toFixed(1)} m`);
-  check('and sinks less than half a pixel when enlarged', (PROP.wheels * linerPx) / (2 * prop.radius) < 0.5);
+  check('and sinks less than half a pixel when enlarged', (PROP.wheels * towerPx) / (2 * prop.radius) < 0.5);
   const sky = box('public/fly/airliner.glb');
   const skyPx = number('src/fly/traffic.js', /minimumPixelSize: ([\d.]+)/);
   console.log(`       in the sky between fields at most ${((sky.wheels * skyPx) / (2 * sky.radius)).toFixed(2)} px of a ${skyPx} px aeroplane, and only if it is that low`);
