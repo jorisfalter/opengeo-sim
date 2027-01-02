@@ -95,6 +95,11 @@ for (const type of Object.values(FLEET)) {
   for (let t = 0; t < 20; t += DT) said += c.step({ kias: 110 - 5 * t, wheelFt: 0, onGround: true, throttle: 0, seconds: t, plan }) ? 1 : 0;
   want('rolling out after a landing: silence', said === 0);
   c.reset();
+  let left = 850;
+  const v = [];
+  for (let t = 0; t < 8; t += DT) { const kias = 9 * t; left -= kias * 0.514 * DT; c.step({ kias, wheelFt: 0, onGround: true, throttle: t > 0.5 ? 1 : 0, seconds: t, plan: () => takeoffSpeeds(pc24, { leftM: left - 150, fuel: 1 }) }); v.push(c.speeds?.v1); }
+  want('V1 stays what it was when the power went on', v.at(-1) === v[40] && v[40] > 76, `${v[40]} → ${v.at(-1)}`);
+  c.reset();
   for (let t = 0; t < 9; t += DT) said += c.step({ kias: 10 * t, wheelFt: 0, onGround: true, throttle: 1, seconds: t, plan: () => null }) ? 1 : 0;
   want('not on a runway: silence', said === 0);
 }

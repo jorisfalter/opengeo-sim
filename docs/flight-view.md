@@ -4432,7 +4432,7 @@ on the roll they are marks on the tape in place of the approach speed.
 - The pull and the brakes come from `scripts/measure-stop.mjs`. Stopped from V1
   on a runway where it is a tenth under VR, full tanks: PC-24 643 of 710 m,
   A320 1,464 of 1,560, A380 1,940 of 2,070, Concorde 2,528 of 2,620.
-- The speeds are fixed once the aeroplane is past 40 kt. Closing the levers
+- The speeds are fixed once the power is on. Closing the levers
   ends the calls; a landing roll and a touch-and-go have none.
 
 ## How the landing was

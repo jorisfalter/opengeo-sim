@@ -86,16 +86,18 @@ export function createTakeoff({ kit = 'standard' } = {}) {
 
     /**
      * One frame; the word to say now, or null. `plan()` gives the speeds
-     * and is only asked while the aeroplane is as good as standing: on the roll
-     * they stay what they were, like the ones written on the card.
+     * and is not asked once the power is on: on the roll they stay what they
+     * were, like the ones written on the card.
      */
     step({ kias, wheelFt, vs = 0, onGround, throttle = 0, seconds, plan }) {
       if (!Number.isFinite(kias)) return null;
       const gain = before && seconds > before.seconds ? (kias - before.kias) / (seconds - before.seconds) : 0;
       before = { kias, seconds };
       if (onGround && kias < SLOW_KT) {
-        speeds = plan();
-        next = speeds && throttle >= POWER ? 'check' : null;
+        // Worked out from standing: with the power on and rolling, the same sum
+        // over the runway that is left by then would come out too low.
+        if (next !== 'check' || throttle < CUT) speeds = plan();
+        next = speeds && throttle >= (next === 'check' ? CUT : POWER) ? 'check' : null;
         return null;
       }
       if (!next) {
