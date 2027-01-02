@@ -17,9 +17,9 @@
 // pylons), `belly`, `paint` (fin and tail cone) and `paint2` (nacelles and
 // winglets). A colour scheme is those four base colours and nothing else, so
 // a new scheme is the same file with other colours on its vertices:
-// `repaint` does that on the bytes, and the browser keeps one copy an
-// airline. Nothing is added to the download: an airline not listed here is
-// drawn from the eight files as before.
+// `repaint` does that on the bytes, and the browser keeps one copy per
+// scheme. The same painter makes the generic schemes of all three models.
+import * as schemes from './schemes.js';
 
 // fuselage, fin, engines and winglets, belly. An empty place is the plain
 // aeroplane: white skin, white engines, grey belly. A white fin is written
@@ -138,16 +138,19 @@ export function repaint(glb, colours) {
   return out;
 }
 
+// A silent base request would otherwise hide every aircraft of that type.
+const fetchModel = (url) => fetch(url, { signal: AbortSignal.timeout?.(15000) });
+
 /**
- * The models, one an airline, made in the browser as they are asked for.
+ * The models, one per scheme, made in the browser as they are asked for.
  *
- * `url(icao)` answers at once and never waits: a string when that airline's
- * model is ready, `null` when the airline has no colours of its own (or the
+ * `url(icao, fallback)` answers at once and never waits: a string when that airline's
+ * model is ready, `null` when the airline has no colours and no fallback (or the
  * base model could not be had), and `undefined` while it is being made —
  * ask again next frame. The base model is fetched once, the first time any
  * airline is asked for.
  */
-export function createLiveries(baseUrl, { fetcher = (u) => fetch(u) } = {}) {
+export function createLiveries(baseUrl, { fetcher = fetchModel } = {}) {
   const made = new Map(); // scheme -> url | null
   let base = null; // Uint8Array, once loaded
   let loading = null;
@@ -160,8 +163,8 @@ export function createLiveries(baseUrl, { fetcher = (u) => fetch(u) } = {}) {
       .catch((error) => { failed = true; console.warn('kleurstelling', error); });
   }
   return {
-    url(icao) {
-      const scheme = liveryOf(icao);
+    url(icao, fallback) {
+      const scheme = liveryOf(icao) ?? fallback;
       if (!scheme || failed) return null;
       // Two airlines in the same paint share a model.
       const key = [scheme.skin, scheme.paint, scheme.paint2, scheme.belly].join();
@@ -176,6 +179,7 @@ export function createLiveries(baseUrl, { fetcher = (u) => fetch(u) } = {}) {
       made.set(key, url);
       return url;
     },
+    get loading() { return loading; },
     /** How many models have been made: for the test. */
     get count() { return made.size; },
     destroy() {
@@ -198,10 +202,32 @@ export function sharedLiveries(baseUrl, options) {
   let liveries = shared.get(baseUrl);
   if (!liveries) {
     const made = createLiveries(baseUrl, options);
-    liveries = { url: (icao) => made.url(icao), get count() { return made.count; }, destroy() {} };
+    liveries = { url: made.url, get loading() { return made.loading; }, get count() { return made.count; }, destroy() {} };
     shared.set(baseUrl, liveries);
   }
   return liveries;
+}
+
+/**
+ * One download per airframe, even at a field full of private aircraft.
+ * Keep the numbered files as a fallback if fetching or painting fails.
+ */
+export function trafficPaint(asset, folder, onReady) {
+  const files = schemes[folder].map(([paint, paint2], i) => ({
+    url: asset(`fly/${folder}/${i}.glb`), scheme: { paint, paint2 },
+  }));
+  const painter = sharedLiveries(files[0].url);
+  return (icao, index) => {
+    const file = files[index];
+    const url = painter.url(folder === 'light' ? null : icao, file.scheme);
+    // A tower checks parked aircraft only every two seconds. Wake it once
+    // per airframe, also when the request failed and it needs the old files.
+    if (url === undefined && onReady) {
+      painter.loading.then(onReady);
+      onReady = null;
+    }
+    return url === null ? file.url : url;
+  };
 }
 
 // The sky's traffic (traffic.js) is drawn in these models only when it is
@@ -218,9 +244,8 @@ export const FAR_KM = 12;
 export function drawnAs({ light, prop = false, now = null, km, paint }) {
   // No default for `paint`: undefined is an answer here ("not yet"), and a
   // default would turn it into null ("none") and draw the wrong one first.
-  if (light) return 'light';
   const near = now === 'liner' || now === 'prop' ? km < FAR_KM : km < NEAR_KM;
-  if (!near) return 'sky';
+  if (!light && !near) return 'sky';
   if (paint === undefined) return now ? null : 'sky';
-  return prop ? 'prop' : 'liner';
+  return light ? 'light' : prop ? 'prop' : 'liner';
 }

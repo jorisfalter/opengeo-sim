@@ -16,6 +16,7 @@
 // itself is written by lib/craft-glb.mjs for both.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { craftGlb } from './lib/craft-glb.mjs';
+import { light as SCHEMES } from '../src/fly/schemes.js';
 
 const mats = {
   skin: [0.93, 0.94, 0.95, 0.1, 0.32], belly: [0.62, 0.65, 0.68, 0.2, 0.4],
@@ -23,7 +24,6 @@ const mats = {
   dark: [0.03, 0.03, 0.035, 0.2, 0.7], tyre: [0.025, 0.025, 0.028, 0, 0.9],
   paint: null, paint2: null, shade: [1, 1, 1, 0, 1],
 };
-const SCHEMES = [['#b3151f', '#b3151f'], ['#1d3f8f', '#1d3f8f'], ['#e0a100', '#2a2a2e'], ['#1f7a4d', '#1f7a4d']];
 
 const parts = { body: {}, gear: {}, shade: {} };
 let into = 'body';

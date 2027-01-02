@@ -61,7 +61,8 @@
 - [x] **Elk vliegtuig op een veld kostte 10 tot 12 tekenopdrachten per beeld** (2026-12-31)
   Eén per verfkleur. Nu 3 (propeller 5): de kleur zit in de hoekpunten (`scripts/lib/craft-glb.mjs`, `repaint` in `livery.js`). 80 toestellen: 812 → 268 opdrachten, een derde tot bijna de helft minder tijd op de hoofdthread per beeld (drie metingen, software, drukke server); bestand per straalvliegtuig 312 → 187 kB. Beeld gelijk: geen pixel meer dan 2 van 255 anders. `npm run measure:apron`, `test-liveries.mjs` (in `test:veld`), `docs/loading.md`. Review 2026-12-31: modellen opnieuw gebouwd, byte voor byte gelijk aan wat erin staat; `repaint` schrijft alleen de kleuren van de vier verven; niet gekopieerd door randomlander. Tijden niet nagemeten, beeld niet gezien.
 - [ ] **Joris kijkt** op de tablet: `?start=EHAM`, rondkijken over het platform: soepeler, en de vliegtuigen onveranderd (kleuren, glans van glas en metaal)?
-- [ ] Acht lijnvliegtuigbestanden verschillen alleen in kleur: één bestand en `repaint` scheelt tot zeven downloads van 60 kB.
+- [x] **Eén download per type vliegtuig, ook voor de toestellen zonder eigen maatschappijkleuren** (2027-01-02). In een simulatie op Teterboro, Schiphol, JFK en Bodø samen 6 → 3 bestanden (304 → 124 kB gzip). Alle 16 kleurstellingen byte voor byte gelijk (`test:traffic`).
+
 ## Lampen in de baan (2026-12-31)
 
 - [x] **Een nachtlanding op een groot veld had geen middenlijn, geen landingszone en maar één rij naderingslampen** (2026-12-31)
@@ -265,7 +266,7 @@
   Nu op de eenheidsbol (`lookout`, `routeWindow` in `movements.js`): Schiphol 19–47 ms, geen middelpunten meer. Zelfde routes, zelfde stuk van elk; `test-traffic.mjs` (in `test:veld`) houdt de oude manier ernaast op 100 plaatsen. `docs/loading.md`. Review 2026-12-29: rebase op #191 zonder conflict; met een eigen script op 400 andere plaatsen nul verschillen in 54.629 routes, 5,6× sneller; de snelheidseis in de test van 3× naar 2×, zodat een drukke CI-machine hem niet laat vallen. Build en alle node-tests uit CI groen, browsertests aan CI.
 - [ ] Niet gemeten op een echte tablet.
 - [ ] Geprobeerd en teruggedraaid: vliegmodel en veldenindex al vragen bij het openen. Ze delen dan de lijn met de motor en het startmenu komt 0,7–1,2 s later (10 Mbit/s). Kan wel als de server verzoeken na elkaar stuurt: meten op de echte site.
-- [ ] Acht lijnvliegtuigmodellen (`public/fly/liners/*.glb`, 312 kB elk) verschillen 98 bytes: één model met acht kleurstellingen scheelt geheugen en downloads.
+- [x] Eén model voor de acht kleurstellingen, zie «Snelheid: vliegtuigen op het platform».
 - [ ] `runwayfixes.json` (0,20 MB gzip per start) bij het inpakken in `index.pack.json` verwerken.
 
 ## Grondverkeer als Overpass niet antwoordt (2026-12-29)

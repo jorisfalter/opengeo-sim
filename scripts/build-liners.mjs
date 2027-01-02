@@ -17,6 +17,7 @@
 // nine is flown by one, and at three airline fields in ten most of them are.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { craftGlb } from './lib/craft-glb.mjs';
+import { liners, props } from '../src/fly/schemes.js';
 
 const L = 37.6;
 const R = 1.98;
@@ -27,10 +28,6 @@ const mats = {
   dark: [0.03, 0.03, 0.035, 0.2, 0.7], tyre: [0.025, 0.025, 0.028, 0, 0.9],
   paint: null, paint2: null, shade: [1, 1, 1, 0, 1],
 };
-const SCHEMES = [
-  ['#0b2a66', '#0b2a66'], ['#c4122e', '#c4122e'], ['#0098d8', '#00467f'], ['#f26a1b', '#f26a1b'],
-  ['#0a6b3d', '#c9a227'], ['#1c1c22', '#8a8f98'], ['#ffd200', '#0a3a82'], ['#5b2a86', '#d8d8de'],
-];
 
 let parts = { body: {}, gear: {}, shade: {} };
 let into = 'body';
@@ -193,7 +190,7 @@ async function write(folder, schemes, made) {
   const triangles = Object.values(made).flatMap(Object.values).reduce((n, m) => n + m.i.length / 3, 0);
   console.log(`${folder}: ${schemes.length} kleurstellingen, ${triangles} driehoeken, ${Math.round(bytes / 1024)} kB per stuk`);
 }
-await write('public/fly/liners', SCHEMES, parts);
+await write('public/fly/liners', liners, parts);
 
 // ---- the propeller airliner ----------------------------------------------
 // The proportions of a 70-seat regional turboprop: 27.2 m long, 27 m across,
@@ -288,4 +285,4 @@ into = 'shade';
 soft(oval(0, 0, 1.9, 13.4), [0, 0], PROP_WHEELS_Y);
 soft([[-13.4, 1.8], [-4, 2.4], [4, 2.4], [13.4, 1.8], [13.4, 0.2], [4, -0.4], [-4, -0.4], [-13.4, 0.2]], [0, 1], PROP_WHEELS_Y);
 soft([[-3.6, -11.3], [3.6, -11.3], [3.6, -12.6], [-3.6, -12.6]], [0, -12], PROP_WHEELS_Y);
-await write('public/fly/props', [SCHEMES[0], SCHEMES[1], SCHEMES[2], SCHEMES[4]], parts);
+await write('public/fly/props', props, parts);
