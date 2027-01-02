@@ -5623,12 +5623,20 @@ Like the morning they follow the sun and not a clock (`lightInstant` in
 `pilotparams.js`), on the same day of late September: a week past the equinox
 there is an evening and a dark night at every field, which in June or December
 there is not. Over the 29,460 airfields of the index: at sunset the sun is
-between 1.75° and 2.0° up, and there it stays, because the scene's clock does
-not run during a flight (`shouldAnimate: false` in `scene.js`): no dusk falls
-while you fly. At night it is more than 6° down at all but two, both at a pole. (The South Pole is the one exception to the
+between 1.75° and 2.0° up at the start. At night it is more than 6° down at
+all but two, both at a pole. (The South Pole is the one exception to the
 sunset figure too: the sun goes round it at 3° that day.) Night is 21:40 by the
 sun, when the airliners still fly at two thirds of their morning rate. A jump
 takes the light along. "Right now" is `?time=now`.
+
+The sun used to stay at that first instant while the traffic clock ran.
+Now `frame` in `main.js` advances Cesium by the same simulated seconds as
+the aircraft. Its automatic clock stays off so pause also holds the light.
+At Schiphol with `?start=EHAM&time=sunset`, the sun goes from +1.95° to
+−1.09° in twenty simulated minutes at field level. Across the index, applying
+`darkness` at each field's indexed elevation twenty minutes after
+`lightInstant('sunset', lat, lon)` puts the sun below the horizon at 28,926
+fields, up from zero with the fixed clock. Climbing delays sunset.
 
 The row costs the menu one line, and on a 360 × 640 phone there was none: the
 search box went from 622 to 663 px of a 630 px sheet. There "On the runway" and
@@ -7697,9 +7705,17 @@ there, which is now 250 kt rather than the trip's average, and slows it to
 the approach from that: the join is 1.3 m apart at most (was 2.4) and the
 same speed to 0.1 m/s.
 
-The change from 250 kt to the cruise is a step, at the point the profile
-passes 10,000 ft, not an acceleration over a minute or two; at three miles it
-is a speck that goes faster. `npm run test:traffic` checks the numbers above.
+On 2026-12-31 the step at 10,000 ft became two minutes of steady
+acceleration on the way up and two minutes of braking on the way down,
+both above 10,000 ft. Each takes at most a quarter of the time above
+the limit. Together they cover as much ground as two minutes at 250 kt
+and two at cruise on a long flight, so the cruise can still be worked
+out once per route. The fastest cruise went from 475.2 to 475.6 kt.
+
+Of 80,332 changes at least 26 km from the fields, 71,223 used to change
+speed by over 100 kt in a second. Now none do. `npm run test:traffic`
+measures the speed from distance flown over successive seconds through
+both transitions on every route. The largest change is 1.88 kt.
 
 ## Light aircraft at fields that have airlines (2026-12-28)
 

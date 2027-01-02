@@ -131,7 +131,7 @@
 - [x] **Zonsondergang en nacht waren alleen te bereiken met `?time=` in het adres** (2026-12-31)
   Vier knoppen in het startmenu: Morning, Sunset, Night, Right now; in een link `?time=sunset` en `?time=night`. Ze volgen de zon van het veld (`lightInstant` in `pilotparams.js`), op 29.460 velden nagerekend, en een sprong neemt het licht mee. `npm run test:pilotparams`, `npm run test:startmenu`, `docs/flight-view.md`. Review 2026-12-31: menu en docs beloofden dat de zon na tien minuten onderging, maar de klok van het beeld staat stil; de tekst is aangepast. Beeld niet gezien.
 - [ ] **Joris kijkt**: `/fly.html`, tik Sunset en daarna Night: mooi licht, en blijft het 's nachts soepel op de tablet (niet gemeten)?
-- [ ] De zon staat stil tijdens een vlucht (`shouldAnimate: false` in `scene.js`), terwijl het verkeer wel doorloopt: de klok laten lopen, dan gaat hij bij Sunset echt onder.
+- [x] **Bij Sunset gaat de zon nu onder** (2027-01-02) — De zon loopt met het verkeer mee, ook bij versnellen, en staat stil op pauze. Op Schiphol zakt ze in twintig vliegminuten van +1,95° naar −1,09°. `npm run test:startmenu`.
 - [ ] Startmenu: waarschuwen als de baan te kort is voor het gekozen toestel (A380 op Courchevel).
 ## Lichte toestellen kijken naar het weer (2026-12-30)
 
@@ -448,7 +448,7 @@
 - [x] **Luchtverkeer vloog op elke hoogte de gemiddelde reissnelheid** (2026-12-28)
   Onder 10.000 ft (25–58 km van het veld) mediaan 362 kt, 87 % boven 260. Nu 250 kt op het stuk onder FL100 (`paceOf`/`progressAt` in `movements.js`), de kruis haalt de tijd in: duur, dienstregeling en aantal in de lucht gelijk. `test:traffic` meet het (0 van 197 boven 251 kt; kruis mediaan 430 kt). Review 2026-12-28: rebase op #156 (`docs/flight-view.md` en `TODO.md`, beide kanten gehouden); hele routetabel nagemeten: onder 10.000 ft niets boven 251 kt (was 59 % van de punten), snelste kruis 475 kt (was 472), aanvliegen en vertrek passen in de tijd van `terminal.js`; build en `test:veld` groen.
 - [ ] **Joris kijkt**: `?start=EHAM&traffic=1`, op 4.000–6.000 ft 30–60 km van het veld: drijven de toestellen in de buurt nu rustig voorbij?
-- [ ] De overgang 250 kt → kruis is een sprong waar het profiel 10.000 ft passeert, geen versnelling van een minuut.
+- [x] **Lijnverkeer versnelt en remt geleidelijk boven 10.000 ft** (2027-01-02). Tot twee minuten per keer, met dezelfde dienstregeling. Grootste snelheidsverschil in één seconde: 225 → 1,88 kt. `npm run test:traffic`.
 - [ ] Verkeer in de lucht voelt de wind niet (grondsnelheid = luchtsnelheid).
 
 ## Zijstrepen op elke baan (2026-12-28)

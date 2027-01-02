@@ -609,9 +609,15 @@ function paceOf(km, duration, fromFt = 0, toFt = 0) {
   const down = Math.min(D, (Math.max(0, LOW_FT - toFt) / DESCENT_FT_PER_KM) * 1000);
   const slowS = (up + down) / LOW_SPEED;
   if (D / duration <= LOW_SPEED || up + down >= D || slowS >= duration) return null;
-  const cruise = (D - up - down) / (duration - slowS);
-  if (cruise <= LOW_SPEED) return null;
-  return { a: up / D, b: 1 - down / D, slow: LOW_SPEED, cruise, ta: up / LOW_SPEED, tb: up / LOW_SPEED + (D - up - down) / cruise };
+  // Accelerate for two minutes above 10,000 ft and mirror that on
+  // descent. Leave at least half the middle stretch at cruise on short
+  // hops. Two linear ramps cover the distance of one at each speed.
+  const middle = duration - slowS;
+  const ramp = Math.min(120, middle / 4);
+  const cruise = (D - up - down - LOW_SPEED * ramp) / (middle - ramp);
+  const accel = (cruise - LOW_SPEED) / ramp;
+  const rampM = (cruise + LOW_SPEED) * ramp / 2;
+  return { a: up / D, b: 1 - down / D, slow: LOW_SPEED, cruise, ta: up / LOW_SPEED, tb: duration - down / LOW_SPEED, ramp, rampM, accel };
 }
 
 /** How far along its route (0 to 1) a flight is this many seconds after it left. */
@@ -619,9 +625,13 @@ export function progressAt(entry, seconds) {
   const { pace } = entry;
   if (!pace) return seconds / entry.duration;
   const D = entry.km * 1000;
-  if (seconds <= pace.ta) return (seconds * pace.slow) / D;
-  if (seconds <= pace.tb) return pace.a + ((seconds - pace.ta) * pace.cruise) / D;
-  return pace.b + ((seconds - pace.tb) * pace.slow) / D;
+  const { a, b, ta, tb, slow, cruise, accel, ramp, rampM } = pace;
+  if (seconds <= ta) return (seconds * slow) / D;
+  if (seconds >= tb) return b + ((seconds - tb) * slow) / D;
+  const t = Math.min(seconds - ta, tb - seconds);
+  if (t >= ramp) return a + (rampM + (seconds - ta - ramp) * cruise) / D;
+  const delta = t * (slow + accel * t / 2) / D;
+  return seconds - ta < ramp ? a + delta : b - delta;
 }
 
 /** The other way round: how many seconds after it left a flight is this far along. */
@@ -629,16 +639,24 @@ export function secondsAt(entry, progress) {
   const { pace } = entry;
   if (!pace) return progress * entry.duration;
   const D = entry.km * 1000;
-  if (progress <= pace.a) return (progress * D) / pace.slow;
-  if (progress <= pace.b) return pace.ta + ((progress - pace.a) * D) / pace.cruise;
-  return pace.tb + ((progress - pace.b) * D) / pace.slow;
+  const { a, b, ta, tb, slow, cruise, ramp, rampM } = pace;
+  if (progress <= a) return (progress * D) / slow;
+  if (progress >= b) return tb + ((progress - b) * D) / slow;
+  const distance = Math.min(progress - a, b - progress) * D;
+  if (distance >= rampM) return ta + ramp + ((progress - a) * D - rampM) / cruise;
+  // Distance divided by mean speed, also when the acceleration is tiny.
+  const t = 2 * distance / (slow + speedAt(entry, progress));
+  return (progress - a) * D < rampM ? ta + t : tb - t;
 }
 
 /** Its speed over the ground there, in m/s. */
 export function speedAt(entry, progress) {
   const { pace } = entry;
   if (!pace) return (entry.km * 1000) / entry.duration;
-  return progress < pace.a || progress > pace.b ? pace.slow : pace.cruise;
+  const { a, b, slow, cruise, rampM, accel } = pace;
+  if (progress <= a || progress >= b) return slow;
+  const distance = Math.min(progress - a, b - progress) * entry.km * 1000;
+  return distance >= rampM ? cruise : Math.sqrt(slow * slow + 2 * accel * distance);
 }
 
 /** Whether candidate n on this route is flown at all, by the hour it leaves. */
