@@ -1,5 +1,9 @@
 # TODO
 
+## "Contact Charleroi Approach", telkens opnieuw (2027-01-02)
+
+- [x] **Na de knop bleef je op de radio van het veld dat je verliet, en werd je meteen weer doorgestuurd.** Approach neemt je over op 65 km, het veld zelf gaat pas op 45 km open. Luik–Charleroi: 26 keer → 1 keer. Ook: geen Brussels Control meer voor één kilometer, en wie omkeert om te landen houdt de toren van dat veld. `npm run test:handoff` (in `test:veld`).
+
 ## Regengeluid in de cockpit (2027-01-02)
 
 - [x] **Met geluid aan laad je de regen op de voorruit pas bij de eerste bui.** Bij droog weer en sneeuw scheelt dat 470 kB. Je hoort de regen pas als je rijdt of vliegt. Ook bij een tweede bui maar één download (`test:sky`).

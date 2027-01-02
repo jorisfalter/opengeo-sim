@@ -564,11 +564,14 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
     } else if (me.onGround) {
       call(`holding point runway ${sim?.departing.runway ?? ''}, ready for departure`.replace('  ', ' '));
       if (sim) askTakeoff(me);
-    } else call(sim ? `${Math.max(1, Math.round(sim.player.out / 1852))} mile final runway ${(sim.player.end ?? sim.landing).runway}` : 'inbound');
+    } else call(sim && to.field.ident === field.ident ? `${Math.max(1, Math.round(sim.player.out / 1852))} mile final runway ${(sim.player.end ?? sim.landing).runway}` : 'inbound');
   }
   function join(me) {
-    if (!sim) {
-      // The field is still being made ready. They have you all the same.
+    if (!sim || (desks.desk && desks.desk.field.ident !== field.ident)) {
+      // Their field is still being made ready, or the one you left is still
+      // open (the approach has you from 65 km, its field opens at 45). They
+      // have you all the same: answering from the open field put you back on
+      // its frequency, to be sent on again, and again (Joris, 2027-01-02).
       toJoin = true;
       if (desks.desk) transmit('identified', desks.desk, { text: `continue${way ? `, expect runway ${way.end.runway}` : ''}`, back: 'Wilco' });
       return;
@@ -757,7 +760,11 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
           atHold: Boolean(talk) && sim.player.on !== 'runway' && (atHold || (mine === 'taxi' && closeBy)),
         });
       }
-      if (dt > 0) enroute?.update(dt, me, { going, way, towered: going ? longestM(going) > TOWER_M : false });
+      if (dt > 0) enroute?.update(dt, me, {
+        going, way, towered: going ? longestM(going) > TOWER_M : false,
+        // Turned back to land where you came from: that tower has you.
+        landing: Boolean(talk) && field.ident !== going?.ident && ['final', 'against'].includes(sim.player.on) && desks.is(field, 'tower'),
+      });
       // Not while you are between two controllers: nobody has you then.
       if (dt > 0) trafficInfo.update(dt, me, inTheAir, Boolean(desks.desk) && !desks.due && now - pointedOut > GAP_S * 1000);
       blindLanding(me, going);

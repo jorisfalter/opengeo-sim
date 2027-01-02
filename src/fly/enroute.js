@@ -14,6 +14,7 @@ const CHECK_IN_M = 400; // and this high
 const LEAVE_M = 35000; // from the field you left
 const LEAVE_FT = 9000;
 export const APPROACH_M = 65000; // to go, and you are the approach's
+const SOON_M = 15000;
 const STRIP_M = 25000; // to a field without a tower: let go here
 const DESCEND_M = 12000; // said this long before it is time
 const BORDER_S = 15; // over the border this long, or a crooked one calls three times
@@ -38,12 +39,13 @@ export function createEnroute({ desks, area, say }) {
      * @param {boolean} o.towered      whether anybody is there to talk to
      * @param {object|null} o.way      { toGo, todIn, joinFt }: metres to fly, metres to
      *   the top of descent (negative: behind you), and the height at the bottom
+     * @param {boolean} o.landing      on final somewhere else after all
      */
-    update(dt, me, { going = null, towered = true, way = null } = {}) {
+    update(dt, me, { going = null, towered = true, way = null, landing = false } = {}) {
       if (me.onGround) { up = 0; over = 0; down = false; return; }
       up += dt;
       looked += dt;
-      if (!going || looked < LOOK_S) return;
+      if (!going || landing || looked < LOOK_S) return;
       const since = looked;
       looked = 0;
       const { desk, due } = desks;
@@ -67,6 +69,8 @@ export function createEnroute({ desks, area, say }) {
       }
       // Still with the field you are going to, turned away from it: leave it.
       if (desk?.field.ident === going.ident || due?.field.ident === going.ident) return;
+      // So near that the approach has you in a minute: no area controller first.
+      if (!control && due?.unit !== 'control' && towered && left < APPROACH_M + SOON_M) return;
       if (!desk && !due) {
         if (up > CHECK_IN_S && me.aglM > CHECK_IN_M) desks.hand(area(me));
       } else if (desk && !control && !due) {
