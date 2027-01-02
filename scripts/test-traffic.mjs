@@ -431,9 +431,8 @@ for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 
   check('the speed changes without a jump in where it is', joins > 1000 && worstJoin < 0.01, `${joins} changes, at most ${worstJoin.toFixed(4)} m`);
 }
 
-// Measure the speed from a second of travel either side of each change,
-// including the two ends of cruise. Check the inverse clock inside both
-// ramps as well as the speed terminal.js gets when it takes over.
+// Compare consecutive seconds of travel through both ramps, including
+// the joins. Check the inverse clock and the speed used by terminal.js.
 {
   let worst = 0; let clockError = 0; let speedError = 0; let ramps = 0; let fast = 0;
   for (let i = 0; i < table.routes.length; i += 1) {
@@ -442,10 +441,20 @@ for (const [name, lat, lon] of [['Schiphol', 52.31, 4.76], ['Lilongwe', -13.79, 
     const { ta, tb, ramp, cruise } = entry.pace;
     const at = (t) => M.progressAt(entry, t);
     const metres = entry.km * 1000;
+    for (const start of [ta, tb - ramp]) {
+      let position = at(start);
+      let previous = position - at(start - 1);
+      for (let second = 1; second <= ramp + 1; second += 1) {
+        const next = at(start + second);
+        const distance = next - position;
+        position = next;
+        worst = Math.max(worst, Math.abs(distance - previous) * metres);
+        previous = distance;
+      }
+    }
     for (const t of [ta, ta + ramp / 2, ta + ramp, tb - ramp, tb - ramp / 2, tb]) {
       const before = (at(t) - at(t - 1)) * metres;
       const after = (at(t + 1) - at(t)) * metres;
-      worst = Math.max(worst, Math.abs(after - before));
       clockError = Math.max(clockError, Math.abs(M.secondsAt(entry, at(t)) - t));
       speedError = Math.max(speedError, Math.abs(M.speedAt(entry, at(t)) - (before + after) / 2));
     }
