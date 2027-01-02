@@ -78,6 +78,7 @@ import { createTower } from './tower.js';
 import { homeField } from './aerodrome.js';
 import { createSound, kitFor, voiceLoudness } from './sound.js';
 import { createCallouts } from './callouts.js';
+import { createTakeoff, takeoffSpeeds } from './takeoff.js';
 import {
   approachEnds, departureEnd, deviation, landableField, linedUp, pickEnd, windRunways,
   MIN_LENGTH_M, RANGE_M, STEEP_PCT,
@@ -1495,6 +1496,27 @@ async function main() {
   // followed whether or not the sound is on, so that switching sound on at
   // three hundred feet does not start with a height from a minute ago.
   const callouts = createCallouts({ kit: type.callouts });
+  // "Eighty knots, V one, rotate, positive rate": takeoff.js. The runway is the
+  // one the aeroplane is standing on, looked up once a second while it does.
+  const takeoff = createTakeoff({ kit: type.callouts });
+  let takeoffPlan = { at: -Infinity, speeds: null };
+  const planTakeoff = () => {
+    if (Math.abs(flightClock - takeoffPlan.at) < 1) return takeoffPlan.speeds;
+    const here = { lat: aircraft.lat, lon: aircraft.lon, heading: ((aircraft.heading / DEG) % 360 + 360) % 360 };
+    const near = airportsReady() ? nearestAirports(here.lat, here.lon, 4, 12) : [];
+    const spot = whereOnRunway(near.flatMap((field) => approachEnds(field, 0)), here);
+    const speeds = spot?.onPavement
+      ? takeoffSpeeds(type, {
+          leftM: spot.leftM,
+          headKt: windOn && windNow?.kt ? windNow.kt * Math.cos(windNow.deg * DEG - aircraft.heading) : 0,
+          sigma: aircraft.sigma ?? 1,
+          fuel: aircraft.fuelCapacityKg ? aircraft.fuelKg / aircraft.fuelCapacityKg : 0.5,
+          soft: softUnder(near[0], here.lat, here.lon),
+        })
+      : null;
+    takeoffPlan = { at: flightClock, speeds };
+    return speeds;
+  };
   // Buildings and villages, loaded as the aeroplane comes near them. The
   // boxes are whatever scripts/build-scenery.mjs has published in
   // scenery/boxes.json, so baking a city is all it takes to fly over it;
@@ -3142,6 +3164,7 @@ async function main() {
     lastPlace = place;
     impact.reset();
     landing.reset();
+    takeoff.reset();
     if (light) {
       // The light comes along: a morning jump from Chambéry to Telluride
       // is eight hours of sun, and it would arrive at two at night. Start
@@ -3266,6 +3289,7 @@ async function main() {
       // start is, and not a landing the tower should hand a taxi route for.
       impact.reset();
       landing.reset();
+      takeoff.reset();
       flown = false;
       landedAt = null;
       if (aircraft.onGround) {
@@ -4632,6 +4656,7 @@ async function main() {
       reverse: aircraft.reverse ?? 0,
       speedbrake: sim.speedbrake,
       vref: vref(),
+      takeoff: takeoff.speeds,
       // The wind, as a windsock would show it, and the pressure the altimeter
       // is set to. Both are blank when the weather is switched off, which is
       // the honest reading: there is then no wind rather than no information.
@@ -4721,7 +4746,16 @@ async function main() {
       throttle: aircraft.throttle ?? axes.throttle ?? 0,
       seconds: flightClock,
     });
-    if (called && !unseen) sound.say(called);
+    const rolled = paused ? null : takeoff.step({
+      kias: aircraft.kias,
+      wheelFt: ((aircraft.agl !== undefined ? aircraft.agl : aircraft.alt - ground) - type.parkedCg) / FT,
+      vs: aircraft.vs,
+      onGround: Boolean(aircraft.onGround),
+      throttle: axes.throttle ?? 0,
+      seconds: flightClock,
+      plan: planTakeoff,
+    });
+    if ((called || rolled) && !unseen) sound.say(called ?? rolled);
     trafficClock += delta;
     traffic.update(aircraft, trafficClock, trailLivesNow());
     sky.air?.trails(traffic.trails);
@@ -5084,6 +5118,7 @@ async function main() {
     sound,
     createSound,
     callouts,
+    takeoff,
     optics,
     groundpaint,
     pavement,

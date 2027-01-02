@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// The radio-altimeter voice: public/sounds/callouts.mp3.
+// The radio-altimeter voice and the take-off calls: public/sounds/callouts.mp3.
 //
 //   node scripts/build-callouts.mjs
 //
 // One file, every word in its own slot of SLOT seconds, in the order of WORDS
 // in src/fly/callouts.js — so the player finds a word by its index and there
-// is no table of offsets. Eleven words in one request instead of eleven.
+// is no table of offsets. Seventeen words in one request instead of seventeen.
 //
 // The voice is CMU Flite's `rms` (a CMU ARCTIC voice, free for any use; see
 // ATTRIBUTION.md), synthesised by ffmpeg's own `flite` source, so nothing

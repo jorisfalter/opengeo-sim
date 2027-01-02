@@ -155,7 +155,8 @@ const END = 140;
     const seconds = (statSync(file).size * 8) / 48000;
     want(`it is as long as ${WORDS.length} slots of ${SLOT} s`, Math.abs(seconds - WORDS.length * SLOT) < 0.3, `${seconds.toFixed(2)} s`);
   }
-  const used = ['thousand', 'fiveHundred', 'minimums', 'minimum', 'hundred', 'fifty', 'forty', 'thirty', 'twenty', 'ten', 'retard'];
+  const used = ['thousand', 'fiveHundred', 'minimums', 'minimum', 'hundred', 'fifty', 'forty', 'thirty', 'twenty', 'ten', 'retard',
+    'eightyKnots', 'hundredKnots', 'v1', 'rotate', 'positiveRate', 'positiveClimb'];
   want('every word that can be said has a slot, and no two share one',
     used.every((w) => slotOf(w) !== null) && new Set(used.map(slotOf)).size === used.length && slotOf('nonsense') === null);
   want('the two Airbuses are Airbuses, the PC-24 and Concorde are not',

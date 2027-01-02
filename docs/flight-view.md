@@ -4389,7 +4389,7 @@ fifty to forty to thirty are 0.85 s apart and the longest of those words is
 0.44 s, so each is finished before the next is due. At one frame a second
 "forty" is skipped rather than said late.
 
-**The voice** is one file, `public/sounds/callouts.mp3` (81 kB, eleven words,
+**The voice** is one file, `public/sounds/callouts.mp3` (125 kB, seventeen words,
 each in its own 1.25 s slot, so a word's place is its index and there is no
 table of offsets). It is CMU Flite's `rms` voice rendered by ffmpeg
 (`npm run build:callouts`; see ATTRIBUTION.md), a little faster, through the
@@ -4412,6 +4412,28 @@ slots; nothing is fetched before sound is on and one request after. The last
 130 ft into Courchevel in the page's own loop, at 0.6 frames a second: "forty"
 at 38 ft and "twenty" at 15 ft, both sounding, the rest crossed between two
 frames. All five at a visitor's frame rate has only been measured in Node.
+
+## V1, rotate, positive rate (2027-01-02)
+
+The take-off is called out too, in the same voice and the same file:
+"eighty knots" ("one hundred knots" in the Airbuses), "V one", "rotate" and,
+once 35 ft up and climbing, "positive rate" ("positive climb"). Standing on a
+runway the three speeds are written above the speed tape as V1 · VR · V2, and
+on the roll they are marks on the tape in place of the approach speed.
+`src/fly/takeoff.js` decides; `npm run test:takeoff` flies it in Node.
+
+- **VR** is `rotateKias`, whatever the weight: it is where the flight model
+  hands the elevator from the gear to the air.
+- **V1** is the last speed to stop from on the runway ahead: full power to V1,
+  two seconds more of it, then idle and brakes. It counts headwind, air
+  density, tanks and grass, is never above VR and never under 0.8 of it. On a
+  long runway it is VR. Not counted: slope, rain and snow.
+- **V2** is the speed at 35 ft with every engine running, less ten knots.
+- The pull and the brakes come from `scripts/measure-stop.mjs`. Stopped from V1
+  on a runway where it is a tenth under VR, full tanks: PC-24 643 of 710 m,
+  A320 1,464 of 1,560, A380 1,940 of 2,070, Concorde 2,528 of 2,620.
+- The speeds are fixed once the power is on. Closing the levers
+  ends the calls; a landing roll and a touch-and-go have none.
 
 ## How the landing was
 
