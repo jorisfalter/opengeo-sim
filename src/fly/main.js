@@ -3144,13 +3144,11 @@ async function main() {
     landing.reset();
     if (light) {
       // The light comes along: a morning jump from Chambéry to Telluride
-      // is eight hours of sun, and it would arrive at two at night. The
-      // other traffic keeps the same clock, so it moves by as much.
-      const was = Date.parse(sceneTime);
+      // is eight hours of sun, and it would arrive at two at night. Start
+      // both the sky and traffic at the chosen light of the new field.
       const now = lightInstant(light, resolved.lat, resolved.lon);
-      sceneTime = new Date(now).toISOString();
-      viewer.clock.currentTime = JulianDate.fromIso8601(sceneTime);
-      trafficClock += (now - was) / 1000;
+      viewer.clock.currentTime = JulianDate.fromDate(new Date(now));
+      trafficClock = now / 1000;
     }
     // The map's breadcrumbs do not survive being somewhere else.
     minimap.clear();
@@ -4231,6 +4229,9 @@ async function main() {
         surveyLookedAt = performance.now();
         surveyNear(aircraft.lat, aircraft.lon).catch((error) => console.warn('veld', error));
       }
+      // Cesium's automatic clock would keep running on pause. Give the
+      // sun the same simulated seconds as the aircraft and traffic.
+      viewer.clock.currentTime = JulianDate.addSeconds(viewer.clock.currentTime, delta, new JulianDate());
       dressTowns(delta);
       detailFor(aircraft);
       lookahead.update(aircraft);
