@@ -334,7 +334,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         <text x="99" y="470" class="g-label" text-anchor="middle" data-el="mach"></text>
         <g data-el="vref"><polygon points="158,0 146,-7 146,7" class="g-vref"/></g>
         ${['v1', 'vr', 'v2'].map((v) => `<g data-el="${v}" class="g-vspeed"><path d="M146 0 h16"/><text x="166" y="6" class="g-small">${v.toUpperCase()}</text></g>`).join('')}
-        <text x="99" y="138" class="g-label g-vcard" text-anchor="middle" data-el="vcard"></text>
+        <text x="40" y="140" class="g-vcard" data-el="vcard"></text>
 
         <!-- altitude -->
         <rect x="842" y="170" width="124" height="280" class="g-box"/>
@@ -992,7 +992,7 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         if (seen) nodes[v].setAttribute('transform', `translate(0 ${310 + y})`);
       }
       nodes.vr.lastElementChild.textContent = go && go.vr - go.v1 < 4 ? 'V1 VR' : 'VR';
-      text('vcard', go ? `${go.v1} · ${go.vr} · ${go.v2}` : '');
+      text('vcard', go ? `V1 ${go.v1}  VR ${go.vr}  V2 ${go.v2}` : '');
       const warnings = warningsFor(a, extra, limits);
       text('warn', warnings.join(' · '));
       // The invisible rectangle that catches a tap on the warning covers the

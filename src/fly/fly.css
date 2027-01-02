@@ -399,6 +399,7 @@ body {
 .fly-glass .g-vspeed text,
 .fly-glass .g-vcard {
   fill: #7cd7ff;
+  font-size: 16px;
 }
 
 /* The destination: cyan while you are flying it yourself, amber once the
