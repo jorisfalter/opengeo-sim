@@ -761,7 +761,7 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
       // Fetch even on the stand, so it can be ready for taxi. Keep the gain
       // at zero until the loop starts, then fade in even if already airborne.
       if (mmH > 0 && KIT.rain && !samples.rain) load(['rain']);
-      if (samples.rain?.state === 'ready') {
+      if (ready('rain')) {
         const moving = !aircraft.onGround || vg > 3;
         bed('rain', moving ? Math.min(1, Math.sqrt(mmH / 8)) * (0.55 + 0.45 * Math.min(1, kias / 160)) : 0, 1.2);
       } else {

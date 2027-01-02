@@ -166,8 +166,8 @@ export async function browserSoundChecks(evaluate, check) {
     step('toestanden');
     out.parked = await hold(s, parked, 1000, { rainMmH: 6 });
     out.loaded = await waitLoaded(s);
+    out.rainLoop = s.duration('rain');
     out.cruise = await hold(s, cruise, 1000, { rainMmH: 6 });
-    out.after = mp3s();
     out.snow = await hold(s, cruise, 1500, { rainMmH: 6, frozen: true });
     out.thin = await hold(s, { ...cruise, sigma: 0.4 }, 1000);
     out.roll = await hold(s, { ...parked, groundSpeed: 51 }, 1000);
@@ -271,6 +271,7 @@ export async function browserSoundChecks(evaluate, check) {
     out.unducked = await listen(s, cruise, master);
     out.stall = await listen(s, { ...cruise, stall: true }, master);
     await toggle(s);
+    out.after = mp3s();
 
     // ---- the PC-24: no reversers, so no reverser file -----------------
     step('PC-24');
@@ -322,8 +323,9 @@ export async function browserSoundChecks(evaluate, check) {
     r.beforeRain.join(', '));
   check('alle acht bestanden geladen en gedecodeerd bij regen',
     all.every((name) => r.loaded[name] === 'ready'), JSON.stringify(r.loaded));
-  check('pas na het aanzetten opgehaald, elk één keer',
-    r.after.length === all.length && r.after.filter((file) => file === RECORDED.rain.file).length === 1, `${r.after.length} mp3`);
+  check('regenlus al op de stand geladen', r.rainLoop > 19.6 && r.rainLoop < 19.8, `${r.rainLoop} s`);
+  check('elk bestand één keer opgehaald, ook na een tweede bui',
+    r.after.length === all.length && all.every((name) => r.after.includes(RECORDED[name].file)), r.after.join(', '));
   check('de lus is het bestand min de overvloei', r.loop > 19.6 && r.loop < 19.8, `${r.loop?.toFixed(3)} s`);
 
   check('stilstaand: cockpit aan, geen wind, geen regen, geen naden',
