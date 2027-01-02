@@ -149,6 +149,13 @@ const open = async (query = '') => {
     up = await evaluate(`!!document.querySelector('.fly-start [data-el="find"] input')`).catch(() => false);
   }
   if (!up) bail('the menu did not appear');
+  // Keep the full menu viewport, but spare software rendering a full globe
+  // behind every key press. The flight gets the whole screen on dismissal.
+  await evaluate(`(() => {
+    const style = document.createElement('style');
+    style.textContent = 'body:has(.fly-start) #scene { width: 160px; height: 100px }';
+    document.head.append(style);
+  })()`);
 };
 
 await send('Runtime.enable');
