@@ -1,5 +1,9 @@
 # TODO
 
+## Regengeluid in de cockpit (2027-01-02)
+
+- [x] **Met geluid aan laad je de regen op de voorruit pas bij de eerste bui.** Bij droog weer en sneeuw scheelt dat 470 kB. Je hoort de regen pas als je rijdt of vliegt. Ook bij een tweede bui maar één download (`test:sky`).
+
 ## Richtblokken bij de baanlampen (2027-01-01)
 
 - [x] **De brede witte blokken beginnen nu ter hoogte van de PAPI.** Vanaf 1.200 m tussen de drempels beginnen ze op 300 m. De smalle strepen daar maken plaats en staan weer op 450 m. Beide blokken binnen 10 m van de lampen op 2 → 14.281 van 14.886 verharde, verlichte naderingen met banen uit de index, op de gebakken velden 0 → 76 van 94. `npm run test:paving`.

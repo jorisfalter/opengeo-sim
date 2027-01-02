@@ -16,9 +16,8 @@
 // sounded like before the files existed.
 //
 // A browser will not make a sound until somebody has tapped something, so the
-// graph is built on the first tap and not before — and the files are fetched
-// on that tap and not before, so a visitor who never switches sound on never
-// downloads them.
+// graph is built on the first tap. That fetches the recordings, except for
+// the rain loop: a dry flight saves its 470 kB and about 7 MB decoded.
 //
 // Which engine it is comes from `voice` in src/fly/fleet.js, and those numbers
 // are the engine's rather than a mixing desk's. A turbofan's tones are set by
@@ -385,13 +384,13 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
   }
 
   /**
-   * Fetch and decode this aeroplane's recordings, once, on the tap that
-   * switches sound on. Nothing waits for it: until a file is ready its
+   * Fetch and decode each recording once. Until a file is ready its
    * synthesised counterpart plays, and a file that fails stays that way.
    */
-  function load() {
-    for (const [name, spec] of Object.entries(RECORDED)) {
+  function load(names) {
+    for (const name of names) {
       if (!KIT[name] || samples[name]) continue;
+      const spec = RECORDED[name];
       const slot = { state: 'loading', gain: parts.recorded[name], buffer: null, shot: null };
       samples[name] = slot;
       fetch(asset(`${base}${spec.file}`))
@@ -607,7 +606,7 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
       }
       if (!ctx) build();
       // Fetched here, on the tap, and never before it.
-      load();
+      load(Object.keys(RECORDED).filter((name) => name !== 'rain'));
       loadCalls();
       await ctx.resume();
       on = true;
@@ -759,8 +758,15 @@ export function createSound({ onNotice, voice, kit, base = 'sounds/' } = {}) {
       // it. Parked, the drops are falling on a roof you cannot hear from
       // the cockpit over the fans. Harder with the speed, as it would be.
       const mmH = air.frozen ? 0 : Math.max(0, Number(air.rainMmH) || 0);
-      const moving = !aircraft.onGround || vg > 3;
-      bed('rain', moving ? Math.min(1, Math.sqrt(mmH / 8)) * (0.55 + 0.45 * Math.min(1, kias / 160)) : 0, 1.2);
+      // Fetch even on the stand, so it can be ready for taxi. Keep the gain
+      // at zero until the loop starts, then fade in even if already airborne.
+      if (mmH > 0 && KIT.rain && !samples.rain) load(['rain']);
+      if (ready('rain')) {
+        const moving = !aircraft.onGround || vg > 3;
+        bed('rain', moving ? Math.min(1, Math.sqrt(mmH / 8)) * (0.55 + 0.45 * Math.min(1, kias / 160)) : 0, 1.2);
+      } else {
+        levels.rain = 0;
+      }
 
       // Touchdown: one bang, as loud as the arrival was firm. The recording
       // if there is one; otherwise the synthesised wheels are kicked and

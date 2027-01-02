@@ -157,12 +157,16 @@ export async function browserSoundChecks(evaluate, check) {
     const s = f.createSound({ kit: kits.a380, voice: f.type.voice });
     await toggle(s);
     out.state = s.state;
-    out.loaded = await waitLoaded(s);
-    out.after = mp3s();
+    s.update(cruise);
+    s.update(cruise, { rainMmH: 6, frozen: true });
+    out.dry = await waitLoaded(s);
+    out.beforeRain = mp3s();
     out.loop = s.duration('cockpit');
 
     step('toestanden');
     out.parked = await hold(s, parked, 1000, { rainMmH: 6 });
+    out.loaded = await waitLoaded(s);
+    out.rainLoop = s.duration('rain');
     out.cruise = await hold(s, cruise, 1000, { rainMmH: 6 });
     out.snow = await hold(s, cruise, 1500, { rainMmH: 6, frozen: true });
     out.thin = await hold(s, { ...cruise, sigma: 0.4 }, 1000);
@@ -267,6 +271,7 @@ export async function browserSoundChecks(evaluate, check) {
     out.unducked = await listen(s, cruise, master);
     out.stall = await listen(s, { ...cruise, stall: true }, master);
     await toggle(s);
+    out.after = mp3s();
 
     // ---- the PC-24: no reversers, so no reverser file -----------------
     step('PC-24');
@@ -280,6 +285,7 @@ export async function browserSoundChecks(evaluate, check) {
     step('terugval');
     const b = f.createSound({ kit: kits.a380, voice: f.type.voice, base: 'no-such-sounds/' });
     await toggle(b);
+    b.update(parked, { rainMmH: 6 });
     out.fallback = await waitLoaded(b);
     out.fbCruise = await hold(b, cruise, 1000);
     out.fbRoll = await hold(b, { ...parked, groundSpeed: 51 }, 1000);
@@ -312,10 +318,14 @@ export async function browserSoundChecks(evaluate, check) {
     // still run because fetching and decoding do not need the device.
     console.log(`      AudioContext: ${r.state}`);
   }
-  check('alle acht bestanden geladen en gedecodeerd',
+  check('droog en in sneeuw geen regenbestand',
+    !('rain' in r.dry) && !r.beforeRain.includes(RECORDED.rain.file) && r.beforeRain.length === all.length - 1,
+    r.beforeRain.join(', '));
+  check('alle acht bestanden geladen en gedecodeerd bij regen',
     all.every((name) => r.loaded[name] === 'ready'), JSON.stringify(r.loaded));
-  check('pas na het aanzetten opgehaald, elk één keer',
-    r.after.length === all.length, `${r.after.length} mp3`);
+  check('regenlus al op de stand geladen', r.rainLoop > 19.6 && r.rainLoop < 19.8, `${r.rainLoop} s`);
+  check('elk bestand één keer opgehaald, ook na een tweede bui',
+    r.after.length === all.length && all.every((name) => r.after.includes(RECORDED[name].file)), r.after.join(', '));
   check('de lus is het bestand min de overvloei', r.loop > 19.6 && r.loop < 19.8, `${r.loop?.toFixed(3)} s`);
 
   check('stilstaand: cockpit aan, geen wind, geen regen, geen naden',
@@ -361,8 +371,9 @@ export async function browserSoundChecks(evaluate, check) {
     `${dB(r.ducked / r.loud).toFixed(1)} dB`);
   check('de overtrekhoorn klinkt erbovenuit', r.stall > r.unducked * 1.05,
     `+${dB(r.stall / r.unducked).toFixed(1)} dB`);
-  check('PC-24: geen omkeerbestand gehaald en niets gespeeld',
-    !('reverse' in r.pc24) && !r.pc24Reverse.playing.includes('reverse') && Object.keys(r.pc24).length === all.length - 1,
+  check('PC-24 bij droog weer: geen regen of omkeerbestand gehaald, geen omkeer gespeeld',
+    !('reverse' in r.pc24) && !('rain' in r.pc24) && !r.pc24Reverse.playing.includes('reverse')
+      && Object.keys(r.pc24).length === all.length - 2,
     JSON.stringify(r.pc24));
   check('zonder bestanden: alles mislukt, niets gooit',
     all.every((name) => String(r.fallback[name]).startsWith('failed')), Object.values(r.fallback)[0]);
