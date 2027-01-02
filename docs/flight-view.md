@@ -4443,7 +4443,7 @@ the numbers or 900 on the grass beside them was something you had to have
 felt, in a simulator where nothing can be felt. A pilot knows a landing by
 three things — how hard, how fast, where on the runway — and all three are in
 the model on the frame the wheels touch. `src/fly/landing.js` reads them
-there and stands three lines at the top of the screen for twelve seconds, in
+there and puts the card at the top of the screen for twelve seconds, in
 the place and the clothes of the card that names the field after a start:
 
     Firm landing · 490 ft/min
@@ -4468,6 +4468,14 @@ the place and the clothes of the card that names the field after a start:
   18* and how far off. Further than that it names no runway and says nothing
   about one: the index cannot place every strip, and "not on a runway" over
   asphalt you are rolling on would be the card that is wrong.
+- **Crosswind** of at least 3 kt adds a line showing which side it came
+  from and how far the nose pointed left or right of runway heading. Both
+  readings are from first contact, before a bounce or steering on the roll.
+  The wind is the one at the aeroplane, including gusts but excluding the
+  random bumps. The comparison uses true headings throughout. In
+  `npm run test:landing`, two PC-24 arrivals on 09 with 12 kt across
+  touched on the centreline at headings 79.25° and 101.18°. The card now
+  distinguishes them by showing the wind side and 11° left or right.
 - **A bounce** is wheels off the ground for a quarter of a second and back,
   which is why the card waits for a second and a half on the wheels before it
   appears. More than 15 m above where it touched is not a bounce but a
