@@ -1,5 +1,11 @@
 # TODO
 
+## V1, rotate, positive rate (2027-01-02)
+
+- [x] **De start wordt afgeroepen en V1, VR en V2 staan op de snelheidsband.** V1 wordt berekend uit de baan die nog voor je ligt, wind, hoogte, brandstof en gras. `src/fly/takeoff.js`, `npm run test:takeoff` (in `test:veld`).
+- [ ] **Joris luistert**: geluid aan, `?start=EBZW`: klinkt "V one, rotate" goed?
+- [ ] VR hangt niet af van het gewicht, en V1 telt helling, regen en sneeuw niet mee.
+
 ## "Contact Charleroi Approach", telkens opnieuw (2027-01-02)
 
 - [x] **Na de knop bleef je op de radio van het veld dat je verliet, en werd je meteen weer doorgestuurd.** Approach neemt je over op 65 km, het veld zelf gaat pas op 45 km open. Luik–Charleroi: 26 keer → 1 keer. Ook: geen Brussels Control meer voor één kilometer, en wie omkeert om te landen houdt de toren van dat veld. `npm run test:handoff` (in `test:veld`).

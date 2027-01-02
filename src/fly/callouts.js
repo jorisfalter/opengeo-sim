@@ -38,6 +38,13 @@ export const WORDS = [
   ['twenty', 'twenty'],
   ['ten', 'ten'],
   ['retard', 'retard'],
+  // The take-off: see takeoff.js.
+  ['eightyKnots', 'eighty knots'],
+  ['hundredKnots', 'one hundred knots'],
+  ['v1', 'vee one'],
+  ['rotate', 'rotate'],
+  ['positiveRate', 'positive rate'],
+  ['positiveClimb', 'positive climb'],
 ];
 export const SLOT = 1.25;
 

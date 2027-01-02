@@ -390,6 +390,17 @@ body {
   fill: #ffd166;
 }
 
+/* V1, VR and V2 on the take-off. */
+.fly-glass .g-vspeed path {
+  stroke: #7cd7ff;
+  stroke-width: 3;
+}
+
+.fly-glass .g-vspeed text,
+.fly-glass .g-vcard {
+  fill: #7cd7ff;
+}
+
 /* The destination: cyan while you are flying it yourself, amber once the
    autopilot has it, which is the same pair of colours the moving map uses for
    the same distinction. */

@@ -333,6 +333,8 @@ export function createPanel(root, { title, attribution, limits = {} }) {
         <text x="99" y="160" class="g-label" text-anchor="middle">KT IAS</text>
         <text x="99" y="470" class="g-label" text-anchor="middle" data-el="mach"></text>
         <g data-el="vref"><polygon points="158,0 146,-7 146,7" class="g-vref"/></g>
+        ${['v1', 'vr', 'v2'].map((v) => `<g data-el="${v}" class="g-vspeed"><path d="M146 0 h16"/><text x="166" y="6" class="g-small">${v.toUpperCase()}</text></g>`).join('')}
+        <text x="99" y="138" class="g-label g-vcard" text-anchor="middle" data-el="vcard"></text>
 
         <!-- altitude -->
         <rect x="842" y="170" width="124" height="280" class="g-box"/>
@@ -624,6 +626,10 @@ export function createPanel(root, { title, attribution, limits = {} }) {
     hdgTape: el('hdgTape'),
     vsPointer: el('vsPointer'),
     vref: el('vref'),
+    v1: el('v1'),
+    vr: el('vr'),
+    v2: el('v2'),
+    vcard: el('vcard'),
     destBug: el('destBug'),
     courseBug: el('courseBug'),
     glidePath: el('glidePath'),
@@ -974,7 +980,19 @@ export function createPanel(root, { title, attribution, limits = {} }) {
       // Vref bug on the speed tape, and the warnings that matter close in.
       const vref = extra.vref ?? 0;
       nodes.vref.setAttribute('transform', `translate(0 ${310 + (kias - vref) * SPEED_PX})`);
-      nodes.vref.style.opacity = vref && a.gear ? '1' : '0';
+      // On the take-off it is the three speeds of that instead, each at its
+      // place on the tape once the tape gets there, and as numbers above it.
+      const go = extra.takeoff ?? null;
+      nodes.vref.style.opacity = vref && a.gear && !go ? '1' : '0';
+      for (const v of ['v1', 'vr', 'v2']) {
+        const y = go ? (kias - go[v]) * SPEED_PX : Infinity;
+        // V1 and VR are often one speed: then one mark, with both names.
+        const seen = Math.abs(y) <= 138 && !(v === 'v1' && go.vr - go.v1 < 4);
+        nodes[v].style.display = seen ? '' : 'none';
+        if (seen) nodes[v].setAttribute('transform', `translate(0 ${310 + y})`);
+      }
+      nodes.vr.lastElementChild.textContent = go && go.vr - go.v1 < 4 ? 'V1 VR' : 'VR';
+      text('vcard', go ? `${go.v1} · ${go.vr} · ${go.v2}` : '');
       const warnings = warningsFor(a, extra, limits);
       text('warn', warnings.join(' · '));
       // The invisible rectangle that catches a tap on the warning covers the

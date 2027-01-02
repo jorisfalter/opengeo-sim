@@ -48,7 +48,7 @@ as part of this repository; the simulator only downloads them after the
 visitor switches sound on.
 
 The radio altimeter's voice, `public/sounds/callouts.mp3` ("five hundred",
-"fifty", "retard" and eight more words), is synthetic speech: **CMU Flite**
+"fifty", "retard", "V one", "rotate" and thirteen more words), is synthetic speech: **CMU Flite**
 with the `rms` voice from the **CMU ARCTIC** databases (Carnegie Mellon
 University, Language Technologies Institute; both under CMU's permissive
 BSD-style licences, free for any use with the copyright notice kept),
