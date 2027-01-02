@@ -640,7 +640,8 @@
 - [ ] `test:landing` in de `build`-job en `test:landing:page` in de `sky`-job van CI (`.github/`, wacht op Joris).
 - [x] **De A380 sprong 31 m terug de lucht in** na 1.000 ft/min op 155 kt met gas dicht (2026-12-28): grondspoilers, zie "Op de baan blijven na de landing".
 - [ ] Geen baan gevonden = de kaart noemt er geen (ook op een strip die de index niet kan plaatsen).
-- [ ] De kaart zegt niets over dwarswind/opgestuurde hoek of g; de harde landing heeft nog geen stem.
+- [x] **Dwarswind bij de eerste aanraking** (2027-01-02). Vanaf 3 kt dwarswind laat de kaart zien van welke kant die kwam en hoeveel graden de neus links of rechts van de baanrichting wees, ook na een stuiter. `test:landing`, `test:landing:page`.
+- [ ] De kaart zegt nog niets over g; de harde landing heeft nog geen stem.
 ## Lichten op het andere verkeer (2026-12-28)
 
 - [x] **Verkeer draagt zijn lichten** (2026-12-28): rood/groen/wit volgens de bogen (110°/140°), rood knipperlicht, witte flitsers van baan tot baan, landingslicht; voor het verkeer van de toren, van de velden hiernaast en in de lucht. `craftlamps.js` (rekenwerk), `craftlights.js` (punten), `?craftlights=0`. `npm run test:craftlights`, `npm run test:craftlights:sky`, `docs/craftlights.md`. Review 2026-12-28: rebase op #127 zonder conflict; build, `test:craftlights` (58 goed), `test:lights`, `test:approach`, `test-traffic`, `test-terminal`, `test-station` groen; geen download erbij.

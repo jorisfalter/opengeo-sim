@@ -257,7 +257,8 @@ export function describeLanding(report, spot, vref) {
   let wind = '';
   if (spot && report.wind) {
     const { cross, side } = components(report.wind, spot.course);
-    if (cross >= 3) {
+    // At 30° off, 6 kt gives 2.9999999999999996 kt across.
+    if (cross >= 3 - 1e-9) {
       const off = wrap(report.heading - spot.course);
       const angle = Math.round(Math.abs(off));
       const nose = angle ? `${angle}° ${off < 0 ? 'left' : 'right'} of runway heading` : 'on runway heading';

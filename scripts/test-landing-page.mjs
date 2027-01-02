@@ -163,7 +163,9 @@ for (const device of ['keys', 'touch']) {
     landing.spot?.ident === 'LFLB' && landing.spot.onPavement && Math.abs(landing.spot.crossM) < 5,
     landing.spot ? `${landing.spot.ident} ${landing.spot.runway}, ${landing.spot.alongM.toFixed(0)} m along, ${landing.spot.crossM.toFixed(1)} m across` : 'no runway');
   if (device === 'touch') {
-    yes('crosswind and nose alignment on the phone', /kt crosswind from the (left|right) · nose .*runway heading/.test(said), said);
+    const side = landing.spot?.runway === '18' ? 'left' : 'right';
+    yes('easterly crosswind and nose alignment on the phone',
+      said.includes(`4 kt crosswind from the ${side} · nose `) && said.includes('runway heading'), said);
   } else {
     yes('no crosswind line with wind off', !said.includes('crosswind'));
   }

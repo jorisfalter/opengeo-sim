@@ -306,22 +306,25 @@ console.log('\nOp papier');
   const hop = createLandingWatch();
   let got = null;
   const wind = { deg: 329, kt: 20 };
+  let heading = 2 * DEG;
   const frame = (onGround, agl) => {
-    got ??= hop.step({ onGround, agl, vs: onGround ? 0 : -1.5, kias: 110, pitch: 0.06, bank: 0, lat: 0, lon: 0, heading: 1.57 }, DT, wind);
+    got ??= hop.step({ onGround, agl, vs: onGround ? 0 : -1.5, kias: 110, pitch: 0.06, bank: 0, lat: 0, lon: 0, heading }, DT, wind);
   };
   for (let i = 0; i < 600; i += 1) frame(false, 40 - i * 0.06);
   for (let i = 0; i < 20; i += 1) frame(true, 1.9);
+  heading = 359 * DEG;
   wind.deg = 90; // already changed when it comes down again
   for (let i = 0; i < 40; i += 1) frame(false, 2.6); // 0.67 s in the air
   for (let i = 0; i < 20; i += 1) frame(true, 1.9);
   for (let i = 0; i < 5; i += 1) frame(false, 2.0); // a skip, not a bounce
   for (let i = 0; i < 200; i += 1) frame(true, 1.9);
   yes('two contacts and a skip: bounced once', got?.bounces === 1 && !got.away, `${got?.bounces}`);
-  const acrossNorth = { ...got, heading: 2 };
   const spot = { course: 359, runway: '36', alongM: 0, crossM: 0, leftM: 800, onPavement: true };
   const line = (report) => describeLanding(report, spot, 105).wind;
   yes('first wind survives a bounce, only its cross component counts, nose across north',
-    line(acrossNorth) === '10 kt crosswind from the left · nose 3° right of runway heading', line(acrossNorth));
+    line(got) === '10 kt crosswind from the left · nose 3° right of runway heading', line(got));
+  const atThirty = (windKt) => line({ ...got, wind: { windKt, windDeg: 329 } });
+  yes('3 kt across counts, just below does not', atThirty(6).startsWith('3 kt crosswind') && !atThirty(5.99));
   yes('aligned nose', line({ ...got, heading: 359.2 }).endsWith('nose on runway heading'));
   yes('no wind line without a runway or in less than 3 kt across',
     !describeLanding(got, null, 105).wind && !line({ ...got, wind: { windKt: 25, windDeg: 0 } }) && !line({ ...got, wind: null }));
