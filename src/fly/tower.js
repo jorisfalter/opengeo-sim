@@ -85,9 +85,10 @@ export function createTower(viewer, { radio, traffic, nearest, around = () => []
   let firstAsked = null;
   let runwayHeights = null;
   // Each airline in its own colours, repainted from one of the models here.
-  const jetPaint = trafficPaint(asset, 'liners');
-  const propPaint = trafficPaint(asset, 'props');
-  const lightPaint = trafficPaint(asset, 'light');
+  const refreshStands = () => { stoodAt = -Infinity; };
+  const jetPaint = trafficPaint(asset, 'liners', refreshStands);
+  const propPaint = trafficPaint(asset, 'props', refreshStands);
+  const lightPaint = trafficPaint(asset, 'light', refreshStands);
   // A strip with no tower: its aeroplanes fly, and nobody speaks. What such a
   // field should sound like on the radio is not decided, so it sounds as it
   // did before there was anything on it.

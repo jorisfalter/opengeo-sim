@@ -179,6 +179,7 @@ export function createLiveries(baseUrl, { fetcher = fetchModel } = {}) {
       made.set(key, url);
       return url;
     },
+    get loading() { return loading; },
     /** How many models have been made: for the test. */
     get count() { return made.size; },
     destroy() {
@@ -201,7 +202,7 @@ export function sharedLiveries(baseUrl, options) {
   let liveries = shared.get(baseUrl);
   if (!liveries) {
     const made = createLiveries(baseUrl, options);
-    liveries = { url: made.url, get count() { return made.count; }, destroy() {} };
+    liveries = { url: made.url, get loading() { return made.loading; }, get count() { return made.count; }, destroy() {} };
     shared.set(baseUrl, liveries);
   }
   return liveries;
@@ -211,7 +212,7 @@ export function sharedLiveries(baseUrl, options) {
  * One download per airframe, even at a field full of private aircraft.
  * Keep the numbered files as a fallback if fetching or painting fails.
  */
-export function trafficPaint(asset, folder) {
+export function trafficPaint(asset, folder, onReady) {
   const files = schemes[folder].map(([paint, paint2], i) => ({
     url: asset(`fly/${folder}/${i}.glb`), scheme: { paint, paint2 },
   }));
@@ -219,6 +220,12 @@ export function trafficPaint(asset, folder) {
   return (icao, index) => {
     const file = files[index];
     const url = painter.url(folder === 'light' ? null : icao, file.scheme);
+    // A tower checks parked aircraft only every two seconds. Wake it once
+    // per airframe, also when the request failed and it needs the old files.
+    if (url === undefined && onReady) {
+      painter.loading.then(onReady);
+      onReady = null;
+    }
     return url === null ? file.url : url;
   };
 }

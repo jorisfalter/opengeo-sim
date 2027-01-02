@@ -195,11 +195,12 @@ console.log('\nThe same aeroplane in another paint');
   liveries.destroy();
   const broken = sharedLiveries('gone/fly/liners/0.glb', { fetcher: async () => ({ ok: false, status: 404 }) });
   const warn = console.warn; console.warn = () => {};
-  broken.url('KLM');
-  await new Promise((r) => setTimeout(r, 20));
+  let ready = false;
+  const fallback = trafficPaint((path) => `gone/${path}`, 'liners', () => { ready = true; });
+  fallback('KLM', 3);
+  await broken.loading;
   console.warn = warn;
-  const fallback = trafficPaint((path) => `gone/${path}`, 'liners');
-  check('no base model: use the original numbered file', fallback('KLM', 3) === 'gone/fly/liners/3.glb'
+  check('no base model: use the original numbered file', ready && fallback('KLM', 3) === 'gone/fly/liners/3.glb'
     && fallback('XXX', 7) === 'gone/fly/liners/7.glb');
 }
 
@@ -208,16 +209,17 @@ for (const [folder, count] of [['liners', 8], ['props', 4], ['light', 4]]) {
   const asset = (path) => `public/${path}`;
   const base = asset(`fly/${folder}/0.glb`);
   let requests = 0;
-  sharedLiveries(base, { fetcher: async (url) => {
+  const painter = sharedLiveries(base, { fetcher: async (url) => {
     requests += 1;
     return new Response(readFileSync(url));
   } });
-  const tower = trafficPaint(asset, folder);
+  let refreshes = 0;
+  const tower = trafficPaint(asset, folder, () => { refreshes += 1; });
   const sky = trafficPaint(asset, folder);
   const airline = folder === 'light' ? 'KLM' : 'XXX';
   const indices = Array.from({ length: count }, (_, i) => i);
   const pending = indices.every((i) => tower(airline, i) === undefined);
-  await new Promise((resolve) => setImmediate(resolve));
+  await painter.loading;
   let same = 0;
   for (const i of indices) {
     const url = tower(airline, i);
@@ -225,7 +227,7 @@ for (const [folder, count] of [['liners', 8], ['props', 4], ['light', 4]]) {
     const original = readFileSync(asset(`fly/${folder}/${i}.glb`));
     if (blob && sky(airline, i) === url && original.equals(new Uint8Array(await blob.arrayBuffer()))) same += 1;
   }
-  check(`${folder}: one download, identical models shared by tower and sky`, pending && requests === 1 && same === count,
+  check(`${folder}: one download, identical models shared by tower and sky`, pending && refreshes === 1 && requests === 1 && same === count,
     `${requests} request, ${same}/${count} byte for byte`);
 }
 

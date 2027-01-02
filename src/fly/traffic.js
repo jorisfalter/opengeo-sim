@@ -178,12 +178,14 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
     const icao = slot.sign.airline[0];
     // Only asked for when it is near: far off nobody needs the paint mixed.
     const near = !slot.light && away < (slot.model === 'liner' || slot.model === 'prop' ? FAR_KM : NEAR_KM);
-    const paint = slot.light ? lightPaint(null, slot.scheme)
-      : near ? (slot.prop ? propPaint : jetPaint)(icao, slot.scheme) : null;
-    const model = drawnAs({ light: slot.light, prop: slot.prop > 0, now: slot.model, km: away, paint });
-    if (model === 'light') return { model, uri: paint, scale: 1 };
-    if (model === 'liner') return { model, uri: paint, scale: slot.size };
-    if (model === 'prop') return { model, uri: paint, scale: slot.prop };
+    if ((slot.light || near) && !slot.paint) {
+      const paint = slot.light ? lightPaint : slot.prop ? propPaint : jetPaint;
+      slot.paint = paint(icao, slot.scheme);
+    }
+    const model = drawnAs({ light: slot.light, prop: slot.prop > 0, now: slot.model, km: away, paint: slot.paint });
+    if (model === 'light') return { model, uri: slot.paint, scale: 1 };
+    if (model === 'liner') return { model, uri: slot.paint, scale: slot.size };
+    if (model === 'prop') return { model, uri: slot.paint, scale: slot.prop };
     if (model === 'sky') return { model, uri: SPECK, scale: slot.size };
     return null;
   }
@@ -525,6 +527,7 @@ export function createTraffic(viewer, { onNotice, max = 40, enabled: on = false,
           const { schemes } = slot.light ? MODEL.light : slot.prop ? PROP : MODEL.liner;
           const pick = slot.light ? hash('m', icao, slot.id) : hash('m', icao);
           slot.scheme = Math.min(schemes - 1, Math.floor(pick * schemes));
+          slot.paint = undefined;
           slot.model = null;
           slot.pixels = null;
         }
